@@ -69,6 +69,23 @@ export function isLegacyDec2026FallbackTransition(
   );
 }
 
+export function normalizeSeasonKey(seasonKey?: string | null): string {
+  const clean = (seasonKey || '').trim().toUpperCase();
+  if (!clean) return '';
+  const parts = clean.replace(/-/g, '_').split('_').filter(Boolean);
+  if (parts.length === 2) {
+    const [a, b] = parts;
+    const isFirstYear = /^\d{4}$/.test(a);
+    const seasonRaw = isFirstYear ? b : a;
+    const yearRaw = isFirstYear ? a : b;
+    const canonicalSeason = seasonRaw === 'AUTUMN' ? 'FALL' : seasonRaw;
+    if (/^\d{4}$/.test(yearRaw) && /^(WINTER|SPRING|SUMMER|FALL)$/.test(canonicalSeason)) {
+      return `${canonicalSeason}_${yearRaw}`;
+    }
+  }
+  return clean.replace(/-/g, '_');
+}
+
 /**
  * Strictly resets ONLY `seasonalXP` to 0 when a quarterly anime season changes,
  * banking the outgoing season's peak rank into `pastSeasonTrophies`.
@@ -89,11 +106,13 @@ export function applySafeSeasonRollover(
   const safeLifetimeXp = Math.max(0, Math.floor(stats.lifetimeXP ?? 0));
   const safeSeasonalXp = Math.max(0, Math.floor(stats.seasonalXP ?? 0));
   const prevSeasonKey = (stats.activeSeasonKey || '').trim() || currentSeasonKey;
+  const normalizedPrev = normalizeSeasonKey(prevSeasonKey);
+  const normalizedCurrent = normalizeSeasonKey(currentSeasonKey);
   const existingTrophies = Array.isArray(stats.pastSeasonTrophies)
     ? [...stats.pastSeasonTrophies]
     : [];
 
-  if (prevSeasonKey === currentSeasonKey) {
+  if (normalizedPrev === normalizedCurrent) {
     return {
       nextStats: {
         ...stats,
@@ -109,7 +128,10 @@ export function applySafeSeasonRollover(
 
   const prevRank = computeSeasonalRank(safeSeasonalXp).rank;
   const nextTrophies: SeasonTrophy[] = [...existingTrophies];
-  if (safeSeasonalXp > 0 && !nextTrophies.some((t) => t.seasonKey === prevSeasonKey)) {
+  if (
+    safeSeasonalXp > 0 &&
+    !nextTrophies.some((t) => normalizeSeasonKey(t.seasonKey) === normalizedPrev)
+  ) {
     nextTrophies.unshift({
       seasonKey: prevSeasonKey,
       rankName: prevRank,

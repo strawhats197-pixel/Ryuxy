@@ -69,6 +69,15 @@ export const SeasonResetCeremonyModal: React.FC = () => {
   }, [preferences.dataSaver]);
 
   useEffect(() => {
+    return () => {
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (!pendingSeasonResetCeremony) {
       setStage(1);
       setDisplaySeasonalXp(0);
@@ -82,6 +91,10 @@ export const SeasonResetCeremonyModal: React.FC = () => {
     const startXp = Math.max(0, pendingSeasonResetCeremony.previousSeasonalXp);
 
     if (reducedMotion) {
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
       setStage(4);
       setDisplaySeasonalXp(0);
       return;
@@ -162,6 +175,11 @@ export const SeasonResetCeremonyModal: React.FC = () => {
     if (rafIdRef.current !== null) {
       cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
+    }
+    if (reducedMotion) {
+      setStage(4);
+      setDisplaySeasonalXp(0);
+      return;
     }
     const startXp = Math.max(0, previousSeasonalXp);
     setStage(1);

@@ -191,6 +191,7 @@ const AppShell: React.FC = () => {
     activeAvatarUrl,
     xpStats,
     watchlist,
+    watchlistLoaded,
     watchlistArray,
     customLists,
     upsertWatchlist,
@@ -624,9 +625,12 @@ const AppShell: React.FC = () => {
             return;
           }
         }
+        const reqId = ++playReqIdRef.current;
         void skipSpotifyTrack(direction).then(async (ok) => {
+          if (playReqIdRef.current !== reqId) return;
           if (ok) {
             const st = await getSpotifyPlaybackState();
+            if (playReqIdRef.current !== reqId) return;
             if (st?.title) {
               setActiveMusicTrack((prev) =>
                 prev
@@ -1076,10 +1080,11 @@ const AppShell: React.FC = () => {
       if (!listId) return;
       const localFound = customLists.find((l) => l.id === listId);
       if (localFound) {
-        if (handledShareParamRef.current === `${shareParam}:local`) return;
-        handledShareParamRef.current = `${shareParam}:local`;
+        const loadedKey = `${shareParam}:local:loaded`;
+        const pendingKey = `${shareParam}:local:pending`;
+        if (handledShareParamRef.current === loadedKey) return;
         const items: SharedListItemPreview[] = localFound.anilistIds
-          .map((id) => watchlistRef.current[id])
+          .map((id) => watchlist[id])
           .filter(Boolean)
           .map((entry) => ({
             id: entry.anilistId,
@@ -1088,6 +1093,9 @@ const AppShell: React.FC = () => {
             mediaType: entry.mediaType,
             format: entry.format,
           }));
+        const isResolved = watchlistLoaded || items.length === localFound.anilistIds.length;
+        if (!isResolved && handledShareParamRef.current === pendingKey) return;
+        handledShareParamRef.current = isResolved ? loadedKey : pendingKey;
         setSharedPreview({
           name: localFound.name,
           emoji: localFound.emoji,
@@ -1097,8 +1105,14 @@ const AppShell: React.FC = () => {
         return;
       }
       if (user) {
-        const remoteKey = `${shareParam}:remote:${user.uid}`;
-        if (handledShareParamRef.current === remoteKey) return;
+        const loadedRemoteKey = `${shareParam}:remote:${user.uid}:loaded`;
+        const remoteKey = `${shareParam}:remote:${user.uid}:${watchlistLoaded ? 'loaded' : 'pending'}`;
+        if (
+          handledShareParamRef.current === loadedRemoteKey ||
+          handledShareParamRef.current === remoteKey
+        ) {
+          return;
+        }
         void getDoc(doc(db, 'custom_lists', listId))
           .then((snap) => {
             if (cancelled || !snap.exists()) return;
@@ -1140,7 +1154,7 @@ const AppShell: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [customLists, user]);
+  }, [customLists, user, watchlist, watchlistLoaded]);
 
   // Parse ?media= deep link on mount to open Wallpaper Studio detail lightbox
   useEffect(() => {
@@ -1546,7 +1560,7 @@ const AppShell: React.FC = () => {
 
   const mainContainerRef = useRef<HTMLElement | null>(null);
   const swipeBlockedByModal = Boolean(
-    detailId !== null || raphaelOpen || wallpaperStudioOpen || sharedPreview || publicProfileUid
+    appLocked || detailId !== null || raphaelOpen || wallpaperStudioOpen || sharedPreview || publicProfileUid
   );
   const swipeBlockedRef = useRef(swipeBlockedByModal);
   swipeBlockedRef.current = swipeBlockedByModal;
@@ -1606,7 +1620,7 @@ const AppShell: React.FC = () => {
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchend', onTouchEnd);
     };
-  }, []);
+  }, [user, isBanned]);
 
   const activeNav = PRIMARY_NAV_ITEMS.find((n) => n.key === activeTab);
   const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
@@ -1631,55 +1645,6 @@ const AppShell: React.FC = () => {
             <span>Sign Out</span>
           </button>
         </div>
-      </div>
-    );
-  }
-
-  if (appLocked) {
-    return (
-      <div className="fixed inset-0 z-[200] w-full max-w-full min-w-0 box-border overflow-x-hidden bg-[var(--rx-bg)] text-[var(--rx-text)] flex items-center justify-center p-6">
-        <form
-          onSubmit={(e) => void handleUnlockAppLock(e)}
-          className="rx-glass-panel rounded-3xl p-7 max-w-sm w-full min-w-0 box-border text-center space-y-5 border border-[var(--rx-accent)]/40 shadow-2xl"
-        >
-          <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
-            <Lock className="w-7 h-7" />
-          </div>
-          <div className="space-y-1">
-            <h1 className="font-display text-xl font-bold text-[var(--rx-text)]">
-              Ryuxy Vault Locked
-            </h1>
-            <p className="text-xs text-[var(--rx-text-muted)]">
-              Enter your 6-digit App Lock PIN to continue
-            </p>
-          </div>
-          <div className="relative">
-            <KeyRound className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="password"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              maxLength={6}
-              autoFocus
-              value={appLockPinInput}
-              onChange={(e) => {
-                setAppLockPinInput(e.target.value.replace(/\D/g, '').slice(0, 6));
-                if (appLockError) setAppLockError('');
-              }}
-              placeholder="••••••"
-              className="w-full min-h-[46px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-4 text-center tracking-[0.4em] font-mono text-base text-[var(--rx-text)] focus:outline-none focus:border-[var(--rx-accent)]"
-            />
-          </div>
-          {appLockError && <p className="text-xs text-rose-400">{appLockError}</p>}
-          <button
-            type="submit"
-            disabled={appLockPinInput.length < 6 || verifyingAppLock}
-            className="w-full rx-pill-cta min-h-[44px] px-5 rounded-2xl text-sm font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>{verifyingAppLock ? 'Verifying...' : 'Unlock Ryuxy'}</span>
-          </button>
-        </form>
       </div>
     );
   }
@@ -2399,6 +2364,52 @@ const AppShell: React.FC = () => {
             onComplete={() => setLaunchCrestDismissed(true)}
           />
         )}
+      {appLocked && (
+        <div className="fixed inset-0 z-[200] w-full max-w-full min-w-0 box-border overflow-x-hidden bg-[var(--rx-bg)] text-[var(--rx-text)] flex items-center justify-center p-6">
+          <form
+            onSubmit={(e) => void handleUnlockAppLock(e)}
+            className="rx-glass-panel rounded-3xl p-7 max-w-sm w-full min-w-0 box-border text-center space-y-5 border border-[var(--rx-accent)]/40 shadow-2xl"
+          >
+            <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
+              <Lock className="w-7 h-7" />
+            </div>
+            <div className="space-y-1">
+              <h1 className="font-display text-xl font-bold text-[var(--rx-text)]">
+                Ryuxy Vault Locked
+              </h1>
+              <p className="text-xs text-[var(--rx-text-muted)]">
+                Enter your 6-digit App Lock PIN to continue
+              </p>
+            </div>
+            <div className="relative">
+              <KeyRound className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={6}
+                autoFocus
+                value={appLockPinInput}
+                onChange={(e) => {
+                  setAppLockPinInput(e.target.value.replace(/\D/g, '').slice(0, 6));
+                  if (appLockError) setAppLockError('');
+                }}
+                placeholder="••••••"
+                className="w-full min-h-[46px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-4 text-center tracking-[0.4em] font-mono text-base text-[var(--rx-text)] focus:outline-none focus:border-[var(--rx-accent)]"
+              />
+            </div>
+            {appLockError && <p className="text-xs text-rose-400">{appLockError}</p>}
+            <button
+              type="submit"
+              disabled={appLockPinInput.length < 6 || verifyingAppLock}
+              className="w-full rx-pill-cta min-h-[44px] px-5 rounded-2xl text-sm font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>{verifyingAppLock ? 'Verifying...' : 'Unlock Ryuxy'}</span>
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

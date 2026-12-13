@@ -116,8 +116,8 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const [proxiedPages, setProxiedPages] = useState<Record<number, string>>({});
   const attemptedImageFallbackRef = useRef<Set<string>>(new Set());
   const [isOfflineCached, setIsOfflineCached] = useState(false);
-  const [downloadingChapter, setDownloadingChapter] = useState(false);
-  const [downloadMsg, setDownloadMsg] = useState('');
+  const [downloadingChapterId, setDownloadingChapterId] = useState<string | null>(null);
+  const [downloadMsgByChapter, setDownloadMsgByChapter] = useState<Record<string, string>>({});
   const [chapterToast, setChapterToast] = useState('');
   const [settings, setSettings] = useState<MangaReaderSettings>(() => {
     const saved = loadReaderSettings();
@@ -125,6 +125,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     return isWebtoonOrigin ? {...saved, readingMode: 'longstrip'} : saved;
   });
 
+  const mountedRef = useRef(true);
   const trackedChaptersRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -204,7 +205,6 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     setCurrentPageIdx(0);
     setZoomScale(1);
     setIsOfflineCached(false);
-    setDownloadMsg('');
     setFallbackUrl(ch.url);
 
     if (scrollContainerRef.current) {
@@ -250,15 +250,30 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   }, [currentChapter?.id, dataSaver, anilistId]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      mountedRef.current = false;
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
     };
   }, []);
 
+  const isDownloadingCurrent = Boolean(
+    currentChapter && downloadingChapterId === currentChapter.id
+  );
+  const currentDownloadMsg = currentChapter
+    ? downloadMsgByChapter[currentChapter.id] || ''
+    : '';
+
   const handleDownloadCurrentChapter = useCallback(async () => {
-    if (!anilistId || !currentChapter || pages.length === 0 || downloadingChapter) return;
-    setDownloadingChapter(true);
-    setDownloadMsg('');
+    if (!anilistId || !currentChapter || pages.length === 0) return;
+    const targetChapter = currentChapter;
+    const targetChapterId = targetChapter.id;
+    if (downloadingChapterId === targetChapterId) return;
+    setDownloadingChapterId(targetChapterId);
+    setDownloadMsgByChapter((prev) => ({...prev, [targetChapterId]: ''}));
     try {
       const resolvedPages = pages.map((p) => ({
         ...p,
@@ -268,18 +283,32 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         anilistId,
         mangaTitle,
         coverImage: mangaCover,
-        chapter: currentChapter,
+        chapter: targetChapter,
         pages: resolvedPages,
-        onProgress: (done, total) => setDownloadMsg(`${done}/${total}`),
+        onProgress: (done, total) => {
+          if (mountedRef.current) {
+            setDownloadMsgByChapter((prev) => ({
+              ...prev,
+              [targetChapterId]: `${done}/${total}`,
+            }));
+          }
+        },
       });
-      setIsOfflineCached(true);
-      setDownloadMsg('Saved');
+      if (!mountedRef.current) return;
+      if (activeChapterIdRef.current === targetChapterId) {
+        setIsOfflineCached(true);
+      }
+      setDownloadMsgByChapter((prev) => ({...prev, [targetChapterId]: 'Saved'}));
     } catch {
-      setDownloadMsg('Failed');
+      if (mountedRef.current) {
+        setDownloadMsgByChapter((prev) => ({...prev, [targetChapterId]: 'Failed'}));
+      }
     } finally {
-      setDownloadingChapter(false);
+      if (mountedRef.current) {
+        setDownloadingChapterId((prev) => (prev === targetChapterId ? null : prev));
+      }
     }
-  }, [anilistId, currentChapter, pages, proxiedPages, mangaTitle, mangaCover, downloadingChapter]);
+  }, [anilistId, currentChapter, pages, proxiedPages, mangaTitle, mangaCover, downloadingChapterId]);
 
   const markChapterCompleted = useCallback(() => {
     if (!settings.autoTrackProgress || !currentChapter) return;
@@ -292,14 +321,21 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         trackedChaptersRef.current.add(chapterId);
         void Promise.resolve(onAutoTrackChapter(chInt))
           .then((res) => {
+            if (!mountedRef.current) return;
             const xp = res && typeof res.xpEarned === 'number' ? res.xpEarned : 0;
             const completed = Boolean(res && res.completedSeries);
             const msg = completed
               ? `Chapter ${chInt} · Series Completed${xp > 0 ? ` +${xp} XP` : ''}`
               : `Chapter ${chInt} Marked Read${xp > 0 ? ` +${xp} XP` : ''}`;
             setChapterToast(msg);
-            if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-            toastTimerRef.current = setTimeout(() => setChapterToast(''), 3200);
+            if (toastTimerRef.current) {
+              clearTimeout(toastTimerRef.current);
+              toastTimerRef.current = null;
+            }
+            toastTimerRef.current = setTimeout(() => {
+              toastTimerRef.current = null;
+              if (mountedRef.current) setChapterToast('');
+            }, 3200);
           })
           .catch(() => {
             trackedChaptersRef.current.delete(chapterId);
@@ -447,6 +483,11 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     }
   };
 
+  const handleTouchCancel = () => {
+    isPinchingRef.current = false;
+    touchStartRef.current.dist = null;
+  };
+
   const imageFitClass = useMemo(() => {
     if (settings.fitMode === 'fit_height') return 'max-h-[92vh] w-auto mx-auto object-contain';
     if (settings.fitMode === 'original') return 'w-auto max-w-none mx-auto';
@@ -539,7 +580,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
             {anilistId && pages.length > 0 && (
               <button
                 type="button"
-                disabled={downloadingChapter || isOfflineCached}
+                disabled={isDownloadingCurrent || isOfflineCached}
                 onClick={(e) => {
                   e.stopPropagation();
                   void handleDownloadCurrentChapter();
@@ -552,14 +593,16 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                     : 'bg-white/10 hover:bg-white/20'
                 }`}
               >
-                {downloadingChapter ? (
+                {isDownloadingCurrent ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : isOfflineCached ? (
                   <Check className="w-3.5 h-3.5" />
                 ) : (
                   <Download className="w-3.5 h-3.5" />
                 )}
-                {downloadMsg && <span className="text-[10px] font-mono">{downloadMsg}</span>}
+                {currentDownloadMsg && (
+                  <span className="text-[10px] font-mono">{currentDownloadMsg}</span>
+                )}
               </button>
             )}
             <button
@@ -587,6 +630,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
         className={`flex-1 overflow-auto ${
           isHorizontal ? 'flex items-center justify-center p-2' : 'pt-14 pb-20'
         }`}

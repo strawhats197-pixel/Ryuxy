@@ -305,6 +305,8 @@ export async function wakeServerProgressive(options?: {
         }
       }
 
+      if (options?.signal?.aborted) break;
+
       if (Date.now() - startedAt + 500 >= maxDurationMs) {
         return {
           online: false,
@@ -323,6 +325,10 @@ export async function wakeServerProgressive(options?: {
           if (t !== null) clearTimeout(t);
           resolve();
         };
+        if (options?.signal?.aborted) {
+          onAbort();
+          return;
+        }
         t = setTimeout(() => {
           if (settled) return;
           settled = true;
@@ -391,13 +397,22 @@ async function fetchJsonWithWakeRetry<T>(
       return json;
     } catch (err) {
       lastErr = err;
+      const errName =
+        err && typeof err === 'object' && 'name' in err
+          ? String((err as {name?: unknown}).name || '')
+          : '';
       const msg = err instanceof Error ? err.message : '';
+      const msgLower = msg.toLowerCase();
       const isNetworkOrColdStart =
         msg.startsWith('COLD_START_HTTP_') ||
+        errName === 'TimeoutError' ||
+        errName === 'AbortError' ||
         msg.includes('Failed to fetch') ||
         msg.includes('NetworkError') ||
-        msg.includes('aborted') ||
-        msg.includes('timeout') ||
+        msgLower.includes('signal timed out') ||
+        msgLower.includes('timed out') ||
+        msgLower.includes('aborted') ||
+        msgLower.includes('timeout') ||
         err instanceof TypeError;
 
       if (attempt < maxAttempts && isNetworkOrColdStart) {
@@ -1174,7 +1189,9 @@ export function computeEffectiveXp(input?: EffectiveXpInput | null): EffectiveXp
     Math.max(0, Math.floor(input?.cinemaXp ?? 0)) +
     arena;
 
-  const statsFallback = eps * 15 + ch * 20 + mov * 40 + books * 100 + comp * 100 + arena;
+  const nonBookOrMovieCompleted = Math.max(0, comp - books - mov);
+  const statsFallback =
+    eps * 15 + ch * 20 + mov * 40 + books * 100 + nonBookOrMovieCompleted * 100 + arena;
   const fallbackXp = Math.max(statsFallback, storedCatSum);
 
   const storedLifetime = Math.max(0, Math.floor(input?.lifetimeXP ?? input?.xp ?? 0));
@@ -2667,13 +2684,25 @@ export async function fetchAiRecommendations(params: {
     }),
     signal: AbortSignal.timeout(15000),
   });
-  const data = (await res.json()) as {
+  const raw = await res.text();
+  let data: {
     ok?: boolean;
     recommendations?: AIRecommendation[];
     error?: string;
-  };
-  if (!res.ok || !data.ok) {
-    throw new Error(data.error || `AI recommender failed (${res.status}).`);
+  } | null = null;
+  if (raw.trim()) {
+    try {
+      data = JSON.parse(raw) as {
+        ok?: boolean;
+        recommendations?: AIRecommendation[];
+        error?: string;
+      };
+    } catch {
+      data = null;
+    }
+  }
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `AI recommender failed (${res.status}).`);
   }
   return data.recommendations ?? [];
 }
@@ -2981,9 +3010,17 @@ export async function fetchAdminServerHealth(): Promise<AdminServerHealth> {
     headers: token ? {Authorization: `Bearer ${token}`} : undefined,
     signal: AbortSignal.timeout(9000),
   });
-  const json = (await res.json()) as AdminServerHealth & {ok?: boolean; error?: string};
-  if (!res.ok || !json.ok) {
-    throw new Error(json.error || `Health check returned ${res.status}`);
+  const raw = await res.text();
+  let json: (AdminServerHealth & {ok?: boolean; error?: string}) | null = null;
+  if (raw.trim()) {
+    try {
+      json = JSON.parse(raw) as AdminServerHealth & {ok?: boolean; error?: string};
+    } catch {
+      json = null;
+    }
+  }
+  if (!res.ok || !json?.ok) {
+    throw new Error(json?.error || `Health check returned ${res.status}`);
   }
   return {
     render: json.render,
@@ -3003,9 +3040,17 @@ export async function wakeAdminServers(): Promise<AdminServerHealth> {
     body: JSON.stringify({}),
     signal: AbortSignal.timeout(15000),
   });
-  const json = (await res.json()) as AdminServerHealth & {ok?: boolean; error?: string};
-  if (!res.ok || !json.ok) {
-    throw new Error(json.error || `Wake ping returned ${res.status}`);
+  const raw = await res.text();
+  let json: (AdminServerHealth & {ok?: boolean; error?: string}) | null = null;
+  if (raw.trim()) {
+    try {
+      json = JSON.parse(raw) as AdminServerHealth & {ok?: boolean; error?: string};
+    } catch {
+      json = null;
+    }
+  }
+  if (!res.ok || !json?.ok) {
+    throw new Error(json?.error || `Wake ping returned ${res.status}`);
   }
   return {
     render: json.render,

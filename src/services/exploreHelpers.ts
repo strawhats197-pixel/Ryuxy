@@ -37,5 +37,6 @@ export function isSafeWallpaperImageSrc(rawUrl: string | null | undefined): bool
 export function getSafeDisplayInitial(name: string | null | undefined, fallback = '?'): string {
   const trimmed = String(name ?? '').trim();
   if (!trimmed) return fallback;
-  return trimmed.charAt(0).toUpperCase();
+  const firstChar = Array.from(trimmed)[0];
+  return firstChar ? firstChar.toUpperCase() : fallback;
 }

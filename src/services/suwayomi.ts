@@ -150,11 +150,19 @@ export async function querySuwayomiGraphQL<T = unknown>(
       return json.data as T;
     } catch (err) {
       lastErr = err;
+      const errName =
+        err && typeof err === 'object' && 'name' in err
+          ? String((err as {name?: unknown}).name || '')
+          : '';
       const msg = err instanceof Error ? err.message.toLowerCase() : '';
       const mayBeSleeping =
+        errName === 'TimeoutError' ||
+        errName === 'AbortError' ||
         msg.includes('502') ||
         msg.includes('503') ||
         msg.includes('504') ||
+        msg.includes('signal timed out') ||
+        msg.includes('timed out') ||
         msg.includes('timeout') ||
         msg.includes('aborted') ||
         msg.includes('failed to fetch');

@@ -1,5 +1,5 @@
 import {AnimeMedia, FuzzyDate, JikanEpisode, ViralMilestoneItem} from '../types/anime';
-import {readSwrSync, swrFetch} from './swrCache';
+import {readSwrSync, swrFetch, writeSwrCache} from './swrCache';
 
 function inferSeasonNumber(title: string): number {
   const m =
@@ -318,6 +318,11 @@ async function fetchWithSafeTimeout(
   }
 }
 
+const jikanEpisodeInFlight = new Map<
+  string,
+  Promise<{episodes: JikanEpisode[]; lastVisiblePage: number; failed?: boolean}>
+>();
+
 async function fetchJikanPagedEpisodes(
   malId: number,
   page: number,
@@ -327,60 +332,88 @@ async function fetchJikanPagedEpisodes(
   lastVisiblePage: number;
   failed?: boolean;
 }> {
-  if (Date.now() < jikanCircuitOpenUntil) {
+  if (signal?.aborted || Date.now() < jikanCircuitOpenUntil) {
     return {episodes: [], lastVisiblePage: 1, failed: true};
   }
   const key = `viral_jikan_eps_${malId}_p${page}`;
-  try {
-    return await swrFetch<{episodes: JikanEpisode[]; lastVisiblePage: number; failed?: boolean}>(
-      key,
-      (sig) => {
-        if (sig?.aborted || signal?.aborted || Date.now() < jikanCircuitOpenUntil) {
-          return Promise.reject(new Error('Jikan circuit open or request aborted'));
-        }
-        const task = jikanQueueTail.then(async () => {
-          if (sig?.aborted || signal?.aborted || Date.now() < jikanCircuitOpenUntil) {
-            throw new Error('Jikan circuit open or request aborted');
-          }
-          const elapsed = Date.now() - lastJikanCallAt;
-          if (elapsed < JIKAN_MIN_INTERVAL_MS) {
-            await new Promise((r) => setTimeout(r, JIKAN_MIN_INTERVAL_MS - elapsed));
-          }
-          lastJikanCallAt = Date.now();
-          const url = `${JIKAN_BASE}/anime/${malId}/episodes?page=${page}`;
-          const resp = await fetchWithSafeTimeout(
-            url,
-            {headers: {Accept: 'application/json'}},
-            4500,
-            sig ?? signal
-          );
-          if (!resp) {
-            jikanCircuitOpenUntil = Date.now() + 5 * 60 * 1000;
-            throw new Error('Jikan request failed');
-          }
-          if (!resp.ok) {
-            if (resp.status >= 500 || resp.status === 429) {
-              jikanCircuitOpenUntil = Date.now() + 2 * 60 * 1000;
-            }
-            throw new Error(`Jikan returned ${resp.status}`);
-          }
-          const json = (await resp.json()) as {
-            data?: JikanEpisode[];
-            pagination?: {last_visible_page?: number};
-          };
-          return {
-            episodes: Array.isArray(json.data) ? json.data : [],
-            lastVisiblePage: Math.max(1, json.pagination?.last_visible_page ?? 1),
-          };
-        });
-        jikanQueueTail = task.catch(() => undefined);
-        return task;
-      },
-      {ttlMs: JIKAN_EP_SWR_TTL_MS, signal}
-    );
-  } catch {
-    return {episodes: [], lastVisiblePage: 1, failed: true};
+  const fresh = readSwrSync<{episodes: JikanEpisode[]; lastVisiblePage: number}>(key, {
+    ttlMs: JIKAN_EP_SWR_TTL_MS,
+    allowStale: false,
+  });
+  if (fresh) {
+    return fresh.data;
   }
+
+  const existing = !signal ? jikanEpisodeInFlight.get(key) : undefined;
+  if (existing) {
+    return existing;
+  }
+
+  const staleFallback = () =>
+    readSwrSync<{episodes: JikanEpisode[]; lastVisiblePage: number}>(key, {
+      ttlMs: JIKAN_EP_SWR_TTL_MS,
+      allowStale: true,
+    })?.data ?? {episodes: [], lastVisiblePage: 1, failed: true};
+
+  const task = jikanQueueTail.then(async () => {
+    try {
+      if (signal?.aborted || Date.now() < jikanCircuitOpenUntil) {
+        return {episodes: [], lastVisiblePage: 1, failed: true};
+      }
+      const elapsed = Date.now() - lastJikanCallAt;
+      if (elapsed < JIKAN_MIN_INTERVAL_MS) {
+        await new Promise((r) => setTimeout(r, JIKAN_MIN_INTERVAL_MS - elapsed));
+      }
+      if (signal?.aborted || Date.now() < jikanCircuitOpenUntil) {
+        return {episodes: [], lastVisiblePage: 1, failed: true};
+      }
+      lastJikanCallAt = Date.now();
+      const url = `${JIKAN_BASE}/anime/${malId}/episodes?page=${page}`;
+      const resp = await fetchWithSafeTimeout(
+        url,
+        {headers: {Accept: 'application/json'}},
+        4500,
+        signal
+      );
+      if (!resp) {
+        if (!signal?.aborted) {
+          jikanCircuitOpenUntil = Date.now() + 5 * 60 * 1000;
+        }
+        return staleFallback();
+      }
+      if (!resp.ok) {
+        void resp.body?.cancel().catch(() => undefined);
+        if (resp.status >= 500 || resp.status === 429) {
+          jikanCircuitOpenUntil = Date.now() + 2 * 60 * 1000;
+        }
+        return staleFallback();
+      }
+      const json = (await resp.json()) as {
+        data?: JikanEpisode[];
+        pagination?: {last_visible_page?: number};
+      };
+      const result = {
+        episodes: Array.isArray(json.data) ? json.data : [],
+        lastVisiblePage: Math.max(1, json.pagination?.last_visible_page ?? 1),
+      };
+      writeSwrCache(key, result);
+      return result;
+    } catch {
+      return staleFallback();
+    }
+  });
+
+  jikanQueueTail = task.catch(() => undefined);
+  if (!signal) {
+    jikanEpisodeInFlight.set(key, task);
+    const clear = () => {
+      if (jikanEpisodeInFlight.get(key) === task) {
+        jikanEpisodeInFlight.delete(key);
+      }
+    };
+    void task.then(clear, clear);
+  }
+  return task;
 }
 
 interface JikanUpcomingItem {

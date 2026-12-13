@@ -450,8 +450,13 @@ export function computeCategoryBreakdown(
       const isMovie = format === 'MOVIE';
       cinemaXp += isMovie ? (completed ? 40 : 0) : progress * 15 + (completed ? 100 : 0);
     } else {
-      episodesCount += progress;
-      animeXp += progress * 15 + (completed ? 100 : 0);
+      const isMovie = format === 'MOVIE';
+      if (isMovie) {
+        animeXp += completed ? 40 : 0;
+      } else {
+        episodesCount += progress;
+        animeXp += progress * 15 + (completed ? 100 : 0);
+      }
     }
   }
 
@@ -541,12 +546,13 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
   const arenaXp = Math.max(0, entry.arenaXp ?? 0);
   const arenaWins = Math.max(0, entry.arenaWins ?? 0);
 
+  const nonBookOrMovieCompleted = Math.max(0, completedCount - booksCount - cinemaCount);
   const statsFallback =
     episodesCount * 15 +
     chaptersCount * 20 +
     cinemaCount * 40 +
     booksCount * 100 +
-    completedCount * 100 +
+    nonBookOrMovieCompleted * 100 +
     arenaXp;
   const combinedCategories = Math.max(
     animeXp + mangaXp + booksXp + cinemaXp + arenaXp,
@@ -1147,6 +1153,15 @@ export function parseAndValidateVaultBackup(
   const bookProgress: NonNullable<FullVaultBackupData['bookProgress']> = {};
   if (obj.bookProgress && typeof obj.bookProgress === 'object' && !Array.isArray(obj.bookProgress)) {
     for (const [key, rawEntry] of Object.entries(obj.bookProgress as Record<string, unknown>)) {
+      if (
+        !key ||
+        key === '__proto__' ||
+        key === 'constructor' ||
+        key === 'prototype' ||
+        key.length > 200
+      ) {
+        continue;
+      }
       if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) continue;
       const rec = rawEntry as Record<string, unknown>;
       if (typeof rec.bookKey !== 'string' || typeof rec.title !== 'string') continue;
@@ -1169,14 +1184,151 @@ export function parseAndValidateVaultBackup(
       ) {
         cleanEntry.totalPages = Math.floor(rec.totalPages);
       }
-      bookProgress[key] = cleanEntry;
+      Object.defineProperty(bookProgress, key, {
+        value: cleanEntry,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
   }
 
-  const preferences =
-    obj.preferences && typeof obj.preferences === 'object' && !Array.isArray(obj.preferences)
-      ? (obj.preferences as FullVaultBackupData['preferences'])
-      : undefined;
+  let preferences: FullVaultBackupData['preferences'] = undefined;
+  if (obj.preferences && typeof obj.preferences === 'object' && !Array.isArray(obj.preferences)) {
+    const rawPrefs = obj.preferences as Record<string, unknown>;
+    const sanitizedPrefs: NonNullable<FullVaultBackupData['preferences']> = {};
+    const sanitizeStrictHttpsUrl = (rawUrl: unknown): string | undefined => {
+      if (typeof rawUrl !== 'string') return undefined;
+      const trimmed = rawUrl.trim();
+      if (!trimmed || trimmed.length > 1000) return undefined;
+      try {
+        const parsed = new URL(trimmed);
+        return parsed.protocol.toLowerCase() === 'https:' ? trimmed : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    const safeToken = (val: unknown, maxLen = 40): string | undefined => {
+      if (typeof val !== 'string') return undefined;
+      const trimmed = val.trim();
+      return trimmed && trimmed.length <= maxLen ? trimmed : undefined;
+    };
+
+    const theme = safeToken(rawPrefs.theme, 40);
+    if (theme) sanitizedPrefs.theme = theme as UserPreferences['theme'];
+    if (
+      rawPrefs.bgMode === 'amoled' ||
+      rawPrefs.bgMode === 'slate' ||
+      rawPrefs.bgMode === 'midnight' ||
+      rawPrefs.bgMode === 'obsidian' ||
+      rawPrefs.bgMode === 'light'
+    ) {
+      sanitizedPrefs.bgMode = rawPrefs.bgMode as UserPreferences['bgMode'];
+    }
+    const fontFamily = safeToken(rawPrefs.fontFamily, 40);
+    if (fontFamily) sanitizedPrefs.fontFamily = fontFamily as UserPreferences['fontFamily'];
+    if (rawPrefs.customHex && typeof rawPrefs.customHex === 'object' && !Array.isArray(rawPrefs.customHex)) {
+      const hex = rawPrefs.customHex as Record<string, unknown>;
+      const hexRe = /^#[0-9a-fA-F]{3,8}$/;
+      if (
+        typeof hex.bgPrimary === 'string' &&
+        hexRe.test(hex.bgPrimary.trim()) &&
+        typeof hex.accentColor === 'string' &&
+        hexRe.test(hex.accentColor.trim()) &&
+        typeof hex.accentGlow === 'string' &&
+        hexRe.test(hex.accentGlow.trim())
+      ) {
+        sanitizedPrefs.customHex = {
+          bgPrimary: hex.bgPrimary.trim(),
+          accentColor: hex.accentColor.trim(),
+          accentGlow: hex.accentGlow.trim(),
+        };
+      }
+    }
+    if (
+      rawPrefs.defaultAudio === 'sub' ||
+      rawPrefs.defaultAudio === 'eng_dub' ||
+      rawPrefs.defaultAudio === 'hindi_dub'
+    ) {
+      sanitizedPrefs.defaultAudio = rawPrefs.defaultAudio;
+    }
+    const preferredMusicApp = safeToken(rawPrefs.preferredMusicApp, 40);
+    if (preferredMusicApp) {
+      sanitizedPrefs.preferredMusicApp = preferredMusicApp as UserPreferences['preferredMusicApp'];
+    }
+    if (typeof rawPrefs.spoilerProtection === 'boolean') {
+      sanitizedPrefs.spoilerProtection = rawPrefs.spoilerProtection;
+    }
+    if (typeof rawPrefs.dataSaver === 'boolean') {
+      sanitizedPrefs.dataSaver = rawPrefs.dataSaver;
+    }
+    if (
+      rawPrefs.aiProvider === 'auto' ||
+      rawPrefs.aiProvider === 'gemini' ||
+      rawPrefs.aiProvider === 'openrouter' ||
+      rawPrefs.aiProvider === 'custom'
+    ) {
+      sanitizedPrefs.aiProvider = rawPrefs.aiProvider;
+    }
+    const aiModel = safeToken(rawPrefs.aiModel, 80);
+    if (aiModel) sanitizedPrefs.aiModel = aiModel;
+    if (typeof rawPrefs.githubRepo === 'string') {
+      const repoTrimmed = rawPrefs.githubRepo.trim();
+      if (/^[A-Za-z0-9_.-]{1,60}\/[A-Za-z0-9_.-]{1,100}$/.test(repoTrimmed)) {
+        sanitizedPrefs.githubRepo = repoTrimmed;
+      } else {
+        const safeRepoUrl = sanitizeStrictHttpsUrl(repoTrimmed);
+        if (safeRepoUrl) sanitizedPrefs.githubRepo = safeRepoUrl;
+      }
+    }
+    const safeAvatarUrl = sanitizeStrictHttpsUrl(rawPrefs.customAvatarUrl);
+    if (safeAvatarUrl) sanitizedPrefs.customAvatarUrl = safeAvatarUrl;
+    if (typeof rawPrefs.airingAlertsEnabled === 'boolean') {
+      sanitizedPrefs.airingAlertsEnabled = rawPrefs.airingAlertsEnabled;
+    }
+    if (typeof rawPrefs.launchCrestEnabled === 'boolean') {
+      sanitizedPrefs.launchCrestEnabled = rawPrefs.launchCrestEnabled;
+    }
+    if (typeof rawPrefs.appCoatEnabled === 'boolean') {
+      sanitizedPrefs.appCoatEnabled = rawPrefs.appCoatEnabled;
+    }
+    if (rawPrefs.coatMode === 'rank' || rawPrefs.coatMode === 'role') {
+      sanitizedPrefs.coatMode = rawPrefs.coatMode;
+    }
+    if (typeof rawPrefs.navCoatEnabled === 'boolean') {
+      sanitizedPrefs.navCoatEnabled = rawPrefs.navCoatEnabled;
+    }
+    if (rawPrefs.navCoatMode === 'rank' || rawPrefs.navCoatMode === 'role') {
+      sanitizedPrefs.navCoatMode = rawPrefs.navCoatMode;
+    }
+    const androidAppIcon = safeToken(rawPrefs.androidAppIcon, 40);
+    if (androidAppIcon) {
+      sanitizedPrefs.androidAppIcon = androidAppIcon as UserPreferences['androidAppIcon'];
+    }
+    if (typeof rawPrefs.ryuCompanionEnabled === 'boolean') {
+      sanitizedPrefs.ryuCompanionEnabled = rawPrefs.ryuCompanionEnabled;
+    }
+    const ryuCompanionName = safeToken(rawPrefs.ryuCompanionName, 40);
+    if (ryuCompanionName) sanitizedPrefs.ryuCompanionName = ryuCompanionName;
+    if (rawPrefs.ryuFlightMode === 'roam' || rawPrefs.ryuFlightMode === 'perch') {
+      sanitizedPrefs.ryuFlightMode = rawPrefs.ryuFlightMode;
+    }
+    if (typeof rawPrefs.ryuAnticsEnabled === 'boolean') {
+      sanitizedPrefs.ryuAnticsEnabled = rawPrefs.ryuAnticsEnabled;
+    }
+    if (
+      rawPrefs.ryuAuraTheme === 'rank' ||
+      rawPrefs.ryuAuraTheme === 'monarch' ||
+      rawPrefs.ryuAuraTheme === 'cyan' ||
+      rawPrefs.ryuAuraTheme === 'violet'
+    ) {
+      sanitizedPrefs.ryuAuraTheme = rawPrefs.ryuAuraTheme;
+    }
+
+    if (Object.keys(sanitizedPrefs).length > 0) {
+      preferences = sanitizedPrefs;
+    }
+  }
 
   let xpStats: FullVaultBackupData['xpStats'] = undefined;
   if (obj.xpStats && typeof obj.xpStats === 'object' && !Array.isArray(obj.xpStats)) {

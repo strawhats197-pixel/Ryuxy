@@ -215,6 +215,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const [unseenError, setUnseenError] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const activeUidRef = useRef(publicProfileUid);
+  const friendActionReqIdRef = useRef(0);
   const copyTimerRef = useRef<number | null>(null);
   activeUidRef.current = publicProfileUid;
 
@@ -234,6 +235,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
       window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = null;
     }
+    friendActionReqIdRef.current += 1;
+    setBusyAction(false);
     setCopiedCode(false);
     setShelfFilter('all');
     setReportOpen(false);
@@ -721,6 +724,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     }
     if (!friendTarget || isSelf) return;
     const targetUid = publicProfileUid;
+    const reqId = ++friendActionReqIdRef.current;
     setBusyAction(true);
     try {
       if (isFriend) {
@@ -731,7 +735,11 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         await sendFriendRequest(friendTarget);
       }
     } finally {
-      if (mountedRef.current && activeUidRef.current === targetUid) {
+      if (
+        mountedRef.current &&
+        activeUidRef.current === targetUid &&
+        friendActionReqIdRef.current === reqId
+      ) {
         setBusyAction(false);
       }
     }

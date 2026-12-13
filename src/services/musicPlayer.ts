@@ -815,11 +815,28 @@ export async function ensureTrackPlayableStream(
   return track;
 }
 
+export function isAuthorizedMusicStreamUrl(
+  rawUrl: string,
+  baseOrigin = typeof window !== 'undefined' && window.location?.origin
+    ? window.location.origin
+    : 'https://localhost'
+): boolean {
+  const clean = (rawUrl || '').trim();
+  if (!clean) return false;
+  try {
+    const target = new URL(clean, baseOrigin);
+    const expectedOrigin = new URL(apiUrl('/api/music/stream'), baseOrigin).origin;
+    return target.origin === expectedOrigin && target.pathname.startsWith('/api/music/stream');
+  } catch {
+    return false;
+  }
+}
+
 export async function resolvePlayableAudioSrc(
   streamUrl: string
 ): Promise<{src: string; revoke: () => void}> {
   const clean = (streamUrl || '').trim();
-  if (!clean || !clean.includes('/api/music/stream')) {
+  if (!isAuthorizedMusicStreamUrl(clean)) {
     return {src: clean, revoke: () => {}};
   }
   try {

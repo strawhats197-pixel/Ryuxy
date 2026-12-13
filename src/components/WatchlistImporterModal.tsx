@@ -312,9 +312,12 @@ export const WatchlistImporterModal: React.FC<WatchlistImporterModalProps> = ({
       setImportedCount(res.importedCount);
       setStep('done');
     } catch (err) {
+      if (isAborted()) return;
       setErrorMsg(err instanceof Error ? err.message : 'Batch save failed.');
     } finally {
-      setSaving(false);
+      if (mountedRef.current) {
+        setSaving(false);
+      }
     }
   };
 

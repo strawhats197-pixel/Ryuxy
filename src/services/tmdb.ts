@@ -3,15 +3,19 @@ import {SWR_DEFAULT_TTL_MS, swrFetch} from './swrCache';
 import {AnimeMedia, CountryCode, MediaFormat, MediaStatus, MediaType} from '../types/anime';
 import {normalizeCinemaBackdropAndCredits} from './part4Logic';
 
-function isTmdbAbortLikeError(err: unknown): boolean {
+function isTmdbTimeoutError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const name = 'name' in err ? String((err as {name?: unknown}).name || '') : '';
   const msg = 'message' in err ? String((err as {message?: unknown}).message || '') : '';
-  return (
-    name === 'AbortError' ||
-    name === 'TimeoutError' ||
-    /signal is aborted|the user aborted a request|timed out/i.test(msg)
-  );
+  return name === 'TimeoutError' || /signal timed out|timed out|timeout/i.test(msg);
+}
+
+function isTmdbAbortLikeError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  if (isTmdbTimeoutError(err)) return false;
+  const name = 'name' in err ? String((err as {name?: unknown}).name || '') : '';
+  const msg = 'message' in err ? String((err as {message?: unknown}).message || '') : '';
+  return name === 'AbortError' || /signal is aborted|the user aborted a request/i.test(msg);
 }
 
 function buildTmdbSignal(externalSignal?: AbortSignal, timeoutMs = 9500): AbortSignal {
@@ -1256,10 +1260,10 @@ export async function fetchTrendingCinema(
     },
     {signal, ttlMs: SWR_DEFAULT_TTL_MS, onUpdate}
   ).catch((err) => {
-    if (sigAborted(signal) || isTmdbAbortLikeError(err)) throw err;
+    if (sigAborted(signal) || (isTmdbAbortLikeError(err) && sigAborted(signal))) throw err;
     return {
       items: [],
-      error: isTmdbAbortLikeError(err)
+      error: isTmdbTimeoutError(err)
         ? 'Cinema catalog timed out. Please try again.'
         : err instanceof Error
         ? err.message
@@ -1383,7 +1387,7 @@ export async function searchCinema(params: {
           }
         }
       } catch (err) {
-        if (sig?.aborted || isTmdbAbortLikeError(err)) throw err;
+        if (sig?.aborted) throw err;
         // Fallback to direct public APIs below
       }
 
@@ -1398,10 +1402,10 @@ export async function searchCinema(params: {
     },
     {signal, ttlMs: SWR_DEFAULT_TTL_MS, onUpdate}
   ).catch((err) => {
-    if (sigAborted(signal) || isTmdbAbortLikeError(err)) throw err;
+    if (sigAborted(signal)) throw err;
     return {
       items: [],
-      error: isTmdbAbortLikeError(err)
+      error: isTmdbTimeoutError(err)
         ? 'Cinema search timed out. Please try again.'
         : err instanceof Error
         ? err.message

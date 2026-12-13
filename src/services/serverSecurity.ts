@@ -150,8 +150,9 @@ export function isPublicHttpUrl(rawUrl: string): URL | null {
   if (!parsed.hostname || parsed.username || parsed.password) {
     return null;
   }
-  const host = stripHostnameBrackets(parsed.hostname).toLowerCase();
+  const host = stripHostnameBrackets(parsed.hostname).replace(/\.+$/, '').toLowerCase();
   if (
+    !host ||
     host === 'localhost' ||
     host.endsWith('.localhost') ||
     host.endsWith('.local') ||
@@ -174,13 +175,17 @@ export function isAllowedCorsOrigin(origin?: string | null): string | null {
   } catch {
     return null;
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.replace(/\.+$/, '').toLowerCase();
   const isProd = (process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const isCapacitorOrigin =
+    parsed.protocol === 'capacitor:' ||
+    (parsed.protocol === 'https:' && host === 'localhost' && !parsed.port);
+  const isLocalDevOrigin =
+    !isProd && (host === 'localhost' || host === '127.0.0.1');
 
   if (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    parsed.protocol === 'capacitor:' ||
+    isCapacitorOrigin ||
+    isLocalDevOrigin ||
     host === 'ryuxy.app' ||
     host.endsWith('.ryuxy.app') ||
     (!isProd && host.endsWith('.run.app'))
@@ -411,7 +416,7 @@ export function isGraphqlMutation(query: string): boolean {
 }
 
 export function isTrustedAudioHost(hostname: string, trustedHosts: string[]): boolean {
-  const host = stripHostnameBrackets(hostname).toLowerCase();
+  const host = stripHostnameBrackets(hostname).replace(/\.+$/, '').toLowerCase();
   if (!host) return false;
   for (const rawEntry of trustedHosts) {
     const entry = rawEntry.trim().toLowerCase();
@@ -484,7 +489,7 @@ export function validateTrustedGithubExtensionUrl(
   const parsed = isPublicHttpUrl(rawUrl);
   if (!parsed || parsed.protocol !== 'https:') return null;
 
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.replace(/\.+$/, '').toLowerCase();
   const allowedHosts = isRedirect ? TRUSTED_GITHUB_CDN_HOSTS : TRUSTED_GITHUB_SOURCE_HOSTS;
   if (!allowedHosts.has(host)) {
     return null;

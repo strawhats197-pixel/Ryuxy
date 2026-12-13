@@ -1,6 +1,14 @@
 import {Browser} from '@capacitor/browser';
 import {Capacitor, PluginListenerHandle} from '@capacitor/core';
-import React, {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   APP_VERSION,
   checkForSwUpdate,
@@ -87,6 +95,8 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
   const isMountedRef = useRef(true);
   const downloadListenerRef = useRef<PluginListenerHandle | null>(null);
   const downloadedTagRef = useRef('');
+  const releaseRef = useRef<GitHubReleaseInfo | null>(null);
+  releaseRef.current = release;
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -131,11 +141,16 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       const ghRelease = await fetchLatestGithubRelease(GITHUB_RELEASE_REPO, appInfo.version);
       if (!isMountedRef.current) return;
       if (
+        !downloadingRef.current &&
         downloadedTagRef.current &&
         normalizeVersionLabel(downloadedTagRef.current) !== normalizeVersionLabel(ghRelease.tagName)
       ) {
         downloadedTagRef.current = '';
         setDownloadedFilePath('');
+        setDownloadPercent(0);
+        setBytesDownloaded(0);
+        setTotalBytes(0);
+        setDownloadError('');
         setDownloadPhase((prev) =>
           prev === 'downloaded' || prev === 'needs_permission' ? 'idle' : prev
         );
@@ -268,7 +283,10 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         }
         if (res.started) {
           setDownloadPhase('downloaded');
+          return;
         }
+        setDownloadPhase('downloaded');
+        setDownloadError('Could not launch the Android installer. Please tap Install Update again.');
       } catch (err) {
         if (!isMountedRef.current) return;
         setDownloadPhase('error');
@@ -371,6 +389,20 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         });
 
         if (!isMountedRef.current) return;
+        const latestTag = releaseRef.current?.tagName || '';
+        if (
+          latestTag &&
+          targetTag &&
+          normalizeVersionLabel(latestTag) !== normalizeVersionLabel(targetTag)
+        ) {
+          downloadedTagRef.current = '';
+          setDownloadedFilePath('');
+          setDownloadPercent(0);
+          setBytesDownloaded(0);
+          setDownloadPhase('idle');
+          setDownloadError('A newer release became available while downloading. Please download the latest version.');
+          return;
+        }
         downloadedTagRef.current = targetTag;
         setDownloadedFilePath(result.filePath);
         setDownloadPercent(100);
@@ -378,6 +410,8 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         setDownloadPhase('downloaded');
       } catch (err) {
         if (!isMountedRef.current) return;
+        setDownloadPercent(0);
+        setBytesDownloaded(0);
         setDownloadPhase('error');
         setDownloadError(
           sanitizeUpdateErrorMessage(
@@ -458,36 +492,70 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       normalizeVersionLabel(skippedVersion) === normalizeVersionLabel(release.tagName)
   );
 
+  const triggerInstallDownloadedApk = useCallback(
+    () => installDownloadedApk(),
+    [installDownloadedApk]
+  );
+
+  const contextValue = useMemo<AppUpdateContextValue>(
+    () => ({
+      installedVersion,
+      isNativeAndroid,
+      checking,
+      lastCheckedAt,
+      checkError,
+      release,
+      swUpdateAvailable,
+      swStatusMessage,
+      hasUpdate,
+      isCurrentReleaseSkipped,
+      modalOpen,
+      downloadPhase,
+      downloadPercent,
+      bytesDownloaded,
+      totalBytes,
+      downloadedFilePath,
+      downloadError,
+      openModal,
+      closeModal,
+      skipThisVersion,
+      checkForUpdates,
+      startDownloadUpdate,
+      installDownloadedApk: triggerInstallDownloadedApk,
+      grantInstallPermissionAndInstall,
+      applySwUpdate,
+    }),
+    [
+      installedVersion,
+      isNativeAndroid,
+      checking,
+      lastCheckedAt,
+      checkError,
+      release,
+      swUpdateAvailable,
+      swStatusMessage,
+      hasUpdate,
+      isCurrentReleaseSkipped,
+      modalOpen,
+      downloadPhase,
+      downloadPercent,
+      bytesDownloaded,
+      totalBytes,
+      downloadedFilePath,
+      downloadError,
+      openModal,
+      closeModal,
+      skipThisVersion,
+      checkForUpdates,
+      startDownloadUpdate,
+      triggerInstallDownloadedApk,
+      grantInstallPermissionAndInstall,
+      applySwUpdate,
+    ]
+  );
+
   return (
-    <AppUpdateContext.Provider
-      value={{
-        installedVersion,
-        isNativeAndroid,
-        checking,
-        lastCheckedAt,
-        checkError,
-        release,
-        swUpdateAvailable,
-        swStatusMessage,
-        hasUpdate,
-        isCurrentReleaseSkipped,
-        modalOpen,
-        downloadPhase,
-        downloadPercent,
-        bytesDownloaded,
-        totalBytes,
-        downloadedFilePath,
-        downloadError,
-        openModal,
-        closeModal,
-        skipThisVersion,
-        checkForUpdates,
-        startDownloadUpdate,
-        installDownloadedApk: () => installDownloadedApk(),
-        grantInstallPermissionAndInstall,
-        applySwUpdate,
-      }}
-    >
+    <AppUpdateContext.Provider value={contextValue}>
       {children}
     </AppUpdateContext.Provider>
   );

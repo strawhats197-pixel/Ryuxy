@@ -2583,14 +2583,21 @@ export async function generateWrappedStoryVideoBlob(
       if (ev.data && ev.data.size > 0) chunks.push(ev.data);
     };
 
+    let recorderError: Error | null = null;
     const donePromise = new Promise<Blob>((resolve, reject) => {
-      recorder!.onerror = () => reject(new Error('Video recording failed.'));
+      recorder!.onerror = () => {
+        const err = new Error('Video recording failed.');
+        recorderError = err;
+        reject(err);
+      };
       recorder!.onstop = () => {
         const outBlob = new Blob(chunks, {type: selectedMime});
         onProgress?.(100);
         resolve(outBlob);
       };
     });
+    // Ensure mid-loop MediaRecorder failures never surface as unhandledRejection before donePromise is awaited
+    void donePromise.catch(() => undefined);
 
     const slideDurationMs = 2600; // 5 slides x 2.6s = 13.0s loop
     const transitionMs = 420;
@@ -2602,6 +2609,7 @@ export async function generateWrappedStoryVideoBlob(
     recorder.start(250);
 
     for (let frameIdx = 0; frameIdx <= totalFrames; frameIdx += 1) {
+      if (recorderError) throw recorderError;
       const elapsed = frameIdx * frameIntervalMs;
       const slideIdx = Math.min(4, Math.floor(elapsed / slideDurationMs));
       const slideLocalMs = elapsed - slideIdx * slideDurationMs;

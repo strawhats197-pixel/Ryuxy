@@ -910,6 +910,14 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
         }
 
         setActiveMode('epub');
+        await new Promise<void>((resolve) => {
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => resolve());
+          } else {
+            setTimeout(resolve, 0);
+          }
+        });
+        if (cancelled) return;
         const mountEl = epubMountRef.current;
         if (!mountEl) {
           throw new Error('Reader viewport failed to initialize.');
@@ -1660,13 +1668,17 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
               })()}
             </div>
           )
-        ) : (
-          <div
-            ref={epubMountRef}
-            onClick={() => setBarsVisible((v) => !v)}
-            className={`w-full h-full ${activeMarginSpec.containerClass} mx-auto px-1 sm:px-4 py-2 overflow-y-auto`}
-          />
-        )}
+        ) : null}
+
+        <div
+          ref={epubMountRef}
+          onClick={() => setBarsVisible((v) => !v)}
+          className={
+            !hasReadableSource || Boolean(error) || isPdfMode || isTextMode
+              ? 'hidden'
+              : `w-full h-full ${activeMarginSpec.containerClass} mx-auto px-1 sm:px-4 py-2 overflow-y-auto`
+          }
+        />
 
         {/* Night Brightness Dimmer Layer */}
         {brightnessDimOpacity > 0 && (

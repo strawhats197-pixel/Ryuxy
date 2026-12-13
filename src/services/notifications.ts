@@ -39,10 +39,16 @@ export function setTitleAiringAlertSubscribed(anilistId: number, subscribed: boo
 const AIRING_NOTIFICATION_SOURCE = 'ryuxy_airing';
 
 export function makeNotificationId(anilistId: number, episode = 0): number {
-  const cleanId = Math.abs(Math.round(anilistId)) % 200_000;
-  const cleanEp = Math.abs(Math.round(episode)) % 10_000;
-  const raw = cleanId * 10_000 + cleanEp;
-  return raw > 0 ? raw : 1001;
+  const cleanId = Number.isFinite(anilistId) ? Math.abs(Math.round(anilistId)) : 0;
+  const cleanEp = Number.isFinite(episode) ? Math.abs(Math.round(episode)) : 0;
+  const key = `${cleanId}:${cleanEp}`;
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i += 1) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const int31 = (hash >>> 0) & 0x7fffffff;
+  return int31 > 0 ? int31 : 1001;
 }
 
 export async function requestAiringNotificationPermission(): Promise<boolean> {

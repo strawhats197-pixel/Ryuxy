@@ -179,11 +179,12 @@ async function runAndStore<T>(
 
   if (!signal) {
     inFlightFetches.set(key, task);
-    void task.finally(() => {
+    const clearInFlight = () => {
       if (inFlightFetches.get(key) === task) {
         inFlightFetches.delete(key);
       }
-    });
+    };
+    void task.then(clearInFlight, clearInFlight);
   }
 
   return task;

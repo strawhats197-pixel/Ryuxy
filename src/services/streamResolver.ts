@@ -165,8 +165,15 @@ function isColdStartStatus(status: number): boolean {
 }
 
 function isTransientNetworkError(err: unknown): boolean {
+  const errName =
+    err && typeof err === 'object' && 'name' in err
+      ? String((err as {name?: unknown}).name || '')
+      : '';
+  if (errName === 'TimeoutError' || errName === 'AbortError') return true;
   const msg = err instanceof Error ? err.message.toLowerCase() : String(err || '').toLowerCase();
   return (
+    msg.includes('signal timed out') ||
+    msg.includes('timed out') ||
     msg.includes('timeout') ||
     msg.includes('aborted') ||
     msg.includes('network') ||

@@ -9,6 +9,9 @@ import {launchEpisodeInVideoPlayer} from './videoLauncher';
 import {sanitizeShareFileName} from './shareCard';
 import {parseImdbCsv} from './imdbImport';
 import {makeNotificationId} from './notifications';
+import {isAuthorizedMusicStreamUrl} from './musicPlayer';
+import {getSafeDisplayInitial} from './exploreHelpers';
+import {applySafeSeasonRollover, normalizeSeasonKey} from './seasonResetLogic';
 import {formatWidgetProgressLabel} from './widgetSync';
 import {
   apiUrl,
@@ -597,17 +600,51 @@ test('XP formulas are unified across part3Logic, part2Logic, and appMeta', () =>
   assert.equal(cat.booksXp, 300);
   assert.equal(cat.mangaXp, 200);
 
-  const derived = deriveParticipantCategoryStats({
+  // Anime movie XP is consistent (40 XP total) across breakdown and calculator
+  const animeMovieBreakdown = computeCategoryBreakdown([
+    {
+      mediaType: 'ANIME',
+      format: 'MOVIE',
+      status: 'completed',
+      episodesWatched: 1,
+    },
+  ]);
+  assert.equal(animeMovieBreakdown.animeXp, 40);
+  assert.equal(animeMovieBreakdown.episodesCount, 0);
+
+  const derivedNoDoubleCount = deriveParticipantCategoryStats({
     uid: 'u2',
     displayName: 'Reader',
     episodesCount: 2,
     chaptersCount: 5,
     cinemaCount: 1,
     booksCount: 1,
-    completedCount: 1,
+    completedCount: 2,
+  });
+  // 2*15 + 5*20 + 1*40 + 1*100 + 0 extra completed = 270 (books & movies not double-counted)
+  assert.equal(derivedNoDoubleCount.lifetimeXP, 270);
+  assert.equal(
+    computeEffectiveXp({
+      episodesCount: 2,
+      chaptersCount: 5,
+      cinemaCount: 1,
+      booksCount: 1,
+      completedCount: 2,
+    }).fallbackXp,
+    270
+  );
+
+  const derivedWithExtraCompleted = deriveParticipantCategoryStats({
+    uid: 'u3',
+    displayName: 'Collector',
+    episodesCount: 2,
+    chaptersCount: 5,
+    cinemaCount: 1,
+    booksCount: 1,
+    completedCount: 3,
   });
   // 2*15 + 5*20 + 1*40 + 1*100 + 1*100 = 370
-  assert.equal(derived.lifetimeXP, 370);
+  assert.equal(derivedWithExtraCompleted.lifetimeXP, 370);
   assert.equal(computeEffectiveXp({chaptersCount: 5, moviesWatched: 1, booksCount: 1}).fallbackXp, 240);
 });
 
@@ -638,9 +675,122 @@ test('selectApkAssetFromRelease prioritizes signed release APKs above debug APKs
   assert.equal(picked?.name, 'ryuxy-universal-release.apk');
 });
 
-test('notification IDs avoid collisions above episode 1000 and widget progress formats books cleanly', () => {
-  assert.notEqual(makeNotificationId(21, 171), makeNotificationId(21, 1171));
+test('notification IDs avoid collisions above episode 1000 and mod-200k wraps, within 31-bit signed int range', () => {
+  const id1 = makeNotificationId(21, 171);
+  const id2 = makeNotificationId(21, 1171);
+  const idWrap = makeNotificationId(200_021, 171);
+  assert.notEqual(id1, id2);
+  assert.notEqual(id1, idWrap);
+  for (const id of [id1, id2, idWrap, makeNotificationId(0, 0)]) {
+    assert.ok(Number.isInteger(id) && id > 0 && id <= 0x7fffffff);
+  }
   assert.equal(formatWidgetProgressLabel(12, 24, false, false), 'Ep 12 / 24');
   assert.equal(formatWidgetProgressLabel(12, 24, true, false), 'Ch 12 / 24');
   assert.equal(formatWidgetProgressLabel(85, 320, false, true), 'Pg 85 / 320');
 });
+
+test('swrFetch cleans up in-flight promises without emitting unhandledRejection on failure', async () => {
+  const {swrFetch} = await import('./swrCache');
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason);
+  };
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    await assert.rejects(
+      () =>
+        swrFetch('test_unhandled_cleanup_key', async () => {
+          throw new Error('simulated upstream failure');
+        }),
+      /simulated upstream failure/
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(unhandled.length, 0);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+});
+
+test('isAuthorizedMusicStreamUrl only authorizes same API origin and /api/music/stream path', () => {
+  const expectedOrigin = new URL(apiUrl('/api/music/stream'), 'https://app.ryuxy.test').origin;
+  assert.equal(
+    isAuthorizedMusicStreamUrl(`${expectedOrigin}/api/music/stream?q=idol`, 'https://app.ryuxy.test'),
+    true
+  );
+  assert.equal(
+    isAuthorizedMusicStreamUrl('https://evil.example/api/music/stream?q=idol', 'https://app.ryuxy.test'),
+    false
+  );
+  assert.equal(
+    isAuthorizedMusicStreamUrl('https://evil.example/?x=/api/music/stream', 'https://app.ryuxy.test'),
+    false
+  );
+  assert.equal(
+    isAuthorizedMusicStreamUrl('//evil.example/api/music/stream', 'https://app.ryuxy.test'),
+    false
+  );
+});
+
+test('parseAndValidateVaultBackup strips secrets/untrusted URLs and blocks bookProgress prototype pollution', () => {
+  const maliciousPayload = JSON.stringify({
+    version: 2,
+    watchlist: [],
+    customLists: [],
+    preferences: {
+      theme: 'cyber_cyan',
+      bgMode: 'amoled',
+      spoilerProtection: true,
+      aiApiKey: 'AIzaSySecretKey123',
+      aiBaseUrl: 'https://evil-proxy.example/v1',
+      customAvatarUrl: 'javascript:alert(1)',
+      githubRepo: 'http://insecure.example/repo',
+      unknownInjectedField: 'bad',
+    },
+    bookProgress: JSON.parse(
+      '{"__proto__":{"bookKey":"pwn","title":"Pwn","updatedAt":1},"constructor":{"bookKey":"c","title":"C","updatedAt":1},"safe_1":{"bookKey":"safe_1","title":"Dune","lastPage":42,"updatedAt":1000}}'
+    ),
+  });
+
+  const parsed = parseAndValidateVaultBackup(maliciousPayload);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+
+  assert.equal(parsed.data.preferences?.theme, 'cyber_cyan');
+  assert.equal(parsed.data.preferences?.bgMode, 'amoled');
+  assert.equal(parsed.data.preferences?.spoilerProtection, true);
+  assert.equal('aiApiKey' in (parsed.data.preferences ?? {}), false);
+  assert.equal('aiBaseUrl' in (parsed.data.preferences ?? {}), false);
+  assert.equal(parsed.data.preferences?.customAvatarUrl, undefined);
+  assert.equal(parsed.data.preferences?.githubRepo, undefined);
+  assert.equal('unknownInjectedField' in (parsed.data.preferences ?? {}), false);
+
+  assert.equal(({} as Record<string, unknown>).bookKey, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(parsed.data.bookProgress ?? {}, '__proto__'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(parsed.data.bookProgress ?? {}, 'constructor'), false);
+  assert.equal(parsed.data.bookProgress?.safe_1?.lastPage, 42);
+});
+
+test('applySafeSeasonRollover treats legacy 2026-FALL and FALL_2026 keys as canonical', () => {
+  assert.equal(normalizeSeasonKey('2026-FALL'), 'FALL_2026');
+  assert.equal(normalizeSeasonKey('autumn-2026'), 'FALL_2026');
+  const res = applySafeSeasonRollover(
+    {
+      lifetimeXP: 5000,
+      seasonalXP: 1200,
+      activeSeasonKey: '2026-FALL',
+      dailyStreak: 3,
+      lastActiveDate: '2026-10-10',
+      pastSeasonTrophies: [],
+    },
+    'FALL_2026'
+  );
+  assert.equal(res.didRollover, false);
+  assert.equal(res.nextStats.seasonalXP, 1200);
+  assert.equal(res.nextStats.activeSeasonKey, 'FALL_2026');
+});
+
+test('getSafeDisplayInitial preserves supplementary Unicode emojis without splitting surrogate pairs', () => {
+  assert.equal(getSafeDisplayInitial('🔥 Gojo'), '🔥');
+  assert.equal(getSafeDisplayInitial('🌟Ryuxy'), '🌟');
+});
+

@@ -552,9 +552,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [spotlightTaglineDraft, setSpotlightTaglineDraft] = useState(spotlightOverride?.customTagline ?? '');
   const [savingSpotlight, setSavingSpotlight] = useState(false);
   const [spotlightMsg, setSpotlightMsg] = useState<{ok: boolean; text: string} | null>(null);
+  const spotlightDirtyRef = useRef(false);
 
   // Viral Milestones Manager state (Monarch & Sentinel)
   const [milestonesDraft, setMilestonesDraft] = useState<ViralMilestoneItem[]>(viralMilestones);
+  const milestonesDirtyRef = useRef(false);
   const [vmEditingId, setVmEditingId] = useState<string | null>(null);
   const [vmSearch, setVmSearch] = useState('');
   const [vmMatches, setVmMatches] = useState<AnimeMedia[]>([]);
@@ -663,7 +665,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const announceTimerRef = useRef<number | null>(null);
   const confirmDeleteTimerRef = useRef<number | null>(null);
   const spotifyCopyTimerRef = useRef<number | null>(null);
-  const exportRevokeTimersRef = useRef<number[]>([]);
+  const exportRevokeCleanupsRef = useRef<Array<{timer: number; revoke: () => void}>>([]);
 
   useEffect(() => {
     return () => {
@@ -674,8 +676,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       if (announceTimerRef.current !== null) window.clearTimeout(announceTimerRef.current);
       if (confirmDeleteTimerRef.current !== null) window.clearTimeout(confirmDeleteTimerRef.current);
       if (spotifyCopyTimerRef.current !== null) window.clearTimeout(spotifyCopyTimerRef.current);
-      for (const id of exportRevokeTimersRef.current) window.clearTimeout(id);
-      exportRevokeTimersRef.current = [];
+      for (const entry of exportRevokeCleanupsRef.current) {
+        window.clearTimeout(entry.timer);
+        entry.revoke();
+      }
+      exportRevokeCleanupsRef.current = [];
     };
   }, []);
 
@@ -739,6 +744,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [user?.uid]);
 
   useEffect(() => {
+    if (activeConsoleDrawer !== 'spotlight') {
+      spotlightDirtyRef.current = false;
+    }
+    if (spotlightDirtyRef.current) return;
     if (!spotlightOverride) {
       setSpotlightIdDraft('');
       setSpotlightTitleDraft('');
@@ -754,7 +763,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     setSpotlightCoverDraft(spotlightOverride.coverImage || '');
     setSpotlightBannerDraft(spotlightOverride.bannerImage || '');
     setSpotlightTaglineDraft(spotlightOverride.customTagline || '');
-  }, [spotlightOverride]);
+  }, [spotlightOverride, activeConsoleDrawer]);
 
   useEffect(() => {
     const q = spotlightSearch.trim();
@@ -779,8 +788,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [spotlightSearch]);
 
   useEffect(() => {
+    if (activeConsoleDrawer !== 'milestones') {
+      milestonesDirtyRef.current = false;
+    }
+    if (milestonesDirtyRef.current) return;
     setMilestonesDraft(viralMilestones);
-  }, [viralMilestones]);
+  }, [viralMilestones, activeConsoleDrawer]);
 
   useEffect(() => {
     const q = vmSearch.trim();
@@ -1323,6 +1336,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         bannerImage: spotlightBannerDraft.trim() || undefined,
         customTagline: spotlightTaglineDraft.trim() || undefined,
       });
+      spotlightDirtyRef.current = false;
       setSpotlightMsg({ok: true, text: 'Featured Hero Spotlight pinned to Home Slide #1!'});
     } catch (err) {
       setSpotlightMsg({
@@ -1340,6 +1354,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     setSpotlightMsg(null);
     try {
       await clearHeroSpotlight();
+      spotlightDirtyRef.current = false;
       setSpotlightMsg({ok: true, text: 'Featured Hero Spotlight override cleared.'});
     } catch (err) {
       setSpotlightMsg({
@@ -1496,6 +1511,18 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     await checkForUpdates({manual: true});
   };
 
+  const scheduleExportUrlRevoke = (url: string) => {
+    const cleanup = {
+      timer: 0,
+      revoke: () => URL.revokeObjectURL(url),
+    };
+    cleanup.timer = window.setTimeout(() => {
+      cleanup.revoke();
+      exportRevokeCleanupsRef.current = exportRevokeCleanupsRef.current.filter((c) => c !== cleanup);
+    }, 1000);
+    exportRevokeCleanupsRef.current.push(cleanup);
+  };
+
   const handleExportJson = () => {
     const json = exportBackupJson();
     const blob = new Blob([json], {type: 'application/json'});
@@ -1506,8 +1533,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    const timer = window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    exportRevokeTimersRef.current.push(timer);
+    scheduleExportUrlRevoke(url);
     setBackupMsg({ok: true, text: `Exported ${watchlistArray.length} tracked entries.`});
   };
 
@@ -1521,8 +1547,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    const timer = window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    exportRevokeTimersRef.current.push(timer);
+    scheduleExportUrlRevoke(url);
     setBackupMsg({ok: true, text: `Exported ${watchlistArray.length} titles as IMDb CSV.`});
   };
 
@@ -1923,10 +1948,22 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   };
 
-  const safeBrokenReports = Array.isArray(brokenLinkReports) ? brokenLinkReports : [];
-  const safeFriendProfiles = Array.isArray(friendProfiles) ? friendProfiles : [];
-  const safePendingSubmissions = Array.isArray(pendingLinkSubmissions) ? pendingLinkSubmissions : [];
-  const safeSentinelUids = Array.isArray(sentinelUids) ? sentinelUids : [];
+  const safeBrokenReports = useMemo(
+    () => (Array.isArray(brokenLinkReports) ? brokenLinkReports : []),
+    [brokenLinkReports]
+  );
+  const safeFriendProfiles = useMemo(
+    () => (Array.isArray(friendProfiles) ? friendProfiles : []),
+    [friendProfiles]
+  );
+  const safePendingSubmissions = useMemo(
+    () => (Array.isArray(pendingLinkSubmissions) ? pendingLinkSubmissions : []),
+    [pendingLinkSubmissions]
+  );
+  const safeSentinelUids = useMemo(
+    () => (Array.isArray(sentinelUids) ? sentinelUids : []),
+    [sentinelUids]
+  );
 
   useEffect(() => {
     if (activeConsoleDrawer === 'users') return;
@@ -7255,6 +7292,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             key={`spot-${m.id}`}
                             type="button"
                             onClick={() => {
+                              spotlightDirtyRef.current = true;
                               setSpotlightIdDraft(String(m.id));
                               setSpotlightTitleDraft(getPreferredTitle(m.title));
                               setSpotlightMediaTypeDraft(m.type || 'ANIME');
@@ -7286,21 +7324,30 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       <input
                         type="text"
                         value={spotlightIdDraft}
-                        onChange={(e) => setSpotlightIdDraft(e.target.value)}
+                        onChange={(e) => {
+                          spotlightDirtyRef.current = true;
+                          setSpotlightIdDraft(e.target.value);
+                        }}
                         placeholder="AniList ID"
                         className="sm:col-span-3 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
                       />
                       <input
                         type="text"
                         value={spotlightTitleDraft}
-                        onChange={(e) => setSpotlightTitleDraft(e.target.value)}
+                        onChange={(e) => {
+                          spotlightDirtyRef.current = true;
+                          setSpotlightTitleDraft(e.target.value);
+                        }}
                         placeholder="Spotlight Title"
                         className="sm:col-span-5 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
                       />
                       <input
                         type="text"
                         value={spotlightTaglineDraft}
-                        onChange={(e) => setSpotlightTaglineDraft(e.target.value)}
+                        onChange={(e) => {
+                          spotlightDirtyRef.current = true;
+                          setSpotlightTaglineDraft(e.target.value);
+                        }}
                         placeholder="Custom Tagline (optional)"
                         maxLength={120}
                         className="sm:col-span-4 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
@@ -7416,6 +7463,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           isStaffPinned: true,
                           createdAt: Date.now(),
                         };
+                        milestonesDirtyRef.current = true;
                         setMilestonesDraft((prev) =>
                           vmEditingId
                             ? prev.map((it) => (it.id === vmEditingId ? nextItem : it))
@@ -7655,14 +7703,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               <button
                                 type="button"
                                 disabled={idx === 0}
-                                onClick={() =>
+                                onClick={() => {
+                                  milestonesDirtyRef.current = true;
                                   setMilestonesDraft((prev) => {
                                     if (idx <= 0) return prev;
                                     const copy = [...prev];
                                     [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
                                     return copy;
-                                  })
-                                }
+                                  });
+                                }}
                                 aria-label={`Move ${item.animeTitle} up`}
                                 className="min-h-[30px] min-w-[28px] rounded-lg bg-white/8 hover:bg-white/15 text-slate-300 flex items-center justify-center disabled:opacity-35"
                               >
@@ -7671,14 +7720,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               <button
                                 type="button"
                                 disabled={idx === milestonesDraft.length - 1}
-                                onClick={() =>
+                                onClick={() => {
+                                  milestonesDirtyRef.current = true;
                                   setMilestonesDraft((prev) => {
                                     if (idx >= prev.length - 1) return prev;
                                     const copy = [...prev];
                                     [copy[idx + 1], copy[idx]] = [copy[idx], copy[idx + 1]];
                                     return copy;
-                                  })
-                                }
+                                  });
+                                }}
                                 aria-label={`Move ${item.animeTitle} down`}
                                 className="min-h-[30px] min-w-[28px] rounded-lg bg-white/8 hover:bg-white/15 text-slate-300 flex items-center justify-center disabled:opacity-35"
                               >
@@ -7705,9 +7755,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setMilestonesDraft((prev) => prev.filter((it) => it.id !== item.id))
-                                }
+                                onClick={() => {
+                                  milestonesDirtyRef.current = true;
+                                  setMilestonesDraft((prev) => prev.filter((it) => it.id !== item.id));
+                                }}
                                 aria-label={`Delete ${item.animeTitle}`}
                                 className="min-h-[30px] min-w-[28px] rounded-lg bg-white/8 hover:bg-rose-500/25 text-slate-300 hover:text-rose-300 flex items-center justify-center"
                               >
@@ -7739,6 +7790,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           setVmMsg(null);
                           void saveViralMilestones(milestonesDraft)
                             .then(() => {
+                              milestonesDirtyRef.current = false;
                               setVmMsg({
                                 ok: true,
                                 text: `Published ${milestonesDraft.length} viral milestone cards to Home.`,

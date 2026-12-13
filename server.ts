@@ -10,6 +10,12 @@ import {Readable} from 'stream';
 import type {ReadableStream as WebReadableStream} from 'stream/web';
 import {lookup as dnsLookup} from 'dns/promises';
 import {fileURLToPath} from 'url';
+import {
+  Agent as UndiciAgent,
+  fetch as undiciFetch,
+  type BodyInit as UndiciBodyInit,
+  type Response as UndiciResponse,
+} from 'undici';
 import {getApp, getApps, initializeApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {GoogleGenAI, Type} from '@google/genai';
@@ -239,29 +245,33 @@ let bannedUidsCache: {fetchedAt: number; uids: Set<string>} | null = null;
 const BANNED_UIDS_CACHE_TTL_MS = 30_000;
 
 async function isBannedUser(uid: string, idToken: string): Promise<boolean> {
-  if (!FIREBASE_PROJECT_ID || !uid || !idToken) return false;
+  if (!FIREBASE_PROJECT_ID || !uid || !idToken) {
+    throw new Error('Account ban status verification is unavailable.');
+  }
   if (bannedUidsCache && Date.now() - bannedUidsCache.fetchedAt < BANNED_UIDS_CACHE_TTL_MS) {
     return bannedUidsCache.uids.has(uid);
   }
-  try {
-    const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-      FIREBASE_PROJECT_ID
-    )}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID || '(default)')}/documents`;
-    const resp = await fetch(`${baseUrl}/settings/staff`, {
-      headers: {Authorization: `Bearer ${idToken}`},
-      signal: AbortSignal.timeout(3500),
-    });
-    if (!resp.ok) {
-      await resp.body?.cancel().catch(() => {});
-      return bannedUidsCache ? bannedUidsCache.uids.has(uid) : false;
-    }
-    const staffDoc = (await resp.json()) as FirestoreRestDoc;
-    const uids = new Set(readStringArrayField(staffDoc, 'bannedUids'));
-    bannedUidsCache = {fetchedAt: Date.now(), uids};
-    return uids.has(uid);
-  } catch {
-    return bannedUidsCache ? bannedUidsCache.uids.has(uid) : false;
+  const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIREBASE_PROJECT_ID
+  )}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID || '(default)')}/documents`;
+  const resp = await fetch(`${baseUrl}/settings/staff`, {
+    headers: {Authorization: `Bearer ${idToken}`},
+    signal: AbortSignal.timeout(3500),
+  });
+  if (resp.status === 404) {
+    await resp.body?.cancel().catch(() => {});
+    const empty = new Set<string>();
+    bannedUidsCache = {fetchedAt: Date.now(), uids: empty};
+    return false;
   }
+  if (!resp.ok) {
+    await resp.body?.cancel().catch(() => {});
+    throw new Error(`Ban status check failed (${resp.status}).`);
+  }
+  const staffDoc = (await resp.json()) as FirestoreRestDoc;
+  const uids = new Set(readStringArrayField(staffDoc, 'bannedUids'));
+  bannedUidsCache = {fetchedAt: Date.now(), uids};
+  return uids.has(uid);
 }
 
 async function waitForStreamDrain(
@@ -339,16 +349,52 @@ async function requireFirebaseAuth(
       });
       return;
     }
-    req.uid = decoded.uid;
-    req.idToken = token;
-    const isVerifiedProvider =
-      decoded.email_verified === true || decoded.firebase?.sign_in_provider === 'google.com';
+    const signInProvider = decoded.firebase?.sign_in_provider || '';
     const primaryEmail =
       typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
-    req.isMonarch = isVerifiedProvider && primaryEmail === 'strawhats197@gmail.com';
+    const isPhonePinSynthetic = primaryEmail.endsWith('@phone.ryuxy.app');
+    const isFederatedOrPhoneProvider =
+      Boolean(signInProvider) &&
+      signInProvider !== 'password' &&
+      signInProvider !== 'emailLink' &&
+      signInProvider !== 'anonymous';
+    const isVerifiedAccount =
+      decoded.email_verified === true ||
+      isFederatedOrPhoneProvider ||
+      isPhonePinSynthetic;
+    if (!isVerifiedAccount) {
+      res.status(403).json({
+        ok: false,
+        error: 'Please verify your email address before accessing Ryuxy AI features.',
+      });
+      return;
+    }
+
+    req.uid = decoded.uid;
+    req.idToken = token;
+    const isVerifiedMonarch =
+      (decoded.email_verified === true || signInProvider === 'google.com') &&
+      primaryEmail === 'strawhats197@gmail.com';
+    req.isMonarch = isVerifiedMonarch;
     if (!req.isMonarch) {
-      const claimBanned = decoded.banned === true;
-      if (claimBanned || (await isBannedUser(decoded.uid, token))) {
+      if (decoded.banned === true) {
+        res.status(403).json({
+          ok: false,
+          error: 'Account access has been suspended.',
+        });
+        return;
+      }
+      let userBanned = false;
+      try {
+        userBanned = await isBannedUser(decoded.uid, token);
+      } catch {
+        res.status(503).json({
+          ok: false,
+          error: 'Unable to verify account status right now. Please try again.',
+        });
+        return;
+      }
+      if (userBanned) {
         res.status(403).json({
           ok: false,
           error: 'Account access has been suspended.',
@@ -397,7 +443,10 @@ async function isSentinelUser(uid: string, idToken: string): Promise<boolean> {
         headers: {Authorization: `Bearer ${idToken}`},
         signal: AbortSignal.timeout(4000),
       });
-      if (!resp.ok) return null;
+      if (!resp.ok) {
+        await resp.body?.cancel().catch(() => {});
+        return null;
+      }
       return (await resp.json()) as FirestoreRestDoc;
     } catch {
       return null;
@@ -431,25 +480,80 @@ class PayloadTooLargeError extends Error {
   }
 }
 
-async function validateSafeExternalUrl(rawUrl: string): Promise<URL | null> {
+interface PinnedResolvedTarget {
+  url: URL;
+  bareHost: string;
+  addresses: {address: string; family: 4 | 6}[];
+}
+
+async function resolveAndPinSafeExternalUrl(rawUrl: string): Promise<PinnedResolvedTarget | null> {
   const parsed = isPublicHttpUrl(rawUrl);
   if (!parsed) return null;
-  const bareHost = stripHostnameBrackets(parsed.hostname);
-  if (net.isIP(bareHost)) {
-    return isPrivateIpAddress(bareHost) ? null : parsed;
+  const bareHost = stripHostnameBrackets(parsed.hostname).replace(/\.+$/, '');
+  const ipFamily = net.isIP(bareHost);
+  if (ipFamily === 4 || ipFamily === 6) {
+    if (isPrivateIpAddress(bareHost)) return null;
+    return {
+      url: parsed,
+      bareHost: bareHost.toLowerCase(),
+      addresses: [{address: bareHost, family: ipFamily}],
+    };
   }
   try {
     const records = await dnsLookup(bareHost, {all: true, verbatim: true});
     if (!records || records.length === 0) return null;
     if (records.some((r) => isPrivateIpAddress(r.address))) return null;
-    return parsed;
+    return {
+      url: parsed,
+      bareHost: bareHost.toLowerCase(),
+      addresses: records.map((r) => ({
+        address: r.address,
+        family: r.family === 6 ? 6 : 4,
+      })),
+    };
   } catch {
     return null;
   }
 }
 
+async function validateSafeExternalUrl(rawUrl: string): Promise<URL | null> {
+  const resolved = await resolveAndPinSafeExternalUrl(rawUrl);
+  return resolved ? resolved.url : null;
+}
+
+function createPinnedUndiciAgent(target: PinnedResolvedTarget): UndiciAgent {
+  const expectedHost = target.bareHost.toLowerCase();
+  const useTlsSni = target.url.protocol === 'https:' && net.isIP(expectedHost) === 0;
+  return new UndiciAgent({
+    allowH2: false,
+    keepAliveTimeout: 1000,
+    keepAliveMaxTimeout: 1000,
+    connect: {
+      ...(useTlsSni ? {servername: expectedHost} : {}),
+      lookup: (hostname, lookupOpts, cb) => {
+        const normalized = stripHostnameBrackets(hostname).replace(/\.+$/, '').toLowerCase();
+        if (normalized !== expectedHost) {
+          cb(new Error('Blocked unexpected hostname resolution during external fetch.'), '');
+          return;
+        }
+        if (lookupOpts && typeof lookupOpts === 'object' && lookupOpts.all) {
+          (
+            cb as (
+              err: NodeJS.ErrnoException | null,
+              addresses: {address: string; family: number}[]
+            ) => void
+          )(null, target.addresses);
+        } else {
+          const primary = target.addresses[0];
+          cb(null, primary.address, primary.family);
+        }
+      },
+    },
+  });
+}
+
 async function readResponseWithByteLimit(
-  resp: Response,
+  resp: Response | UndiciResponse,
   maxBytes: number
 ): Promise<Buffer> {
   const contentLengthHeader = Number(resp.headers.get('content-length') || '0');
@@ -520,20 +624,39 @@ async function safeExternalFetch(
       const customCheck = options.urlValidator(currentUrl, hop > 0);
       if (!customCheck) return null;
     }
-    const safeTarget = await validateSafeExternalUrl(currentUrl);
-    if (!safeTarget) return null;
+    const pinnedTarget = await resolveAndPinSafeExternalUrl(currentUrl);
+    if (!pinnedTarget) return null;
+    const safeTarget = pinnedTarget.url;
 
-    const resp = await fetch(safeTarget.toString(), {
-      method,
-      headers: options.headers,
-      body: method === 'GET' || method === 'HEAD' ? undefined : body,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(options.timeoutMs ?? 12000),
-    });
+    const reqHeaders: Record<string, string> = {...(options.headers || {})};
+    const hasExplicitHost = Object.keys(reqHeaders).some((k) => k.toLowerCase() === 'host');
+    if (!hasExplicitHost && safeTarget.host) {
+      reqHeaders.Host = safeTarget.host;
+    }
+
+    const pinnedAgent = createPinnedUndiciAgent(pinnedTarget);
+    let resp: UndiciResponse;
+    try {
+      resp = await undiciFetch(safeTarget.toString(), {
+        method,
+        headers: reqHeaders,
+        body:
+          method === 'GET' || method === 'HEAD'
+            ? undefined
+            : (body as UndiciBodyInit | undefined),
+        redirect: 'manual',
+        dispatcher: pinnedAgent,
+        signal: AbortSignal.timeout(options.timeoutMs ?? 12000),
+      });
+    } catch (err) {
+      await pinnedAgent.close().catch(() => {});
+      throw err;
+    }
 
     if (resp.status >= 300 && resp.status < 400) {
       const location = resp.headers.get('location');
       await resp.body?.cancel().catch(() => {});
+      await pinnedAgent.close().catch(() => {});
       if (!location || hop === maxRedirects) return null;
       try {
         currentUrl = new URL(location, safeTarget).toString();
@@ -550,18 +673,26 @@ async function safeExternalFetch(
     const contentLengthHeader = Number(resp.headers.get('content-length') || '0');
     if (Number.isFinite(contentLengthHeader) && contentLengthHeader > maxBytes) {
       await resp.body?.cancel().catch(() => {});
+      await pinnedAgent.close().catch(() => {});
       throw new PayloadTooLargeError(`Upstream response exceeds ${maxBytes} bytes.`);
     }
 
+    const readBuffer = async (limitBytes = maxBytes): Promise<Buffer> => {
+      try {
+        return await readResponseWithByteLimit(resp, limitBytes);
+      } finally {
+        await pinnedAgent.close().catch(() => {});
+      }
+    };
+
     return {
       finalUrl: safeTarget,
-      response: resp,
+      response: resp as unknown as Response,
       status: resp.status,
       ok: resp.ok,
-      headers: resp.headers,
-      readBuffer: (limitBytes = maxBytes) => readResponseWithByteLimit(resp, limitBytes),
-      readText: async (limitBytes = maxBytes) =>
-        (await readResponseWithByteLimit(resp, limitBytes)).toString('utf8'),
+      headers: resp.headers as unknown as Headers,
+      readBuffer,
+      readText: async (limitBytes = maxBytes) => (await readBuffer(limitBytes)).toString('utf8'),
     };
   }
   return null;
@@ -1189,12 +1320,17 @@ async function startServer() {
         const hasher = meta.expectedSha256 ? crypto.createHash('sha256') : null;
         let downloaded = 0;
 
+        let diskStreamError: Error | null = null;
         const writeStream = fs.createWriteStream(tmpPath);
+        writeStream.on('error', (err) => {
+          diskStreamError = err instanceof Error ? err : new Error(String(err));
+        });
         const nodeStream = Readable.fromWeb(
           upstream.body as unknown as WebReadableStream<Uint8Array>
         );
         try {
           for await (const rawChunk of nodeStream) {
+            if (diskStreamError) throw diskStreamError;
             const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
             if (chunk.byteLength === 0) continue;
 
@@ -1209,11 +1345,16 @@ async function startServer() {
               hasher.update(chunk);
             }
             await writeDiskChunkWithBackpressure(writeStream, chunk);
+            if (diskStreamError) throw diskStreamError;
           }
 
           await new Promise<void>((resolve, reject) => {
+            if (diskStreamError) {
+              reject(diskStreamError);
+              return;
+            }
             writeStream.end((err?: Error | null) => {
-              if (err) reject(err);
+              if (err || diskStreamError) reject(err || diskStreamError);
               else resolve();
             });
           });
@@ -1284,8 +1425,15 @@ async function startServer() {
       res.setHeader('Content-Length', String(chunkLen));
 
       const stream = fs.createReadStream(cached.filePath, {start, end});
-      req.on('close', () => stream.destroy());
+      const onResClose = () => {
+        if (!res.writableEnded) stream.destroy();
+      };
+      res.on('close', onResClose);
+      stream.on('close', () => {
+        res.off('close', onResClose);
+      });
       stream.on('error', () => {
+        res.off('close', onResClose);
         if (!res.headersSent) {
           res.status(500).end();
         } else {
@@ -1299,8 +1447,15 @@ async function startServer() {
     res.status(200);
     res.setHeader('Content-Length', String(totalSize));
     const stream = fs.createReadStream(cached.filePath);
-    req.on('close', () => stream.destroy());
+    const onResClose = () => {
+      if (!res.writableEnded) stream.destroy();
+    };
+    res.on('close', onResClose);
+    stream.on('close', () => {
+      res.off('close', onResClose);
+    });
     stream.on('error', () => {
+      res.off('close', onResClose);
       if (!res.headersSent) {
         res.status(500).end();
       } else {
@@ -1310,161 +1465,30 @@ async function startServer() {
     stream.pipe(res);
   }
 
-  app.get('/api/releases/latest-apk', async (req, res) => {
-    try {
-      const meta = await resolveLatestApkMetadata();
-      const cachedHit = await tryGetValidCachedApk(meta);
-      if (cachedHit) {
-        serveCachedApkFile(req, res, cachedHit);
-        return;
-      }
-
-      const hasRangeHeader =
-        typeof req.headers.range === 'string' && req.headers.range.trim().startsWith('bytes=');
-
-      // If another request is already caching the APK or the client requested a byte range,
-      // wait on the singleflight cache download and serve directly from disk.
-      if (apkPreparePromise || hasRangeHeader) {
-        const cached = await ensureLatestApkCached(meta);
-        serveCachedApkFile(req, res, cached);
-        return;
-      }
-
-      // First uncached full-file download: stream upstream chunks directly to client AND
-      // write atomically to /tmp/ryuxy-latest-<tag>.apk.tmp -> targetPath with zero full-file RAM buffering.
-      const tmpDir = path.resolve(os.tmpdir());
-      const targetPath = path.resolve(tmpDir, `ryuxy-latest-${meta.safeTag}.apk`);
-      if (!targetPath.startsWith(tmpDir + path.sep)) {
-        throw new Error('Invalid APK cache target path.');
-      }
-      void cleanupStaleTmpApks(tmpDir, meta.safeTag);
-
-      const tmpPath = path.resolve(tmpDir, `ryuxy-latest-${meta.safeTag}.${Date.now()}.apk.tmp`);
-      if (!tmpPath.startsWith(tmpDir + path.sep)) {
-        throw new Error('Invalid temporary APK path.');
-      }
-
-      const upstream = await fetchGithubApkWithRedirects(meta.downloadUrl);
-      if (!upstream.body) {
-        throw new Error('Upstream APK response had no stream body.');
-      }
-
-      const upstreamLenRaw = upstream.headers.get('content-length');
-      const upstreamLen = upstreamLenRaw ? Number.parseInt(upstreamLenRaw, 10) : 0;
-      const contentLen =
-        Number.isFinite(upstreamLen) && upstreamLen > 0
-          ? upstreamLen
-          : meta.expectedSize > 0
-          ? meta.expectedSize
-          : 0;
-
-      if (contentLen > MAX_APK_PROXY_BYTES) {
-        await upstream.body.cancel().catch(() => undefined);
-        throw new Error('Upstream APK exceeded maximum allowed package size.');
-      }
-
-      res.status(200);
-      res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-      res.setHeader('Content-Disposition', `attachment; filename="${meta.fileName}"`);
-      res.setHeader('Accept-Ranges', 'bytes');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      if (contentLen > 0) {
-        res.setHeader('Content-Length', String(contentLen));
-      }
-
-      const headerBytes: number[] = [];
-      const hasher = meta.expectedSha256 ? crypto.createHash('sha256') : null;
-      const writeStream = fs.createWriteStream(tmpPath);
-      const nodeStream = Readable.fromWeb(
-        upstream.body as unknown as WebReadableStream<Uint8Array>
-      );
-
-      let downloaded = 0;
-      let clientAborted = false;
-      const onReqClose = () => {
-        if (!res.writableEnded) {
-          clientAborted = true;
-          nodeStream.destroy();
-        }
-      };
-      req.on('close', onReqClose);
-
+  app.get(
+    '/api/releases/latest-apk',
+    createIpRateLimiter('releases-latest-apk', 15),
+    async (req, res) => {
       try {
-        for await (const rawChunk of nodeStream) {
-          if (clientAborted) break;
-          const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
-          if (chunk.byteLength === 0) continue;
-
-          downloaded += chunk.byteLength;
-          if (downloaded > MAX_APK_PROXY_BYTES) {
-            throw new Error('Upstream APK exceeded maximum allowed package size.');
-          }
-          for (let i = 0; i < chunk.byteLength && headerBytes.length < 2; i += 1) {
-            headerBytes.push(chunk[i]);
-          }
-          if (hasher) {
-            hasher.update(chunk);
-          }
-
-          await writeDiskChunkWithBackpressure(writeStream, chunk);
-
-          if (!res.destroyed && !res.writableEnded) {
-            const resOk = res.write(chunk);
-            if (!resOk) {
-              await waitForStreamDrain(res, {rejectOnClose: false});
-            }
-          }
-        }
-
-        if (clientAborted) {
-          writeStream.destroy();
-          await fs.promises.unlink(tmpPath).catch(() => undefined);
+        const meta = await resolveLatestApkMetadata();
+        const cachedHit = await tryGetValidCachedApk(meta);
+        if (cachedHit) {
+          serveCachedApkFile(req, res, cachedHit);
           return;
         }
 
-        await new Promise<void>((resolve, reject) => {
-          writeStream.end((err?: Error | null) => {
-            if (err) reject(err);
-            else resolve();
+        const cached = await ensureLatestApkCached(meta);
+        serveCachedApkFile(req, res, cached);
+      } catch {
+        if (!res.headersSent) {
+          res.status(502).json({
+            ok: false,
+            error: 'Unable to fetch latest Android APK release.',
           });
-        });
-
-        const validMagic = downloaded >= 1024 && headerBytes[0] === 0x50 && headerBytes[1] === 0x4b;
-        const validSha =
-          !hasher || !meta.expectedSha256
-            ? true
-            : hasher.digest('hex').toLowerCase() === meta.expectedSha256;
-
-        if (validMagic && validSha) {
-          await fs.promises.rename(tmpPath, targetPath).catch(async () => {
-            await fs.promises.unlink(tmpPath).catch(() => undefined);
-          });
-        } else {
-          await fs.promises.unlink(tmpPath).catch(() => undefined);
         }
-
-        if (!res.writableEnded) {
-          res.end();
-        }
-      } catch (streamErr) {
-        nodeStream.destroy();
-        writeStream.destroy();
-        await fs.promises.unlink(tmpPath).catch(() => undefined);
-        if (!res.writableEnded) {
-          res.destroy(streamErr instanceof Error ? streamErr : undefined);
-        }
-      } finally {
-        req.off('close', onReqClose);
-      }
-    } catch {
-      if (!res.headersSent) {
-        res.status(502).json({
-          ok: false,
-          error: 'Unable to fetch latest Android APK release.',
-        });
       }
     }
-  });
+  );
 
   const DUB_METADATA_BASE_URL = (
     process.env.DUB_METADATA_URL || 'https://api-consumet-org-ccd2.onrender.com'
@@ -1486,6 +1510,7 @@ async function startServer() {
           body: JSON.stringify({query: '{ Page(page: 1, perPage: 1) { media { id } } }'}),
           signal: AbortSignal.timeout(timeoutMs),
         });
+        await resp.body?.cancel().catch(() => {});
         return {online: resp.ok, latencyMs: Date.now() - start};
       } catch {
         return {online: false, latencyMs: Date.now() - start};
@@ -1501,6 +1526,7 @@ async function startServer() {
           body: JSON.stringify({query: '{ __typename }'}),
           signal: AbortSignal.timeout(timeoutMs),
         });
+        await resp.body?.cancel().catch(() => {});
         return {online: resp.ok, status: resp.status, latencyMs: Date.now() - start};
       } catch {
         return {online: false, status: 503, latencyMs: Date.now() - start, wakingUp: true};
@@ -2276,10 +2302,15 @@ async function startServer() {
       res.write(`data: ${JSON.stringify(payload)}\n\n`);
     };
 
+    const MAX_RAPHAEL_FULLTEXT_CHARS = 1024 * 1024;
+    const MAX_RAPHAEL_SSE_BUF_CHARS = 256 * 1024;
     let clientAborted = false;
-    req.on('close', () => {
-      clientAborted = true;
-    });
+    const onClose = () => {
+      if (!res.writableEnded) {
+        clientAborted = true;
+      }
+    };
+    res.on('close', onClose);
 
     let fullText = '';
     let streamedProseLen = 0;
@@ -2287,6 +2318,9 @@ async function startServer() {
 
     const pushChunkText = (chunkText: string) => {
       if (!chunkText || clientAborted) return;
+      if (fullText.length + chunkText.length > MAX_RAPHAEL_FULLTEXT_CHARS) {
+        throw new PayloadTooLargeError('AI stream response exceeded maximum text limit.');
+      }
       fullText += chunkText;
       if (markerReached) return;
       const idx = fullText.indexOf(MARKER);
@@ -2419,9 +2453,13 @@ async function startServer() {
             const {value, done} = await reader.read();
             if (done) break;
             sseBuf += decoder.decode(value, {stream: true});
+            if (sseBuf.length > MAX_RAPHAEL_SSE_BUF_CHARS) {
+              throw new PayloadTooLargeError('AI SSE stream exceeded maximum line buffer limit.');
+            }
             const lines = sseBuf.split('\n');
             sseBuf = lines.pop() ?? '';
             for (const rawLine of lines) {
+              if (clientAborted) break;
               const line = rawLine.trim();
               if (!line.startsWith('data:')) continue;
               const dataStr = line.slice(5).trim();
@@ -2534,9 +2572,13 @@ async function startServer() {
       res.write('data: [DONE]\n\n');
       res.end();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Raphael streaming failed.';
-      sendEvent({type: 'error', error: msg});
+      if (!clientAborted) {
+        const msg = err instanceof Error ? err.message : 'Raphael streaming failed.';
+        sendEvent({type: 'error', error: msg});
+      }
       if (!res.writableEnded) res.end();
+    } finally {
+      res.off('close', onClose);
     }
   });
 
@@ -3641,7 +3683,7 @@ async function startServer() {
     }
   }
 
-  app.post('/api/cinema/test-keys', async (req, res) => {
+  app.post('/api/cinema/test-keys', createIpRateLimiter('cinema-test-keys', 15), async (req, res) => {
     const tmdbKey = (
       (typeof req.body?.tmdbKey === 'string' ? req.body.tmdbKey : '') ||
       req.header('x-tmdb-api-key') ||
@@ -6345,31 +6387,40 @@ async function startServer() {
   });
 
   // Public IMDb List / Watchlist Importer
-  app.post('/api/import/imdb-list', async (req, res) => {
+  app.post('/api/import/imdb-list', createIpRateLimiter('import-imdb-list', 20), async (req, res) => {
     const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     const parsed = isPublicHttpUrl(rawUrl);
-    if (!parsed || !/(^|\.)imdb\.com$/i.test(parsed.hostname)) {
+    if (!parsed || !/(^|\.)imdb\.com$/i.test(parsed.hostname.replace(/\.+$/, ''))) {
       res.status(400).json({ok: false, error: 'Enter a valid public imdb.com list or watchlist URL.'});
       return;
     }
+    const MAX_IMDB_HTML_BYTES = 8 * 1024 * 1024;
+    let hit: Awaited<ReturnType<typeof safeExternalFetch>> = null;
     try {
-      const resp = await fetch(parsed.toString(), {
+      hit = await safeExternalFetch(parsed.toString(), {
         headers: {
           'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
           Accept: 'text/html,application/xhtml+xml',
           'Accept-Language': 'en-US,en;q=0.9',
         },
-        signal: AbortSignal.timeout(10000),
+        timeoutMs: 10000,
+        maxRedirects: 3,
+        maxBytes: MAX_IMDB_HTML_BYTES,
+        urlValidator: (u) => {
+          const check = isPublicHttpUrl(u);
+          return Boolean(check && /(^|\.)imdb\.com$/i.test(check.hostname.replace(/\.+$/, '')));
+        },
       });
-      if (!resp.ok) {
+      if (!hit || !hit.ok) {
+        await hit?.response.body?.cancel().catch(() => {});
         res.status(400).json({
           ok: false,
           error: 'Could not read that IMDb URL (ensure the list is Public, or upload the IMDb CSV export).',
         });
         return;
       }
-      const html = await resp.text();
+      const html = await hit.readText(MAX_IMDB_HTML_BYTES);
       const items: {
         imdbId?: string;
         title: string;
@@ -6435,7 +6486,15 @@ async function startServer() {
       }
 
       res.json({ok: true, items});
-    } catch {
+    } catch (err) {
+      await hit?.response.body?.cancel().catch(() => {});
+      if (err instanceof PayloadTooLargeError) {
+        res.status(413).json({
+          ok: false,
+          error: 'That IMDb list page exceeded the maximum allowed size limit.',
+        });
+        return;
+      }
       res.status(502).json({
         ok: false,
         error: 'Unable to fetch that IMDb list right now. Try exporting the IMDb CSV instead.',
@@ -8084,7 +8143,10 @@ async function startServer() {
       }
 
       const rawContentType = hit.headers.get('content-type') || '';
-      const rawContentLength = Number(hit.headers.get('content-length') || '0');
+      const hasContentEncoding = Boolean((hit.headers.get('content-encoding') || '').trim());
+      const rawContentLength = hasContentEncoding
+        ? 0
+        : Number(hit.headers.get('content-length') || '0');
       const finalUrl = hit.finalUrl.toString();
       const reader = hit.response.body?.getReader();
 
@@ -8106,10 +8168,12 @@ async function startServer() {
       const headChunks: Buffer[] = [];
       let headBytes = 0;
       const onClientClose = () => {
-        clientClosed = true;
-        void reader.cancel().catch(() => {});
+        if (!res.writableEnded) {
+          clientClosed = true;
+          void reader.cancel().catch(() => {});
+        }
       };
-      req.on('close', onClientClose);
+      res.on('close', onClientClose);
 
       try {
         while (headBytes < SNIFF_TARGET_BYTES && !clientClosed) {
@@ -8156,7 +8220,12 @@ async function startServer() {
 
         res.setHeader('Content-Type', resolvedType);
         res.setHeader('Cache-Control', 'public, max-age=3600');
-        if (Number.isFinite(rawContentLength) && rawContentLength > 0 && rawContentLength <= MAX_BOOK_BYTES) {
+        if (
+          !hasContentEncoding &&
+          Number.isFinite(rawContentLength) &&
+          rawContentLength > 0 &&
+          rawContentLength <= MAX_BOOK_BYTES
+        ) {
           res.setHeader('Content-Length', String(rawContentLength));
         }
 
@@ -8191,7 +8260,7 @@ async function startServer() {
         }
         return true;
       } finally {
-        req.off('close', onClientClose);
+        res.off('close', onClientClose);
         if (!streamDone) {
           await reader.cancel().catch(() => {});
         }
@@ -10058,7 +10127,7 @@ async function startServer() {
     process.env.SUWAYOMI_URL || 'https://ryuxy-suwayomi.onrender.com'
   ).replace(/\/+$/, '');
 
-  app.get('/api/suwayomi/ping', async (_req, res) => {
+  app.get('/api/suwayomi/ping', createIpRateLimiter('suwayomi-ping', 30), async (_req, res) => {
     try {
       const resp = await fetch(`${SUWAYOMI_BASE_URL}/api/graphql`, {
         method: 'POST',
@@ -10066,6 +10135,7 @@ async function startServer() {
         body: JSON.stringify({query: '{ __typename }'}),
         signal: AbortSignal.timeout(12000),
       });
+      await resp.body?.cancel().catch(() => {});
       res.json({ok: resp.ok, online: resp.ok, status: resp.status});
     } catch {
       res.json({ok: false, online: false, wakingUp: true});
@@ -10309,11 +10379,14 @@ async function startServer() {
               body: form,
               signal: AbortSignal.timeout(22000),
             });
+            await restInstall.body?.cancel().catch(() => {});
             if (restInstall.ok) {
               res.json({ok: true, installed: true, pkgName});
               return;
             }
           }
+        } else if (apkHit) {
+          await apkHit.response.body?.cancel().catch(() => {});
         }
       }
 
@@ -11111,7 +11184,7 @@ async function startServer() {
     return hits / qTokens.length;
   }
 
-  app.get('/api/music/resolve', async (req, res) => {
+  app.get('/api/music/resolve', createIpRateLimiter('music-resolve', 30), async (req, res) => {
     const q = (typeof req.query.q === 'string' ? req.query.q : '').trim().slice(0, 160);
     const reqVideoId = (typeof req.query.videoId === 'string' ? req.query.videoId : '').trim();
 
@@ -11488,11 +11561,12 @@ async function startServer() {
         return;
       }
 
+      const hasContentEncoding = Boolean((hit.headers.get('content-encoding') || '').trim());
       res.status(hit.status);
       res.setHeader('Content-Type', contentType);
       res.setHeader('Accept-Ranges', hit.headers.get('accept-ranges') || 'bytes');
       res.setHeader('Cache-Control', 'private, max-age=1800');
-      const contentLength = hit.headers.get('content-length');
+      const contentLength = hasContentEncoding ? null : hit.headers.get('content-length');
       if (contentLength) res.setHeader('Content-Length', contentLength);
       const contentRange = hit.headers.get('content-range');
       if (contentRange) res.setHeader('Content-Range', contentRange);
@@ -11500,34 +11574,53 @@ async function startServer() {
       const reader = hit.response.body?.getReader();
       if (reader) {
         let clientClosed = false;
+        let streamDone = false;
+        let drainResolve: (() => void) | null = null;
         const onClose = () => {
-          clientClosed = true;
-          void reader.cancel().catch(() => {});
+          if (!res.writableEnded) {
+            clientClosed = true;
+            void reader.cancel().catch(() => {});
+            drainResolve?.();
+          }
         };
-        req.on('close', onClose);
+        res.on('close', onClose);
         let streamedBytes = 0;
         try {
           while (!clientClosed) {
             const {done, value} = await reader.read();
-            if (done) break;
+            if (done) {
+              streamDone = true;
+              break;
+            }
             if (!value) continue;
             streamedBytes += value.byteLength;
             if (streamedBytes > MAX_AUDIO_STREAM_BYTES) {
               await reader.cancel().catch(() => {});
+              streamDone = true;
               break;
             }
-            if (!res.writableEnded) {
+            if (!res.writableEnded && !res.destroyed) {
               const okToWrite = res.write(Buffer.from(value));
               if (!okToWrite && !clientClosed) {
-                await new Promise<void>((resolve) => {
-                  res.once('drain', resolve);
-                  res.once('close', resolve);
-                });
+                let onDrain: (() => void) | null = null;
+                try {
+                  await new Promise<void>((resolve) => {
+                    drainResolve = resolve;
+                    onDrain = () => resolve();
+                    res.once('drain', onDrain);
+                  });
+                } finally {
+                  drainResolve = null;
+                  if (onDrain) res.off('drain', onDrain);
+                }
               }
             }
           }
         } finally {
-          req.off('close', onClose);
+          res.off('close', onClose);
+          if (!streamDone) {
+            await reader.cancel().catch(() => {});
+          }
           try {
             reader.releaseLock();
           } catch {

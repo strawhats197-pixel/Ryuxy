@@ -390,6 +390,7 @@ interface VaultContextValue {
   currentUserProfile: EditableProfileData;
   watchlist: Record<number, WatchlistEntry>;
   watchlistArray: WatchlistEntry[];
+  watchlistLoaded: boolean;
   groupWatchlist: GroupWatchlistEntry[];
   friendProfiles: FriendProfile[];
   activities: ActivityItem[];
@@ -1214,6 +1215,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [userDocLoaded, setUserDocLoaded] = useState(false);
+  const [watchlistLoaded, setWatchlistLoaded] = useState(false);
   const [appSettingsLoaded, setAppSettingsLoaded] = useState(false);
   const [pendingRankUpCeremony, setPendingRankUpCeremony] = useState<{
     prevRank: string;
@@ -1861,7 +1863,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (!activeUser || isBanned) return;
       const runSettingsWrite = async () => {
         const settingsRef = doc(db, 'users', activeUser.uid, 'settings', 'app');
-        const basePayload = {
+        const basePayload: Record<string, unknown> = {
           uid: activeUser.uid,
           extensionRepos: next.extensionRepos.slice(0, 25),
           installedExtPkgs: next.installedExtPkgs.slice(0, 200),
@@ -1892,21 +1894,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const hasMilestoneField =
           typeof next.lastCelebratedMilestoneLevel === 'number' &&
           Number.isFinite(next.lastCelebratedMilestoneLevel);
+        const fullPayload = {
+          ...basePayload,
+          ...(hasMilestoneField
+            ? {lastCelebratedMilestoneLevel: Math.floor(next.lastCelebratedMilestoneLevel!)}
+            : {}),
+        };
         try {
-          await setDoc(
-            settingsRef,
-            {
-              ...basePayload,
-              ...(hasMilestoneField
-                ? {lastCelebratedMilestoneLevel: Math.floor(next.lastCelebratedMilestoneLevel!)}
-                : {}),
-            },
-            {merge: true}
-          );
+          await setDoc(settingsRef, fullPayload);
         } catch {
           if (hasMilestoneField) {
             try {
-              await setDoc(settingsRef, basePayload, {merge: true});
+              await setDoc(settingsRef, basePayload);
             } catch {
               // non-blocking settings sync
             }
@@ -2222,9 +2221,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     [user, isAdmin, isBanned, userRole, currentUserProfile.displayName]
   );
 
+  const xpStatsRef = useRef<XpStats>(xpStats);
+  xpStatsRef.current = xpStats;
+
   const computeNextXpStats = useCallback(
     (xpDelta: number, baseOverride?: XpStats): XpStats => {
-      const source = baseOverride ?? xpStats;
+      const source = baseOverride ?? xpStatsRef.current;
       const currentKey = getCurrentAndNextSeason().current.key;
       const today = getTodayDateString();
       const yesterday = getYesterdayDateString();
@@ -2283,6 +2285,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         lastActiveDate,
         pastSeasonTrophies: trophies.slice(0, 6),
       };
+      xpStatsRef.current = next;
+      localXpStatsRef.current = next;
       setLocalXpStats(next);
       if (typeof window !== 'undefined' && deltaRounded > 0) {
         try {
@@ -2297,10 +2301,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
       return next;
     },
-    [xpStats, isOwner, isAdmin]
+    [isOwner, isAdmin]
   );
-  const xpStatsRef = useRef<XpStats>(xpStats);
-  xpStatsRef.current = xpStats;
 
   const checkUsernameAvailable = useCallback(
     async (rawHandle: string): Promise<{available: boolean; reason?: string}> => {
@@ -2845,6 +2847,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setSystemRolesLoaded(false);
     setMyAdminLoaded(false);
     setUserDocLoaded(false);
+    setWatchlistLoaded(false);
     setAppSettingsLoaded(false);
     setPendingRankUpCeremony(null);
     rankCeremonyInitUidRef.current = '';
@@ -2959,9 +2962,21 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const lastSignInMs = current.metadata?.lastSignInTime
         ? Date.parse(current.metadata.lastSignInTime)
         : 0;
+      let authTimeMs = lastSignInMs;
+      if (options?.reauthenticated !== true) {
+        try {
+          const tokenResult = await current.getIdTokenResult(true);
+          const parsedAuthTime = tokenResult?.authTime ? Date.parse(tokenResult.authTime) : 0;
+          if (Number.isFinite(parsedAuthTime) && parsedAuthTime > 0) {
+            authTimeMs = parsedAuthTime;
+          }
+        } catch {
+          // Fall back to metadata.lastSignInTime
+        }
+      }
       const isRecent =
         options?.reauthenticated === true ||
-        (Number.isFinite(lastSignInMs) && lastSignInMs > 0 && Date.now() - lastSignInMs < 60 * 1000);
+        (Number.isFinite(authTimeMs) && authTimeMs > 0 && Date.now() - authTimeMs < 60 * 1000);
 
       if (!isRecent) {
         const reauthErr = new Error(
@@ -3120,7 +3135,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         .filter((m) => m.uid === uid && m.id)
         .forEach((m) => addDeleteRef(doc(db, 'community_chat', m.id!)));
       addDeleteRef(doc(db, 'referrals', uid));
-      addDeleteRef(doc(db, 'admins', uid));
+      if (isOwner) {
+        addDeleteRef(doc(db, 'admins', uid));
+      }
 
       const allDeleteRefs = Array.from(deleteRefs.values());
       for (let i = 0; i < allDeleteRefs.length; i += 400) {
@@ -3185,6 +3202,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       communityMessages,
       resetAllUserState,
       teardownAuthSubscriptions,
+      isOwner,
     ]
   );
 
@@ -3217,12 +3235,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           setUserPrivateDoc(null);
           setLocalAvatarUrl('');
           setUserDocLoaded(true);
+          setWatchlistLoaded(true);
           setAppSettingsLoaded(true);
           stickyRoleRef.current = {uid: '', role: 'member'};
           return;
         }
 
         setUserDocLoaded(false);
+        setWatchlistLoaded(false);
         setAppSettingsLoaded(false);
         setSignInPromptOpen(false);
 
@@ -3826,6 +3846,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       overrideXp?: XpStats,
       overrideIsListPublic?: boolean
     ) => {
+      const elapsedSinceLast = Date.now() - lastFriendSyncStartedAtRef.current;
+      const queuedPrev = pendingFriendSyncRef.current;
+      const mergedOverrideXp = overrideXp ?? queuedPrev?.overrideXp;
+      const mergedOverrideIsListPublic =
+        overrideIsListPublic !== undefined
+          ? overrideIsListPublic
+          : queuedPrev?.overrideIsListPublic;
+
       const runSync = async () => {
         const {
           isBanned: bannedNow,
@@ -3845,7 +3873,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           return;
         }
       const isPublicNow =
-        overrideIsListPublic !== undefined ? overrideIsListPublic : isPublicFromState;
+        mergedOverrideIsListPublic !== undefined ? mergedOverrideIsListPublic : isPublicFromState;
 
       let episodesWatched = 0;
       let chaptersRead = 0;
@@ -3878,7 +3906,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         }
       }
 
-      const activeXp = overrideXp ?? xpNow;
+      const activeXp = mergedOverrideXp ?? xpNow;
       const safeTrophies = toSafeArray<SeasonTrophy>(activeXp.pastSeasonTrophies)
         .filter((t): t is SeasonTrophy => Boolean(t && typeof t === 'object'))
         .slice(0, 6)
@@ -3895,7 +3923,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const safeCompleted = finiteClampInt(completedCount, 0, 20000);
       const rawSafeLifetime = finiteClampInt(activeXp.lifetimeXP, 0, 100000000);
       const safeLifetimeXp =
-        !overrideXp && minEarnedXp > 0
+        !mergedOverrideXp && minEarnedXp > 0
           ? Math.max(rawSafeLifetime, minEarnedXp)
           : rawSafeLifetime;
       const rawSafeSeasonal = finiteClampInt(activeXp.seasonalXP ?? 0, 0, 100000000);
@@ -4260,13 +4288,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
           mergedLifetime = Math.min(
             100000000,
-            Math.max(0, overrideXp ? safeLifetimeXp : Math.max(safeLifetimeXp, existingLifetime))
+            Math.max(
+              0,
+              mergedOverrideXp ? safeLifetimeXp : Math.max(safeLifetimeXp, existingLifetime)
+            )
           );
           mergedSeasonal = Math.min(
             100000000,
             Math.max(
               0,
-              overrideXp
+              mergedOverrideXp
                 ? safeSeasonalXp
                 : existingSeasonKey === safeSeasonKey
                 ? Math.max(safeSeasonalXp, existingSeasonal)
@@ -4519,8 +4550,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               userDocPreferredName && existingData.displayName !== userDocPreferredName
             );
             const alreadyInSync =
-              !overrideXp &&
-              overrideIsListPublic === undefined &&
+              !mergedOverrideXp &&
+              mergedOverrideIsListPublic === undefined &&
               roleAlreadyMatches &&
               !nameNeedsSync &&
               existingData.episodesWatched === safeEpCount &&
@@ -4708,14 +4739,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         return nextRun;
       };
 
-      const elapsedSinceLast = Date.now() - lastFriendSyncStartedAtRef.current;
-      const queuedPrev = pendingFriendSyncRef.current;
-      const mergedOverrideXp = overrideXp ?? queuedPrev?.overrideXp;
-      const mergedOverrideIsListPublic =
-        overrideIsListPublic !== undefined
-          ? overrideIsListPublic
-          : queuedPrev?.overrideIsListPublic;
-
       if (mergedOverrideIsListPublic !== undefined || elapsedSinceLast >= 4000) {
         if (friendSyncTimerRef.current !== null) {
           window.clearTimeout(friendSyncTimerRef.current);
@@ -4725,39 +4748,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const waitingResolve = pendingFriendSyncResolveRef.current;
         pendingFriendSyncPromiseRef.current = null;
         pendingFriendSyncResolveRef.current = null;
-        const effectiveRun = () =>
-          syncFriendProfileStats(
-            firebaseUser,
-            entries,
-            mergedOverrideXp,
-            mergedOverrideIsListPublic
-          );
-        const execPromise =
-          mergedOverrideXp === overrideXp && mergedOverrideIsListPublic === overrideIsListPublic
-            ? executeCoalescedSync()
-            : (() => {
-                lastFriendSyncStartedAtRef.current = Date.now();
-                const nextRun = syncProfileTailRef.current.then(
-                  () =>
-                    syncFriendProfileStats(
-                      firebaseUser,
-                      entries,
-                      mergedOverrideXp,
-                      mergedOverrideIsListPublic
-                    ),
-                  () =>
-                    syncFriendProfileStats(
-                      firebaseUser,
-                      entries,
-                      mergedOverrideXp,
-                      mergedOverrideIsListPublic
-                    )
-                );
-                syncProfileTailRef.current = nextRun.catch(() => undefined);
-                return nextRun;
-              })();
-        void effectiveRun;
-        await execPromise.finally(() => {
+        await executeCoalescedSync().finally(() => {
           waitingResolve?.();
         });
         return;
@@ -4979,6 +4970,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                         collection(db, 'direct_links'),
                         where('visibility', '==', 'friends'),
                         where('status', '==', 'approved'),
+                        orderBy('updatedAt', 'desc'),
                         limit(200)
                       )
                 ),
@@ -5217,6 +5209,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 ...(raw.coverImage ? {coverImage: raw.coverImage} : {}),
                 buttonLabel: raw.buttonLabel || 'Watch Link',
                 platformType: raw.platformType === 'website' ? 'website' : 'telegram',
+                ...(raw.mediaType === 'ANIME' ||
+                raw.mediaType === 'MANGA' ||
+                raw.mediaType === 'CINEMA' ||
+                raw.mediaType === 'BOOK'
+                  ? {mediaType: raw.mediaType}
+                  : {}),
                 languageCategory: normalizeLanguageCategory(raw.languageCategory),
                 audioTracks: deriveLinkAudioTracks(raw),
                 url: raw.url || '',
@@ -5404,6 +5402,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const entries = Object.values(nextMap);
           watchlistRef.current = nextMap;
           setWatchlist(nextMap);
+          setWatchlistLoaded(true);
           persistWatchlistCache(nextMap, activeUid);
 
           const activeUser = auth.currentUser ?? userRef.current;
@@ -5419,6 +5418,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           }
         },
         (err) => {
+          setWatchlistLoaded(true);
           guardListenerError(err, OperationType.LIST, watchlistPath);
         }
       )
@@ -6033,7 +6033,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
       if (isBanned) return;
       const rxRef = doc(db, 'activity', activityId, 'reactions', user.uid);
-      const previousList = activityReactionsRef.current[activityId] || [];
+      const baseMap = activityReactionsRef.current;
+      const previousList = baseMap[activityId] || [];
       const existing = previousList.find((r) => r.uid === user.uid);
       const shouldRemove = existing?.emoji === emoji;
       const nextRx: ActivityReaction = {
@@ -6043,17 +6044,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         emoji,
         updatedAt: Date.now(),
       };
-      setActivityReactions((prev) => {
-        const curList = prev[activityId] || [];
-        const curExisting = curList.find((r) => r.uid === user.uid);
-        const remove = curExisting?.emoji === emoji;
-        const nextList = remove
-          ? curList.filter((r) => r.uid !== user.uid)
-          : [...curList.filter((r) => r.uid !== user.uid), nextRx];
-        const next = {...prev, [activityId]: nextList};
-        activityReactionsRef.current = next;
-        return next;
-      });
+      const nextList = shouldRemove
+        ? previousList.filter((r) => r.uid !== user.uid)
+        : [...previousList.filter((r) => r.uid !== user.uid), nextRx];
+      const nextMap = {...baseMap, [activityId]: nextList};
+      activityReactionsRef.current = nextMap;
+      setActivityReactions(nextMap);
       try {
         if (shouldRemove) {
           await deleteDoc(rxRef);
@@ -6067,11 +6063,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           });
         }
       } catch (err) {
-        setActivityReactions((prev) => {
-          const next = {...prev, [activityId]: previousList};
-          activityReactionsRef.current = next;
-          return next;
-        });
+        const rollbackMap = {...activityReactionsRef.current, [activityId]: previousList};
+        activityReactionsRef.current = rollbackMap;
+        setActivityReactions(rollbackMap);
         showToast(
           formatFirestoreErrorMessage(err, 'Could not update reaction right now.'),
           'error'
@@ -6235,7 +6229,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         nextStatus,
       });
       const xpDelta = ledgerEval.xpDelta;
-      const nextXp = xpDelta !== 0 ? computeNextXpStats(xpDelta) : undefined;
       const nextCompletionAwarded =
         Boolean(existing?.completionXpAwarded) ||
         ledgerEval.nextLedger.completedRewardedKeys.includes(ledgerEval.titleKey);
@@ -6251,55 +6244,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const desiredCompletionXp = nextCompletionAwarded
         ? getCompletionBonusXp(mediaType, isCinemaMovie)
         : 0;
-
-      if (xpDelta !== 0 || ledgerEval.rolledBackCompletion || shouldRecordMonthly) {
-        void persistUserSettings(
-          (prev) => {
-            const prevProgress = prev.highestRewardedProgress || {};
-            const mergedProgress: Record<string, number> = {
-              ...prevProgress,
-              ...ledgerEval.nextLedger.highestRewardedProgress,
-              ...(prevProgress._streak_milestone_xp !== undefined
-                ? {
-                    _streak_milestone_xp: Math.max(
-                      prevProgress._streak_milestone_xp,
-                      ledgerEval.nextLedger.highestRewardedProgress._streak_milestone_xp || 0
-                    ),
-                  }
-                : {}),
-            };
-            const nextLedger: Record<string, XpLedgerEntry> = {
-              ...prev.xpLedger,
-              [ledgerKey]: {
-                key: ledgerKey,
-                anilistId: anime.id,
-                mediaType,
-                seasonNumber,
-                progressXp: desiredProgressXp,
-                completionXp: desiredCompletionXp,
-                updatedAt: Date.now(),
-              },
-            };
-            return {
-              ...prev,
-              xpLedger: nextLedger,
-              monthlyActivity: shouldRecordMonthly
-                ? applyMonthlyActivityDelta(prev.monthlyActivity, {
-                    episodes: !isManga && !isBook && !isCinemaMovie ? unitDelta : 0,
-                    chapters: isManga ? unitDelta : 0,
-                    movies: movieIncrement,
-                    completedId: newlyCompleted ? anime.id : undefined,
-                  })
-                : prev.monthlyActivity,
-              awardedTitleKeys: ledgerEval.nextLedger.awardedTitleKeys,
-              highestRewardedProgress: mergedProgress,
-              completedRewardedKeys: ledgerEval.nextLedger.completedRewardedKeys,
-              completionTimestamps: ledgerEval.nextLedger.completionTimestamps,
-            };
-          },
-          firebaseUser
-        );
-      }
 
       const ref = doc(db, 'users', firebaseUser.uid, 'watchlist', String(anime.id));
       const baseFields = {
@@ -6358,6 +6302,56 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         },
         {merge: true}
       );
+
+      const nextXp = xpDelta !== 0 ? computeNextXpStats(xpDelta) : undefined;
+      if (xpDelta !== 0 || ledgerEval.rolledBackCompletion || shouldRecordMonthly) {
+        void persistUserSettings(
+          (prev) => {
+            const prevProgress = prev.highestRewardedProgress || {};
+            const mergedProgress: Record<string, number> = {
+              ...prevProgress,
+              ...ledgerEval.nextLedger.highestRewardedProgress,
+              ...(prevProgress._streak_milestone_xp !== undefined
+                ? {
+                    _streak_milestone_xp: Math.max(
+                      prevProgress._streak_milestone_xp,
+                      ledgerEval.nextLedger.highestRewardedProgress._streak_milestone_xp || 0
+                    ),
+                  }
+                : {}),
+            };
+            const nextLedger: Record<string, XpLedgerEntry> = {
+              ...prev.xpLedger,
+              [ledgerKey]: {
+                key: ledgerKey,
+                anilistId: anime.id,
+                mediaType,
+                seasonNumber,
+                progressXp: desiredProgressXp,
+                completionXp: desiredCompletionXp,
+                updatedAt: Date.now(),
+              },
+            };
+            return {
+              ...prev,
+              xpLedger: nextLedger,
+              monthlyActivity: shouldRecordMonthly
+                ? applyMonthlyActivityDelta(prev.monthlyActivity, {
+                    episodes: !isManga && !isBook && !isCinemaMovie ? unitDelta : 0,
+                    chapters: isManga ? unitDelta : 0,
+                    movies: movieIncrement,
+                    completedId: newlyCompleted ? anime.id : undefined,
+                  })
+                : prev.monthlyActivity,
+              awardedTitleKeys: ledgerEval.nextLedger.awardedTitleKeys,
+              highestRewardedProgress: mergedProgress,
+              completedRewardedKeys: ledgerEval.nextLedger.completedRewardedKeys,
+              completionTimestamps: ledgerEval.nextLedger.completionTimestamps,
+            };
+          },
+          firebaseUser
+        );
+      }
 
       if (typeof window !== 'undefined' && (patch.rating !== undefined || patch.status !== undefined)) {
         try {
@@ -6768,9 +6762,60 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           friendPatch.displayName = cleanName;
         }
         if (typeof pending.username === 'string') {
-          const cleanUser = pending.username.trim().slice(0, 40);
-          userPatch.username = cleanUser;
-          friendPatch.username = cleanUser;
+          const cleanUser = normalizeUsername(pending.username);
+          if (!cleanUser || /^[a-z0-9_]{3,24}$/.test(cleanUser)) {
+            const userSnap = await getDoc(doc(db, 'users', user.uid)).catch(() => null);
+            const oldUsername = normalizeUsername(
+              (userSnap?.exists()
+                ? (userSnap.data() as {username?: string}).username
+                : undefined) || ''
+            );
+            let usernameReserved = true;
+            if (cleanUser !== oldUsername) {
+              try {
+                await runTransaction(db, async (tx) => {
+                  const hasNext = Boolean(cleanUser && /^[a-z0-9_]{3,24}$/.test(cleanUser));
+                  const hasOld = Boolean(oldUsername && /^[a-z0-9_]{3,24}$/.test(oldUsername));
+                  const newHandleRef = hasNext ? doc(db, 'usernames', cleanUser) : null;
+                  const oldHandleRef = hasOld ? doc(db, 'usernames', oldUsername) : null;
+                  const newHandleSnap = newHandleRef ? await tx.get(newHandleRef) : null;
+                  const oldHandleSnap = oldHandleRef ? await tx.get(oldHandleRef) : null;
+                  if (newHandleRef && newHandleSnap?.exists()) {
+                    const ownerUid = String((newHandleSnap.data() as {uid?: string}).uid || '');
+                    if (ownerUid && ownerUid !== user.uid) {
+                      throw new Error(
+                        `@${cleanUser} is already taken. Please choose another handle.`
+                      );
+                    }
+                  }
+                  if (newHandleRef) {
+                    tx.set(newHandleRef, {
+                      uid: user.uid,
+                      username: cleanUser,
+                      updatedAt: serverTimestamp(),
+                    });
+                  }
+                  if (oldHandleRef && oldHandleSnap?.exists()) {
+                    const oldOwnerUid = String((oldHandleSnap.data() as {uid?: string}).uid || '');
+                    if (oldOwnerUid === user.uid) {
+                      tx.delete(oldHandleRef);
+                    }
+                  }
+                });
+              } catch (handleErr) {
+                if (handleErr instanceof Error && handleErr.message.includes('already taken')) {
+                  usernameReserved = false;
+                  showToast(handleErr.message, 'error');
+                } else {
+                  throw handleErr;
+                }
+              }
+            }
+            if (usernameReserved) {
+              userPatch.username = cleanUser;
+              friendPatch.username = cleanUser;
+            }
+          }
         }
         if (typeof pending.photoURL === 'string') {
           userPatch.avatar = pending.photoURL;
@@ -6818,7 +6863,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, isOnline, isBanned]);
+  }, [authReady, user, isOnline, isBanned, showToast]);
 
   const recordLastUsedSite = useCallback(
     async (media: AnimeMedia, siteName: string, siteUrl: string) => {
@@ -7001,7 +7046,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         nextStatus,
       });
       const xpDelta = ledgerEval.xpDelta;
-      const nextXp = xpDelta !== 0 ? computeNextXpStats(xpDelta) : undefined;
       const nextCompletionAwarded =
         Boolean(currentEntry.completionXpAwarded) ||
         ledgerEval.nextLedger.completedRewardedKeys.includes(ledgerEval.titleKey);
@@ -7017,51 +7061,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         ? getCompletionBonusXp(effectiveMediaType, isCinemaMovie)
         : 0;
       const newlyCompleted = nextStatus === 'completed' && currentEntry.status !== 'completed';
-      void persistUserSettings(
-        (prev) => {
-          const prevProgress = prev.highestRewardedProgress || {};
-          const mergedProgress: Record<string, number> = {
-            ...prevProgress,
-            ...ledgerEval.nextLedger.highestRewardedProgress,
-            ...(prevProgress._streak_milestone_xp !== undefined
-              ? {
-                  _streak_milestone_xp: Math.max(
-                    prevProgress._streak_milestone_xp,
-                    ledgerEval.nextLedger.highestRewardedProgress._streak_milestone_xp || 0
-                  ),
-                }
-              : {}),
-          };
-          const nextLedger: Record<string, XpLedgerEntry> = {
-            ...prev.xpLedger,
-            [ledgerKey]: {
-              key: ledgerKey,
-              anilistId: currentEntry.anilistId,
-              mediaType: effectiveMediaType,
-              seasonNumber,
-              progressXp: desiredProgressXp,
-              completionXp: desiredCompletionXp,
-              updatedAt: Date.now(),
-            },
-          };
-          const nextMonthlyActivity = applyMonthlyActivityDelta(prev.monthlyActivity, {
-            episodes: !isManga && !isBook && !isCinemaMovie ? delta : 0,
-            chapters: isManga ? delta : 0,
-            movies: isCinemaMovie && newlyCompleted ? 1 : 0,
-            completedId: newlyCompleted ? currentEntry.anilistId : undefined,
-          });
-          return {
-            ...prev,
-            xpLedger: nextLedger,
-            monthlyActivity: nextMonthlyActivity,
-            awardedTitleKeys: ledgerEval.nextLedger.awardedTitleKeys,
-            highestRewardedProgress: mergedProgress,
-            completedRewardedKeys: ledgerEval.nextLedger.completedRewardedKeys,
-            completionTimestamps: ledgerEval.nextLedger.completionTimestamps,
-          };
-        },
-        user
-      );
 
       // Optimistic update with snapshot lock guard
       const latestEntry = watchlistRef.current[currentEntry.anilistId] ?? currentEntry;
@@ -7152,6 +7151,54 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           },
           {merge: true}
         );
+
+        const nextXp = xpDelta !== 0 ? computeNextXpStats(xpDelta) : undefined;
+        void persistUserSettings(
+          (prev) => {
+            const prevProgress = prev.highestRewardedProgress || {};
+            const mergedProgress: Record<string, number> = {
+              ...prevProgress,
+              ...ledgerEval.nextLedger.highestRewardedProgress,
+              ...(prevProgress._streak_milestone_xp !== undefined
+                ? {
+                    _streak_milestone_xp: Math.max(
+                      prevProgress._streak_milestone_xp,
+                      ledgerEval.nextLedger.highestRewardedProgress._streak_milestone_xp || 0
+                    ),
+                  }
+                : {}),
+            };
+            const nextLedger: Record<string, XpLedgerEntry> = {
+              ...prev.xpLedger,
+              [ledgerKey]: {
+                key: ledgerKey,
+                anilistId: currentEntry.anilistId,
+                mediaType: effectiveMediaType,
+                seasonNumber,
+                progressXp: desiredProgressXp,
+                completionXp: desiredCompletionXp,
+                updatedAt: Date.now(),
+              },
+            };
+            const nextMonthlyActivity = applyMonthlyActivityDelta(prev.monthlyActivity, {
+              episodes: !isManga && !isBook && !isCinemaMovie ? delta : 0,
+              chapters: isManga ? delta : 0,
+              movies: isCinemaMovie && newlyCompleted ? 1 : 0,
+              completedId: newlyCompleted ? currentEntry.anilistId : undefined,
+            });
+            return {
+              ...prev,
+              xpLedger: nextLedger,
+              monthlyActivity: nextMonthlyActivity,
+              awardedTitleKeys: ledgerEval.nextLedger.awardedTitleKeys,
+              highestRewardedProgress: mergedProgress,
+              completedRewardedKeys: ledgerEval.nextLedger.completedRewardedKeys,
+              completionTimestamps: ledgerEval.nextLedger.completionTimestamps,
+            };
+          },
+          user
+        );
+
         const groupRef = doc(db, 'groupWatchlist', `${user.uid}_${currentEntry.anilistId}`);
         await setDoc(
           groupRef,
@@ -7169,7 +7216,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             updatedAt: serverTimestamp(),
           },
           {merge: true}
-        );
+        ).catch(() => undefined);
         void syncFriendProfileStats(
           user,
           Object.values({...watchlistRef.current, [currentEntry.anilistId]: optimisticEntry}),
@@ -7259,6 +7306,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         });
         userSettingsRef.current = prevSettings;
         setUserSettings(prevSettings);
+        xpStatsRef.current = prevLocalXp;
+        localXpStatsRef.current = prevLocalXp;
         setLocalXpStats(prevLocalXp);
         console.error('Increment progress failed:', err);
         showToast(
@@ -12073,6 +12122,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       currentUserProfile,
       watchlist,
       watchlistArray,
+      watchlistLoaded,
       groupWatchlist,
       friendProfiles,
       activities,
@@ -12257,6 +12307,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       currentUserProfile,
       watchlist,
       watchlistArray,
+      watchlistLoaded,
       groupWatchlist,
       friendProfiles,
       activities,

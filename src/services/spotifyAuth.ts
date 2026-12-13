@@ -334,6 +334,7 @@ export async function connectSpotify(explicitClientId?: string): Promise<Spotify
         if (settled) return;
         settled = true;
         cleanup();
+        clearPendingSpotifyPkceState();
         reject(err);
       };
 
@@ -432,6 +433,7 @@ export async function connectSpotify(explicitClientId?: string): Promise<Spotify
     'width=520,height=740,menubar=no,toolbar=no,location=yes,status=no'
   );
   if (!popup) {
+    clearPendingSpotifyPkceState();
     throw new Error('Popup blocked. Allow popups for Ryuxy to connect Spotify.');
   }
 
@@ -492,6 +494,7 @@ export async function connectSpotify(explicitClientId?: string): Promise<Spotify
       if (popup.closed && !settled) {
         settled = true;
         cleanup();
+        clearPendingSpotifyPkceState();
         reject(new Error('Spotify login window was closed before completing authorization.'));
       }
     }, 500);
@@ -500,6 +503,7 @@ export async function connectSpotify(explicitClientId?: string): Promise<Spotify
       if (!settled) {
         settled = true;
         cleanup();
+        clearPendingSpotifyPkceState();
         try {
           popup.close();
         } catch {

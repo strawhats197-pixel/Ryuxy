@@ -192,10 +192,24 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const hallOfFameRef = useRef<HTMLDivElement | null>(null);
   const badgesRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(false);
+  const focusScrollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (focusScrollTimerRef.current !== null) {
+        window.clearTimeout(focusScrollTimerRef.current);
+        focusScrollTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false;
+      if (focusScrollTimerRef.current !== null) {
+        window.clearTimeout(focusScrollTimerRef.current);
+        focusScrollTimerRef.current = null;
+      }
       return;
     }
     if (!wasOpenRef.current) {
@@ -239,13 +253,16 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       setFavMatches([]);
       setUsernameStatus({});
       setErrorMsg(null);
-    }
-    if (initialFocusSection) {
-      const targetRef = initialFocusSection === 'hallOfFame' ? hallOfFameRef : badgesRef;
-      const timer = window.setTimeout(() => {
-        targetRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
-      }, 90);
-      return () => window.clearTimeout(timer);
+      if (initialFocusSection) {
+        if (focusScrollTimerRef.current !== null) {
+          window.clearTimeout(focusScrollTimerRef.current);
+        }
+        const targetRef = initialFocusSection === 'hallOfFame' ? hallOfFameRef : badgesRef;
+        focusScrollTimerRef.current = window.setTimeout(() => {
+          focusScrollTimerRef.current = null;
+          targetRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+        }, 90);
+      }
     }
   }, [open, initialProfile, earnedTop5Badges, initialFocusSection]);
 

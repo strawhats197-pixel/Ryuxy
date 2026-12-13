@@ -520,6 +520,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const activeAnimeIdRef = useRef<number | null>(animeId);
   activeAnimeIdRef.current = animeId;
   const activeMalIdRef = useRef<number | null>(null);
+  const catchUpReqIdRef = useRef(0);
+  const saveReviewReqIdRef = useRef(0);
+  const saveJournalReqIdRef = useRef(0);
   const copiedTimerRef = useRef<number | null>(null);
   const savedBannerTimerRef = useRef<number | null>(null);
   const requestCloseTimerRef = useRef<number | null>(null);
@@ -710,6 +713,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setFillerRanges([]);
     setCinemaCollectionParts([]);
     setCinemaRelated([]);
+    catchUpReqIdRef.current += 1;
+    saveReviewReqIdRef.current += 1;
+    saveJournalReqIdRef.current += 1;
+    setCatchUpLoading(false);
     setCatchUpResult(null);
     setCatchUpError('');
     setThemes({openings: [], endings: []});
@@ -722,11 +729,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setRevealSpoiler(false);
     setRequestOpen(false);
     setRequestSent(false);
+    setSavingReview(false);
     setSavedBanner('');
     setNewTagInput('');
     setCustomListPickerOpen(false);
     setShowReviewPanel(false);
     setEditingInlineProgress(false);
+    setSavingJournal(false);
     setLinkAvailability({});
     setDubLookup(null);
     setSiteAvailability({});
@@ -2285,6 +2294,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const handleCatchMeUp = async () => {
     if (!detail || currentProgress <= 0) return;
     const reqAnimeId = detail.id;
+    const reqId = ++catchUpReqIdRef.current;
     setCatchUpLoading(true);
     setCatchUpError('');
     try {
@@ -2298,13 +2308,29 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         aiModel: preferences.aiModel,
         aiBaseUrl: preferences.aiBaseUrl,
       });
-      if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) return;
+      if (
+        !mountedRef.current ||
+        activeAnimeIdRef.current !== reqAnimeId ||
+        catchUpReqIdRef.current !== reqId
+      ) {
+        return;
+      }
       setCatchUpResult(recap);
     } catch (err) {
-      if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) return;
+      if (
+        !mountedRef.current ||
+        activeAnimeIdRef.current !== reqAnimeId ||
+        catchUpReqIdRef.current !== reqId
+      ) {
+        return;
+      }
       setCatchUpError(err instanceof Error ? err.message : 'Unable to generate recap.');
     } finally {
-      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+      if (
+        mountedRef.current &&
+        activeAnimeIdRef.current === reqAnimeId &&
+        catchUpReqIdRef.current === reqId
+      ) {
         setCatchUpLoading(false);
       }
     }
@@ -2313,6 +2339,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const handleSaveReview = async () => {
     if (!detail) return;
     const reqAnimeId = detail.id;
+    const reqId = ++saveReviewReqIdRef.current;
     setSavingReview(true);
     setSavedBanner('');
     try {
@@ -2326,7 +2353,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         },
         true
       );
-      if (ok && mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+      if (
+        ok &&
+        mountedRef.current &&
+        activeAnimeIdRef.current === reqAnimeId &&
+        saveReviewReqIdRef.current === reqId
+      ) {
         setSavedBanner('Saved & shared with friends');
         if (savedBannerTimerRef.current !== null) window.clearTimeout(savedBannerTimerRef.current);
         savedBannerTimerRef.current = window.setTimeout(() => {
@@ -2335,9 +2367,19 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         }, 2500);
       }
     } catch {
-      showToast('Could not save review right now.', 'error');
+      if (
+        mountedRef.current &&
+        activeAnimeIdRef.current === reqAnimeId &&
+        saveReviewReqIdRef.current === reqId
+      ) {
+        showToast('Could not save review right now.', 'error');
+      }
     } finally {
-      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+      if (
+        mountedRef.current &&
+        activeAnimeIdRef.current === reqAnimeId &&
+        saveReviewReqIdRef.current === reqId
+      ) {
         setSavingReview(false);
       }
     }
@@ -2517,6 +2559,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     e.preventDefault();
     if (!detail) return;
     const reqAnimeId = detail.id;
+    const reqId = ++saveJournalReqIdRef.current;
     const cleanText = journalTextDraft.trim().slice(0, 300);
     if (!cleanText) return;
     setSavingJournal(true);
@@ -2528,16 +2571,28 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         ...existing.filter((item) => item.ep !== nextEp || item.text !== cleanText),
       ].slice(0, 100);
       await saveEpisodeJournal(detail, nextList);
-      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+      if (
+        mountedRef.current &&
+        activeAnimeIdRef.current === reqAnimeId &&
+        saveJournalReqIdRef.current === reqId
+      ) {
         setJournalTextDraft('');
         showToast(`Saved note for ${isManga ? 'Ch' : 'Ep'} ${nextEp}.`, 'success');
       }
     } catch {
-      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+      if (
+        mountedRef.current &&
+        activeAnimeIdRef.current === reqAnimeId &&
+        saveJournalReqIdRef.current === reqId
+      ) {
         showToast('Could not save journal note right now.', 'error');
       }
     } finally {
-      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+      if (
+        mountedRef.current &&
+        activeAnimeIdRef.current === reqAnimeId &&
+        saveJournalReqIdRef.current === reqId
+      ) {
         setSavingJournal(false);
       }
     }

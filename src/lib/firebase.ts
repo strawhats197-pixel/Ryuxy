@@ -34,7 +34,6 @@ import {
   UserCredential,
 } from 'firebase/auth';
 import {
-  disableNetwork,
   doc,
   enableNetwork,
   Firestore,
@@ -53,12 +52,17 @@ evictRebuildableLocalStorageCaches();
 
 const app = initializeApp(firebaseConfig);
 
+const isNativeCapacitor = Capacitor.isNativePlatform();
+
 type ExtendedFirestoreSettings = Parameters<typeof initializeFirestore>[1] & {
   useFetchStreams?: boolean;
 };
 
 function createFirestoreInstance(): Firestore {
   try {
+    // Force XHR long-polling with fetch streams disabled across both Web (proxied/iframe previews)
+    // and native Capacitor WebViews to prevent WebChannel buffering-proxy stalls that exceed
+    // Firestore's 10s OnlineStateTracker timeout.
     const settings: ExtendedFirestoreSettings = {
       experimentalForceLongPolling: true,
       experimentalLongPollingOptions: {timeoutSeconds: 8},
@@ -72,8 +76,6 @@ function createFirestoreInstance(): Firestore {
 }
 
 export const db = createFirestoreInstance();
-
-const isNativeCapacitor = Capacitor.isNativePlatform();
 // On Capacitor Android WebView, indexedDBLocalPersistence has far larger storage quota than
 // localStorage and prevents QuotaExceededError on firebase:authUser:*. Never fall back to
 // browserLocalPersistence on native Android. Normal web builds keep browserLocalPersistence available.
@@ -480,11 +482,11 @@ async function testConnection() {
       if (!isTransientConnectFailure(error)) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
-      // One transient recovery attempt (reset channel state to clear proxy / WebView cold-start stalls)
+      // Non-destructive transient retry after waking Firestore networking
       try {
-        await disableNetwork(db).catch(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
         await enableNetwork(db).catch(() => undefined);
-        await new Promise((resolve) => setTimeout(resolve, 1200));
         await getDocFromServer(doc(db, 'test', 'connection'));
       } catch (retryError) {
         if (
@@ -505,17 +507,16 @@ async function testConnection() {
 
 if (typeof window !== 'undefined') {
   const isInitiallyOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  if (isInitiallyOffline) {
-    void disableNetwork(db).catch(() => undefined);
-  } else {
+  if (!isInitiallyOffline) {
     void testConnection();
   }
-  window.addEventListener('offline', () => {
-    void disableNetwork(db).catch(() => undefined);
-  });
   window.addEventListener('online', () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     void enableNetwork(db)
-      .then(() => testConnection())
+      .then(() => {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        return testConnection();
+      })
       .catch(() => undefined);
   });
 }
@@ -793,6 +794,7 @@ export function clearUserLocalCaches(options?: {deleteAvatarUid?: string; delete
       'ryuxy_xp_ledger_v1',
       'ryuxy_trivia_daily_v1',
       'ryuxy_onboarding_done_v1',
+      'ryuxy_onboarding_seen',
       'ryuxy_dismissed_update_tag',
       'ryuxy_profile_meta_v1',
       'ryuxy_xp_stats_v1',
@@ -806,6 +808,7 @@ export function clearUserLocalCaches(options?: {deleteAvatarUid?: string; delete
         exactKeys.has(k) ||
         k.startsWith('ryuxy_offline_queue') ||
         k.startsWith('ryuxy_watchlist_cache') ||
+        k.startsWith('ryuxy_onboarding_seen') ||
         k.startsWith('ryuxy_catch_up_') ||
         k.startsWith('ryuxy_filler_') ||
         k.startsWith('ryuxy_wrapped_') ||
@@ -1046,9 +1049,10 @@ export async function unlinkPhonePinFromCurrentUser(): Promise<void> {
   }
   const providers = Array.isArray(current.providerData) ? current.providerData : [];
   const hasPhoneProvider = providers.some((p) => p.providerId === 'phone');
-  const hasPasswordPhonePin = providers.some(
-    (p) => p.providerId === 'password' && isSyntheticPhoneEmail(p.email)
-  );
+  const passwordEntries = providers.filter((p) => p.providerId === 'password');
+  const hasPasswordPhonePin =
+    passwordEntries.some((p) => isSyntheticPhoneEmail(p.email)) ||
+    (passwordEntries.length > 0 && !status.emailPasswordLinked);
 
   if (hasPhoneProvider) {
     await unlink(current, 'phone');

@@ -172,12 +172,14 @@ export function clearAppLockStorage(uid?: string): void {
   }
 }
 
-export async function hashAppLockPin(pin: string, salt = 'ryuxy_vault_pin_v1'): Promise<string> {
+export async function hashAppLockPin(pin: string, salt?: string): Promise<string> {
   const clean = pin.trim();
   if (!/^\d{6}$/.test(clean)) {
     throw new Error('App Lock PIN must be exactly 6 digits.');
   }
-  return pbkdf2Sha256Hex(clean, salt, PBKDF2_ITERATIONS);
+  const safeSalt = (salt ?? generateRandomSalt()).replace(/[:$]/g, '_');
+  const digest = await pbkdf2Sha256Hex(clean, safeSalt, PBKDF2_ITERATIONS);
+  return `${safeSalt}:${PBKDF2_PREFIX}${digest}`;
 }
 
 export function getAppLockConfig(uid?: string): AppLockConfig {
@@ -211,9 +213,9 @@ export async function setAppLockConfig(
     if (!/^\d{6}$/.test(clean)) {
       throw new Error('Enter a valid 6-digit PIN.');
     }
-    const salt = `${(uid || 'guest').slice(0, 16)}_${generateRandomSalt()}`;
-    const digest = await pbkdf2Sha256Hex(clean, salt, PBKDF2_ITERATIONS);
-    nextPinHash = `${salt}:${PBKDF2_PREFIX}${digest}`;
+    const uidDigest = (await legacySha256Hex(uid || 'guest')).slice(0, 16);
+    const salt = `${uidDigest}_${generateRandomSalt()}`;
+    nextPinHash = await hashAppLockPin(clean, salt);
     writeAttemptState(uid, {failedAttempts: 0, lockedUntil: 0});
   }
 
@@ -256,10 +258,10 @@ export async function verifyAppLockPin(uid: string | undefined, pin: string): Pr
   let matched = false;
   let needsMigration = false;
 
-  const firstColon = stored.indexOf(':');
-  if (firstColon > 0 && stored.slice(firstColon + 1).startsWith('pbkdf2$')) {
-    const salt = stored.slice(0, firstColon);
-    const rest = stored.slice(firstColon + 1);
+  const pbkdf2MarkerIdx = stored.lastIndexOf(':pbkdf2$');
+  if (pbkdf2MarkerIdx > 0) {
+    const salt = stored.slice(0, pbkdf2MarkerIdx);
+    const rest = stored.slice(pbkdf2MarkerIdx + 1);
     const parts = rest.split('$');
     const iterations = parseInt(parts[1] || '', 10);
     const expectedHex = parts[2] || '';
@@ -284,10 +286,16 @@ export async function verifyAppLockPin(uid: string | undefined, pin: string): Pr
         }
       }
     } else {
-      const candidateLegacy = await legacySha256Hex(`ryuxy_vault_pin_v1:${clean}`);
-      if (timingSafeEqualString(candidateLegacy, stored)) {
+      const candidatePbkdf2 = await pbkdf2Sha256Hex(clean, 'ryuxy_vault_pin_v1', PBKDF2_ITERATIONS);
+      if (timingSafeEqualString(candidatePbkdf2, stored)) {
         matched = true;
         needsMigration = true;
+      } else {
+        const candidateLegacy = await legacySha256Hex(`ryuxy_vault_pin_v1:${clean}`);
+        if (timingSafeEqualString(candidateLegacy, stored)) {
+          matched = true;
+          needsMigration = true;
+        }
       }
     }
   }

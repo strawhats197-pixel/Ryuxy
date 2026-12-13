@@ -444,6 +444,7 @@ export function useAnimeAudioCounts(
     enabled,
     isManga,
     isCinema,
+    isUnreleased,
     directLinks,
     anime.id,
     anime.status,

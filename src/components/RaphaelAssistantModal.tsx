@@ -274,23 +274,53 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   const [addedIds, setAddedIds] = useState<Record<number, boolean>>({});
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const speechRecRef = useRef<{stop: () => void} | null>(null);
+  const speechRecRef = useRef<{
+    stop: () => void;
+    abort?: () => void;
+    onresult?: ((ev: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null;
+    onerror?: (() => void) | null;
+    onend?: (() => void) | null;
+  } | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const greetTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
+  const isOpenRef = useRef(open);
+  isOpenRef.current = open;
+
+  const stopSpeechRecognition = () => {
+    const rec = speechRecRef.current;
+    speechRecRef.current = null;
+    if (!rec) return;
+    try {
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+    } catch {
+      // ignore
+    }
+    try {
+      if (typeof rec.abort === 'function') {
+        rec.abort();
+      } else {
+        rec.stop();
+      }
+    } catch {
+      try {
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    }
+  };
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      isOpenRef.current = false;
       abortRef.current?.abort();
       abortRef.current = null;
-      try {
-        speechRecRef.current?.stop();
-      } catch {
-        // ignore
-      }
-      speechRecRef.current = null;
+      stopSpeechRecognition();
       if (greetTimerRef.current) {
         window.clearTimeout(greetTimerRef.current);
         greetTimerRef.current = null;
@@ -315,12 +345,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     if (!open) {
       abortRef.current?.abort();
       abortRef.current = null;
-      try {
-        speechRecRef.current?.stop();
-      } catch {
-        // ignore
-      }
-      speechRecRef.current = null;
+      stopSpeechRecognition();
       setListeningVoice(false);
       setLoading(false);
       setIsToolOrAudioLoading(false);
@@ -397,7 +422,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     abortRef.current?.abort();
     abortRef.current = null;
     if (listeningVoice) {
-      speechRecRef.current?.stop();
+      stopSpeechRecognition();
       setListeningVoice(false);
     }
     setLoading(false);
@@ -567,7 +592,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       setStatusMsg('Finding full-length in-app audio stream...');
       try {
         const musicRes = await resolveMusicFromPrompt(activePrompt, contextAnimeTitle);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || !mountedRef.current) return;
         const queue = [musicRes.primary, ...musicRes.alternates];
         const isSpotifyBackground =
           musicRes.primary.source === 'spotify' && !musicRes.primary.spotifyNoActiveDevice;
@@ -601,7 +626,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         onPlayMusic?.(musicRes.primary, queue);
         setStatusMsg('');
       } catch {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && mountedRef.current) {
           setErrorMsg('Could not resolve that music request right now.');
           setStatusMsg('');
         }
@@ -609,8 +634,10 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         if (abortRef.current === controller) {
           abortRef.current = null;
         }
-        setIsToolOrAudioLoading(false);
-        setLoading(false);
+        if (mountedRef.current) {
+          setIsToolOrAudioLoading(false);
+          setLoading(false);
+        }
       }
       return;
     }
@@ -632,7 +659,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     ) {
       try {
         const outcomes = await executeParsedListActions(deterministicActions, controller.signal);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || !mountedRef.current) return;
         const savedCount = outcomes.filter((o) => o.saved).length;
         const assistantMsg: RaphaelChatMessage = {
           id: `asst-${Date.now()}`,
@@ -649,7 +676,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         setChatMessages((prev) => [...prev, assistantMsg].slice(-MAX_STORED_TURNS));
         setStatusMsg('');
       } catch (err) {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && mountedRef.current) {
           setErrorMsg(
             formatFirestoreErrorMessage(err, 'Unable to update your list right now. Please try again.')
           );
@@ -659,7 +686,9 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         if (abortRef.current === controller) {
           abortRef.current = null;
         }
-        setLoading(false);
+        if (mountedRef.current) {
+          setLoading(false);
+        }
       }
       return;
     }
@@ -679,17 +708,17 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         aiModel: preferences.aiModel,
         aiBaseUrl: preferences.aiBaseUrl,
         onDelta: (partialReply) => {
-          if (!controller.signal.aborted) {
+          if (!controller.signal.aborted && mountedRef.current) {
             setStreamingReply(partialReply);
           }
         },
         onStatusChange: (m) => {
-          if (!controller.signal.aborted) setStatusMsg(m);
+          if (!controller.signal.aborted && mountedRef.current) setStatusMsg(m);
         },
         signal: controller.signal,
       });
 
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || !mountedRef.current) return;
 
       const aiActions: ParsedListAction[] = (res.listActions ?? [])
         .filter((a) => Boolean(a?.title?.trim()))
@@ -712,6 +741,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       let outcomes: ExecutedListUpdateItem[] = [];
       if (actionsToRun.length > 0) {
         outcomes = await executeParsedListActions(actionsToRun, controller.signal);
+        if (controller.signal.aborted || !mountedRef.current) return;
       }
 
       let enriched: EnrichedSuggestion[] = [];
@@ -763,7 +793,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         if (deterministicActions.length > 0) {
           try {
             const outcomes = await executeParsedListActions(deterministicActions, controller.signal);
-            if (!controller.signal.aborted) {
+            if (!controller.signal.aborted && mountedRef.current) {
               const savedCount = outcomes.filter((o) => o.saved).length;
               const assistantMsg: RaphaelChatMessage = {
                 id: `asst-${Date.now()}`,
@@ -1468,53 +1498,63 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                   type="button"
                   onClick={() => {
                     if (listeningVoice) {
-                      speechRecRef.current?.stop();
+                      stopSpeechRecognition();
                       setListeningVoice(false);
                       return;
                     }
+                    type SpeechRecInstance = {
+                      lang: string;
+                      interimResults: boolean;
+                      onresult: ((ev: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null;
+                      onerror: (() => void) | null;
+                      onend: (() => void) | null;
+                      start: () => void;
+                      stop: () => void;
+                      abort?: () => void;
+                    };
                     const win = window as unknown as {
-                      SpeechRecognition?: new () => {
-                        lang: string;
-                        interimResults: boolean;
-                        onresult: ((ev: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null;
-                        onerror: (() => void) | null;
-                        onend: (() => void) | null;
-                        start: () => void;
-                        stop: () => void;
-                      };
-                      webkitSpeechRecognition?: new () => {
-                        lang: string;
-                        interimResults: boolean;
-                        onresult: ((ev: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null;
-                        onerror: (() => void) | null;
-                        onend: (() => void) | null;
-                        start: () => void;
-                        stop: () => void;
-                      };
+                      SpeechRecognition?: new () => SpeechRecInstance;
+                      webkitSpeechRecognition?: new () => SpeechRecInstance;
                     };
                     const RecCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
                     if (!RecCtor) {
                       setErrorMsg('Voice dictation is not supported on this device.');
                       return;
                     }
+                    stopSpeechRecognition();
                     const rec = new RecCtor();
                     rec.lang = 'en-US';
                     rec.interimResults = false;
                     rec.onresult = (ev) => {
+                      if (!mountedRef.current || !isOpenRef.current || speechRecRef.current !== rec) {
+                        return;
+                      }
                       const spoken = ev.results?.[0]?.[0]?.transcript?.trim() || '';
                       if (spoken) {
                         setQueryText(spoken);
                         void handleAsk(spoken);
                       }
                     };
-                    rec.onerror = () => setListeningVoice(false);
-                    rec.onend = () => setListeningVoice(false);
+                    rec.onerror = () => {
+                      if (speechRecRef.current === rec) {
+                        speechRecRef.current = null;
+                      }
+                      if (mountedRef.current) setListeningVoice(false);
+                    };
+                    rec.onend = () => {
+                      if (speechRecRef.current === rec) {
+                        speechRecRef.current = null;
+                      }
+                      if (mountedRef.current) setListeningVoice(false);
+                    };
                     speechRecRef.current = rec;
                     setListeningVoice(true);
                     try {
                       rec.start();
                     } catch {
-                      speechRecRef.current = null;
+                      if (speechRecRef.current === rec) {
+                        speechRecRef.current = null;
+                      }
                       setListeningVoice(false);
                       setErrorMsg('Could not start voice dictation.');
                     }

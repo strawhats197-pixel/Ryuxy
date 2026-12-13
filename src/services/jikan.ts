@@ -94,13 +94,44 @@ export function enqueueJikan<T>(task: () => Promise<T>, signal?: AbortSignal): P
   return run;
 }
 
-function buildTimedSignal(externalSignal?: AbortSignal): AbortSignal {
+function buildTimedSignal(externalSignal?: AbortSignal): {
+  signal: AbortSignal;
+  cleanup: () => void;
+} {
   const timeoutSig = AbortSignal.timeout(JIKAN_TIMEOUT_MS);
-  if (!externalSignal) return timeoutSig;
+  if (!externalSignal) return {signal: timeoutSig, cleanup: () => {}};
   if (typeof AbortSignal.any === 'function') {
-    return AbortSignal.any([externalSignal, timeoutSig]);
+    return {signal: AbortSignal.any([externalSignal, timeoutSig]), cleanup: () => {}};
   }
-  return externalSignal;
+  const ctrl = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const onExternalAbort = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    ctrl.abort(externalSignal.reason);
+  };
+  if (externalSignal.aborted) {
+    onExternalAbort();
+  } else {
+    externalSignal.addEventListener('abort', onExternalAbort, {once: true});
+    timer = setTimeout(() => {
+      timer = null;
+      externalSignal.removeEventListener('abort', onExternalAbort);
+      ctrl.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+    }, JIKAN_TIMEOUT_MS);
+  }
+  return {
+    signal: ctrl.signal,
+    cleanup: () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    },
+  };
 }
 
 /**
@@ -119,13 +150,14 @@ export async function jikanFetchJson<T>(
 
   const exec = async (sig?: AbortSignal, throwOnFailure = false): Promise<T | null> =>
     enqueueJikan(async () => {
+      const timed = buildTimedSignal(sig);
       try {
         if (sig?.aborted) {
           throw new DOMException('Request aborted', 'AbortError');
         }
         const res = await fetch(url, {
           headers: {Accept: 'application/json'},
-          signal: buildTimedSignal(sig),
+          signal: timed.signal,
         });
         if (!res.ok) {
           if (throwOnFailure) {
@@ -138,6 +170,8 @@ export async function jikanFetchJson<T>(
       } catch (err) {
         if (throwOnFailure) throw err;
         return null;
+      } finally {
+        timed.cleanup();
       }
     }, sig);
 
