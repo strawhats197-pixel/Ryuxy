@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   Check,
@@ -24,6 +24,7 @@ import {
   fetchAiWallpapers,
   getThemeMeta,
 } from '../services/appMeta';
+import {isSafeExternalUrl} from '../services/urlSafety';
 import {
   WallpaperArtworkOption,
   WallpaperFormat,
@@ -106,16 +107,45 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = ({
   const [matchingThemeUrl, setMatchingThemeUrl] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const mountedRef = useRef(true);
+  const reqIdRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reqIdRef.current += 1;
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const canRunAi = Boolean(preferences.aiApiKey.trim() || hasServerAiKey);
   const activeTheme = getThemeMeta(preferences.theme);
 
   const showToast = useCallback(
     (text: string, tone: 'success' | 'info' = 'info', fallbackUrl?: string) => {
+      if (!mountedRef.current) return;
       const id = Date.now();
-      setToast({id, text, tone, fallbackUrl});
-      setTimeout(() => {
-        setToast((prev) => (prev?.id === id ? null : prev));
+      const safeFallback =
+        fallbackUrl && isSafeExternalUrl(fallbackUrl, false) ? fallbackUrl : undefined;
+      setToast({id, text, tone, fallbackUrl: safeFallback});
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        if (mountedRef.current) {
+          setToast((prev) => (prev?.id === id ? null : prev));
+        }
+        toastTimerRef.current = null;
       }, 5500);
     },
     []
@@ -145,6 +175,7 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = ({
 
   const loadSuggestions = useCallback(
     async (opts?: {focusTitle?: string; format?: FormatFilter}) => {
+      const reqId = ++reqIdRef.current;
       setLoading(true);
       setLoadingStatus('Generating...');
       setError('');
@@ -158,14 +189,22 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = ({
           aiProvider: preferences.aiProvider,
           aiModel: preferences.aiModel,
           aiBaseUrl: preferences.aiBaseUrl,
-          onStatusChange: (msg) => setLoadingStatus(msg),
+          onStatusChange: (msg) => {
+            if (mountedRef.current && reqIdRef.current === reqId) {
+              setLoadingStatus(msg);
+            }
+          },
         });
+        if (!mountedRef.current || reqIdRef.current !== reqId) return;
         setSuggestions(list);
-        setHasLoadedOnce(true);
       } catch (err) {
+        if (!mountedRef.current || reqIdRef.current !== reqId) return;
         setError(err instanceof Error ? err.message : 'Unable to generate wallpaper ideas.');
       } finally {
-        setLoading(false);
+        if (mountedRef.current && reqIdRef.current === reqId) {
+          setHasLoadedOnce(true);
+          setLoading(false);
+        }
       }
     },
     [
@@ -200,6 +239,7 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = ({
   }, [suggestions, formatFilter, selectedAnimeTitle]);
 
   const openUrlInNewTab = (url: string) => {
+    if (!isSafeExternalUrl(url, false)) return;
     const a = document.createElement('a');
     a.href = url;
     a.target = '_blank';
@@ -310,9 +350,22 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = ({
   };
 
   const handleCopyQuery = async (id: string, queryText: string) => {
-    await navigator.clipboard.writeText(queryText);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 1600);
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(queryText);
+      }
+      if (!mountedRef.current) return;
+      setCopiedId(id);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        if (mountedRef.current) setCopiedId(null);
+        copiedTimerRef.current = null;
+      }, 1600);
+    } catch {
+      showToast('Could not copy query to clipboard.', 'info');
+    }
   };
 
   const handleSelectFormatChip = (nextFormat: FormatFilter) => {
@@ -623,25 +676,29 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = ({
                 <div className="space-y-2 pt-2 border-t border-white/8">
                   {/* Source Links: Pinterest, Wallhaven, AniList */}
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <a
-                      href={item.pinterestUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap"
-                    >
-                      <span>Pinterest</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                    <a
-                      href={item.wallhavenUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap"
-                    >
-                      <span>Wallhaven</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                    {item.anilistUrl && (
+                    {isSafeExternalUrl(item.pinterestUrl, false) && (
+                      <a
+                        href={item.pinterestUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap"
+                      >
+                        <span>Pinterest</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    {isSafeExternalUrl(item.wallhavenUrl, false) && (
+                      <a
+                        href={item.wallhavenUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap"
+                      >
+                        <span>Wallhaven</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    {isSafeExternalUrl(item.anilistUrl, false) && (
                       <a
                         href={item.anilistUrl}
                         target="_blank"
@@ -892,25 +949,29 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = ({
                 </>
               )}
 
-              <a
-                href={modalItem.pinterestUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[44px] px-4 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5"
-              >
-                <span>Pinterest</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-              <a
-                href={modalItem.wallhavenUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[44px] px-4 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5"
-              >
-                <span>Wallhaven</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-              {modalItem.anilistUrl && (
+              {isSafeExternalUrl(modalItem.pinterestUrl, false) && (
+                <a
+                  href={modalItem.pinterestUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[44px] px-4 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5"
+                >
+                  <span>Pinterest</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+              {isSafeExternalUrl(modalItem.wallhavenUrl, false) && (
+                <a
+                  href={modalItem.wallhavenUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[44px] px-4 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5"
+                >
+                  <span>Wallhaven</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+              {isSafeExternalUrl(modalItem.anilistUrl, false) && (
                 <a
                   href={modalItem.anilistUrl}
                   target="_blank"

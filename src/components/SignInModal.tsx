@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {KeyRound, Mail, Phone, ShieldCheck, UserPlus, X} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
@@ -40,9 +40,26 @@ export const SignInModal: React.FC = () => {
     getAuthPersistenceError()
   );
   const [retryingStorage, setRetryingStorage] = useState(false);
+  const mountedRef = useRef(true);
+  const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!signInPromptOpen) {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
       setPhonePin('');
       setError('');
       setNotice('');
@@ -57,6 +74,7 @@ export const SignInModal: React.FC = () => {
     setRetryingStorage(true);
     try {
       const ok = await retryAuthPersistenceInitialization();
+      if (!mountedRef.current) return;
       const nextErr = getAuthPersistenceError();
       setPersistenceError(nextErr);
       if (ok && !nextErr) {
@@ -64,7 +82,9 @@ export const SignInModal: React.FC = () => {
         setNotice('Persistent storage initialized. You can sign in now.');
       }
     } finally {
-      setRetryingStorage(false);
+      if (mountedRef.current) {
+        setRetryingStorage(false);
+      }
     }
   };
 
@@ -74,8 +94,10 @@ export const SignInModal: React.FC = () => {
     setNotice('');
     try {
       await signIn();
+      if (!mountedRef.current) return;
       setPersistenceError(null);
     } catch (err) {
+      if (!mountedRef.current) return;
       setPersistenceError(getAuthPersistenceError());
       const {code, message} = extractAuthErrorDetails(err);
       setError(
@@ -83,7 +105,9 @@ export const SignInModal: React.FC = () => {
           (code ? `Google Sign-In failed (${code}).` : 'Unable to complete Google Sign-In.')
       );
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -96,21 +120,34 @@ export const SignInModal: React.FC = () => {
       if (emailMode === 'register') {
         if (!displayName.trim()) throw new Error('Enter a display name for your profile.');
         await registerWithEmail(email, password, displayName);
+        if (!mountedRef.current) return;
         setPersistenceError(null);
         setNotice(
           'Account created! Check your inbox for the verification link to unlock cloud writes.'
         );
-        setTimeout(() => setSignInPromptOpen(false), 1800);
+        if (closeTimerRef.current !== null) {
+          window.clearTimeout(closeTimerRef.current);
+        }
+        closeTimerRef.current = window.setTimeout(() => {
+          closeTimerRef.current = null;
+          if (mountedRef.current) {
+            setSignInPromptOpen(false);
+          }
+        }, 1800);
       } else {
         await signInWithEmail(email, password);
+        if (!mountedRef.current) return;
         setPersistenceError(null);
         setSignInPromptOpen(false);
       }
     } catch (err) {
+      if (!mountedRef.current) return;
       setPersistenceError(getAuthPersistenceError());
       setError(formatAuthErrorMessage(err, 'Email authentication failed.'));
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -125,18 +162,23 @@ export const SignInModal: React.FC = () => {
           throw new Error('Enter a display name for your profile.');
         }
         await registerWithPhonePin(countryCode, phoneNumber, phonePin, phoneDisplayName);
+        if (!mountedRef.current) return;
         setPersistenceError(null);
         setNotice('Mobile + PIN account created and connected!');
       } else {
         await signInWithPhonePin(countryCode, phoneNumber, phonePin);
+        if (!mountedRef.current) return;
         setPersistenceError(null);
       }
       setSignInPromptOpen(false);
     } catch (err) {
+      if (!mountedRef.current) return;
       setPersistenceError(getAuthPersistenceError());
       setError(formatAuthErrorMessage(err, 'Mobile + PIN authentication failed.'));
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 

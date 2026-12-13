@@ -64,15 +64,34 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
   dataSaverRef.current = dataSaver;
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+  const fadeTimerRef = useRef<number | null>(null);
+  const doneTimerRef = useRef<number | null>(null);
+  const watchdogTimerRef = useRef<number | null>(null);
+
+  const clearLaunchTimers = useCallback(() => {
+    if (fadeTimerRef.current !== null) {
+      window.clearTimeout(fadeTimerRef.current);
+      fadeTimerRef.current = null;
+    }
+    if (doneTimerRef.current !== null) {
+      window.clearTimeout(doneTimerRef.current);
+      doneTimerRef.current = null;
+    }
+    if (watchdogTimerRef.current !== null) {
+      window.clearTimeout(watchdogTimerRef.current);
+      watchdogTimerRef.current = null;
+    }
+  }, []);
 
   const dismissNow = useCallback(() => {
+    clearLaunchTimers();
     markColdBootPlayed();
     if (dismissedRef.current) return;
     dismissedRef.current = true;
     setFading(true);
     setVisible(false);
     onCompleteRef.current?.();
-  }, []);
+  }, [clearLaunchTimers]);
 
   useEffect(() => {
     if (alreadyPlayedOnMount || hasColdBootPlayed()) {
@@ -94,22 +113,23 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
 
     markColdBootPlayed();
 
-    const fadeTimer = window.setTimeout(() => {
+    fadeTimerRef.current = window.setTimeout(() => {
+      fadeTimerRef.current = null;
       setFading(true);
     }, CREST_ASSEMBLY_TIMINGS.fadeOutStartMs);
 
-    const doneTimer = window.setTimeout(() => {
+    doneTimerRef.current = window.setTimeout(() => {
+      doneTimerRef.current = null;
       dismissNow();
     }, CREST_ASSEMBLY_TIMINGS.totalDurationMs);
 
-    const watchdogTimer = window.setTimeout(() => {
+    watchdogTimerRef.current = window.setTimeout(() => {
+      watchdogTimerRef.current = null;
       dismissNow();
     }, CREST_ASSEMBLY_TIMINGS.totalDurationMs + 350);
 
     return () => {
-      window.clearTimeout(fadeTimer);
-      window.clearTimeout(doneTimer);
-      window.clearTimeout(watchdogTimer);
+      clearLaunchTimers();
     };
     // Mount-only lifecycle: parent auth/profile updates or background resume must never re-arm timers
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -25,6 +25,7 @@ export const WaterRippleOverlay: React.FC = () => {
       setRipples((prev) => [...prev.slice(-2), {id, x, y}]);
 
       const t = window.setTimeout(() => {
+        timersRef.current = timersRef.current.filter((tid) => tid !== t);
         setRipples((prev) => prev.filter((r) => r.id !== id));
       }, 460);
       timersRef.current.push(t);

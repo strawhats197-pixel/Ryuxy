@@ -600,7 +600,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['data-ryu-composer', 'role', 'aria-label', 'class', 'style'],
+      attributeFilter: ['data-ryu-composer', 'role', 'aria-label'],
     });
     window.addEventListener('resize', scheduleScan, {passive: true});
     window.addEventListener('focusin', scheduleScan, {passive: true});
@@ -814,6 +814,10 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
 
   useEffect(() => {
     return () => {
+      if (dragRef.current?.longPressTimer != null) {
+        window.clearTimeout(dragRef.current.longPressTimer);
+      }
+      dragRef.current = null;
       clearTimer(reactionTimerRef);
       clearTimer(quipTimerRef);
       clearTimer(anticTimerRef);
@@ -899,6 +903,26 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
     springRef.current = {x: nextX, y: nextY, vx: 0, vy: 0};
     targetRef.current = {x: nextX, y: nextY};
     applyTransformDom(nextX, nextY);
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    window.clearTimeout(drag.longPressTimer ?? undefined);
+    dragRef.current = null;
+    isInteractingRef.current = false;
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+
+    if (drag.moved && roamingEnabledRef.current) {
+      returnToPerch();
+    }
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -1135,7 +1159,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
+              onPointerCancel={handlePointerCancel}
               aria-label="Interact with Ryu Companion (tap for reaction, double-tap to Starlight Teleport, hold for Sanctuary)"
               className={`pointer-events-auto relative w-full h-full flex items-center justify-center touch-none select-none focus:outline-none ${
                 roamingEnabled ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'

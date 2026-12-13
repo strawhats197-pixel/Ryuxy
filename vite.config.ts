@@ -66,7 +66,7 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'ryu-sprite-sheets-cache',
                 expiration: {
-                  maxEntries: 12,
+                  maxEntries: 30,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {statuses: [0, 200]},

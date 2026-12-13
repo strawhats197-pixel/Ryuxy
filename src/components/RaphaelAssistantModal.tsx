@@ -51,7 +51,7 @@ import {
   resolveFollowUpListCommand,
   resolveMediaCandidatesForListAction,
 } from '../services/raphaelListParser';
-import {isCinemaMedia} from '../services/tmdb';
+import {isCinemaMedia, searchCinema} from '../services/tmdb';
 import {AnimeMedia, MediaType, PreferredMusicApp} from '../types/anime';
 
 const RAPHAEL_CHAT_STORAGE_KEY = 'ryuxy_raphael_chat_v1';
@@ -277,6 +277,26 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   const speechRecRef = useRef<{stop: () => void} | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const greetTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      try {
+        speechRecRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      speechRecRef.current = null;
+      if (greetTimerRef.current) {
+        window.clearTimeout(greetTimerRef.current);
+        greetTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const raphaelState: RaphaelVisualState = resolveRaphaelVisualState({
     isGreeting,
@@ -293,6 +313,19 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   // Automatic initial boot shimmer -> luminous Greeting awakening -> smooth Idle settle on open
   useEffect(() => {
     if (!open) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      try {
+        speechRecRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      speechRecRef.current = null;
+      setListeningVoice(false);
+      setLoading(false);
+      setIsToolOrAudioLoading(false);
+      setStreamingReply('');
+      setStatusMsg('');
       setIsBooting(false);
       setIsGreeting(false);
       if (greetTimerRef.current) {
@@ -331,11 +364,12 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setImageMime(file.type || 'image/jpeg');
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
+      if (mountedRef.current && typeof reader.result === 'string') {
         setImageDataUrl(reader.result);
       }
     };
@@ -490,6 +524,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   };
 
   const handleAsk = async (presetPrompt?: string) => {
+    if (loading) return;
     const activePrompt = (presetPrompt ?? queryText).trim();
     if (!activePrompt && !imageDataUrl) {
       setErrorMsg('Ask Raphael a question or upload an anime screenshot first.');
@@ -681,13 +716,17 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
 
       let enriched: EnrichedSuggestion[] = [];
       if (res.suggestions.length > 0) {
-        setStatusMsg('Resolving AniList cards...');
+        if (!controller.signal.aborted && mountedRef.current) {
+          setStatusMsg('Resolving AniList cards...');
+        }
         enriched = await Promise.all(
           res.suggestions.map(async (s) => {
             try {
               const found =
                 s.mediaType === 'MANGA'
                   ? await searchManga({search: s.title, page: 1, perPage: 1})
+                  : s.mediaType === 'CINEMA'
+                  ? (await searchCinema({query: s.title, kind: 'all', page: 1})).items
                   : await searchAnime({search: s.title, page: 1, perPage: 1});
               return {
                 ...s,
@@ -700,7 +739,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         );
       }
 
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || !mountedRef.current) return;
 
       const assistantMsg: RaphaelChatMessage = {
         id: `asst-${Date.now()}`,
@@ -748,17 +787,23 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             // fall through to original error
           }
         }
-        setStreamingReply('');
-        setErrorMsg(
-          formatFirestoreErrorMessage(err, 'Raphael could not process that request right now.')
-        );
+        if (mountedRef.current) {
+          setStreamingReply('');
+          setErrorMsg(
+            formatFirestoreErrorMessage(err, 'Raphael could not process that request right now.')
+          );
+        }
       }
-      setStatusMsg('');
+      if (mountedRef.current) {
+        setStatusMsg('');
+      }
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null;
       }
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -1466,7 +1511,13 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                     rec.onend = () => setListeningVoice(false);
                     speechRecRef.current = rec;
                     setListeningVoice(true);
-                    rec.start();
+                    try {
+                      rec.start();
+                    } catch {
+                      speechRecRef.current = null;
+                      setListeningVoice(false);
+                      setErrorMsg('Could not start voice dictation.');
+                    }
                   }}
                   aria-label={listeningVoice ? 'Stop voice input' : 'Speak prompt'}
                   title="Voice command (e.g. Play chill music)"

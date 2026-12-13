@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   CheckCircle2,
@@ -20,6 +20,7 @@ import {
   tracksToLegacyLanguageCategory,
 } from '../services/sheets';
 import {searchCinema, TMDB_MOVIE_OFFSET, toImdbNumericId} from '../services/tmdb';
+import {isSafeExternalUrl} from '../services/urlSafety';
 import {AnimeMedia, AudioTrackOption, DirectLink, DirectLinkInput} from '../types/anime';
 
 export interface DirectLinkPreset {
@@ -86,6 +87,14 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -177,6 +186,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
     }
 
     let active = true;
+    const imdbAbortController = new AbortController();
     setSearching(true);
     const timer = setTimeout(() => {
       if (mediaType === 'CINEMA') {
@@ -186,13 +196,15 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
             if (!active) return;
             let items = res.items ?? [];
             if (isImdbId && items.length === 0) {
+              const imdbTimeout = window.setTimeout(() => imdbAbortController.abort(), 5000);
               try {
                 const sgResp = await fetch(
                   `https://v3.sg.media-imdb.com/suggestion/${q.charAt(0).toLowerCase()}/${encodeURIComponent(
                     q.toLowerCase()
                   )}.json`,
-                  {signal: AbortSignal.timeout(5000)}
+                  {signal: imdbAbortController.signal}
                 );
+                if (!active) return;
                 if (sgResp.ok) {
                   const sgJson = (await sgResp.json()) as {
                     d?: {id?: string; l?: string; qid?: string; y?: number; i?: {imageUrl?: string}}[];
@@ -235,6 +247,8 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
                 }
               } catch {
                 // ignore fallback error
+              } finally {
+                window.clearTimeout(imdbTimeout);
               }
             }
             if (active) setSearchResults(items.slice(0, 6));
@@ -262,6 +276,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
     return () => {
       active = false;
       clearTimeout(timer);
+      imdbAbortController.abort();
     };
   }, [open, searchQuery, mediaType]);
 
@@ -313,12 +328,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       return;
     }
     const cleanUrl = url.trim();
-    if (
-      !cleanUrl ||
-      (!cleanUrl.startsWith('https://') &&
-        !cleanUrl.startsWith('http://') &&
-        !cleanUrl.startsWith('tg://'))
-    ) {
+    if (!isSafeExternalUrl(cleanUrl, true)) {
       setError('Enter a valid URL starting with https://, http://, or tg://.');
       return;
     }
@@ -348,11 +358,13 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
         },
         editingLink?.id
       );
-      onClose();
+      if (mountedRef.current) onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save link to Firestore.');
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : 'Failed to save link to Firestore.');
+      }
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   };
 

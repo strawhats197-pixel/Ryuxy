@@ -126,7 +126,7 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
   // Prefer medium-sized card thumbnails for fast grid rendering & low memory use
   const coverUrl = preferences.dataSaver
     ? anime.coverImage?.large || anime.coverImage?.extraLarge || ''
-    : anime.coverImage?.large || anime.coverImage?.extraLarge || '';
+    : anime.coverImage?.extraLarge || anime.coverImage?.large || '';
   const tracked = watchlist[anime.id];
 
   const hasSavedHindiLink = Boolean(

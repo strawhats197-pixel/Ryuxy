@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowLeft, Check, Lock, Maximize2, Pencil, Sparkles} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
@@ -71,18 +71,28 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(name || 'Ryu');
   const [companionSizePx, setCompanionSizePx] = useState<number>(() => readStoredRyuSizePx());
+  const wasOpenRef = useRef(false);
+  const cancelNameEditRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
-    setPreviewStage(currentMeta.stage);
-    setPreviewPose('idle_happy');
-    setDraftName(name || 'Ryu');
-    setEditingName(false);
-    setCompanionSizePx(readStoredRyuSizePx());
-    prefetchRyuSprites(1, ['idle_happy']);
-    prefetchRyuSprites(2, ['idle_happy']);
-    prefetchRyuSprites(3, ['idle_happy']);
-  }, [open, currentMeta.stage, name]);
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setPreviewStage(currentMeta.stage);
+      setPreviewPose('idle_happy');
+      setDraftName(name || 'Ryu');
+      setEditingName(false);
+      setCompanionSizePx(readStoredRyuSizePx());
+      prefetchRyuSprites(1, ['idle_happy']);
+      prefetchRyuSprites(2, ['idle_happy']);
+      prefetchRyuSprites(3, ['idle_happy']);
+    } else if (!editingName) {
+      setDraftName(name || 'Ryu');
+    }
+  }, [open, currentMeta.stage, name, editingName]);
 
   useEffect(() => {
     if (!open) return;
@@ -92,11 +102,20 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
   useEffect(() => {
     if (!open || typeof window === 'undefined') return;
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') onClose();
+      if (ev.key === 'Escape') {
+        if (editingName) {
+          ev.preventDefault();
+          cancelNameEditRef.current = true;
+          setDraftName(name || 'Ryu');
+          setEditingName(false);
+          return;
+        }
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, editingName, name]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -105,10 +124,19 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
   const deckExpressions = STAGE_EXPRESSIONS[previewStage];
 
   const commitName = () => {
+    if (cancelNameEditRef.current) {
+      cancelNameEditRef.current = false;
+      setEditingName(false);
+      return;
+    }
+    if (!editingName) return;
+    const currentDisplayName = name || 'Ryu';
     const cleaned = draftName.trim().slice(0, 18) || 'Ryu';
-    setDraftName(cleaned);
-    onUpdatePreferences({ryuCompanionName: cleaned});
     setEditingName(false);
+    setDraftName(cleaned);
+    if (cleaned !== currentDisplayName) {
+      onUpdatePreferences({ryuCompanionName: cleaned});
+    }
   };
 
   const handleSizeChange = (nextPx: number) => {
@@ -182,6 +210,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                     />
                     <button
                       type="submit"
+                      onMouseDown={(e) => e.preventDefault()}
                       aria-label="Save Spirit Name"
                       className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0 cursor-pointer"
                     >
@@ -195,7 +224,11 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                     </h1>
                     <button
                       type="button"
-                      onClick={() => setEditingName(true)}
+                      onClick={() => {
+                        cancelNameEditRef.current = false;
+                        setDraftName(name || 'Ryu');
+                        setEditingName(true);
+                      }}
                       aria-label="Rename Ryu Companion"
                       className="w-6 h-6 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-slate-300 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                     >

@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ArrowRight, Clapperboard, Loader2, Sparkles} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {searchAnime, searchManga} from '../services/anilist';
@@ -27,6 +27,16 @@ export const AIRecommenderPanel: React.FC<AIRecommenderPanelProps> = ({
   const [error, setError] = useState('');
   const [items, setItems] = useState<EnrichedRecommendation[]>([]);
   const [openingTitle, setOpeningTitle] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const reqIdRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reqIdRef.current += 1;
+    };
+  }, []);
 
   const canRunAi = Boolean(preferences.aiApiKey.trim() || hasServerAiKey);
 
@@ -49,6 +59,7 @@ export const AIRecommenderPanel: React.FC<AIRecommenderPanelProps> = ({
 
   const handleRecommend = async (e: React.FormEvent) => {
     e.preventDefault();
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     setError('');
     setStatusNote('');
@@ -62,8 +73,13 @@ export const AIRecommenderPanel: React.FC<AIRecommenderPanelProps> = ({
         aiProvider: preferences.aiProvider,
         aiModel: preferences.aiModel,
         aiBaseUrl: preferences.aiBaseUrl,
-        onStatusChange: setStatusNote,
+        onStatusChange: (msg) => {
+          if (mountedRef.current && reqIdRef.current === reqId) {
+            setStatusNote(msg);
+          }
+        },
       });
+      if (!mountedRef.current || reqIdRef.current !== reqId) return;
       setItems(list);
       // Background-enrich with posters from AniList / TMDB without blocking initial display
       void Promise.allSettled(
@@ -72,6 +88,7 @@ export const AIRecommenderPanel: React.FC<AIRecommenderPanelProps> = ({
           return {title: rec.title, media};
         })
       ).then((results) => {
+        if (!mountedRef.current || reqIdRef.current !== reqId) return;
         setItems((prev) =>
           prev.map((rec) => {
             const match = results.find(
@@ -83,10 +100,13 @@ export const AIRecommenderPanel: React.FC<AIRecommenderPanelProps> = ({
         );
       });
     } catch (err) {
+      if (!mountedRef.current || reqIdRef.current !== reqId) return;
       setError(err instanceof Error ? err.message : 'Unable to fetch recommendations.');
     } finally {
-      setLoading(false);
-      setStatusNote('');
+      if (mountedRef.current && reqIdRef.current === reqId) {
+        setLoading(false);
+        setStatusNote('');
+      }
     }
   };
 
@@ -96,16 +116,20 @@ export const AIRecommenderPanel: React.FC<AIRecommenderPanelProps> = ({
       onSelectMedia(rec.resolvedMedia);
       return;
     }
+    const reqId = reqIdRef.current;
     setOpeningTitle(rec.title);
     try {
       const media = await resolveSingleTitle(rec.title, mediaType);
+      if (!mountedRef.current || reqIdRef.current !== reqId) return;
       if (media) {
         onSelectMedia(media);
       } else {
         setError(`Could not find "${rec.title}" in catalog. Try searching it in Explore.`);
       }
     } finally {
-      setOpeningTitle(null);
+      if (mountedRef.current) {
+        setOpeningTitle(null);
+      }
     }
   };
 
@@ -134,7 +158,11 @@ export const AIRecommenderPanel: React.FC<AIRecommenderPanelProps> = ({
           <button
             type="button"
             onClick={() => {
+              reqIdRef.current += 1;
               setMediaType('ANIME');
+              setLoading(false);
+              setStatusNote('');
+              setError('');
               setItems([]);
             }}
             className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors ${
@@ -148,7 +176,11 @@ export const AIRecommenderPanel: React.FC<AIRecommenderPanelProps> = ({
           <button
             type="button"
             onClick={() => {
+              reqIdRef.current += 1;
               setMediaType('MANGA');
+              setLoading(false);
+              setStatusNote('');
+              setError('');
               setItems([]);
             }}
             className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors ${
@@ -162,7 +194,11 @@ export const AIRecommenderPanel: React.FC<AIRecommenderPanelProps> = ({
           <button
             type="button"
             onClick={() => {
+              reqIdRef.current += 1;
               setMediaType('CINEMA');
+              setLoading(false);
+              setStatusNote('');
+              setError('');
               setItems([]);
             }}
             className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1 ${

@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   ArrowDownUp,
@@ -46,6 +46,7 @@ import {
   saveOfflineBookFile,
 } from '../services/offlineBooks';
 import {addRecentSearch} from '../services/searchHistory';
+import {isSafeExternalUrl} from '../services/urlSafety';
 
 const LazyMangaReaderOverlay = React.lazy(() =>
   import('../components/MangaReaderOverlay').then((m) => ({default: m.MangaReaderOverlay}))
@@ -654,6 +655,8 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   const [results, setResults] = useState<AnimeMedia[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
   const [error, setError] = useState('');
   const [showExtensions, setShowExtensions] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -717,16 +720,38 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
     reloadOfflineRecords();
   }, [reloadOfflineRecords]);
 
+  const pickerReqIdRef = useRef(0);
+  const probeReqIdRef = useRef(0);
+  const activePickerMediaIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    activePickerMediaIdRef.current = readerPickerMedia?.id ?? null;
+    if (!readerPickerMedia) {
+      pickerReqIdRef.current += 1;
+      probeReqIdRef.current += 1;
+    }
+  }, [readerPickerMedia]);
+
   useEffect(() => {
     const isReading = activeReaderIdx !== null || Boolean(activeBookReader);
-    if (!isReading) return;
     try {
       window.dispatchEvent(
-        new CustomEvent('ryuxy:manga-reading', {detail: {active: true}})
+        new CustomEvent('ryuxy:manga-reading', {detail: {active: isReading}})
       );
     } catch {
       // ignore
     }
+    return () => {
+      if (isReading) {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('ryuxy:manga-reading', {detail: {active: false}})
+          );
+        } catch {
+          // ignore
+        }
+      }
+    };
   }, [activeReaderIdx, activeBookReader]);
 
   useEffect(() => {
@@ -846,6 +871,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
     let active = true;
     const controller = new AbortController();
     if (page === 1) {
+      setHasMore(false);
       setLoading(true);
     } else {
       setLoadingMore(true);
@@ -871,11 +897,13 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           ? (fresh) => {
               if (!active || controller.signal.aborted || fresh.length === 0) return;
               setResults(fresh);
+              setHasMore(fresh.length >= 24);
             }
           : undefined,
     })
       .then((items) => {
         if (!active || controller.signal.aborted) return;
+        setHasMore(items.length >= 24);
         if (page === 1) {
           setResults(items);
         } else {
@@ -900,7 +928,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       active = false;
       controller.abort();
     };
-  }, [debouncedQuery, categoryKey, genre, status, sort, page]);
+  }, [mainSection, debouncedQuery, categoryKey, genre, status, sort, page, retryTick]);
 
   const loadChaptersForPicker = useCallback(
     async (
@@ -909,6 +937,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       ext: MangaExtension | null,
       suwayomiSrc?: SuwayomiSourceInfo | null
     ) => {
+      const reqId = ++pickerReqIdRef.current;
       setPickerLoading(true);
       try {
         const title = getPreferredTitle(media.title);
@@ -925,6 +954,9 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             suwayomiSrc.displayName,
             [title, ...altTitles]
           );
+          if (reqId !== pickerReqIdRef.current || activePickerMediaIdRef.current !== media.id) {
+            return;
+          }
           setPickerChapters(list);
           setPickerFallbackUrl(`https://comick.io/search?q=${encodeURIComponent(title)}`);
           setExpandedBuckets({0: true});
@@ -937,15 +969,23 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           countryOfOrigin: media.countryOfOrigin ?? null,
           mediaFormat: media.format ?? null,
         });
+        if (reqId !== pickerReqIdRef.current || activePickerMediaIdRef.current !== media.id) {
+          return;
+        }
         setPickerChapters(res.chapters);
         setPickerFallbackUrl(res.fallbackExternalUrl);
         setExpandedBuckets({0: true});
       } catch {
+        if (reqId !== pickerReqIdRef.current || activePickerMediaIdRef.current !== media.id) {
+          return;
+        }
         const title = getPreferredTitle(media.title);
         setPickerChapters([]);
         setPickerFallbackUrl(`https://comick.io/search?q=${encodeURIComponent(title)}`);
       } finally {
-        setPickerLoading(false);
+        if (reqId === pickerReqIdRef.current) {
+          setPickerLoading(false);
+        }
       }
     },
     []
@@ -958,6 +998,8 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
 
   const handleOpenReaderSheet = useCallback(
     (media: AnimeMedia) => {
+      activePickerMediaIdRef.current = media.id;
+      const probeReqId = ++probeReqIdRef.current;
       setReaderPickerMedia(media);
       setPickerSourceMode('auto');
       setPickerExtension(null);
@@ -988,7 +1030,12 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         mediaFormat: media.format ?? null,
       })
         .then((avail) => {
-          setSourceAvailability(avail);
+          if (
+            probeReqId === probeReqIdRef.current &&
+            activePickerMediaIdRef.current === media.id
+          ) {
+            setSourceAvailability(avail);
+          }
         })
         .catch(() => undefined);
 
@@ -997,7 +1044,14 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           countryOfOrigin: media.countryOfOrigin ?? null,
           mediaFormat: media.format ?? null,
         })
-          .then((list) => setSuwayomiSources(list))
+          .then((list) => {
+            if (
+              probeReqId === probeReqIdRef.current &&
+              activePickerMediaIdRef.current === media.id
+            ) {
+              setSuwayomiSources(list);
+            }
+          })
           .catch(() => undefined);
       }
     },
@@ -1073,14 +1127,25 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         requestSignIn('Sign in with Google to update chapter progress.');
         return;
       }
+      if (!Number.isFinite(chapterNum)) return;
+      const isOngoing = media.status === 'RELEASING';
       const total = media.chapters ?? watchlist[media.id]?.totalEpisodes ?? null;
-      const clamped = total && total > 0 ? Math.min(total, Math.max(0, chapterNum)) : Math.max(0, chapterNum);
+      const normalized = Math.max(0, Math.floor(chapterNum));
+      const clamped =
+        !isOngoing && total && total > 0
+          ? Math.min(total, normalized)
+          : Math.min(20000, normalized);
+      const nextWatchedNums = Array.from(
+        {length: Math.min(clamped, 2000)},
+        (_, idx) => idx + 1
+      );
       setCardBusy(media.id, true);
       try {
         await upsertWatchlist(media, {
           episodesWatched: clamped,
+          watchedEpisodeNumbers: nextWatchedNums,
           status:
-            total && total > 0 && clamped >= total
+            !isOngoing && total && total > 0 && clamped >= total
               ? 'completed'
               : clamped > 0
               ? 'watching'
@@ -2320,7 +2385,11 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         <div className="rx-glass-card rounded-2xl p-6 text-center space-y-3">
           <p className="text-sm text-[var(--rx-text-muted)]">{error}</p>
           <button
-            onClick={() => setPage(1)}
+            onClick={() => {
+              setError('');
+              setPage(1);
+              setRetryTick((t) => t + 1);
+            }}
             className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-sm font-medium text-white"
           >
             Retry
@@ -2359,7 +2428,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             ))}
           </div>
 
-          {dedupedExploreResults.length >= 24 && (
+          {hasMore && (
             <div className="flex justify-center pt-2">
               <button
                 onClick={() => setPage((p) => p + 1)}
@@ -2946,25 +3015,33 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                   <Upload className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Attach .epub / .pdf</span>
                 </button>
-                <a
-                  href={activeBookPreview.externalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rx-pill-cta min-h-[40px] px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <span>Open in Browser</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+                {isSafeExternalUrl(activeBookPreview.externalUrl, false) && (
+                  <a
+                    href={activeBookPreview.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rx-pill-cta min-h-[40px] px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <span>Open in Browser</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
               </div>
             </header>
-            <div className="flex-1 min-h-0 bg-white relative">
-              <iframe
-                title={`Preview of ${activeBookPreview.book.title}`}
-                src={activeBookPreview.embedUrl}
-                className="w-full h-full border-0"
-                sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
-                referrerPolicy="no-referrer"
-              />
+            <div className="flex-1 min-h-0 bg-white relative flex items-center justify-center">
+              {isSafeExternalUrl(activeBookPreview.embedUrl, false) ? (
+                <iframe
+                  title={`Preview of ${activeBookPreview.book.title}`}
+                  src={activeBookPreview.embedUrl}
+                  className="w-full h-full border-0"
+                  sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <p className="text-xs text-slate-600 px-6 text-center">
+                  Embedded preview unavailable for this source URL.
+                </p>
+              )}
             </div>
             <footer className="shrink-0 border-t border-white/10 bg-[#090d16] px-4 py-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] flex items-center justify-between gap-2 text-[11px] text-slate-400">
               <span className="truncate">

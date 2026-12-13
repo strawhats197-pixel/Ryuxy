@@ -43,6 +43,8 @@ import {
 import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
 import {useVault} from '../context/VaultContext';
 import {db, formatFirestoreErrorMessage, isOwnerAuthUser} from '../lib/firebase';
+import {isSafeWallpaperImageSrc} from '../services/exploreHelpers';
+import {isSafeExternalUrl} from '../services/urlSafety';
 import {
   extractDominantHexFromImage,
   getThemeMeta,
@@ -272,7 +274,7 @@ function mapDocToCommunityUpload(
   const status: CommunityWallpaperStatus =
     rawStatus === 'pending' || rawStatus === 'rejected' ? rawStatus : 'approved';
 
-  if (!imageUrl || !title || !uid) return null;
+  if (!imageUrl || !isSafeWallpaperImageSrc(imageUrl) || !title || !uid) return null;
 
   return {
     id: typeof data.id === 'string' && data.id ? data.id : docId,
@@ -353,11 +355,18 @@ async function rasterizeImageToPngDataUrl(
   targetW: number,
   targetH: number
 ): Promise<string> {
+  if (!Number.isFinite(targetW) || !Number.isFinite(targetH) || targetW <= 0 || targetH <= 0) {
+    return Promise.reject(new Error('Invalid target dimensions'));
+  }
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       try {
+        if (!img.width || !img.height || img.width <= 0 || img.height <= 0) {
+          reject(new Error('Invalid image dimensions'));
+          return;
+        }
         const canvas = document.createElement('canvas');
         canvas.width = targetW;
         canvas.height = targetH;
@@ -475,6 +484,20 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [toast, setToast] = useState<StudioToast | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Upload modal state
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -579,7 +602,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
       const imageUrl = typeof data.imageUrl === 'string' ? data.imageUrl : '';
       const senderUid = typeof data.senderUid === 'string' ? data.senderUid : '';
       const recipientUid = typeof data.recipientUid === 'string' ? data.recipientUid : '';
-      if (!mediaId || !title || !imageUrl || !senderUid || !recipientUid) return null;
+      if (!mediaId || !title || !isSafeWallpaperImageSrc(imageUrl) || !senderUid || !recipientUid) return null;
       const rawFmt = typeof data.format === 'string' ? data.format : 'phone';
       const format: WallpaperFormat =
         rawFmt === 'pfp' || rawFmt === 'desktop' ? rawFmt : 'phone';
@@ -1289,7 +1312,8 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         'success'
       );
     } catch {
-      const target = item.externalUrl || item.imageUrl;
+      const rawTarget = item.externalUrl || item.imageUrl;
+      const target = isSafeExternalUrl(rawTarget, false) ? rawTarget : '';
       if (target) {
         const a = document.createElement('a');
         a.href = target;
@@ -1300,9 +1324,11 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         document.body.removeChild(a);
       }
       showToast(
-        'Direct download blocked by source CORS — opened artwork source in a new tab.',
-        'info',
         target
+          ? 'Direct download blocked by source CORS — opened artwork source in a new tab.'
+          : 'Direct download is unavailable for this artwork.',
+        'info',
+        target || undefined
       );
     } finally {
       setDownloadingId(null);
@@ -1329,7 +1355,13 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     try {
       await navigator.clipboard.writeText(url);
       setCopiedShareLink(true);
-      window.setTimeout(() => setCopiedShareLink(false), 2400);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedShareLink(false);
+        copyTimerRef.current = null;
+      }, 2400);
       showToast(`Copied deep link for "${item.title}".`, 'success');
     } catch {
       showToast('Unable to access clipboard in this browser.', 'info');
@@ -2518,7 +2550,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   )
                 )}
 
-                {previewItem.externalUrl && (
+                {previewItem.externalUrl && isSafeExternalUrl(previewItem.externalUrl, false) && (
                   <a
                     href={previewItem.externalUrl}
                     target="_blank"
@@ -2720,7 +2752,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   {toast.actionLabel}
                 </button>
               )}
-              {toast.fallbackUrl && (
+              {toast.fallbackUrl && isSafeExternalUrl(toast.fallbackUrl, false) && (
                 <a
                   href={toast.fallbackUrl}
                   target="_blank"

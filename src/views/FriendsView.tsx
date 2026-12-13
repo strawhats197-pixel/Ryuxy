@@ -62,6 +62,8 @@ const TriviaArenaPanel = React.lazy(() =>
   import('../components/TriviaArenaPanel').then((m) => ({default: m.TriviaArenaPanel}))
 );
 import {getPreferredTitle, isMangaMedia, searchAnime, searchManga} from '../services/anilist';
+import {getSafeDisplayInitial} from '../services/exploreHelpers';
+import {isSafeExternalUrl} from '../services/urlSafety';
 import {
   apiUrl,
   computeEffectiveSeasonalRank,
@@ -169,12 +171,18 @@ function getOrPreloadVipInviteBlob(): Promise<Blob | null> {
   if (typeof fetch === 'undefined') return Promise.resolve(null);
   vipInviteBlobPromise = fetch(VIP_INVITE_IMAGE_PATH)
     .then(async (res) => {
-      if (!res.ok) return null;
+      if (!res.ok) {
+        vipInviteBlobPromise = null;
+        return null;
+      }
       const b = await res.blob();
       preloadedVipInviteBlob = b;
       return b;
     })
-    .catch(() => null);
+    .catch(() => {
+      vipInviteBlobPromise = null;
+      return null;
+    });
   return vipInviteBlobPromise;
 }
 
@@ -379,17 +387,39 @@ interface RichLinkPreviewData {
   kind: 'youtube' | 'instagram' | 'anilist' | 'imdb' | 'link';
 }
 
+const MAX_LINK_PREVIEW_CACHE = 120;
 const chatLinkPreviewCache = new Map<string, RichLinkPreviewData>();
+const EMPTY_CHAT_REACTIONS: Record<string, string[]> = {};
+
+function getCachedLinkPreview(url: string): RichLinkPreviewData | undefined {
+  const hit = chatLinkPreviewCache.get(url);
+  if (!hit) return undefined;
+  chatLinkPreviewCache.delete(url);
+  chatLinkPreviewCache.set(url, hit);
+  return hit;
+}
+
+function setCachedLinkPreview(url: string, data: RichLinkPreviewData): void {
+  if (chatLinkPreviewCache.has(url)) {
+    chatLinkPreviewCache.delete(url);
+  } else if (chatLinkPreviewCache.size >= MAX_LINK_PREVIEW_CACHE) {
+    const oldestKey = chatLinkPreviewCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      chatLinkPreviewCache.delete(oldestKey);
+    }
+  }
+  chatLinkPreviewCache.set(url, data);
+}
 
 const ChatRichLinkPreviewCard: React.FC<{url: string}> = ({url}) => {
   const [preview, setPreview] = useState<RichLinkPreviewData | null>(
-    () => chatLinkPreviewCache.get(url) ?? parseInstantFallbackPreview(url)
+    () => getCachedLinkPreview(url) ?? parseInstantFallbackPreview(url)
   );
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
     setImgFailed(false);
-    const cached = chatLinkPreviewCache.get(url);
+    const cached = getCachedLinkPreview(url);
     if (cached) {
       setPreview(cached);
       return;
@@ -403,16 +433,16 @@ const ChatRichLinkPreviewCard: React.FC<{url: string}> = ({url}) => {
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: (Partial<RichLinkPreviewData> & {ok?: boolean}) | null) => {
-        if (cancelled || !data?.ok || !data.url) return;
+        if (cancelled || !data?.ok || !data.url || !isSafeExternalUrl(data.url, false)) return;
         const resolved: RichLinkPreviewData = {
           url: data.url,
           domain: data.domain || fallback?.domain || 'link',
           title: data.title || fallback?.title || data.domain || 'Open Link',
           description: data.description || fallback?.description || '',
-          image: data.image || fallback?.image || '',
+          image: data.image && isSafeExternalUrl(data.image, false) ? data.image : fallback?.image || '',
           kind: data.kind || fallback?.kind || 'link',
         };
-        chatLinkPreviewCache.set(url, resolved);
+        setCachedLinkPreview(url, resolved);
         setPreview(resolved);
       })
       .catch(() => {
@@ -423,7 +453,7 @@ const ChatRichLinkPreviewCard: React.FC<{url: string}> = ({url}) => {
     };
   }, [url]);
 
-  if (!preview) return null;
+  if (!preview || !isSafeExternalUrl(preview.url, false)) return null;
 
   const badgeTone =
     preview.kind === 'youtube'
@@ -455,7 +485,7 @@ const ChatRichLinkPreviewCard: React.FC<{url: string}> = ({url}) => {
       onClick={(e) => e.stopPropagation()}
       className="rx-keep-white block rounded-xl overflow-hidden bg-[#070a12]/95 border border-white/[0.11] hover:border-white/25 transition-colors max-w-[300px] text-left group/link"
     >
-      {preview.image && !imgFailed && (
+      {preview.image && isSafeExternalUrl(preview.image, false) && !imgFailed && (
         <div className="relative h-32 w-full bg-black/60 overflow-hidden">
           <img
             src={preview.image}
@@ -501,12 +531,19 @@ const SpoilerAwareMessageText: React.FC<{text: string}> = ({text}) => {
   const [revealedParts, setRevealedParts] = useState<Record<number, boolean>>({});
   const parts = useMemo(() => text.split(/(\|\|[^|]+\|\|)/g), [text]);
 
+  useEffect(() => {
+    setRevealedParts({});
+  }, [text]);
+
   const renderUrlLinkedSegment = (segment: string, keyPrefix: string) => {
     const tokens = segment.split(/(https?:\/\/[^\s<>"{}|\\^`[\]]+)/gi);
     return tokens.map((tok, tIdx) => {
       if (/^https?:\/\//i.test(tok)) {
         const cleanHref = tok.replace(/[),.;!?]+$/, '');
         const trailing = tok.slice(cleanHref.length);
+        if (!isSafeExternalUrl(cleanHref, false)) {
+          return <React.Fragment key={`${keyPrefix}-${tIdx}`}>{tok}</React.Fragment>;
+        }
         return (
           <React.Fragment key={`${keyPrefix}-${tIdx}`}>
             <a
@@ -1067,6 +1104,14 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   const [sendingChat, setSendingChat] = useState(false);
   const [spoilerMode, setSpoilerMode] = useState(false);
   const [chatSendError, setChatSendError] = useState<string | null>(null);
+  const [confirmRemoveFriendUid, setConfirmRemoveFriendUid] = useState<string | null>(null);
+  const [confirmDeleteSharedId, setConfirmDeleteSharedId] = useState<string | null>(null);
+  const [confirmDeletePollId, setConfirmDeletePollId] = useState<string | null>(null);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const reqSuccessTimerRef = useRef<number | null>(null);
+  const copyCodeTimerRef = useRef<number | null>(null);
+  const chatScrollTimerRef = useRef<number | null>(null);
+  const confirmTimerRef = useRef<number | null>(null);
   const [activeChatMsgId, setActiveChatMsgId] = useState<string | null>(null);
   const [chatReactions, setChatReactions] = useState<Record<string, Record<string, string[]>>>(() =>
     loadStoredChatReactions()
@@ -1074,36 +1119,58 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
 
-  const toggleChatReaction = (messageId: string, emoji: string) => {
-    if (!user?.uid) return;
-    setChatReactions((prev) => {
-      const msgMap = {...(prev[messageId] || {})};
-      const currentUsers = Array.isArray(msgMap[emoji]) ? [...msgMap[emoji]] : [];
-      const hasReacted = currentUsers.includes(user.uid);
-      if (hasReacted) {
-        const filtered = currentUsers.filter((id) => id !== user.uid);
-        if (filtered.length === 0) {
-          delete msgMap[emoji];
-        } else {
-          msgMap[emoji] = filtered;
-        }
-      } else {
-        msgMap[emoji] = [...currentUsers, user.uid];
-      }
-      const next = {...prev};
-      if (Object.keys(msgMap).length === 0) {
-        delete next[messageId];
-      } else {
-        next[messageId] = msgMap;
-      }
-      try {
-        window.localStorage.setItem(CHAT_REACTIONS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
-      return next;
-    });
+  useEffect(() => {
+    return () => {
+      if (reqSuccessTimerRef.current !== null) window.clearTimeout(reqSuccessTimerRef.current);
+      if (copyCodeTimerRef.current !== null) window.clearTimeout(copyCodeTimerRef.current);
+      if (chatScrollTimerRef.current !== null) window.clearTimeout(chatScrollTimerRef.current);
+      if (confirmTimerRef.current !== null) window.clearTimeout(confirmTimerRef.current);
+    };
+  }, []);
+
+  const scheduleConfirmReset = (clearFn: () => void) => {
+    if (confirmTimerRef.current !== null) {
+      window.clearTimeout(confirmTimerRef.current);
+    }
+    confirmTimerRef.current = window.setTimeout(() => {
+      clearFn();
+      confirmTimerRef.current = null;
+    }, 3500);
   };
+
+  const toggleChatReaction = useCallback(
+    (messageId: string, emoji: string) => {
+      if (!user?.uid) return;
+      setChatReactions((prev) => {
+        const msgMap = {...(prev[messageId] || {})};
+        const currentUsers = Array.isArray(msgMap[emoji]) ? [...msgMap[emoji]] : [];
+        const hasReacted = currentUsers.includes(user.uid);
+        if (hasReacted) {
+          const filtered = currentUsers.filter((id) => id !== user.uid);
+          if (filtered.length === 0) {
+            delete msgMap[emoji];
+          } else {
+            msgMap[emoji] = filtered;
+          }
+        } else {
+          msgMap[emoji] = [...currentUsers, user.uid];
+        }
+        const next = {...prev};
+        if (Object.keys(msgMap).length === 0) {
+          delete next[messageId];
+        } else {
+          next[messageId] = msgMap;
+        }
+        try {
+          window.localStorage.setItem(CHAT_REACTIONS_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    [user?.uid]
+  );
 
   const chatQuickPickMedia = useMemo(
     () =>
@@ -1373,7 +1440,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         setReqMatches([]);
         setReqNote('Need Telegram 1080p Dual / Hindi Dub link');
         setReqSuccess('Request posted to your group queue.');
-        setTimeout(() => setReqSuccess(''), 3000);
+        if (reqSuccessTimerRef.current !== null) {
+          window.clearTimeout(reqSuccessTimerRef.current);
+        }
+        reqSuccessTimerRef.current = window.setTimeout(() => {
+          setReqSuccess('');
+          reqSuccessTimerRef.current = null;
+        }, 3000);
       }
     } finally {
       setSubmittingReq(false);
@@ -1487,7 +1560,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         setChatReplyTo(null);
         setChatAttachedMedia(undefined);
         setChatShowMediaPicker(false);
-        setTimeout(() => chatBottomRef.current?.scrollIntoView({behavior: 'smooth'}), 120);
+        if (chatScrollTimerRef.current !== null) {
+          window.clearTimeout(chatScrollTimerRef.current);
+        }
+        chatScrollTimerRef.current = window.setTimeout(() => {
+          chatBottomRef.current?.scrollIntoView({behavior: 'smooth'});
+          chatScrollTimerRef.current = null;
+        }, 120);
       }
     } catch (err) {
       setChatSendError(
@@ -1560,6 +1639,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   }, [user?.uid]);
 
   const myFriendsList = useMemo(() => {
+    const allowedUids = new Set(myFriendUids);
+    for (const cachedUid of cachedFriendsByUidRef.current.keys()) {
+      if (!allowedUids.has(cachedUid) || bannedUidSet.has(cachedUid) || deletedUidSet.has(cachedUid)) {
+        cachedFriendsByUidRef.current.delete(cachedUid);
+      }
+    }
     const profileMap = new Map(
       friendProfiles.filter(isActiveMemberProfile).map((fp) => [fp.uid, withSafeAvatar(fp)])
     );
@@ -1955,7 +2040,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     try {
       await navigator.clipboard.writeText(code);
       setCopiedFriendCode(true);
-      setTimeout(() => setCopiedFriendCode(false), 1800);
+      if (copyCodeTimerRef.current !== null) {
+        window.clearTimeout(copyCodeTimerRef.current);
+      }
+      copyCodeTimerRef.current = window.setTimeout(() => {
+        setCopiedFriendCode(false);
+        copyCodeTimerRef.current = null;
+      }, 1800);
     } catch {
       // ignore
     }
@@ -1971,7 +2062,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       } else {
         await navigator.clipboard.writeText(text);
         setCopiedFriendCode(true);
-        setTimeout(() => setCopiedFriendCode(false), 1800);
+        if (copyCodeTimerRef.current !== null) {
+          window.clearTimeout(copyCodeTimerRef.current);
+        }
+        copyCodeTimerRef.current = window.setTimeout(() => {
+          setCopiedFriendCode(false);
+          copyCodeTimerRef.current = null;
+        }, 1800);
       }
     } catch {
       // ignore cancelled share
@@ -2286,7 +2383,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                 />
                               ) : (
                                 <div className="w-9 h-9 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center">
-                                  {fp.displayName.charAt(0).toUpperCase()}
+                                  {getSafeDisplayInitial(fp.displayName)}
                                 </div>
                               )}
                             </AvatarEnergyWaveFrame>
@@ -2414,7 +2511,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                         />
                       ) : (
                         <div className="w-9 h-9 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center shrink-0">
-                          {req.fromName.charAt(0).toUpperCase()}
+                          {getSafeDisplayInitial(req.fromName)}
                         </div>
                       )}
                       <div className="min-w-0">
@@ -2432,13 +2529,20 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                         disabled={friendBusyUid === req.id}
                         onClick={async () => {
                           setFriendBusyUid(req.id);
+                          setFriendMsg(null);
                           try {
                             await acceptFriendRequest(req);
+                            setFriendMsg({ok: true, text: `Connected with ${req.fromName}!`});
+                          } catch (err) {
+                            setFriendMsg({
+                              ok: false,
+                              text: err instanceof Error ? err.message : 'Unable to accept request.',
+                            });
                           } finally {
                             setFriendBusyUid(null);
                           }
                         }}
-                        className="rx-pill-cta min-h-[34px] px-3 rounded-lg text-xs font-semibold text-white"
+                        className="rx-pill-cta min-h-[34px] px-3 rounded-lg text-xs font-semibold text-white disabled:opacity-50"
                       >
                         Accept
                       </button>
@@ -2447,13 +2551,19 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                         disabled={friendBusyUid === req.id}
                         onClick={async () => {
                           setFriendBusyUid(req.id);
+                          setFriendMsg(null);
                           try {
                             await declineFriendRequest(req.id);
+                          } catch (err) {
+                            setFriendMsg({
+                              ok: false,
+                              text: err instanceof Error ? err.message : 'Unable to decline request.',
+                            });
                           } finally {
                             setFriendBusyUid(null);
                           }
                         }}
-                        className="min-h-[34px] px-2.5 rounded-lg bg-white/8 hover:bg-rose-500/20 text-xs font-semibold text-slate-300 hover:text-rose-200"
+                        className="min-h-[34px] px-2.5 rounded-lg bg-white/8 hover:bg-rose-500/20 text-xs font-semibold text-slate-300 hover:text-rose-200 disabled:opacity-50"
                       >
                         Decline
                       </button>
@@ -2480,7 +2590,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                         />
                       ) : (
                         <div className="w-9 h-9 rounded-full bg-white/10 text-white text-xs font-bold flex items-center justify-center shrink-0">
-                          {req.toName.charAt(0).toUpperCase()}
+                          {getSafeDisplayInitial(req.toName)}
                         </div>
                       )}
                       <div className="min-w-0">
@@ -2603,7 +2713,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                             />
                           ) : (
                             <div className="w-11 h-11 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-sm font-bold flex items-center justify-center">
-                              {fp.displayName.charAt(0).toUpperCase()}
+                              {getSafeDisplayInitial(fp.displayName)}
                             </div>
                           )}
                         </AvatarEnergyWaveFrame>
@@ -2657,12 +2767,51 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void removeFriend(fp.uid)}
-                          aria-label={`Remove ${fp.displayName} from friends`}
-                          title="Remove friend"
-                          className="min-h-[34px] min-w-[34px] rounded-xl bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 flex items-center justify-center shrink-0"
+                          disabled={friendBusyUid === fp.uid}
+                          onClick={async () => {
+                            if (confirmRemoveFriendUid !== fp.uid) {
+                              setConfirmRemoveFriendUid(fp.uid);
+                              scheduleConfirmReset(() =>
+                                setConfirmRemoveFriendUid((curr) => (curr === fp.uid ? null : curr))
+                              );
+                              return;
+                            }
+                            setConfirmRemoveFriendUid(null);
+                            setFriendBusyUid(fp.uid);
+                            setFriendMsg(null);
+                            try {
+                              await removeFriend(fp.uid);
+                              setFriendMsg({ok: true, text: `Removed ${fp.displayName} from friends.`});
+                            } catch (err) {
+                              setFriendMsg({
+                                ok: false,
+                                text: err instanceof Error ? err.message : 'Unable to remove friend.',
+                              });
+                            } finally {
+                              setFriendBusyUid(null);
+                            }
+                          }}
+                          aria-label={
+                            confirmRemoveFriendUid === fp.uid
+                              ? `Confirm removing ${fp.displayName}`
+                              : `Remove ${fp.displayName} from friends`
+                          }
+                          title={
+                            confirmRemoveFriendUid === fp.uid
+                              ? 'Tap again to confirm removal'
+                              : 'Remove friend'
+                          }
+                          className={`min-h-[34px] px-2 rounded-xl flex items-center justify-center shrink-0 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                            confirmRemoveFriendUid === fp.uid
+                              ? 'bg-rose-600 text-white'
+                              : 'min-w-[34px] bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300'
+                          }`}
                         >
-                          <UserMinus className="w-3.5 h-3.5" />
+                          {confirmRemoveFriendUid === fp.uid ? (
+                            <span>Remove?</span>
+                          ) : (
+                            <UserMinus className="w-3.5 h-3.5" />
+                          )}
                         </button>
                       </div>
                     </div>
@@ -3078,7 +3227,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                       : 'w-10 h-10 sm:w-12 sm:h-12 text-sm'
                                   } rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] font-bold flex items-center justify-center`}
                                 >
-                                  {entry.displayName.charAt(0).toUpperCase()}
+                                  {getSafeDisplayInitial(entry.displayName)}
                                 </div>
                               )}
                             </AvatarEnergyWaveFrame>
@@ -3202,7 +3351,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                 />
                               ) : (
                                 <div className="w-9 h-9 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center">
-                                  {entry.displayName.charAt(0).toUpperCase()}
+                                  {getSafeDisplayInitial(entry.displayName)}
                                 </div>
                               )}
                             </AvatarEnergyWaveFrame>
@@ -3409,11 +3558,39 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                         {canDelete && (
                           <button
                             type="button"
-                            onClick={() => void deleteSharedWatchlist(list.id)}
-                            aria-label={`Delete shared list ${list.title}`}
-                            className="min-h-[34px] min-w-[34px] rounded-xl bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 flex items-center justify-center"
+                            disabled={busyActionId === list.id}
+                            onClick={async () => {
+                              if (confirmDeleteSharedId !== list.id) {
+                                setConfirmDeleteSharedId(list.id);
+                                scheduleConfirmReset(() =>
+                                  setConfirmDeleteSharedId((curr) => (curr === list.id ? null : curr))
+                                );
+                                return;
+                              }
+                              setConfirmDeleteSharedId(null);
+                              setBusyActionId(list.id);
+                              try {
+                                await deleteSharedWatchlist(list.id);
+                              } finally {
+                                setBusyActionId((curr) => (curr === list.id ? null : curr));
+                              }
+                            }}
+                            aria-label={
+                              confirmDeleteSharedId === list.id
+                                ? `Confirm deleting shared list ${list.title}`
+                                : `Delete shared list ${list.title}`
+                            }
+                            className={`min-h-[34px] px-2 rounded-xl flex items-center justify-center text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                              confirmDeleteSharedId === list.id
+                                ? 'bg-rose-600 text-white'
+                                : 'min-w-[34px] bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300'
+                            }`}
                           >
-                            <Trash2 className="w-4 h-4" />
+                            {confirmDeleteSharedId === list.id ? (
+                              <span>Delete?</span>
+                            ) : (
+                              <Trash2 className="w-4 h-4" />
+                            )}
                           </button>
                         )}
                       </div>
@@ -3690,11 +3867,42 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                       {canDelete && (
                         <button
                           type="button"
-                          onClick={() => void deletePoll(poll.id)}
-                          aria-label="Delete poll"
-                          className="min-h-[34px] min-w-[34px] rounded-lg bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)] flex items-center justify-center shrink-0"
+                          disabled={busyActionId === poll.id}
+                          onClick={async () => {
+                            if (confirmDeletePollId !== poll.id) {
+                              setConfirmDeletePollId(poll.id);
+                              scheduleConfirmReset(() =>
+                                setConfirmDeletePollId((curr) => (curr === poll.id ? null : curr))
+                              );
+                              return;
+                            }
+                            setConfirmDeletePollId(null);
+                            setBusyActionId(poll.id);
+                            setPollError('');
+                            try {
+                              await deletePoll(poll.id);
+                            } catch (err) {
+                              setPollError(
+                                err instanceof Error ? err.message : 'Unable to delete poll.'
+                              );
+                            } finally {
+                              setBusyActionId((curr) => (curr === poll.id ? null : curr));
+                            }
+                          }}
+                          aria-label={
+                            confirmDeletePollId === poll.id ? 'Confirm delete poll' : 'Delete poll'
+                          }
+                          className={`min-h-[34px] px-2 rounded-lg flex items-center justify-center shrink-0 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                            confirmDeletePollId === poll.id
+                              ? 'bg-rose-600 text-white'
+                              : 'min-w-[34px] bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)]'
+                          }`}
                         >
-                          <Trash2 className="w-4 h-4" />
+                          {confirmDeletePollId === poll.id ? (
+                            <span>Delete?</span>
+                          ) : (
+                            <Trash2 className="w-4 h-4" />
+                          )}
                         </button>
                       )}
                     </div>
@@ -4035,7 +4243,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           />
                         ) : (
                           <span className="w-full h-full flex items-center justify-center text-[8px] font-bold text-white">
-                            {m.displayName.charAt(0).toUpperCase()}
+                            {getSafeDisplayInitial(m.displayName)}
                           </span>
                         )}
                       </button>
@@ -4138,7 +4346,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     resolvedAttachedType={resolvedAttachedType}
                     resolvedAttachedFormat={resolvedAttachedFormat}
                     resolvedAttachedScore={resolvedAttachedScore}
-                    msgReactions={chatReactions[msg.id] || {}}
+                    msgReactions={chatReactions[msg.id] ?? EMPTY_CHAT_REACTIONS}
                     onOpenProfile={openPublicProfile}
                     onToggleToolbar={handleToggleChatToolbar}
                     onToggleReaction={toggleChatReaction}
@@ -4461,7 +4669,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                         />
                       ) : (
                         <div className="w-14 h-14 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] font-display text-xl font-bold flex items-center justify-center">
-                          {selectedFriend.displayName.charAt(0).toUpperCase()}
+                          {getSafeDisplayInitial(selectedFriend.displayName)}
                         </div>
                       )}
                     </AvatarEnergyWaveFrame>

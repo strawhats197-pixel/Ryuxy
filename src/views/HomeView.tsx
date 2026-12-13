@@ -1,4 +1,4 @@
-import React, {memo, useEffect, useMemo, useRef, useState} from 'react';
+import React, {memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Bell,
   BellRing,
@@ -73,7 +73,7 @@ interface HomeViewProps {
   onOpenWallpapers?: () => void;
 }
 
-const FALLBACK_HERO = '/src/assets/images/anivault_hero_backdrop_1795958439511.jpg';
+import FALLBACK_HERO from '../assets/images/anivault_hero_backdrop_1795958439511.jpg';
 
 const HOME_SWR_KEY = 'ryuxy_home_swr_v1';
 const HOME_SWR_TTL_MS = 15 * 60 * 1000;
@@ -265,6 +265,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     watchlistArray,
     announcement,
     upsertWatchlist,
+    removeFromWatchlist,
     directLinks,
     preferences,
     spotlightOverride,
@@ -311,6 +312,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
   );
   const touchStartX = useRef<number | null>(null);
   const touchDeltaX = useRef<number>(0);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -356,11 +367,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
   }, []);
 
   useEffect(() => {
+    let active = true;
     fetchServerVersionInfo()
       .then((info) => {
-        if (info?.version) setServerVersion(info.version);
+        if (active && info?.version) setServerVersion(info.version);
       })
       .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, []);
 
   const displayMilestones = useMemo<ViralMilestoneItem[]>(() => {
@@ -376,7 +391,34 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return RECENT_SEASONAL_BREAKOUT_SEEDS;
   }, [viralMilestones, liveMilestones, isOnline, pulseLoading]);
 
-  const handleShareMilestone = async (item: ViralMilestoneItem) => {
+  const handleMarkMilestoneBroken = useCallback((id: string) => {
+    setBrokenMilestoneCovers((prev) => ({...prev, [id]: true}));
+  }, []);
+
+  const handleSelectMilestoneAnime = useCallback(
+    (id: number) => {
+      onSelectAnimeId(id);
+    },
+    [onSelectAnimeId]
+  );
+
+  const handleToggleWatchLater = useCallback(
+    (media: AnimeMedia) => {
+      const existing = watchlist[media.id];
+      if (existing?.status === 'watch_later') {
+        void removeFromWatchlist(media.id);
+        return;
+      }
+      if (existing && (existing.status === 'watching' || existing.status === 'completed')) {
+        onSelectAnime(media);
+        return;
+      }
+      void upsertWatchlist(media, {status: 'watch_later'});
+    },
+    [watchlist, removeFromWatchlist, upsertWatchlist, onSelectAnime]
+  );
+
+  const handleShareMilestone = useCallback(async (item: ViralMilestoneItem) => {
     setSharingMilestoneId(item.id);
     try {
       const {generateViralMilestoneShareCardBlob, shareOrDownloadCardBlob} = await import(
@@ -401,7 +443,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     } finally {
       setSharingMilestoneId((curr) => (curr === item.id ? null : curr));
     }
-  };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -633,7 +675,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
     try {
       await navigator.clipboard.writeText(url);
       setCopiedLinkId(id);
-      setTimeout(() => setCopiedLinkId((curr) => (curr === id ? null : curr)), 1800);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedLinkId((curr) => (curr === id ? null : curr));
+        copyTimerRef.current = null;
+      }, 1800);
     } catch {
       // ignore
     }
@@ -742,11 +790,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <>
             {!preferences.dataSaver ? (
               <img
-                src={currentHero.bannerImage || currentHero.coverImage.extraLarge || FALLBACK_HERO}
+                src={
+                  currentHero.bannerImage ||
+                  currentHero.coverImage?.extraLarge ||
+                  currentHero.coverImage?.large ||
+                  FALLBACK_HERO
+                }
                 alt={getPreferredTitle(currentHero.title)}
                 referrerPolicy="no-referrer"
                 onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = FALLBACK_HERO;
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = FALLBACK_HERO;
                 }}
                 className="absolute inset-0 w-full h-full object-cover opacity-75 transition-opacity duration-500"
               />
@@ -845,9 +899,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <span>Watch &amp; Track</span>
                 </button>
                 <button
-                  onClick={() =>
-                    void upsertWatchlist(currentHero, {status: 'watch_later'})
-                  }
+                  onClick={() => handleToggleWatchLater(currentHero)}
                   className="min-h-[42px] px-3.5 sm:px-4 rounded-xl bg-black/70 hover:bg-black/85 border border-white/15 text-white font-medium text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   {watchlist[currentHero.id]?.status === 'watch_later' ? (
@@ -858,6 +910,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <span>
                     {watchlist[currentHero.id]?.status === 'watch_later'
                       ? 'Saved Later'
+                      : watchlist[currentHero.id]?.status === 'completed'
+                      ? 'Completed'
+                      : watchlist[currentHero.id]?.status === 'watching'
+                      ? 'Watching'
                       : 'Later'}
                   </span>
                 </button>
@@ -1008,11 +1064,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 item={item}
                 isBroken={Boolean(brokenMilestoneCovers[item.id])}
                 isSharing={sharingMilestoneId === item.id}
-                onMarkBroken={(id) =>
-                  setBrokenMilestoneCovers((prev) => ({...prev, [id]: true}))
-                }
-                onSelectAnimeId={(id) => onSelectAnimeId(id)}
-                onShare={(milestone) => void handleShareMilestone(milestone)}
+                onMarkBroken={handleMarkMilestoneBroken}
+                onSelectAnimeId={handleSelectMilestoneAnime}
+                onShare={handleShareMilestone}
               />
             ))
           )}
@@ -1045,8 +1099,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               const m = slot.media;
               const title = getPreferredTitle(m.title);
               const cover = preferences.dataSaver
-                ? m.coverImage.large || m.coverImage.extraLarge || ''
-                : m.coverImage.extraLarge || m.coverImage.large || '';
+                ? m.coverImage?.large || m.coverImage?.extraLarge || ''
+                : m.coverImage?.extraLarge || m.coverImage?.large || '';
               return (
                 <button
                   key={slot.id}
@@ -1200,9 +1254,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onClick={() => onSelectAnime(slot.media)}
                   className="rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/50 p-2.5 flex items-center gap-3 text-left transition"
                 >
-                  {slot.media.coverImage?.large && (
+                  {(slot.media.coverImage?.large || slot.media.coverImage?.extraLarge) && (
                     <img
-                      src={slot.media.coverImage.large}
+                      src={slot.media.coverImage?.large || slot.media.coverImage?.extraLarge || ''}
                       alt={getPreferredTitle(slot.media.title)}
                       loading="lazy"
                       decoding="async"
@@ -1350,7 +1404,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             {dedupeUpcomingMedia(upcoming).slice(0, 12).map((anime) => {
               const title = getPreferredTitle(anime.title);
               const dateStr = formatAniListDate(anime.startDate, anime.season, anime.seasonYear);
-              const reminded = watchlist[anime.id]?.status === 'watch_later';
+              const entryStatus = watchlist[anime.id]?.status;
+              const reminded = entryStatus === 'watch_later';
+              const coverSrc = anime.coverImage?.large || anime.coverImage?.extraLarge || '';
               return (
                 <article
                   key={anime.id}
@@ -1361,9 +1417,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     onClick={() => onSelectAnime(anime)}
                     className="relative aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden group text-left"
                   >
-                    {anime.coverImage?.large && (
+                    {coverSrc && (
                       <img
-                        src={anime.coverImage.large}
+                        src={coverSrc}
                         alt={title}
                         loading="lazy"
                         decoding="async"
@@ -1389,7 +1445,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void upsertWatchlist(anime, {status: 'watch_later'})}
+                      onClick={() => handleToggleWatchLater(anime)}
                       className={`w-full min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
                         reminded
                           ? 'bg-[var(--rx-secondary-soft)] text-[var(--rx-secondary)] border border-[var(--rx-secondary)]/40'
@@ -1401,7 +1457,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       ) : (
                         <Bell className="w-3 h-3 shrink-0" />
                       )}
-                      <span>{reminded ? 'Reminded' : 'Remind Me'}</span>
+                      <span>
+                        {reminded
+                          ? 'Reminded'
+                          : entryStatus === 'completed'
+                          ? 'Completed'
+                          : entryStatus === 'watching'
+                          ? 'Watching'
+                          : 'Remind Me'}
+                      </span>
                     </button>
                   </div>
                 </article>

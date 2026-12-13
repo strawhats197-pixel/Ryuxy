@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {doc, getDoc} from 'firebase/firestore';
 import {
@@ -41,6 +41,7 @@ import {
   resolveDisplayedTop5Badges,
   UnseenRecommendationCandidate,
 } from '../services/part2Logic';
+import {isSafeExternalUrl} from '../services/urlSafety';
 import {
   AnimeMedia,
   ContentMix,
@@ -212,8 +213,28 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const [unseenPick, setUnseenPick] = useState<UnseenRecommendationCandidate | null>(null);
   const [unseenExcludeIds, setUnseenExcludeIds] = useState<number[]>([]);
   const [unseenError, setUnseenError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const activeUidRef = useRef(publicProfileUid);
+  const copyTimerRef = useRef<number | null>(null);
+  activeUidRef.current = publicProfileUid;
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopiedCode(false);
     setShelfFilter('all');
     setReportOpen(false);
     setReportReason('');
@@ -225,6 +246,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     setUnseenPick(null);
     setUnseenExcludeIds([]);
     setUnseenError(null);
+    setPickingUnseen(false);
+    setSendingRecommend(false);
+    setSubmittingReport(false);
     if (!publicProfileUid) {
       setUserProfileDoc(null);
       return;
@@ -676,8 +700,15 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const handleCopyCode = async () => {
     try {
       await navigator.clipboard.writeText(friendCodeLabel);
+      if (!mountedRef.current) return;
       setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 1800);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        if (mountedRef.current) setCopiedCode(false);
+        copyTimerRef.current = null;
+      }, 1800);
     } catch {
       // ignore clipboard errors
     }
@@ -689,6 +720,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
       return;
     }
     if (!friendTarget || isSelf) return;
+    const targetUid = publicProfileUid;
     setBusyAction(true);
     try {
       if (isFriend) {
@@ -699,7 +731,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         await sendFriendRequest(friendTarget);
       }
     } finally {
-      setBusyAction(false);
+      if (mountedRef.current && activeUidRef.current === targetUid) {
+        setBusyAction(false);
+      }
     }
   };
 
@@ -744,14 +778,17 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         {/* Cinematic Cover Banner + Overlapping Circular Avatar */}
         <div className="relative">
           <div className="relative h-28 sm:h-32 overflow-hidden rounded-t-2xl bg-[#060911]">
-            {(profile?.bannerUrl || userProfileDoc?.bannerUrl) && (
-              <img
-                src={profile?.bannerUrl || userProfileDoc?.bannerUrl}
-                alt={`${displayName} cover`}
-                referrerPolicy="no-referrer"
-                className="absolute inset-0 w-full h-full object-cover object-center opacity-75"
-              />
-            )}
+            {(() => {
+              const rawBanner = profile?.bannerUrl || userProfileDoc?.bannerUrl;
+              return isSafeExternalUrl(rawBanner, false) ? (
+                <img
+                  src={rawBanner}
+                  alt={`${displayName} cover`}
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 w-full h-full object-cover object-center opacity-75"
+                />
+              ) : null;
+            })()}
             <div
               aria-hidden="true"
               className="absolute inset-0 pointer-events-none"
@@ -1028,6 +1065,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                                   type="button"
                                   disabled={sendingRecommend}
                                   onClick={async () => {
+                                    const targetUid = publicProfileUid;
                                     setSendingRecommend(true);
                                     try {
                                       const handle = usernameHandle ? `@${usernameHandle}` : displayName;
@@ -1045,19 +1083,23 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                                               : undefined,
                                         },
                                       });
+                                      if (!mountedRef.current || activeUidRef.current !== targetUid) return;
                                       if (ok) {
                                         setRecommendOpen(false);
                                         setRecommendQuery('');
                                         setRecommendFeedback(`Recommended "${mediaTitle}" to ${displayName}!`);
                                       }
                                     } catch (err) {
+                                      if (!mountedRef.current || activeUidRef.current !== targetUid) return;
                                       setRecommendFeedback(
                                         err instanceof Error && err.message
                                           ? err.message
                                           : 'Could not send recommendation right now.'
                                       );
                                     } finally {
-                                      setSendingRecommend(false);
+                                      if (mountedRef.current && activeUidRef.current === targetUid) {
+                                        setSendingRecommend(false);
+                                      }
                                     }
                                   }}
                                   className="w-full rounded-lg bg-white/5 hover:bg-white/12 px-2.5 py-1.5 flex items-center gap-2 text-left disabled:opacity-50"
@@ -1092,6 +1134,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                                 type="button"
                                 disabled={sendingRecommend}
                                 onClick={async () => {
+                                  const targetUid = publicProfileUid;
                                   setSendingRecommend(true);
                                   try {
                                     const handle = usernameHandle ? `@${usernameHandle}` : displayName;
@@ -1109,18 +1152,22 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                                             : undefined,
                                       },
                                     });
+                                    if (!mountedRef.current || activeUidRef.current !== targetUid) return;
                                     if (ok) {
                                       setRecommendOpen(false);
                                       setRecommendFeedback(`Recommended "${item.title}" to ${displayName}!`);
                                     }
                                   } catch (err) {
+                                    if (!mountedRef.current || activeUidRef.current !== targetUid) return;
                                     setRecommendFeedback(
                                       err instanceof Error && err.message
                                         ? err.message
                                         : 'Could not send recommendation right now.'
                                     );
                                   } finally {
-                                    setSendingRecommend(false);
+                                    if (mountedRef.current && activeUidRef.current === targetUid) {
+                                      setSendingRecommend(false);
+                                    }
                                   }
                                 }}
                                 className="w-full rounded-lg bg-white/5 hover:bg-white/12 px-2.5 py-1.5 flex items-center gap-2 text-left disabled:opacity-50"
@@ -1161,26 +1208,31 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       onSubmit={async (e) => {
                         e.preventDefault();
                         if (!publicProfileUid) return;
+                        const targetUid = publicProfileUid;
                         setSubmittingReport(true);
                         setReportMsg(null);
                         try {
                           const ok = await reportUserProfile(
                             {
-                              uid: publicProfileUid,
+                              uid: targetUid,
                               displayName,
                               mood: profile?.mood,
                             },
                             reportReason || 'Inappropriate display name or bio'
                           );
+                          if (!mountedRef.current || activeUidRef.current !== targetUid) return;
                           if (ok) {
                             setReportOpen(false);
                             setReportReason('');
                             setReportMsg('Profile reported to moderation team.');
                           }
                         } catch {
+                          if (!mountedRef.current || activeUidRef.current !== targetUid) return;
                           setReportMsg('Could not submit report right now.');
                         } finally {
-                          setSubmittingReport(false);
+                          if (mountedRef.current && activeUidRef.current === targetUid) {
+                            setSubmittingReport(false);
+                          }
                         }
                       }}
                       className="rounded-xl bg-[var(--rx-bg)]/85 border border-rose-400/25 p-2.5 space-y-2"
@@ -1347,6 +1399,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   type="button"
                   disabled={pickingUnseen}
                   onClick={async () => {
+                    const targetUid = publicProfileUid;
                     setPickingUnseen(true);
                     setUnseenError(null);
                     try {
@@ -1356,6 +1409,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                           perPage: 30,
                           sort: 'SCORE_DESC',
                         }).catch(() => [] as AnimeMedia[]);
+                        if (!mountedRef.current || activeUidRef.current !== targetUid) return;
                         const mappedRemote: UnseenRecommendationCandidate[] = remote.map((m) => ({
                           id: m.id,
                           title: getPreferredTitle(m.title),
@@ -1400,7 +1454,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                         );
                       }
                     } finally {
-                      setPickingUnseen(false);
+                      if (mountedRef.current && activeUidRef.current === targetUid) {
+                        setPickingUnseen(false);
+                      }
                     }
                   }}
                   className="rx-pill-cta min-h-[32px] px-3 rounded-xl text-[11px] font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
@@ -1463,6 +1519,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                           type="button"
                           disabled={sendingRecommend}
                           onClick={async () => {
+                            const targetUid = publicProfileUid;
                             setSendingRecommend(true);
                             try {
                               const handle = usernameHandle ? `@${usernameHandle}` : displayName;
@@ -1477,13 +1534,16 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                                   averageScore: unseenPick.averageScore,
                                 },
                               });
+                              if (!mountedRef.current || activeUidRef.current !== targetUid) return;
                               if (ok) {
                                 setRecommendFeedback(
                                   `Sent "${unseenPick.title}" dual-watch pick to Lounge!`
                                 );
                               }
                             } finally {
-                              setSendingRecommend(false);
+                              if (mountedRef.current && activeUidRef.current === targetUid) {
+                                setSendingRecommend(false);
+                              }
                             }
                           }}
                           className="px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/35 text-[10.5px] font-semibold text-white"

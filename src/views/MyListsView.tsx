@@ -523,9 +523,15 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const [tagInput, setTagInput] = useState('');
   const [editingProgressId, setEditingProgressId] = useState<number | null>(null);
   const [progressInput, setProgressInput] = useState('');
+  const progressInputRef = useRef(progressInput);
+  progressInputRef.current = progressInput;
   const [menuEntry, setMenuEntry] = useState<WatchlistEntry | null>(null);
   const [undoRemovedEntry, setUndoRemovedEntry] = useState<WatchlistEntry | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const blurTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
   const [shareUrlModal, setShareUrlModal] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
 
@@ -539,6 +545,17 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const [offlineDownloadedMap, setOfflineDownloadedMap] = useState<Record<number, string>>({});
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+      if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     const onScroll = () => setShowScrollTop(window.scrollY > 360);
     onScroll();
     window.addEventListener('scroll', onScroll, {passive: true});
@@ -549,6 +566,12 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     () => customLists.find((l) => l.id === selectedCustomListId) ?? null,
     [customLists, selectedCustomListId]
   );
+
+  useEffect(() => {
+    if (selectedCustomListId && !selectedCustomList) {
+      setSelectedCustomListId('');
+    }
+  }, [selectedCustomListId, selectedCustomList]);
 
   const duplicateGroups = useMemo(
     () => findWatchlistDuplicateGroups(watchlistArray),
@@ -725,8 +748,12 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
 
   const handleSwipeFlashCard = useCallback((id: number) => {
     setSwipeFlashId(id);
-    window.setTimeout(() => {
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+    }
+    flashTimerRef.current = window.setTimeout(() => {
       setSwipeFlashId((cur) => (cur === id ? null : cur));
+      flashTimerRef.current = null;
     }, 650);
   }, []);
 
@@ -771,7 +798,13 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     try {
       await navigator.clipboard.writeText(shareUrlModal);
       setCopiedShare(true);
-      setTimeout(() => setCopiedShare(false), 1800);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedShare(false);
+        copyTimerRef.current = null;
+      }, 1800);
     } catch {
       // ignore
     }
@@ -860,50 +893,64 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     });
   };
 
-  const handleSaveInlineProgress = async (entry: WatchlistEntry) => {
-    const num = parseInt(progressInput, 10);
-    if (!Number.isFinite(num) || num < 0) {
-      setEditingProgressId(null);
-      return;
-    }
-    const isMovie = entry.format === 'MOVIE';
-    const isOngoing = entry.mediaStatus === 'RELEASING';
-    const cap =
-      computeAvailableEpisodeCap({
-        type: entry.mediaType,
-        mediaType: entry.mediaType,
-        format: entry.format,
-        totalEpisodes: entry.totalEpisodes,
-        mediaStatus: entry.mediaStatus,
-      }) ?? (isMovie ? 1 : null);
-    const clamped = isOngoing
-      ? Math.min(20000, Math.max(0, num))
-      : cap !== null && cap > 0
-      ? Math.min(cap, num)
-      : num;
-    await upsertWatchlist(entryToMedia(entry), {
-      episodesWatched: clamped,
-      status:
-        !isOngoing && cap && cap > 0 && clamped >= cap
-          ? 'completed'
-          : clamped > 0 && (entry.status === 'watch_later' || (isOngoing && entry.status === 'completed'))
-          ? 'watching'
-          : entry.status,
-    });
-    setEditingProgressId(null);
-  };
+  const handleSaveInlineProgress = useCallback(
+    async (entry: WatchlistEntry) => {
+      const num = parseInt(progressInputRef.current, 10);
+      if (!Number.isFinite(num) || num < 0) {
+        setEditingProgressId(null);
+        return;
+      }
+      const isMovie = entry.format === 'MOVIE';
+      const isOngoing = entry.mediaStatus === 'RELEASING';
+      const cap =
+        computeAvailableEpisodeCap({
+          type: entry.mediaType,
+          mediaType: entry.mediaType,
+          format: entry.format,
+          totalEpisodes: entry.totalEpisodes,
+          mediaStatus: entry.mediaStatus,
+        }) ?? (isMovie ? 1 : null);
+      const clamped = isOngoing
+        ? Math.min(20000, Math.max(0, num))
+        : cap !== null && cap > 0
+        ? Math.min(cap, num)
+        : num;
+      await upsertWatchlist(entryToMedia(entry), {
+        episodesWatched: clamped,
+        status:
+          !isOngoing && cap && cap > 0 && clamped >= cap
+            ? 'completed'
+            : clamped > 0 && (entry.status === 'watch_later' || (isOngoing && entry.status === 'completed'))
+            ? 'watching'
+            : entry.status,
+      });
+      if (mountedRef.current) {
+        setEditingProgressId(null);
+      }
+    },
+    [upsertWatchlist]
+  );
+
+  const handleSaveInlineProgressCard = useCallback(
+    (target: WatchlistEntry) => {
+      void handleSaveInlineProgress(target);
+    },
+    [handleSaveInlineProgress]
+  );
 
   const handleQuickOfflineDownload = async (entry: WatchlistEntry) => {
     if (downloadingMangaId === entry.anilistId) return;
     setDownloadingMangaId(entry.anilistId);
     try {
       const existing = await getOfflineChaptersForManga(entry.anilistId);
+      if (!mountedRef.current) return;
       const cachedIds = new Set(existing.map((r) => r.chapterId));
       const res = await fetchMangaChapters(entry.title, null, {
         sourceMode: 'auto',
         countryOfOrigin: entry.countryOfOrigin ?? null,
         mediaFormat: entry.format ?? null,
       });
+      if (!mountedRef.current) return;
       const ascending = [...(res.chapters ?? [])].sort(
         (a, b) => (a.numericChapter ?? 0) - (b.numericChapter ?? 0)
       );
@@ -920,6 +967,10 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         return;
       }
       const pageRes = await fetchMangaPages(nextTarget, preferences.dataSaver, entry.anilistId);
+      if (!mountedRef.current) {
+        pageRes.cleanup?.();
+        return;
+      }
       if (pageRes.pages.length > 0) {
         await saveOfflineChapter({
           anilistId: entry.anilistId,
@@ -929,6 +980,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           pages: pageRes.pages,
         });
         pageRes.cleanup?.();
+        if (!mountedRef.current) return;
         setOfflineDownloadedMap((prev) => ({
           ...prev,
           [entry.anilistId]: `Ch ${nextTarget.chapterNumber}`,
@@ -937,9 +989,13 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         onSelectAnimeId(entry.anilistId);
       }
     } catch {
-      onSelectAnimeId(entry.anilistId);
+      if (mountedRef.current) {
+        onSelectAnimeId(entry.anilistId);
+      }
     } finally {
-      setDownloadingMangaId(null);
+      if (mountedRef.current) {
+        setDownloadingMangaId(null);
+      }
     }
   };
 
@@ -1074,7 +1130,11 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 if (searchQuery.trim().length >= 2) {
                   addRecentSearch(searchQuery);
                 }
-                setTimeout(() => setSearchFocused(false), 120);
+                if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current);
+                blurTimerRef.current = window.setTimeout(() => {
+                  setSearchFocused(false);
+                  blurTimerRef.current = null;
+                }, 120);
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && searchQuery.trim().length >= 2) {
@@ -1464,7 +1524,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 onSelectAnime={onSelectAnimeId}
                 onStartEditProgress={handleStartEditProgress}
                 onProgressInputChange={setProgressInput}
-                onSaveInlineProgress={(target) => void handleSaveInlineProgress(target)}
+                onSaveInlineProgress={handleSaveInlineProgressCard}
                 onSelectTag={setSelectedTag}
                 onToggleCustomList={handleToggleCustomListCard}
                 onIncrement={handleIncrementCard}

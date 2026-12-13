@@ -24,6 +24,7 @@ import {
   resolveDisplayedTop5Badges,
   VALID_TOP5_BADGE_CATEGORIES,
 } from '../services/part2Logic';
+import {isSafeExternalUrl} from '../services/urlSafety';
 import {AnimeMedia, FavoriteSlot} from '../types/anime';
 
 export interface EditProfilePayload {
@@ -190,48 +191,55 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const hallOfFameRef = useRef<HTMLDivElement | null>(null);
   const badgesRef = useRef<HTMLDivElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
-    setNameDraft(initialProfile.displayName);
-    setUsernameDraft(initialProfile.username);
-    setAvatarDraft(initialProfile.photoURL);
-    setBannerDraft(initialProfile.bannerUrl || '');
-    setBannerUrlInput(initialProfile.bannerUrl || '');
-    setShowBannerUrlInput(false);
-    setBannerSearch('');
-    setMoodDraft(initialProfile.mood);
-    setFavCharDraft(initialProfile.favoriteCharacter);
-    setTopFavsDraft(
-      Array.isArray(initialProfile.topFavorites) ? initialProfile.topFavorites.slice(0, 5) : []
-    );
-    const initialFeatured = Array.isArray(initialProfile.featuredTop5Categories)
-      ? initialProfile.featuredTop5Categories
-          .filter((cat): cat is FeaturedTop5Category =>
-            VALID_TOP5_BADGE_CATEGORIES.includes(cat as FeaturedTop5Category)
-          )
-          .slice(0, 2)
-      : [];
-    if (initialFeatured.length > 0) {
-      setFeaturedBadgesDraft(initialFeatured);
-    } else if (earnedTop5Badges.length > 0) {
-      setFeaturedBadgesDraft(
-        resolveDisplayedTop5Badges(earnedTop5Badges, undefined, 2)
-          .map((b) => b.category)
-          .filter((c): c is FeaturedTop5Category => c !== 'books')
-      );
-    } else {
-      setFeaturedBadgesDraft([]);
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
     }
-    setExternalUrlDraft(
-      /^https?:\/\//i.test(initialProfile.photoURL || '') ? initialProfile.photoURL : ''
-    );
-    setShowUrlInput(false);
-    setCropSource(null);
-    setFavSearch('');
-    setFavMatches([]);
-    setUsernameStatus({});
-    setErrorMsg(null);
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setNameDraft(initialProfile.displayName);
+      setUsernameDraft(initialProfile.username);
+      setAvatarDraft(initialProfile.photoURL);
+      setBannerDraft(initialProfile.bannerUrl || '');
+      setBannerUrlInput(initialProfile.bannerUrl || '');
+      setShowBannerUrlInput(false);
+      setBannerSearch('');
+      setMoodDraft(initialProfile.mood);
+      setFavCharDraft(initialProfile.favoriteCharacter);
+      setTopFavsDraft(
+        Array.isArray(initialProfile.topFavorites) ? initialProfile.topFavorites.slice(0, 5) : []
+      );
+      const initialFeatured = Array.isArray(initialProfile.featuredTop5Categories)
+        ? initialProfile.featuredTop5Categories
+            .filter((cat): cat is FeaturedTop5Category =>
+              VALID_TOP5_BADGE_CATEGORIES.includes(cat as FeaturedTop5Category)
+            )
+            .slice(0, 2)
+        : [];
+      if (initialFeatured.length > 0) {
+        setFeaturedBadgesDraft(initialFeatured);
+      } else if (earnedTop5Badges.length > 0) {
+        setFeaturedBadgesDraft(
+          resolveDisplayedTop5Badges(earnedTop5Badges, undefined, 2)
+            .map((b) => b.category)
+            .filter((c): c is FeaturedTop5Category => c !== 'books')
+        );
+      } else {
+        setFeaturedBadgesDraft([]);
+      }
+      setExternalUrlDraft(
+        isSafeExternalUrl(initialProfile.photoURL, false) ? initialProfile.photoURL : ''
+      );
+      setShowUrlInput(false);
+      setCropSource(null);
+      setFavSearch('');
+      setFavMatches([]);
+      setUsernameStatus({});
+      setErrorMsg(null);
+    }
     if (initialFocusSection) {
       const targetRef = initialFocusSection === 'hallOfFame' ? hallOfFameRef : badgesRef;
       const timer = window.setTimeout(() => {
@@ -405,7 +413,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       setShowUrlInput(false);
       return;
     }
-    if (!/^https?:\/\/\S+/i.test(trimmed)) {
+    if (!isSafeExternalUrl(trimmed, false)) {
       setErrorMsg('Enter a valid https:// or http:// image URL.');
       return;
     }
@@ -421,7 +429,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       setShowBannerUrlInput(false);
       return;
     }
-    if (!/^https?:\/\/\S+/i.test(trimmed)) {
+    if (!isSafeExternalUrl(trimmed, false)) {
       setErrorMsg('Enter a valid https:// or http:// banner image URL.');
       return;
     }

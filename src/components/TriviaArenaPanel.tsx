@@ -1200,7 +1200,9 @@ export const TriviaArenaPanel: React.FC = () => {
     activeAvatarUrl,
   } = useVault();
   const [category, setCategory] = useState<ArenaCategory>('all');
+  const [roundCategory, setRoundCategory] = useState<ArenaCategory>('all');
   const [phase, setPhase] = useState<'lobby' | 'playing' | 'summary'>('lobby');
+  const [roundQuestions, setRoundQuestions] = useState<TriviaQuestion[]>([]);
   const [qIdx, setQIdx] = useState(0);
   const [selectedOpt, setSelectedOpt] = useState<number | null>(null);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
@@ -1217,7 +1219,19 @@ export const TriviaArenaPanel: React.FC = () => {
     Hard: {correct: 0, total: 3, xp: 0},
   });
   const [submitting, setSubmitting] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const submittingRef = useRef(false);
+  const xpEarnedRef = useRef(0);
+  const deadlineRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      deadlineRef.current = null;
+    };
+  }, []);
 
   const [todayKey, setTodayKey] = useState(() => getTodayKey());
   useEffect(() => {
@@ -1243,6 +1257,8 @@ export const TriviaArenaPanel: React.FC = () => {
   const alreadyPlayedToday = triviaDaily.dateKey === todayKey && triviaDaily.completedRuns >= 1;
   const xpToday = triviaDaily.dateKey === todayKey ? triviaDaily.xpEarnedToday : 0;
 
+  const activeQuestions = phase === 'lobby' ? questions : roundQuestions;
+
   const roundTierSummary = useMemo(() => {
     const easy = questions.filter((q) => q.tier === 'Easy').length;
     const medium = questions.filter((q) => q.tier === 'Medium').length;
@@ -1251,38 +1267,49 @@ export const TriviaArenaPanel: React.FC = () => {
     return {easy, medium, hard, maxXp};
   }, [questions]);
 
-  const currentQ = questions[qIdx];
+  const currentQ = activeQuestions[qIdx];
 
   useEffect(() => {
     if (phase !== 'playing' || !currentQ?.timedSeconds || selectedOpt !== null || timedOut) {
+      deadlineRef.current = null;
       return;
     }
-    if (timeLeft === null) {
+    if (deadlineRef.current === null) {
+      deadlineRef.current = Date.now() + currentQ.timedSeconds * 1000;
       setTimeLeft(currentQ.timedSeconds);
-      return;
     }
-    if (timeLeft <= 0) {
-      setTimedOut(true);
-      setRoundStreak(0);
-      return;
-    }
-    const t = setTimeout(() => {
-      setTimeLeft((prev) => (prev !== null ? Math.max(0, prev - 1) : 0));
-    }, 1000);
-    return () => clearTimeout(t);
-  }, [phase, currentQ, selectedOpt, timedOut, timeLeft]);
+    const tick = () => {
+      if (deadlineRef.current === null) return;
+      const remaining = Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      if (remaining <= 0) {
+        deadlineRef.current = null;
+        setTimedOut(true);
+        setRoundStreak(0);
+      }
+    };
+    const interval = window.setInterval(tick, 250);
+    return () => window.clearInterval(interval);
+  }, [phase, currentQ, selectedOpt, timedOut]);
 
   const startRound = () => {
     if (alreadyPlayedToday || questions.length === 0) return;
+    const snap = [...questions];
+    setRoundQuestions(snap);
+    setRoundCategory(category);
     setPhase('playing');
     setQIdx(0);
     setSelectedOpt(null);
     setTimedOut(false);
-    setTimeLeft(questions[0]?.timedSeconds ?? null);
+    const firstTimed = snap[0]?.timedSeconds ?? null;
+    deadlineRef.current = firstTimed ? Date.now() + firstTimed * 1000 : null;
+    setTimeLeft(firstTimed);
     setScore(0);
+    xpEarnedRef.current = 0;
     setXpEarned(0);
     setCorrectCount(0);
     setRoundStreak(0);
+    setSaveStatus('idle');
     setTierBreakdown({
       Easy: {correct: 0, total: roundTierSummary.easy, xp: 0},
       Medium: {correct: 0, total: roundTierSummary.medium, xp: 0},
@@ -1292,12 +1319,20 @@ export const TriviaArenaPanel: React.FC = () => {
 
   const handleChooseOption = (optIdx: number) => {
     if (selectedOpt !== null || timedOut || !currentQ) return;
+    const remainingSecs =
+      deadlineRef.current !== null
+        ? Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000))
+        : timeLeft ?? 0;
+    deadlineRef.current = null;
     setSelectedOpt(optIdx);
     const isCorrect = optIdx === currentQ.correctIndex;
     if (isCorrect) {
-      const bonusSpeed = currentQ.timedSeconds && timeLeft ? timeLeft * 10 : 0;
+      const bonusSpeed = currentQ.timedSeconds && remainingSecs ? remainingSecs * 10 : 0;
+      const headroom = Math.max(0, 50 - xpEarnedRef.current);
+      const deltaXp = Math.min(currentQ.xpReward, headroom);
+      xpEarnedRef.current += deltaXp;
       setScore((s) => s + currentQ.points + bonusSpeed);
-      setXpEarned((x) => Math.min(50, x + currentQ.xpReward));
+      setXpEarned(xpEarnedRef.current);
       setCorrectCount((c) => c + 1);
       setRoundStreak((st) => st + 1);
       setTierBreakdown((prev) => ({
@@ -1305,7 +1340,7 @@ export const TriviaArenaPanel: React.FC = () => {
         [currentQ.tier]: {
           ...prev[currentQ.tier],
           correct: prev[currentQ.tier].correct + 1,
-          xp: prev[currentQ.tier].xp + currentQ.xpReward,
+          xp: prev[currentQ.tier].xp + deltaXp,
         },
       }));
     } else {
@@ -1314,28 +1349,41 @@ export const TriviaArenaPanel: React.FC = () => {
   };
 
   const handleNext = async () => {
-    if (qIdx + 1 < questions.length) {
+    if (qIdx + 1 < activeQuestions.length) {
       const nextIdx = qIdx + 1;
+      const nextTimed = activeQuestions[nextIdx]?.timedSeconds ?? null;
+      deadlineRef.current = nextTimed ? Date.now() + nextTimed * 1000 : null;
       setQIdx(nextIdx);
       setSelectedOpt(null);
       setTimedOut(false);
-      setTimeLeft(questions[nextIdx]?.timedSeconds ?? null);
+      setTimeLeft(nextTimed);
     } else {
       if (submittingRef.current) return;
       submittingRef.current = true;
+      deadlineRef.current = null;
       setPhase('summary');
       setSubmitting(true);
+      setSaveStatus('saving');
       try {
         await submitArenaScore({
-          category,
+          category: roundCategory,
           score,
-          xpEarned: Math.min(50, xpEarned),
+          xpEarned: Math.min(50, xpEarnedRef.current),
           correctCount,
-          totalQuestions: questions.length,
+          totalQuestions: activeQuestions.length,
         });
+        if (mountedRef.current) {
+          setSaveStatus('saved');
+        }
+      } catch {
+        if (mountedRef.current) {
+          setSaveStatus('error');
+        }
       } finally {
         submittingRef.current = false;
-        setSubmitting(false);
+        if (mountedRef.current) {
+          setSubmitting(false);
+        }
       }
     }
   };
@@ -1504,7 +1552,7 @@ export const TriviaArenaPanel: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
                 <span className="px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] font-bold">
-                  Question {qIdx + 1} / {questions.length}
+                  Question {qIdx + 1} / {activeQuestions.length}
                 </span>
                 <span
                   className={`px-2.5 py-1 rounded-lg border font-semibold ${tierBadgeClass(
@@ -1610,7 +1658,7 @@ export const TriviaArenaPanel: React.FC = () => {
                   onClick={() => void handleNext()}
                   className="rx-pill-cta min-h-[38px] px-4 rounded-xl text-xs font-semibold text-white shrink-0 disabled:opacity-60"
                 >
-                  {qIdx + 1 < questions.length ? 'Next Question' : 'Finish & Claim XP'}
+                  {qIdx + 1 < activeQuestions.length ? 'Next Question' : 'Finish & Claim XP'}
                 </button>
               </div>
             )}
@@ -1627,8 +1675,12 @@ export const TriviaArenaPanel: React.FC = () => {
                 Arena Complete!
               </h3>
               <p className="text-xs text-[var(--rx-text-muted)] mt-1">
-                You answered {correctCount} of {questions.length} lore questions correctly
-                {submitting ? ' · Saving squad high score...' : ' · Saved to Squad High Scores'}
+                You answered {correctCount} of {activeQuestions.length} lore questions correctly
+                {submitting || saveStatus === 'saving'
+                  ? ' · Saving squad high score...'
+                  : saveStatus === 'error'
+                  ? ' · Could not sync high score'
+                  : ' · Saved to Squad High Scores'}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-3 max-w-xs mx-auto">

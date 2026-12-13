@@ -40,6 +40,7 @@ import {
   searchManga,
 } from '../services/anilist';
 import {addRecentSearch} from '../services/searchHistory';
+import {buildExploreSwrKey} from '../services/exploreHelpers';
 import {inferLocalDubMetadata} from '../services/dubMetadata';
 import {dedupeMediaPreserveLibrary} from '../services/mediaUtils';
 import {deriveLinkAudioTracks} from '../services/sheets';
@@ -230,7 +231,19 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   const seasonInfo = useMemo(() => getCurrentAndNextSeason(), []);
 
-  const defaultSwrKey = `anime||${initialStatusFilter}||TRENDING_DESC|false|current`;
+  const defaultSwrKey = buildExploreSwrKey({
+    exploreMode: 'anime',
+    query: '',
+    status: initialStatusFilter,
+    genre: '',
+    format: '',
+    animeSort: 'TRENDING_DESC',
+    showSeasonal: false,
+    seasonMode: 'current',
+    cinemaKind: 'all',
+    cinemaGenreId: '',
+    cinemaSort: 'trending',
+  });
   const [results, setResults] = useState<AnimeMedia[]>(
     () => loadExploreSwr(defaultSwrKey)?.items ?? []
   );
@@ -239,9 +252,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   );
   const [loading, setLoading] = useState(() => !loadExploreSwr(defaultSwrKey)?.items?.length);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(() => (loadExploreSwr(defaultSwrKey)?.items?.length ?? 0) >= 24);
+  const [retryTick, setRetryTick] = useState(0);
   const [error, setError] = useState('');
+  const diceReqIdRef = React.useRef(0);
 
   const rollRandomPick = async (cat: DiceFilter, previousId?: number) => {
+    const reqId = ++diceReqIdRef.current;
     setDiceFilter(cat);
     setDiceLoading(true);
     setDiceError('');
@@ -277,9 +294,11 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             return true;
           });
         }
+        if (reqId !== diceReqIdRef.current) return;
         diceCacheRef.current[cat] = pool;
       }
 
+      if (reqId !== diceReqIdRef.current) return;
       const filteredPool = (pool ?? []).filter((item) =>
         displayPrefs.hideSaved ? !watchlist[item.id] : true
       );
@@ -296,9 +315,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       const chosen = nonRepeat[Math.floor(Math.random() * nonRepeat.length)];
       setDicePick(chosen ?? null);
     } catch (err) {
+      if (reqId !== diceReqIdRef.current) return;
       setDiceError(err instanceof Error ? err.message : 'Unable to roll random pick.');
     } finally {
-      setDiceLoading(false);
+      if (reqId === diceReqIdRef.current) {
+        setDiceLoading(false);
+      }
     }
   };
 
@@ -371,45 +393,60 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     seasonMode,
   ]);
 
-  const exploreCacheKey = useMemo(() => {
-    const qNorm = debouncedQuery.trim().toLowerCase();
-    return exploreMode === 'cinema'
-      ? `cinema|${qNorm}|${cinemaKind}|${cinemaGenreId}|${cinemaSort}`
-      : `anime|${qNorm}|${status}|${genre}|${format}|${animeSort}|${showSeasonal}|${seasonMode}`;
-  }, [
-    exploreMode,
-    debouncedQuery,
-    cinemaKind,
-    cinemaGenreId,
-    cinemaSort,
-    status,
-    genre,
-    format,
-    animeSort,
-    showSeasonal,
-    seasonMode,
-  ]);
+  const exploreCacheKey = useMemo(
+    () =>
+      buildExploreSwrKey({
+        exploreMode,
+        query: debouncedQuery,
+        status,
+        genre,
+        format,
+        animeSort,
+        showSeasonal,
+        seasonMode,
+        cinemaKind,
+        cinemaGenreId,
+        cinemaSort,
+      }),
+    [
+      exploreMode,
+      debouncedQuery,
+      cinemaKind,
+      cinemaGenreId,
+      cinemaSort,
+      status,
+      genre,
+      format,
+      animeSort,
+      showSeasonal,
+      seasonMode,
+    ]
+  );
 
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
+    const isSearching = Boolean(debouncedQuery.trim());
+    const animePageSize = showSeasonal ? 24 : isSearching ? 20 : 24;
+    const expectedPageSize = exploreMode === 'cinema' ? 20 : animePageSize;
     const cachedPage1 = page === 1 ? loadExploreSwr(exploreCacheKey) : null;
     const hasCachedPage1 = Boolean(cachedPage1?.items && cachedPage1.items.length > 0);
     if (page === 1) {
       if (hasCachedPage1 && cachedPage1) {
-        setResults(dedupeAnimeResults(cachedPage1.items));
+        const deduped = dedupeAnimeResults(cachedPage1.items);
+        setResults(deduped);
         setMatchedStudio(cachedPage1.matchedStudio ?? null);
+        setHasMore(cachedPage1.items.length >= expectedPageSize);
         setLoading(false);
       } else {
         setMatchedStudio(null);
+        setHasMore(false);
         setLoading(true);
       }
     } else {
       setLoadingMore(true);
     }
     setError('');
-
-    const isSearching = Boolean(debouncedQuery.trim());
 
     if (exploreMode === 'cinema') {
       searchCinema({
@@ -425,6 +462,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 if (!active || controller.signal.aborted || fresh.items.length === 0) return;
                 setResults(fresh.items);
                 setMatchedStudio(fresh.matchedStudio ?? null);
+                setHasMore(fresh.items.length >= 20);
                 saveExploreSwr(exploreCacheKey, fresh.items, fresh.matchedStudio ?? null);
               }
             : undefined,
@@ -442,11 +480,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             setMatchedStudio(res.matchedStudio ?? null);
             if (res.items.length > 0 || !hasCachedPage1) {
               setResults(res.items);
+              setHasMore(res.items.length >= 20);
               if (res.items.length > 0) {
                 saveExploreSwr(exploreCacheKey, res.items, res.matchedStudio ?? null);
               }
             }
           } else {
+            setHasMore(res.items.length >= 20);
             setResults((prev) => {
               const seen = new Set(prev.map((m) => m.id));
               return [...prev, ...res.items.filter((m) => !seen.has(m.id))];
@@ -480,6 +520,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         if (!active || controller.signal.aborted || page !== 1 || freshItems.length === 0) return;
         const deduped = dedupeAnimeResults(freshItems);
         setResults(deduped);
+        setHasMore(freshItems.length >= animePageSize);
         if (freshStudio !== undefined) {
           setMatchedStudio(freshStudio ?? null);
         }
@@ -518,11 +559,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             setMatchedStudio(res.matchedStudio ?? null);
             if (items.length > 0 || !hasCachedPage1) {
               setResults(items);
+              setHasMore(res.items.length >= animePageSize);
               if (items.length > 0) {
                 saveExploreSwr(exploreCacheKey, items, res.matchedStudio ?? null);
               }
             }
           } else {
+            setHasMore(res.items.length >= animePageSize);
             setResults((prev) => dedupeAnimeResults([...prev, ...items]));
           }
         })
@@ -568,6 +611,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     showSeasonal,
     seasonMode,
     seasonInfo,
+    retryTick,
   ]);
 
   const activeFilterCount =
@@ -773,6 +817,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             if (e.key === 'Enter' && query.trim().length >= 2) {
               addRecentSearch(query);
               setDebouncedQuery(query.trim());
+              setPage(1);
               setSearchFocused(false);
             }
           }}
@@ -790,6 +835,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               setQuery('');
               setDebouncedQuery('');
               setMatchedStudio(null);
+              setPage(1);
             }}
             aria-label="Clear search"
             className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
@@ -1101,7 +1147,11 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         <div className="rx-glass-card rounded-2xl p-6 text-center space-y-3">
           <p className="text-sm text-[var(--rx-text-muted)]">{error}</p>
           <button
-            onClick={() => setPage(1)}
+            onClick={() => {
+              setError('');
+              setPage(1);
+              setRetryTick((t) => t + 1);
+            }}
             className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-sm font-medium text-white"
           >
             Retry Search
@@ -1141,7 +1191,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 ))}
           </div>
 
-          {results.length >= 20 && (
+          {hasMore && (
             <div className="flex justify-center pt-2">
               <button
                 onClick={() => setPage((p) => p + 1)}
@@ -1555,10 +1605,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               ) : dicePick ? (
                 <div className="rounded-2xl bg-[var(--rx-bg)] border border-[var(--rx-border)] p-3.5 flex gap-3.5">
                   <div className="w-24 aspect-[2/3] rounded-xl overflow-hidden bg-white/5 shrink-0 border border-white/10">
-                    {(dicePick.coverImage.extraLarge || dicePick.coverImage.large) && (
+                    {(dicePick.coverImage?.extraLarge || dicePick.coverImage?.large) && (
                       <img
-                        src={dicePick.coverImage.extraLarge || dicePick.coverImage.large || ''}
-                        alt={dicePick.title.english || dicePick.title.romaji || 'Cover'}
+                        src={dicePick.coverImage?.extraLarge || dicePick.coverImage?.large || ''}
+                        alt={dicePick.title?.english || dicePick.title?.romaji || 'Cover'}
                         loading="lazy"
                         decoding="async"
                         referrerPolicy="no-referrer"
@@ -1601,12 +1651,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                     </div>
 
                     <h4 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)] line-clamp-2">
-                      {dicePick.title.english || dicePick.title.romaji || 'Untitled'}
+                      {dicePick.title?.english || dicePick.title?.romaji || 'Untitled'}
                     </h4>
 
-                    {dicePick.genres.length > 0 && (
+                    {(dicePick.genres ?? []).length > 0 && (
                       <div className="flex flex-wrap gap-1">
-                        {dicePick.genres.slice(0, 3).map((g) => (
+                        {(dicePick.genres ?? []).slice(0, 3).map((g) => (
                           <span
                             key={g}
                             className="px-2 py-0.5 rounded-md bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[10px] text-[var(--rx-text-muted)]"

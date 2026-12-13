@@ -1,4 +1,4 @@
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   BookOpenCheck,
@@ -177,6 +177,19 @@ export const OnboardingModal: React.FC = () => {
   const [referralFeedback, setReferralFeedback] = useState<{ok: boolean; text: string} | null>(null);
   const [dismissedLocally, setDismissedLocally] = useState(false);
   const latchOpenRef = useRef(false);
+  const geminiTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (geminiTimerRef.current !== null) {
+        window.clearTimeout(geminiTimerRef.current);
+        geminiTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const searchParams =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -209,13 +222,23 @@ export const OnboardingModal: React.FC = () => {
   const handleSaveGeminiKey = () => {
     updatePreferences({aiApiKey: geminiDraft.trim()});
     setGeminiSaved(true);
-    setTimeout(() => setGeminiSaved(false), 2500);
+    if (geminiTimerRef.current !== null) {
+      window.clearTimeout(geminiTimerRef.current);
+    }
+    geminiTimerRef.current = window.setTimeout(() => {
+      if (mountedRef.current) setGeminiSaved(false);
+      geminiTimerRef.current = null;
+    }, 2500);
   };
 
   const handleFinish = async () => {
     latchOpenRef.current = false;
     setDismissedLocally(true);
-    await completeOnboarding();
+    try {
+      await completeOnboarding();
+    } catch {
+      // keep locally dismissed even if background profile sync rejects
+    }
   };
 
   const handleApplyReferral = async () => {

@@ -1,8 +1,9 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {CheckCircle2, Headphones, Link2, Send, Sparkles, X} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {AUDIO_TRACK_ORDER, getAudioTrackOptions} from '../services/sheets';
+import {isSafeExternalUrl} from '../services/urlSafety';
 import {AudioTrackOption} from '../types/anime';
 
 export interface SubmitLinkPreset {
@@ -30,9 +31,28 @@ export const SubmitLinkModal: React.FC<SubmitLinkModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const mountedRef = useRef(true);
+  const closeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      return;
+    }
     setError('');
     setSubmitted(false);
     setAnimeTitle(presetAnime?.animeTitle ?? '');
@@ -61,7 +81,7 @@ export const SubmitLinkModal: React.FC<SubmitLinkModalProps> = ({
       setError('Please enter the anime or cinema title.');
       return;
     }
-    if (!/^(https?:\/\/|tg:\/\/)/i.test(cleanUrl)) {
+    if (!isSafeExternalUrl(cleanUrl, true)) {
       setError('Link must start with https://, http://, or tg://.');
       return;
     }
@@ -76,14 +96,22 @@ export const SubmitLinkModal: React.FC<SubmitLinkModalProps> = ({
         mediaType: presetAnime?.mediaType,
         audioTracks: AUDIO_TRACK_ORDER.filter((t) => audioTracks.includes(t)),
       });
+      if (!mountedRef.current) return;
       setSubmitted(true);
-      setTimeout(() => {
-        onClose();
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null;
+        if (mountedRef.current) onClose();
       }, 1200);
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : 'Unable to submit link.');
     } finally {
-      setSubmitting(false);
+      if (mountedRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 

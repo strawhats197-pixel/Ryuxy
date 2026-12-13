@@ -135,11 +135,27 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   });
   const lastTapRef = useRef<number>(0);
 
+  const chaptersRef = useRef(chapters);
+  chaptersRef.current = chapters;
+  const chapterIndexRef = useRef(chapterIndex);
+  chapterIndexRef.current = chapterIndex;
+  const isPinchingRef = useRef(false);
+
   useEffect(() => {
-    setChapterIndex(initialChapterIndex);
+    const maxIdx = Math.max(0, chaptersRef.current.length - 1);
+    setChapterIndex(Math.max(0, Math.min(maxIdx, initialChapterIndex)));
   }, [initialChapterIndex]);
 
+  useEffect(() => {
+    const maxIdx = Math.max(0, chapters.length - 1);
+    setChapterIndex((prev) => Math.max(0, Math.min(maxIdx, prev)));
+  }, [chapters.length]);
+
   const currentChapter = chapters[chapterIndex];
+  const activeChapterIdRef = useRef<string | undefined>(currentChapter?.id);
+  activeChapterIdRef.current = currentChapter?.id;
+  const currentChapterRef = useRef(currentChapter);
+  currentChapterRef.current = currentChapter;
   const CHAPTERS_PER_PAGE = 50;
   const totalChapterPages = Math.max(1, Math.ceil(chapters.length / CHAPTERS_PER_PAGE));
   const isLightBg = settings.backgroundColor === '#F4ECD8' || settings.backgroundColor === '#FFFFFF';
@@ -178,7 +194,8 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   }, [settings.keepScreenAwake]);
 
   useEffect(() => {
-    if (!currentChapter) return;
+    const ch = currentChapterRef.current;
+    if (!ch) return;
     let active = true;
     let cleanupFn: (() => void) | undefined;
     setLoading(true);
@@ -188,21 +205,21 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     setZoomScale(1);
     setIsOfflineCached(false);
     setDownloadMsg('');
-    setFallbackUrl(currentChapter.url);
+    setFallbackUrl(ch.url);
 
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
 
     if (anilistId) {
-      void getOfflineChapter(anilistId, currentChapter.id)
+      void getOfflineChapter(anilistId, ch.id)
         .then((rec) => {
           if (active) setIsOfflineCached(Boolean(rec && rec.pages.length > 0));
         })
         .catch(() => undefined);
     }
 
-    fetchMangaPages(currentChapter, dataSaver, anilistId)
+    fetchMangaPages(ch, dataSaver, anilistId)
       .then((res) => {
         if (!active) {
           res.cleanup?.();
@@ -211,8 +228,15 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         cleanupFn = res.cleanup;
         setPages(res.pages);
         setFallbackUrl(res.fallbackExternalUrl);
-        if (res.pages.length > 0 && chapters[chapterIndex + 1]) {
-          prefetchMangaPages(chapters[chapterIndex + 1], dataSaver, anilistId);
+        const nextChapter = chaptersRef.current[chapterIndexRef.current + 1];
+        if (res.pages.length > 0 && nextChapter) {
+          prefetchMangaPages(nextChapter, dataSaver, anilistId);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setPages([]);
+          setFallbackUrl(ch.url);
         }
       })
       .finally(() => {
@@ -223,7 +247,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
       active = false;
       cleanupFn?.();
     };
-  }, [currentChapter, chapterIndex, chapters, dataSaver, anilistId]);
+  }, [currentChapter?.id, dataSaver, anilistId]);
 
   useEffect(() => {
     return () => {
@@ -347,20 +371,36 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const handleScrollVertical = (e: React.UIEvent<HTMLDivElement>) => {
     if (isHorizontal || pages.length === 0) return;
     const el = e.currentTarget;
-    const ratio = (el.scrollTop + el.clientHeight * 0.65) / Math.max(1, el.scrollHeight);
-    const estIdx = Math.min(pages.length - 1, Math.max(0, Math.floor(ratio * pages.length)));
-    setCurrentPageIdx(estIdx);
+    const mid = el.scrollTop + el.clientHeight * 0.45;
+    const imgs = el.querySelectorAll('img[data-page-idx]');
+    let matchedIdx = -1;
+    for (let i = 0; i < imgs.length; i += 1) {
+      const imgEl = imgs[i] as HTMLElement;
+      if (imgEl.offsetTop + imgEl.offsetHeight >= mid) {
+        const parsed = Number(imgEl.dataset.pageIdx);
+        if (Number.isFinite(parsed)) matchedIdx = parsed;
+        break;
+      }
+    }
+    if (matchedIdx < 0 && imgs.length > 0) {
+      const lastParsed = Number((imgs[imgs.length - 1] as HTMLElement).dataset.pageIdx);
+      if (Number.isFinite(lastParsed)) matchedIdx = lastParsed;
+    }
+    if (matchedIdx >= 0) {
+      setCurrentPageIdx(Math.min(pages.length - 1, Math.max(0, matchedIdx)));
+    }
     if (el.scrollTop + el.clientHeight >= el.scrollHeight - 160) {
       markChapterCompleted();
     }
   };
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length === 2) {
+    if (e.touches.length >= 2) {
+      isPinchingRef.current = true;
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       touchStartRef.current.dist = Math.hypot(dx, dy);
-    } else if (e.touches.length === 1) {
+    } else if (e.touches.length === 1 && !isPinchingRef.current) {
       touchStartRef.current = {
         x: e.touches[0].clientX,
         y: e.touches[0].clientY,
@@ -370,19 +410,29 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   };
 
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length === 2 && touchStartRef.current.dist) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      const newDist = Math.hypot(dx, dy);
-      const delta = newDist / touchStartRef.current.dist;
-      if (Math.abs(delta - 1) > 0.04) {
-        setZoomScale((prev) => Math.min(2.6, Math.max(1, Number((prev * delta).toFixed(2)))));
-        touchStartRef.current.dist = newDist;
+    if (e.touches.length >= 2) {
+      isPinchingRef.current = true;
+      if (touchStartRef.current.dist) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const newDist = Math.hypot(dx, dy);
+        const delta = newDist / touchStartRef.current.dist;
+        if (Math.abs(delta - 1) > 0.04) {
+          setZoomScale((prev) => Math.min(2.6, Math.max(1, Number((prev * delta).toFixed(2)))));
+          touchStartRef.current.dist = newDist;
+        }
       }
     }
   };
 
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (isPinchingRef.current) {
+      if (e.touches.length === 0) {
+        isPinchingRef.current = false;
+        touchStartRef.current.dist = null;
+      }
+      return;
+    }
     if (!isHorizontal || e.changedTouches.length !== 1) return;
     const dx = e.changedTouches[0].clientX - touchStartRef.current.x;
     const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
@@ -590,16 +640,22 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
           </div>
         ) : isHorizontal && activePage ? (
           <div
-            className="w-full flex items-center justify-center"
-            style={{transform: `scale(${zoomScale})`, transformOrigin: 'center center'}}
+            className="min-w-full flex items-center justify-center shrink-0"
+            style={{width: zoomScale > 1 ? `${Math.round(zoomScale * 100)}%` : '100%'}}
           >
             <img
               src={proxiedPages[activePage.index] || activePage.imageUrl}
               alt={`Page ${activePage.index}`}
               referrerPolicy="no-referrer"
+              style={
+                zoomScale > 1
+                  ? {width: '100%', maxWidth: 'none', maxHeight: 'none', height: 'auto'}
+                  : undefined
+              }
               onError={() => {
                 const raw = activePage.rawUrl || activePage.imageUrl;
-                const key = `${currentChapter?.id || ''}_${activePage.index}`;
+                const reqChapterId = currentChapter?.id;
+                const key = `${reqChapterId || ''}_${activePage.index}`;
                 if (
                   raw &&
                   !attemptedImageFallbackRef.current.has(key) &&
@@ -607,7 +663,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                 ) {
                   attemptedImageFallbackRef.current.add(key);
                   void resolveMangaImageWithReferer(raw, currentChapter?.url).then((resolved) => {
-                    if (resolved) {
+                    if (resolved && activeChapterIdRef.current === reqChapterId) {
                       setProxiedPages((prev) => ({...prev, [activePage.index]: resolved}));
                     }
                   });
@@ -618,23 +674,29 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
           </div>
         ) : (
           <div
-            className="flex flex-col items-center"
+            className="flex flex-col items-center mx-auto"
             style={{
+              width: zoomScale > 1 ? `${Math.round(zoomScale * 100)}%` : '100%',
               gap: `${settings.readingMode === 'longstrip' ? settings.pageGap : Math.max(8, settings.pageGap)}px`,
-              transform: `scale(${zoomScale})`,
-              transformOrigin: 'top center',
             }}
           >
-            {pages.map((page) => (
+            {pages.map((page, pageArrayIdx) => (
               <img
                 key={page.index}
+                data-page-idx={pageArrayIdx}
                 src={proxiedPages[page.index] || page.imageUrl}
                 alt={`Page ${page.index}`}
                 loading="lazy"
                 referrerPolicy="no-referrer"
+                style={
+                  zoomScale > 1
+                    ? {width: '100%', maxWidth: 'none', maxHeight: 'none', height: 'auto'}
+                    : undefined
+                }
                 onError={() => {
                   const raw = page.rawUrl || page.imageUrl;
-                  const key = `${currentChapter?.id || ''}_${page.index}`;
+                  const reqChapterId = currentChapter?.id;
+                  const key = `${reqChapterId || ''}_${page.index}`;
                   if (
                     raw &&
                     !attemptedImageFallbackRef.current.has(key) &&
@@ -642,7 +704,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                   ) {
                     attemptedImageFallbackRef.current.add(key);
                     void resolveMangaImageWithReferer(raw, currentChapter?.url).then((resolved) => {
-                      if (resolved) {
+                      if (resolved && activeChapterIdRef.current === reqChapterId) {
                         setProxiedPages((prev) => ({...prev, [page.index]: resolved}));
                       }
                     });

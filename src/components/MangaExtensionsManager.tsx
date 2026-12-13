@@ -26,6 +26,7 @@ import {
   normalizeExtensionRepoUrl,
   pingSuwayomiServer,
 } from '../services/suwayomi';
+import {isSafeExternalUrl} from '../services/urlSafety';
 import {SuwayomiExtension} from '../types/anime';
 
 import {getFirebaseIdToken} from '../lib/firebase';
@@ -121,7 +122,17 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
   const [wakeStatusText, setWakeStatusText] = useState('');
   const [serverOnline, setServerOnline] = useState<boolean | null>(null);
   const wakeAbortRef = React.useRef<AbortController | null>(null);
+  const mountedRef = React.useRef(true);
   const [extSearch, setExtSearch] = useState('');
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      wakeAbortRef.current?.abort();
+      wakeAbortRef.current = null;
+    };
+  }, []);
   const [langFilter, setLangFilter] = useState<string>('en');
   const [busyPkg, setBusyPkg] = useState<string | null>(null);
   const [extActionMsg, setExtActionMsg] = useState<{ok: boolean; text: string} | null>(null);
@@ -214,15 +225,16 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
         intervalMs: 3_000,
         signal: controller.signal,
         onProgress: (_, msg) => {
-          if (!controller.signal.aborted) {
+          if (mountedRef.current && !controller.signal.aborted) {
             setWakeStatusText(msg);
           }
         },
       });
-      if (controller.signal.aborted) return;
+      if (!mountedRef.current || controller.signal.aborted) return;
 
       if (wakeRes.online) {
         const suwayomiReady = await pingSuwayomiServer();
+        if (!mountedRef.current || controller.signal.aborted) return;
         setServerOnline(suwayomiReady);
         setExtActionMsg({
           ok: true,
@@ -241,8 +253,10 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
       if (wakeAbortRef.current === controller) {
         wakeAbortRef.current = null;
       }
-      setServerWaking(false);
-      setWakeStatusText('');
+      if (mountedRef.current) {
+        setServerWaking(false);
+        setWakeStatusText('');
+      }
     }
   };
 
@@ -251,16 +265,18 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
     setRepoErr('');
     setExtActionMsg(null);
     const normalizedUrl = normalizeExtensionRepoUrl(repoUrl);
-    if (!normalizedUrl.startsWith('https://') && !normalizedUrl.startsWith('http://')) {
+    if (!isSafeExternalUrl(normalizedUrl, false)) {
       setRepoErr('Enter a valid GitHub repo (e.g. Kareadita/tach-extension), URL, or index.min.json.');
       return;
     }
     try {
       await addExtensionRepo(normalizedUrl, repoName.trim() || undefined);
+      if (!mountedRef.current) return;
       setRepoName('');
       setRepoUrl('');
       setExtActionMsg({ok: true, text: 'Extension repository added. Merging catalog...'});
     } catch (err) {
+      if (!mountedRef.current) return;
       setRepoErr(err instanceof Error ? err.message : 'Unable to add repository.');
     }
   };
@@ -271,6 +287,7 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
     try {
       if (installedSet.has(ext.pkgName)) {
         await uninstallUserExtension(ext.pkgName);
+        if (!mountedRef.current) return;
         setExtActionMsg({
           ok: true,
           text: `Removed ${ext.name} from your active sources.`,
@@ -278,6 +295,7 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
       } else {
         setServerWaking(Boolean(serverOnline));
         const installed = await installUserExtension(ext.pkgName, ext.repoUrl, ext.apkUrl);
+        if (!mountedRef.current) return;
         if (installed) {
           setExtActionMsg({
             ok: true,
@@ -288,6 +306,7 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
         }
       }
     } catch (err) {
+      if (!mountedRef.current) return;
       setExtActionMsg({
         ok: true,
         text:
@@ -296,8 +315,10 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
             : `Updated ${ext.name} locally.`,
       });
     } finally {
-      setBusyPkg(null);
-      setServerWaking(false);
+      if (mountedRef.current) {
+        setBusyPkg(null);
+        setServerWaking(false);
+      }
     }
   };
 
@@ -310,7 +331,7 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
       setError('Enter an extension name.');
       return;
     }
-    if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
+    if (!isSafeExternalUrl(cleanUrl, false)) {
       setError('URL template must start with http:// or https://');
       return;
     }

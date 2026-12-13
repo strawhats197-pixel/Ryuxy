@@ -1,4 +1,4 @@
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   Check,
@@ -54,31 +54,55 @@ export const WatchlistImporterModal: React.FC<WatchlistImporterModalProps> = ({
   const [importedCount, setImportedCount] = useState(0);
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
+  const cancelledRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cancelledRef.current = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      cancelledRef.current = true;
+      setSaving(false);
+    } else {
+      cancelledRef.current = false;
+    }
+  }, [open]);
 
   if (!open) return null;
 
+  const isAborted = () => !mountedRef.current || cancelledRef.current;
+
   const handleImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setImageMime(file.type || 'image/jpeg');
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') setImageBase64(reader.result);
+      if (mountedRef.current && typeof reader.result === 'string') setImageBase64(reader.result);
     };
     reader.readAsDataURL(file);
   };
 
   const handleFileTextPick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') setRawText(reader.result);
+      if (mountedRef.current && typeof reader.result === 'string') setRawText(reader.result);
     };
     reader.readAsText(file);
   };
 
   const startParse = async () => {
+    cancelledRef.current = false;
     setErrorMsg('');
     setStep('matching');
     setProgressPct(10);
@@ -88,6 +112,7 @@ export const WatchlistImporterModal: React.FC<WatchlistImporterModalProps> = ({
       if (tab === 'anilist') {
         if (!username.trim()) throw new Error('Enter your AniList username.');
         const rows = await fetchAniListUserList(username.trim());
+        if (isAborted()) return;
         if (rows.length === 0) throw new Error('No anime/manga entries found for that AniList user.');
         setProgressPct(100);
         setPreviewRows(
@@ -156,6 +181,7 @@ export const WatchlistImporterModal: React.FC<WatchlistImporterModalProps> = ({
         const matched: PreviewRow[] = [];
         const capped = imdbRows.slice(0, 120);
         for (let i = 0; i < capped.length; i += 1) {
+          if (isAborted()) return;
           const item = capped[i];
           setProgressLabel(`Matching ${i + 1}/${capped.length}: ${item.title}`);
           setProgressPct(Math.round(((i + 1) / capped.length) * 90) + 10);
@@ -195,6 +221,7 @@ export const WatchlistImporterModal: React.FC<WatchlistImporterModalProps> = ({
             rating: item.yourRating ?? null,
           });
         }
+        if (isAborted()) return;
         setPreviewRows(matched);
         setStep('preview');
         return;
@@ -213,6 +240,7 @@ export const WatchlistImporterModal: React.FC<WatchlistImporterModalProps> = ({
               aiBaseUrl: preferences.aiBaseUrl,
             });
 
+      if (isAborted()) return;
       if (candidates.length === 0) {
         throw new Error('Could not detect any anime or manga titles from that source.');
       }
@@ -220,6 +248,7 @@ export const WatchlistImporterModal: React.FC<WatchlistImporterModalProps> = ({
       const matched: PreviewRow[] = [];
       const capped = candidates.slice(0, 120);
       for (let i = 0; i < capped.length; i += 1) {
+        if (isAborted()) return;
         const item = capped[i];
         setProgressLabel(`Matching ${i + 1}/${capped.length}: ${item.title}`);
         setProgressPct(Math.round(((i + 1) / capped.length) * 90) + 10);
@@ -252,9 +281,11 @@ export const WatchlistImporterModal: React.FC<WatchlistImporterModalProps> = ({
         }
       }
 
+      if (isAborted()) return;
       setPreviewRows(matched);
       setStep('preview');
     } catch (err) {
+      if (isAborted()) return;
       setErrorMsg(err instanceof Error ? err.message : 'Import failed.');
       setStep('input');
     }
@@ -277,6 +308,7 @@ export const WatchlistImporterModal: React.FC<WatchlistImporterModalProps> = ({
     setErrorMsg('');
     try {
       const res = await bulkImportWatchlist(ready);
+      if (isAborted()) return;
       setImportedCount(res.importedCount);
       setStep('done');
     } catch (err) {

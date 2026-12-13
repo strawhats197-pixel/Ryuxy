@@ -148,6 +148,7 @@ import {
 } from '../services/appMeta';
 import {exportWatchlistToImdbCsv} from '../services/imdbImport';
 import {openExternalReaderUrl} from '../services/mangaReader';
+import {isSafeExternalUrl} from '../services/urlSafety';
 import {
   CoatMode,
   computeGlobalTop5Badges,
@@ -655,6 +656,67 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [settingsErr, setSettingsErr] = useState('');
   const [swActive, setSwActive] = useState(false);
 
+  const friendCopyTimerRef = useRef<number | null>(null);
+  const directLinkCopyTimerRef = useRef<number | null>(null);
+  const settingsTimerRef = useRef<number | null>(null);
+  const communityLinksTimerRef = useRef<number | null>(null);
+  const announceTimerRef = useRef<number | null>(null);
+  const confirmDeleteTimerRef = useRef<number | null>(null);
+  const spotifyCopyTimerRef = useRef<number | null>(null);
+  const exportRevokeTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      if (friendCopyTimerRef.current !== null) window.clearTimeout(friendCopyTimerRef.current);
+      if (directLinkCopyTimerRef.current !== null) window.clearTimeout(directLinkCopyTimerRef.current);
+      if (settingsTimerRef.current !== null) window.clearTimeout(settingsTimerRef.current);
+      if (communityLinksTimerRef.current !== null) window.clearTimeout(communityLinksTimerRef.current);
+      if (announceTimerRef.current !== null) window.clearTimeout(announceTimerRef.current);
+      if (confirmDeleteTimerRef.current !== null) window.clearTimeout(confirmDeleteTimerRef.current);
+      if (spotifyCopyTimerRef.current !== null) window.clearTimeout(spotifyCopyTimerRef.current);
+      for (const id of exportRevokeTimersRef.current) window.clearTimeout(id);
+      exportRevokeTimersRef.current = [];
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    let active = true;
+    if (navigator.serviceWorker.controller) {
+      setSwActive(true);
+    }
+    void navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => {
+        if (active) setSwActive(Boolean(reg?.active || navigator.serviceWorker.controller));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeConsoleDrawer !== 'banner') {
+      setAnnounceText(announcement?.message ?? '');
+      setAnnounceTone(announcement?.tone ?? 'crimson');
+      setAnnounceActive(Boolean(announcement?.active));
+    }
+  }, [announcement, activeConsoleDrawer]);
+
+  useEffect(() => {
+    if (activeConsoleDrawer !== 'community') {
+      setCommunityLinksDraft(communityLinks);
+    }
+  }, [communityLinks, activeConsoleDrawer]);
+
+  useEffect(() => {
+    if (activeConsoleDrawer !== 'templates') {
+      setTemplatesDraft(searchTemplates);
+      setCinemaTemplatesDraft(cinemaSearchTemplates);
+    }
+  }, [searchTemplates, cinemaSearchTemplates, activeConsoleDrawer]);
+
   useEffect(() => {
     setApiKeyDraft(preferences.aiApiKey);
     const prov = preferences.aiProvider || 'auto';
@@ -782,14 +844,25 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, []);
 
   useEffect(() => {
+    let active = true;
     if (section === 'appearance' && spotifySession) {
       setSpotifyLoadingDevices(true);
       void getSpotifyDevices()
-        .then(setSpotifyDevices)
-        .finally(() => setSpotifyLoadingDevices(false));
+        .then((devices) => {
+          if (active) setSpotifyDevices(devices);
+        })
+        .catch(() => {
+          if (active) setSpotifyDevices([]);
+        })
+        .finally(() => {
+          if (active) setSpotifyLoadingDevices(false);
+        });
     } else if (!spotifySession) {
       setSpotifyDevices([]);
     }
+    return () => {
+      active = false;
+    };
   }, [section, spotifySession]);
 
   const stats = useMemo(() => {
@@ -893,7 +966,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     try {
       await navigator.clipboard.writeText(friendCode);
       setCopiedFriendId(true);
-      setTimeout(() => setCopiedFriendId(false), 1800);
+      if (friendCopyTimerRef.current !== null) window.clearTimeout(friendCopyTimerRef.current);
+      friendCopyTimerRef.current = window.setTimeout(() => {
+        setCopiedFriendId(false);
+        friendCopyTimerRef.current = null;
+      }, 1800);
     } catch {
       // ignore
     }
@@ -1064,6 +1141,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           devices.length > 0
             ? `Detected ${devices.length} Spotify device${devices.length === 1 ? '' : 's'}.`
             : 'No awake Spotify device detected yet — open Spotify once to wake it.',
+      });
+    } catch (err) {
+      setSpotifyMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to refresh Spotify devices.',
       });
     } finally {
       setSpotifyLoadingDevices(false);
@@ -1424,7 +1506,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const timer = window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    exportRevokeTimersRef.current.push(timer);
     setBackupMsg({ok: true, text: `Exported ${watchlistArray.length} tracked entries.`});
   };
 
@@ -1438,7 +1521,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const timer = window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    exportRevokeTimersRef.current.push(timer);
     setBackupMsg({ok: true, text: `Exported ${watchlistArray.length} titles as IMDb CSV.`});
   };
 
@@ -1636,7 +1720,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     try {
       await navigator.clipboard.writeText(link.url);
       setCopiedLinkId(link.id);
-      setTimeout(() => setCopiedLinkId((curr) => (curr === link.id ? null : curr)), 1800);
+      if (directLinkCopyTimerRef.current !== null) {
+        window.clearTimeout(directLinkCopyTimerRef.current);
+      }
+      directLinkCopyTimerRef.current = window.setTimeout(() => {
+        setCopiedLinkId((curr) => (curr === link.id ? null : curr));
+        directLinkCopyTimerRef.current = null;
+      }, 1800);
     } catch {
       // ignore
     }
@@ -1649,7 +1739,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     try {
       await saveAdminSettings(templatesDraft, undefined, cinemaTemplatesDraft);
       setSettingsMsg('Global Anime & Cinema templates saved and synced.');
-      setTimeout(() => setSettingsMsg(''), 3000);
+      if (settingsTimerRef.current !== null) window.clearTimeout(settingsTimerRef.current);
+      settingsTimerRef.current = window.setTimeout(() => {
+        setSettingsMsg('');
+        settingsTimerRef.current = null;
+      }, 3000);
     } catch (err) {
       setSettingsErr(err instanceof Error ? err.message : 'Failed to save admin settings.');
     } finally {
@@ -1664,7 +1758,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     try {
       await saveCommunityLinks(communityLinksDraft);
       setCommunityLinksMsg({ok: true, text: 'Community & Support links updated across all users!'});
-      setTimeout(() => setCommunityLinksMsg(null), 3500);
+      if (communityLinksTimerRef.current !== null) {
+        window.clearTimeout(communityLinksTimerRef.current);
+      }
+      communityLinksTimerRef.current = window.setTimeout(() => {
+        setCommunityLinksMsg(null);
+        communityLinksTimerRef.current = null;
+      }, 3500);
     } catch (err) {
       setCommunityLinksMsg({
         ok: false,
@@ -1686,7 +1786,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         active: announceActive && Boolean(announceText.trim()),
       });
       setAnnounceMsg('Global announcement updated.');
-      setTimeout(() => setAnnounceMsg(''), 3000);
+      if (announceTimerRef.current !== null) window.clearTimeout(announceTimerRef.current);
+      announceTimerRef.current = window.setTimeout(() => {
+        setAnnounceMsg('');
+        announceTimerRef.current = null;
+      }, 3000);
     } catch (err) {
       setAnnounceMsg(err instanceof Error ? err.message : 'Failed to update announcement.');
     } finally {
@@ -1823,6 +1927,18 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const safeFriendProfiles = Array.isArray(friendProfiles) ? friendProfiles : [];
   const safePendingSubmissions = Array.isArray(pendingLinkSubmissions) ? pendingLinkSubmissions : [];
   const safeSentinelUids = Array.isArray(sentinelUids) ? sentinelUids : [];
+
+  useEffect(() => {
+    if (activeConsoleDrawer === 'users') return;
+    const uid0 = safeSentinelUids[0] || '';
+    const uid1 = safeSentinelUids[1] || '';
+    const p0 = uid0 ? safeFriendProfiles.find((fp) => fp.uid === uid0) : undefined;
+    const p1 = uid1 ? safeFriendProfiles.find((fp) => fp.uid === uid1) : undefined;
+    const label0 = p0?.displayName || '';
+    const label1 = p1?.displayName || '';
+    setSentinelSlotUids([uid0, uid1]);
+    setSentinelSlotLabels([label0, label1]);
+  }, [safeSentinelUids, safeFriendProfiles, activeConsoleDrawer]);
   const safeBannedUids = Array.isArray(staffSettings?.bannedUids) ? staffSettings.bannedUids : [];
   const safeDeletedUids = Array.isArray(deletedUids) ? deletedUids : [];
   const safeProfileReports = (Array.isArray(profileReports) ? profileReports : []).filter(
@@ -1890,11 +2006,23 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const activeSectionRef = useRef<ProfileSection>(section);
   activeSectionRef.current = section;
 
+  const anyOverlayOpen =
+    appIconModalOpen ||
+    fullGuideOpen ||
+    ranksGuideOpen ||
+    editingProfile ||
+    Boolean(activeConsoleDrawer) ||
+    deleteModalOpen ||
+    linkModalOpen ||
+    importerOpen ||
+    wrappedOpen ||
+    appLockSetupOpen;
+
   useEffect(() => {
     const el = sectionContainerRef.current;
     if (!el) return;
     const onTouchStart = (e: TouchEvent) => {
-      if (appIconModalOpen || fullGuideOpen || ranksGuideOpen || editingProfile) {
+      if (anyOverlayOpen) {
         sectionSwipeStartRef.current = null;
         return;
       }
@@ -1918,7 +2046,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       const direction = shouldHandleHorizontalSwipe({
         dx,
         dy,
-        modalOpen: appIconModalOpen || fullGuideOpen || ranksGuideOpen || editingProfile,
+        modalOpen: anyOverlayOpen,
       });
       if (!direction) return;
       const keys = sectionTabKeysRef.current;
@@ -1935,7 +2063,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchend', onTouchEnd);
     };
-  }, [appIconModalOpen, fullGuideOpen, ranksGuideOpen, editingProfile]);
+  }, [anyOverlayOpen]);
 
   useEffect(() => {
     if (!appIconModalOpen) return;
@@ -2125,71 +2253,45 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             const isSentinelProfile =
               !isMonarchAccount &&
               (userRole === 'admin' || userRole === 'sentinel' || isAdmin);
-            const heroAccent = isMonarchAccount
-              ? '#FBBF24'
-              : isSentinelProfile
-              ? '#2DD4BF'
-              : seasonalInfo.color;
-
             const isSovereignHolder = isMonarchAccount || isSentinelProfile;
-            const xpCrestKey = isMonarchAccount
-              ? 'monarch'
-              : isSentinelProfile
-              ? 'sentinel'
-              : normalizeRankCrestKey(seasonalInfo.rank);
+            const seasonalCrestKey = normalizeRankCrestKey(seasonalInfo.rank);
             const tierBarPalette: Record<
               string,
-              {accent: string; secondary: string; gradient: string}
+              {accent: string; secondary: string}
             > = {
-              monarch: {
-                accent: '#FBBF24',
-                secondary: '#E11D48',
-                gradient: 'linear-gradient(90deg, #E11D48 0%, #FBBF24 62%, #FEF08A 100%)',
-              },
-              sentinel: {
-                accent: '#38BDF8',
-                secondary: '#8B5CF6',
-                gradient: 'linear-gradient(90deg, #8B5CF6 0%, #38BDF8 58%, #99F6E4 100%)',
-              },
               transcendent: {
-                accent: '#FEF08A',
+                accent: '#FBBF24',
                 secondary: '#34D399',
-                gradient: 'linear-gradient(90deg, #34D399 0%, #FBBF24 58%, #FEF08A 100%)',
               },
               celestial: {
-                accent: '#60A5FA',
+                accent: '#38BDF8',
                 secondary: '#A5F3FC',
-                gradient: 'linear-gradient(90deg, #2563EB 0%, #60A5FA 56%, #E0F2FE 100%)',
               },
               eclipse: {
-                accent: '#A855F7',
-                secondary: '#6366F1',
-                gradient: 'linear-gradient(90deg, #6366F1 0%, #A855F7 58%, #F3E8FF 100%)',
+                accent: '#8B5CF6',
+                secondary: '#C084FC',
               },
               nova: {
-                accent: '#FB7185',
-                secondary: '#F472B6',
-                gradient: 'linear-gradient(90deg, #E11D48 0%, #FB7185 58%, #FFE4E6 100%)',
+                accent: '#E11D48',
+                secondary: '#FB7185',
               },
               flame: {
                 accent: '#F97316',
                 secondary: '#FBBF24',
-                gradient: 'linear-gradient(90deg, #EA580C 0%, #F97316 56%, #FDE047 100%)',
               },
               ember: {
-                accent: '#F59E0B',
-                secondary: '#FDBA74',
-                gradient: 'linear-gradient(90deg, #B45309 0%, #F59E0B 56%, #FEF3C7 100%)',
+                accent: '#FB923C',
+                secondary: '#FDE68A',
               },
               spark: {
-                accent: '#FB7185',
-                secondary: '#FDE68A',
-                gradient: 'linear-gradient(90deg, #FB7185 0%, #FDE68A 52%, #FDA4AF 100%)',
+                accent: '#94A3B8',
+                secondary: '#E2E8F0',
               },
             };
-            const barColors = tierBarPalette[xpCrestKey] ?? tierBarPalette.spark;
-            const barAccent = barColors.accent;
+            const barColors = tierBarPalette[seasonalCrestKey] ?? tierBarPalette.spark;
+            const barAccent = seasonalInfo.color || barColors.accent;
             const barSecondary = barColors.secondary;
+            const barGradient = `linear-gradient(90deg, ${barAccent} 0%, ${barSecondary} 100%)`;
             const rawProgressPct = seasonalInfo.nextRank
               ? seasonalInfo.progressPct
               : lifetimeInfo.progressPct;
@@ -2206,16 +2308,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             );
             const liveSeason = getCurrentAndNextSeason().current;
             const resolvedSeasonKey = xpStats.activeSeasonKey || liveSeason.key;
-            const displayRankTitle = isSovereignHolder
-              ? isMonarchAccount
-                ? 'MONARCH'
-                : 'SENTINEL'
-              : seasonalInfo.rank.toUpperCase();
-            const tierPillLabel = isSovereignHolder
-              ? isMonarchAccount
-                ? 'SOVEREIGN APEX'
-                : 'SOVEREIGN'
-              : 'ASTRAL TIER';
+            const displayRankTitle = seasonalInfo.rank.toUpperCase();
+            const tierPillLabel = 'ASTRAL TIER';
 
             return (
               <div
@@ -2277,10 +2371,33 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         </div>
 
                         <div className="min-w-0 flex-1 space-y-1.5">
-                          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
                             <h2 className="font-display text-base font-bold text-white truncate max-w-full leading-tight">
                               {user ? displayName : 'Guest Mode'}
                             </h2>
+                            {user && isSovereignHolder && (
+                              <span
+                                data-testid="profile-identity-role-badge"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[9.5px] font-mono font-bold uppercase tracking-[0.06em] shrink-0"
+                                style={{
+                                  background: isMonarchAccount
+                                    ? 'linear-gradient(135deg, rgba(251, 191, 36, 0.2), rgba(225, 29, 72, 0.14))'
+                                    : 'linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(139, 92, 246, 0.16))',
+                                  borderColor: isMonarchAccount
+                                    ? 'rgba(251, 191, 36, 0.48)'
+                                    : 'rgba(56, 189, 248, 0.48)',
+                                  color: isMonarchAccount ? '#FDE68A' : '#BAE6FD',
+                                }}
+                              >
+                                <RankCrest
+                                  rank={isMonarchAccount ? 'monarch' : 'sentinel'}
+                                  sizeVariant="micro"
+                                  animated={false}
+                                  className="w-3.5 h-3.5 shrink-0"
+                                />
+                                <span>{isMonarchAccount ? 'MONARCH' : 'SENTINEL'}</span>
+                              </span>
+                            )}
                             {currentUserProfile.username && (
                               <span className="text-xs font-mono text-slate-400 truncate max-w-full">
                                 @{currentUserProfile.username}
@@ -2373,16 +2490,17 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </div>
                 </div>
 
-                {/* Card 2 — Dedicated Sovereign & Astral Rank Card */}
+                {/* Card 2 — Dedicated Astral Rank Card */}
                 <div
                   data-testid="profile-rank-card"
-                  className="rx-keep-white relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-gradient-to-br from-[#121522] via-[#0B0F1A] to-[#140E18] border border-amber-500/20 shadow-[0_8px_32px_rgba(0,0,0,0.45)]"
+                  className="rx-keep-white relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-gradient-to-br from-[#121522] via-[#0B0F1A] to-[#140E18] border shadow-[0_8px_32px_rgba(0,0,0,0.45)]"
+                  style={{borderColor: `${barAccent}38`}}
                 >
                   <div
                     aria-hidden="true"
                     className="absolute inset-0 pointer-events-none"
                     style={{
-                      background: `radial-gradient(ellipse 68% 62% at 14% 22%, ${barAccent}16 0%, transparent 64%), radial-gradient(ellipse 60% 55% at 92% 14%, ${barSecondary}10 0%, transparent 62%)`,
+                      background: `radial-gradient(ellipse 68% 62% at 14% 22%, ${barAccent}22 0%, transparent 64%), radial-gradient(ellipse 60% 55% at 92% 14%, ${barSecondary}12 0%, transparent 62%)`,
                     }}
                   />
 
@@ -2390,17 +2508,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setRanksGuideOpen(true)}
-                    aria-label={`${
-                      isSovereignHolder
-                        ? isMonarchAccount
-                          ? 'Monarch'
-                          : 'Sentinel'
-                        : seasonalInfo.rank
-                    } rank — Level ${lifetimeInfo.level}. Open Ranks & XP Archive`}
-                    className="group relative z-10 w-full max-w-full min-w-0 overflow-x-hidden box-border text-left p-4 space-y-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40"
+                    aria-label={`${seasonalInfo.rank} rank — Level ${lifetimeInfo.level}. Open Ranks & XP Archive`}
+                    className="group relative z-10 w-full max-w-full min-w-0 overflow-x-hidden box-border text-left p-4 space-y-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
                   >
                     <div className="flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border">
-                      {/* Left: Prominent 44px Crest + Sovereign/Rank Title + Seasonal XP */}
+                      {/* Left: Prominent 44px Crest + Seasonal Rank Title + Seasonal XP */}
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         <div className="relative shrink-0 w-11 h-11 flex items-center justify-center">
                           <div
@@ -2411,7 +2523,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             }}
                           />
                           <RankCrest
-                            rank={xpCrestKey}
+                            rank={seasonalInfo.rank}
                             animated
                             showRadialGlow
                             className="relative z-10 w-11 h-11"
@@ -2420,11 +2532,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
-                            <span className="font-display text-base sm:text-lg font-extrabold tracking-wider bg-gradient-to-r from-white via-amber-50 to-slate-200 bg-clip-text text-transparent uppercase leading-tight truncate max-w-full">
+                            <span className="font-display text-base sm:text-lg font-extrabold tracking-wider bg-gradient-to-r from-white via-slate-100 to-slate-200 bg-clip-text text-transparent uppercase leading-tight truncate max-w-full">
                               {displayRankTitle}
                             </span>
                             <span
-                              className="px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-bold uppercase tracking-[0.06em] text-amber-100 shrink-0 max-w-full truncate"
+                              className="px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-bold uppercase tracking-[0.06em] text-slate-100 shrink-0 max-w-full truncate"
                               style={{
                                 background: `linear-gradient(135deg, ${barAccent}28, ${barSecondary}18)`,
                                 borderColor: `${barAccent}55`,
@@ -2433,30 +2545,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               {tierPillLabel}
                             </span>
                           </div>
-                          {isSovereignHolder ? (
-                            <div className="flex items-center gap-1.5 text-[11px] font-mono text-slate-300/90 tabular-nums min-w-0 max-w-full">
-                              <span
-                                className="inline-flex items-center gap-1 font-semibold shrink-0"
-                                style={{color: seasonalInfo.color}}
-                              >
-                                <RankCrest
-                                  rank={seasonalInfo.rank}
-                                  sizeVariant="micro"
-                                  animated={false}
-                                  className="w-3.5 h-3.5 shrink-0"
-                                />
-                                <span>{seasonalInfo.rank.toUpperCase()}</span>
-                              </span>
-                              <span className="text-white/30 shrink-0">•</span>
-                              <span className="truncate min-w-0">
-                                {effectiveSeasonalXp.toLocaleString()} Seasonal XP
-                              </span>
-                            </div>
-                          ) : (
-                            <div className="text-[11px] font-mono text-slate-400 tabular-nums truncate max-w-full">
-                              {effectiveSeasonalXp.toLocaleString()} Seasonal XP
-                            </div>
-                          )}
+                          <div className="text-[11px] font-mono text-slate-400 tabular-nums truncate max-w-full">
+                            {effectiveSeasonalXp.toLocaleString()} Seasonal XP
+                          </div>
                         </div>
                       </div>
 
@@ -2478,7 +2569,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         className="relative h-full rounded-full transition-all duration-300"
                         style={{
                           width: `${progressPct}%`,
-                          background: barColors.gradient,
+                          background: barGradient,
                           boxShadow: `0 0 12px ${barAccent}88`,
                         }}
                       />
@@ -5875,16 +5966,25 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                                 <Copy className="w-3.5 h-3.5" />
                                               )}
                                             </button>
-                                            <a
-                                              href={link.url}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              aria-label={`Open ${link.buttonLabel}`}
-                                              title="Open link"
-                                              className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center"
-                                            >
-                                              <ExternalLink className="w-3.5 h-3.5" />
-                                            </a>
+                                            {isSafeExternalUrl(link.url, true) ? (
+                                              <a
+                                                href={link.url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                aria-label={`Open ${link.buttonLabel}`}
+                                                title="Open link"
+                                                className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center"
+                                              >
+                                                <ExternalLink className="w-3.5 h-3.5" />
+                                              </a>
+                                            ) : (
+                                              <span
+                                                title="Invalid link URL"
+                                                className="w-7 h-7 rounded-lg bg-white/5 border border-white/10 text-slate-500 flex items-center justify-center opacity-50"
+                                              >
+                                                <ExternalLink className="w-3.5 h-3.5" />
+                                              </span>
+                                            )}
                                             <button
                                               type="button"
                                               onClick={() => {
@@ -5905,11 +6005,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                                   void deleteDirectLink(link.id);
                                                 } else {
                                                   setConfirmDeleteId(link.id);
-                                                  setTimeout(
-                                                    () =>
+                                                  if (confirmDeleteTimerRef.current !== null) {
+                                                    window.clearTimeout(confirmDeleteTimerRef.current);
+                                                  }
+                                                  confirmDeleteTimerRef.current = window.setTimeout(
+                                                    () => {
                                                       setConfirmDeleteId((curr) =>
                                                         curr === link.id ? null : curr
-                                                      ),
+                                                      );
+                                                      confirmDeleteTimerRef.current = null;
+                                                    },
                                                     3000
                                                   );
                                                 }
@@ -7700,7 +7805,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               .writeText(getSpotifyRedirectUri())
                               .then(() => {
                                 setCopiedSpotifyRedirect(true);
-                                setTimeout(() => setCopiedSpotifyRedirect(false), 1800);
+                                if (spotifyCopyTimerRef.current !== null) {
+                                  window.clearTimeout(spotifyCopyTimerRef.current);
+                                }
+                                spotifyCopyTimerRef.current = window.setTimeout(
+                                  () => setCopiedSpotifyRedirect(false),
+                                  1800
+                                );
                               })
                               .catch(() => undefined);
                           }}

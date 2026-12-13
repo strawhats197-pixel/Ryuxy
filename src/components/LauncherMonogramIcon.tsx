@@ -39,6 +39,7 @@ export const LauncherMonogramIcon: React.FC<LauncherMonogramIconProps> = ({
       return;
     }
 
+    setCroppedSrc(null);
     let cancelled = false;
     void loadCroppedAppIconDataUrl(spec.src, spec.defaultInsetRatio).then((url) => {
       if (!cancelled) {

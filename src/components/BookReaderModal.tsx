@@ -397,27 +397,31 @@ const PdfStripCanvas: React.FC<PdfStripCanvasProps> = ({
     let task: pdfjsLib.RenderTask | null = null;
 
     const renderPage = async () => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const page = await pdfDoc.getPage(pageNumber);
-      if (cancelled) return;
-      const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
-      const viewport = page.getViewport({scale});
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
+      try {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const page = await pdfDoc.getPage(pageNumber);
+        if (cancelled) return;
+        const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
+        const viewport = page.getViewport({scale});
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
 
-      canvas.width = Math.floor(viewport.width * dpr);
-      canvas.height = Math.floor(viewport.height * dpr);
-      canvas.style.width = `${Math.floor(viewport.width)}px`;
-      canvas.style.height = `${Math.floor(viewport.height)}px`;
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
 
-      task = page.render({
-        canvasContext: ctx,
-        canvas,
-        viewport,
-        transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
-      });
-      await task.promise.catch(() => undefined);
+        task = page.render({
+          canvasContext: ctx,
+          canvas,
+          viewport,
+          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+        });
+        await task.promise;
+      } catch {
+        // ignore cancellation or destroyed document
+      }
     };
 
     void renderPage();
@@ -440,7 +444,7 @@ const PdfStripCanvas: React.FC<PdfStripCanvasProps> = ({
         <canvas
           ref={canvasRef}
           onClick={onToggleBars}
-          className="rounded-lg shadow-2xl max-w-full"
+          className="rounded-lg shadow-2xl max-w-full h-auto"
         />
       ) : (
         <div
@@ -479,7 +483,14 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
   const [autoScrollPlaying, setAutoScrollPlaying] = useState(true);
   const [xpToast, setXpToast] = useState<string | null>(null);
   const [pdfDocState, setPdfDocState] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
-  const [isTextMode, setIsTextMode] = useState(false);
+  const [activeMode, setActiveMode] = useState<'epub' | 'pdf' | 'text'>(() => {
+    if (offlineRecord?.format === 'PDF') return 'pdf';
+    if (book?.format === 'PDF') return 'pdf';
+    if (!offlineRecord && book?.pdfUrl && !book?.epubUrl && !book?.textUrl) return 'pdf';
+    return 'epub';
+  });
+  const isTextMode = activeMode === 'text';
+  const isPdfMode = activeMode === 'pdf';
   const [textChapters, setTextChapters] = useState<TextChapter[]>([]);
 
   const epubMountRef = useRef<HTMLDivElement | null>(null);
@@ -488,9 +499,12 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
   const epubRenditionRef = useRef<Rendition | null>(null);
   const lastCfiRef = useRef<string | undefined>(offlineRecord?.lastCfi);
   const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
+  const pdfLoadingTaskRef = useRef<pdfjsLib.PDFDocumentLoadingTask | null>(null);
   const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pdfScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const pdfRenderTaskRef = useRef<pdfjsLib.RenderTask | null>(null);
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
   const touchStartXRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const syncTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -515,14 +529,6 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
   );
 
   const isContinuousMode = prefs.readingMode !== 'paged';
-
-  const isPdfMode = useMemo(() => {
-    if (isTextMode) return false;
-    if (offlineRecord?.format === 'PDF') return true;
-    if (book?.format === 'PDF') return true;
-    if (!offlineRecord && book?.pdfUrl && !book?.epubUrl && !book?.textUrl) return true;
-    return false;
-  }, [offlineRecord, book, isTextMode]);
 
   const hasReadableSource = useMemo(() => {
     if (offlineRecord?.blob) return true;
@@ -632,7 +638,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
 
   // Sync theme/font/lineHeight/margins live on open EPUB rendition
   useEffect(() => {
-    if (!open || isPdfMode) return;
+    if (!open || activeMode !== 'epub') return;
     const rendition = epubRenditionRef.current;
     if (!rendition) return;
     applyEpubTheme(
@@ -645,7 +651,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
     );
   }, [
     open,
-    isPdfMode,
+    activeMode,
     activeTheme,
     prefs.fontFamily,
     prefs.fontSizePx,
@@ -662,7 +668,13 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
     setError('');
     setTocItems([]);
     setPdfDocState(null);
-    setIsTextMode(false);
+    setActiveMode(
+      offlineRecord?.format === 'PDF' ||
+        book.format === 'PDF' ||
+        (!offlineRecord && Boolean(book.pdfUrl) && !book.epubUrl && !book.textUrl)
+        ? 'pdf'
+        : 'epub'
+    );
     setTextChapters([]);
 
     const startPage = Math.max(1, offlineRecord?.lastPage || initialPage || 1);
@@ -677,6 +689,14 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
           // ignore
         }
         pdfRenderTaskRef.current = null;
+      }
+      if (pdfLoadingTaskRef.current) {
+        try {
+          void pdfLoadingTaskRef.current.destroy();
+        } catch {
+          // ignore
+        }
+        pdfLoadingTaskRef.current = null;
       }
       if (pdfDocRef.current) {
         try {
@@ -829,7 +849,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
 
         if (payload.kind === 'text') {
           const parsedChapters = parsePlainTextIntoChapters(payload.text, book.title);
-          setIsTextMode(true);
+          setActiveMode('text');
           setTextChapters(parsedChapters);
           const count = Math.max(1, parsedChapters.length);
           setTotalPages(count);
@@ -851,11 +871,24 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
 
         if (payload.kind === 'pdf') {
           const loadingTask = pdfjsLib.getDocument({data: new Uint8Array(payload.buffer)});
+          pdfLoadingTaskRef.current = loadingTask;
           const pdfDoc = await loadingTask.promise;
+          if (pdfLoadingTaskRef.current === loadingTask) {
+            pdfLoadingTaskRef.current = null;
+          }
           if (cancelled) {
-            void pdfDoc.cleanup();
+            const doc = pdfDoc as unknown as {
+              destroy?: () => Promise<void>;
+              cleanup?: () => Promise<void>;
+            };
+            if (typeof doc.destroy === 'function') {
+              await doc.destroy().catch(() => undefined);
+            } else if (typeof doc.cleanup === 'function') {
+              await doc.cleanup().catch(() => undefined);
+            }
             return;
           }
+          setActiveMode('pdf');
           pdfDocRef.current = pdfDoc;
           setPdfDocState(pdfDoc);
           const numPages = Math.max(1, pdfDoc.numPages || 1);
@@ -876,6 +909,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
           return;
         }
 
+        setActiveMode('epub');
         const mountEl = epubMountRef.current;
         if (!mountEl) {
           throw new Error('Reader viewport failed to initialize.');
@@ -950,7 +984,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
               }
             }
 
-            let resolvedPage = currentPage;
+            let resolvedPage = currentPageRef.current;
             if (cfi && epubInstance.locations.length() > 0) {
               const locIdx = epubInstance.locations.locationFromCfi(cfi);
               if (typeof locIdx === 'number' && Number.isFinite(locIdx) && locIdx >= 0) {
@@ -990,7 +1024,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
     };
     // Intentionally exclude appearance preferences other than paged/continuous flow so styling updates instantaneously
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, book?.id, offlineRecord?.id, offlineRecord?.sizeBytes, isPdfMode, hasReadableSource, isContinuousMode]);
+  }, [open, book?.id, offlineRecord?.id, offlineRecord?.sizeBytes, hasReadableSource, isContinuousMode]);
 
   // Render active single PDF page in Paged mode
   useEffect(() => {
@@ -1011,28 +1045,28 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
         }
         pdfRenderTaskRef.current = null;
       }
-      const safePage = Math.max(1, Math.min(pdfDoc.numPages, currentPage));
-      const page = await pdfDoc.getPage(safePage);
-      if (cancelled) return;
-
-      const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
-      const viewport = page.getViewport({scale: prefs.pdfScale});
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      canvas.width = Math.floor(viewport.width * dpr);
-      canvas.height = Math.floor(viewport.height * dpr);
-      canvas.style.width = `${Math.floor(viewport.width)}px`;
-      canvas.style.height = `${Math.floor(viewport.height)}px`;
-
-      const task = page.render({
-        canvasContext: ctx,
-        canvas,
-        viewport,
-        transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
-      });
-      pdfRenderTaskRef.current = task;
       try {
+        const safePage = Math.max(1, Math.min(pdfDoc.numPages, currentPage));
+        const page = await pdfDoc.getPage(safePage);
+        if (cancelled) return;
+
+        const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
+        const viewport = page.getViewport({scale: prefs.pdfScale});
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+        const task = page.render({
+          canvasContext: ctx,
+          canvas,
+          viewport,
+          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+        });
+        pdfRenderTaskRef.current = task;
         await task.promise;
         if (!cancelled) {
           setActiveChapterIdx(safePage - 1);
@@ -1051,6 +1085,14 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
 
     return () => {
       cancelled = true;
+      if (pdfRenderTaskRef.current) {
+        try {
+          pdfRenderTaskRef.current.cancel();
+        } catch {
+          // ignore
+        }
+        pdfRenderTaskRef.current = null;
+      }
     };
   }, [open, isPdfMode, isContinuousMode, loading, currentPage, prefs.pdfScale, scheduleProgressSync]);
 
@@ -1521,7 +1563,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
               <canvas
                 ref={pdfCanvasRef}
                 onClick={() => setBarsVisible((v) => !v)}
-                className="rounded-lg shadow-2xl max-w-full"
+                className="rounded-lg shadow-2xl max-w-full h-auto"
               />
             </div>
           )

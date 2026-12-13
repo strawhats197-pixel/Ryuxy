@@ -171,6 +171,7 @@ import {
   getEpisodeKindLabel,
   normalizeEpisodeKind,
 } from '../services/fillerList';
+import {isSafeExternalUrl} from '../services/urlSafety';
 import {
   AnimeEpisodeInfo,
   AnimeMedia,
@@ -237,6 +238,10 @@ function parseStreamingEpNumberAndTitle(raw: string): {num: number; title: strin
   const title = (m[2] || '').trim();
   if (!title || isGenericEpTitle(title, num)) return null;
   return {num, title};
+}
+
+function isValidYoutubeId(id: string | null | undefined): id is string {
+  return Boolean(id && /^[a-zA-Z0-9_-]{4,32}$/.test(id.trim()));
 }
 
 const RELATION_PRIORITY: Record<string, number> = {
@@ -512,10 +517,24 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   } = useVault();
 
   const mountedRef = useRef(true);
+  const activeAnimeIdRef = useRef<number | null>(animeId);
+  activeAnimeIdRef.current = animeId;
+  const activeMalIdRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+  const savedBannerTimerRef = useRef<number | null>(null);
+  const requestCloseTimerRef = useRef<number | null>(null);
+  const shareCopiedTimerRef = useRef<number | null>(null);
+  const deleteConfirmTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      if (savedBannerTimerRef.current !== null) window.clearTimeout(savedBannerTimerRef.current);
+      if (requestCloseTimerRef.current !== null) window.clearTimeout(requestCloseTimerRef.current);
+      if (shareCopiedTimerRef.current !== null) window.clearTimeout(shareCopiedTimerRef.current);
+      if (deleteConfirmTimerRef.current !== null) window.clearTimeout(deleteConfirmTimerRef.current);
     };
   }, []);
 
@@ -697,16 +716,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setLoadingThemes(false);
     setThemeTab('OP');
     setShowAllThemes(false);
-    if (themeAudioRef.current) {
-      themeAudioRef.current.pause();
-      themeAudioRef.current.removeAttribute('src');
-      themeAudioRef.current.load();
-    }
-    setActiveThemeTrack(null);
-    setIsThemePlaying(false);
-    setThemeProgress(0);
-    setThemeDuration(0);
-    setThemeAudioError('');
     setShowTrailer(false);
     setActiveTrailerVideo(null);
     setExpandSynopsis(false);
@@ -723,6 +732,30 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setSiteAvailability({});
     setCheckingGlobalSites(false);
     setShowHiddenSitesMenu(false);
+    setDownloadingChapterIds({});
+    setLoadingEps(false);
+    setRefreshingMeta(false);
+    setConfirmDeleteLinkId(null);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+    if (savedBannerTimerRef.current !== null) {
+      window.clearTimeout(savedBannerTimerRef.current);
+      savedBannerTimerRef.current = null;
+    }
+    if (requestCloseTimerRef.current !== null) {
+      window.clearTimeout(requestCloseTimerRef.current);
+      requestCloseTimerRef.current = null;
+    }
+    if (shareCopiedTimerRef.current !== null) {
+      window.clearTimeout(shareCopiedTimerRef.current);
+      shareCopiedTimerRef.current = null;
+    }
+    if (deleteConfirmTimerRef.current !== null) {
+      window.clearTimeout(deleteConfirmTimerRef.current);
+      deleteConfirmTimerRef.current = null;
+    }
     const snapIsCinema = snap ? isCinemaMedia(snap) : isCinemaMedia({id: animeId});
     const initialTrack: AudioTrackOption = snapIsCinema
       ? 'eng_dub'
@@ -859,9 +892,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!animeId) {
-      stopThemeAudio();
-    }
+    stopThemeAudio();
   }, [animeId, stopThemeAudio]);
 
   useEffect(() => () => stopThemeAudio(), [stopThemeAudio]);
@@ -995,10 +1026,26 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   // Sync Media Session API while an OP/ED theme is playing inside AnimeDetailSheet
   useEffect(() => {
-    if (!activeThemeTrack || typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
       return;
     }
     const ms = navigator.mediaSession;
+    const clearSession = () => {
+      try {
+        ms.setActionHandler('play', null);
+        ms.setActionHandler('pause', null);
+        ms.setActionHandler('seekto', null);
+        ms.playbackState = 'none';
+        ms.metadata = null;
+      } catch {
+        // ignore unsupported mediaSession fields
+      }
+    };
+
+    if (!activeThemeTrack) {
+      clearSession();
+      return;
+    }
     const animeName = detail ? getPreferredTitle(detail.title) : 'Anime Theme';
     const coverArt = detail?.coverImage?.extraLarge || detail?.coverImage?.large || '';
     try {
@@ -1029,6 +1076,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     } catch {
       // ignore unsupported mediaSession fields
     }
+    return () => {
+      clearSession();
+    };
   }, [activeThemeTrack, detail, isThemePlaying]);
 
   // Register reader overlay close handler for Android hardware back button
@@ -1137,6 +1187,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   }, [
     detail,
     title,
+    isBook,
     isManga,
     isCinema,
     resolvedTotalCount,
@@ -1147,6 +1198,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   ]);
 
   const effectiveMalId = detail?.idMal || resolvedMalId || null;
+  activeMalIdRef.current = effectiveMalId;
 
   // Ensure idMal is always resolved for Anime (even when opened from cache/watchlist summary without idMal)
   useEffect(() => {
@@ -1580,9 +1632,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       ...(detail.synonyms ?? []),
     ].filter((t): t is string => Boolean(t && t.trim()));
 
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('CHAPTER_FETCH_TIMEOUT')), 20000)
-    );
+    let timeoutId: number | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = window.setTimeout(() => reject(new Error('CHAPTER_FETCH_TIMEOUT')), 20000);
+    });
 
     const loadTask = async () => {
       if (selectedSourceId.startsWith('suwayomi:')) {
@@ -1638,11 +1691,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         setChapters([]);
       })
       .finally(() => {
+        if (timeoutId !== undefined) window.clearTimeout(timeoutId);
         if (active) setLoadingChapters(false);
       });
 
     return () => {
       active = false;
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
     };
   }, [detail, isManga, title, selectedSourceId, compatibleMangaExtensions, suwayomiSources]);
 
@@ -1690,7 +1745,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     return () => {
       active = false;
     };
-  }, [detail, isManga, isCinema]);
+  }, [detail, isBook, isManga, isCinema]);
 
   const telegramDirectLinks = useMemo(
     () => directLinks.filter((l) => l.platformType !== 'website'),
@@ -2109,8 +2164,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const copyText = async (text: string, key: string) => {
     try {
       await navigator.clipboard.writeText(text);
+      if (!mountedRef.current) return;
       setCopiedKey(key);
-      setTimeout(() => setCopiedKey(null), 1800);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        if (mountedRef.current) setCopiedKey(null);
+      }, 1800);
     } catch {
       // ignore
     }
@@ -2128,62 +2188,70 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       status === 'completed'
         ? resolvedTotalCount || maxChap || (detail.format === 'MOVIE' ? 1 : 0)
         : undefined;
-    await upsertWatchlist(
-      detail,
-      {
-        status,
-        ...(autoFillCount && autoFillCount > 0 ? {episodesWatched: autoFillCount} : {}),
-      },
-      status === 'watching' || status === 'completed'
-    );
+    try {
+      await upsertWatchlist(
+        detail,
+        {
+          status,
+          ...(autoFillCount && autoFillCount > 0 ? {episodesWatched: autoFillCount} : {}),
+        },
+        status === 'watching' || status === 'completed'
+      );
+    } catch {
+      showToast('Could not update status right now.', 'error');
+    }
   };
 
   const handleProgressDelta = async (delta: number) => {
     if (!detail) return;
     const isReleasing = detail.status === 'RELEASING';
-    if (delta === 1 && entry && !isManga && detail.format !== 'MOVIE') {
-      await incrementEpisode(entry, {isReleasing});
-      return;
-    }
-    const current = entry?.episodesWatched ?? 0;
-    const isMovie = !isManga && detail.format === 'MOVIE';
-    const availableCap = computeAvailableEpisodeCap(detail, totalCount);
-    const totalLimit = isReleasing
-      ? 20000
-      : availableCap ??
-        (isManga ? totalCount ?? 5000 : totalCount ?? (isMovie ? 1 : 5000));
-    const next = Math.max(0, Math.min(totalLimit, current + delta));
-    const maxKnown = availableCap ?? totalCount;
-    const nextStatus: WatchStatus =
-      isMovie
-        ? next >= 1
+    try {
+      if (delta === 1 && entry && !isManga && detail.format !== 'MOVIE') {
+        await incrementEpisode(entry, {isReleasing});
+        return;
+      }
+      const current = entry?.episodesWatched ?? 0;
+      const isMovie = !isManga && detail.format === 'MOVIE';
+      const availableCap = computeAvailableEpisodeCap(detail, totalCount);
+      const totalLimit = isReleasing
+        ? 20000
+        : availableCap ??
+          (isManga ? totalCount ?? 5000 : totalCount ?? (isMovie ? 1 : 5000));
+      const next = Math.max(0, Math.min(totalLimit, current + delta));
+      const maxKnown = availableCap ?? totalCount;
+      const nextStatus: WatchStatus =
+        isMovie
+          ? next >= 1
+            ? 'completed'
+            : 'watching'
+          : !isReleasing && maxKnown && next >= maxKnown
           ? 'completed'
-          : 'watching'
-        : !isReleasing && maxKnown && next >= maxKnown
-        ? 'completed'
-        : entry?.status === 'watch_later' && next > 0
-        ? 'watching'
-        : entry?.status ?? 'watching';
+          : entry?.status === 'watch_later' && next > 0
+          ? 'watching'
+          : entry?.status ?? 'watching';
 
-    const watchedSet = new Set(entry?.watchedEpisodeNumbers ?? []);
-    if (delta > 0 && next > 0) {
-      watchedSet.add(next);
-    } else if (delta < 0 && current > 0) {
-      watchedSet.delete(current);
+      const watchedSet = new Set(entry?.watchedEpisodeNumbers ?? []);
+      if (delta > 0 && next > 0) {
+        watchedSet.add(next);
+      } else if (delta < 0 && current > 0) {
+        watchedSet.delete(current);
+      }
+      const watchedEpisodeNumbers = Array.from(watchedSet)
+        .sort((a, b) => a - b)
+        .slice(0, 2000);
+
+      await upsertWatchlist(
+        detail,
+        {
+          episodesWatched: next,
+          watchedEpisodeNumbers,
+          status: nextStatus,
+        },
+        !entry && next > 0
+      );
+    } catch {
+      showToast('Could not update progress right now.', 'error');
     }
-    const watchedEpisodeNumbers = Array.from(watchedSet)
-      .sort((a, b) => a - b)
-      .slice(0, 2000);
-
-    await upsertWatchlist(
-      detail,
-      {
-        episodesWatched: next,
-        watchedEpisodeNumbers,
-        status: nextStatus,
-      },
-      !entry && next > 0
-    );
   };
 
   const handleSetWatchedUpTo = async (targetCount: number) => {
@@ -2203,20 +2271,25 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       !isReleasing && effectiveTotal && clamped >= effectiveTotal
         ? 'completed'
         : entry?.status ?? 'watching';
-    await upsertWatchlist(detail, {
-      episodesWatched: clamped,
-      watchedEpisodeNumbers: nextNums,
-      status: nextStatus,
-    });
+    try {
+      await upsertWatchlist(detail, {
+        episodesWatched: clamped,
+        watchedEpisodeNumbers: nextNums,
+        status: nextStatus,
+      });
+    } catch {
+      showToast('Could not save progress right now.', 'error');
+    }
   };
 
   const handleCatchMeUp = async () => {
     if (!detail || currentProgress <= 0) return;
+    const reqAnimeId = detail.id;
     setCatchUpLoading(true);
     setCatchUpError('');
     try {
       const recap = await fetchCatchMeUp({
-        anilistId: detail.id,
+        anilistId: reqAnimeId,
         title,
         episodeLimit: currentProgress,
         mediaType: isManga ? 'MANGA' : 'ANIME',
@@ -2225,16 +2298,21 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         aiModel: preferences.aiModel,
         aiBaseUrl: preferences.aiBaseUrl,
       });
+      if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) return;
       setCatchUpResult(recap);
     } catch (err) {
+      if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) return;
       setCatchUpError(err instanceof Error ? err.message : 'Unable to generate recap.');
     } finally {
-      setCatchUpLoading(false);
+      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+        setCatchUpLoading(false);
+      }
     }
   };
 
   const handleSaveReview = async () => {
     if (!detail) return;
+    const reqAnimeId = detail.id;
     setSavingReview(true);
     setSavedBanner('');
     try {
@@ -2248,22 +2326,39 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         },
         true
       );
-      if (ok) {
+      if (ok && mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
         setSavedBanner('Saved & shared with friends');
-        setTimeout(() => setSavedBanner(''), 2500);
+        if (savedBannerTimerRef.current !== null) window.clearTimeout(savedBannerTimerRef.current);
+        savedBannerTimerRef.current = window.setTimeout(() => {
+          savedBannerTimerRef.current = null;
+          if (mountedRef.current) setSavedBanner('');
+        }, 2500);
       }
+    } catch {
+      showToast('Could not save review right now.', 'error');
     } finally {
-      setSavingReview(false);
+      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+        setSavingReview(false);
+      }
     }
   };
 
   const handleSubmitRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!detail) return;
-    const ok = await submitAnimeRequest(detail, requestNote);
-    if (ok) {
-      setRequestSent(true);
-      setTimeout(() => setRequestOpen(false), 1400);
+    const reqAnimeId = detail.id;
+    try {
+      const ok = await submitAnimeRequest(detail, requestNote);
+      if (ok && mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+        setRequestSent(true);
+        if (requestCloseTimerRef.current !== null) window.clearTimeout(requestCloseTimerRef.current);
+        requestCloseTimerRef.current = window.setTimeout(() => {
+          requestCloseTimerRef.current = null;
+          if (mountedRef.current) setRequestOpen(false);
+        }, 1400);
+      }
+    } catch {
+      showToast('Could not submit request right now.', 'error');
     }
   };
 
@@ -2272,21 +2367,33 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     const cleaned = rawTag.trim().slice(0, 32);
     if (!cleaned) return;
     const existing = entry?.customTags ?? [];
-    if (!existing.includes(cleaned)) {
-      await updateWatchlistTags(detail, [...existing, cleaned]);
+    try {
+      if (!existing.includes(cleaned)) {
+        await updateWatchlistTags(detail, [...existing, cleaned]);
+      }
+      if (mountedRef.current) setNewTagInput('');
+    } catch {
+      showToast('Could not add tag right now.', 'error');
     }
-    setNewTagInput('');
   };
 
   const handleRemoveTag = async (tagToRemove: string) => {
     if (!detail) return;
     const next = (entry?.customTags ?? []).filter((t) => t !== tagToRemove);
-    await updateWatchlistTags(detail, next);
+    try {
+      await updateWatchlistTags(detail, next);
+    } catch {
+      showToast('Could not remove tag right now.', 'error');
+    }
   };
 
   const handleReportDeadLink = async (link: DirectLink) => {
     setReportedLinks((prev) => ({...prev, [link.id]: true}));
-    await reportBrokenLink(link, 'Broken or dead link reported by user');
+    try {
+      await reportBrokenLink(link, 'Broken or dead link reported by user');
+    } catch {
+      showToast('Could not report link right now.', 'error');
+    }
   };
 
   const rawBannerSrc = preferences.dataSaver ? '' : detail?.bannerImage || '';
@@ -2379,28 +2486,37 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   const handleRefreshMetadata = async () => {
     if (!detail || isBook || refreshingMeta) return;
+    const reqAnimeId = detail.id;
     setRefreshingMeta(true);
     try {
       const fresh = isCinema
-        ? await fetchCinemaDetail(detail.id, getPreferredTitle(detail.title))
-        : await fetchMediaDetail(detail.id);
+        ? await fetchCinemaDetail(reqAnimeId, getPreferredTitle(detail.title))
+        : await fetchMediaDetail(reqAnimeId);
+      if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) return;
       if (fresh) {
         setDetail(fresh);
         if (entry) {
-          await refreshWatchlistMetadata(detail.id, fresh);
+          await refreshWatchlistMetadata(reqAnimeId, fresh);
         }
-        showToast('Metadata refreshed.', 'success');
+        if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+          showToast('Metadata refreshed.', 'success');
+        }
       }
     } catch {
-      showToast('Could not refresh metadata right now.', 'error');
+      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+        showToast('Could not refresh metadata right now.', 'error');
+      }
     } finally {
-      setRefreshingMeta(false);
+      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+        setRefreshingMeta(false);
+      }
     }
   };
 
   const handleSaveJournalNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!detail) return;
+    const reqAnimeId = detail.id;
     const cleanText = journalTextDraft.trim().slice(0, 300);
     if (!cleanText) return;
     setSavingJournal(true);
@@ -2412,10 +2528,18 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         ...existing.filter((item) => item.ep !== nextEp || item.text !== cleanText),
       ].slice(0, 100);
       await saveEpisodeJournal(detail, nextList);
-      setJournalTextDraft('');
-      showToast(`Saved note for ${isManga ? 'Ch' : 'Ep'} ${nextEp}.`, 'success');
+      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+        setJournalTextDraft('');
+        showToast(`Saved note for ${isManga ? 'Ch' : 'Ep'} ${nextEp}.`, 'success');
+      }
+    } catch {
+      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+        showToast('Could not save journal note right now.', 'error');
+      }
     } finally {
-      setSavingJournal(false);
+      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+        setSavingJournal(false);
+      }
     }
   };
 
@@ -2424,7 +2548,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     const nextList = entry.episodeJournal.filter(
       (item) => !(item.ep === target.ep && item.updatedAt === target.updatedAt)
     );
-    await saveEpisodeJournal(detail, nextList);
+    try {
+      await saveEpisodeJournal(detail, nextList);
+    } catch {
+      showToast('Could not remove journal note right now.', 'error');
+    }
   };
   const canonRemaining = (() => {
     if (richEpisodes.length > 0 && (totalCount === null || richEpisodes.length >= totalCount)) {
@@ -2465,6 +2593,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   const handleAttachBookFile = async (file: File) => {
     if (!detail) return;
+    const reqAnimeId = detail.id;
     setAttachingBook(true);
     try {
       const rec = await saveOfflineBookFile({
@@ -2473,6 +2602,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         targetBook: bookCatalogItem,
         titleOverride: displayTitle,
       });
+      if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) return;
       setOfflineBookRecord(rec);
       await upsertWatchlist(
         detail,
@@ -2482,15 +2612,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         },
         false
       );
+      if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) return;
       setBookReaderOpen(true);
       showToast(`Attached ${rec.fileName} for offline reading`, 'success');
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'Could not attach book file.',
-        'info'
-      );
+      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+        showToast(
+          err instanceof Error ? err.message : 'Could not attach book file.',
+          'info'
+        );
+      }
     } finally {
-      setAttachingBook(false);
+      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+        setAttachingBook(false);
+      }
     }
   };
   const availableVolumes = Array.from(
@@ -2519,21 +2654,22 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   const handleDownloadChapter = async (ch: MangaChapter) => {
     if (!detail || downloadingChapterIds[ch.id]) return;
+    const reqAnimeId = detail.id;
     setDownloadingChapterIds((prev) => ({...prev, [ch.id]: true}));
     let resCleanup: (() => void) | undefined;
     try {
-      const res = await fetchMangaPages(ch, preferences.dataSaver, detail.id);
+      const res = await fetchMangaPages(ch, preferences.dataSaver, reqAnimeId);
       resCleanup = res.cleanup;
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) return;
       if (res.pages.length > 0) {
         await saveOfflineChapter({
-          anilistId: detail.id,
+          anilistId: reqAnimeId,
           mangaTitle: title,
           coverImage: coverSrc || undefined,
           chapter: ch,
           pages: res.pages,
         });
-        if (mountedRef.current) {
+        if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
           setOfflineChapterIds((prev) => {
             const next = new Set(prev);
             next.add(ch.id);
@@ -2545,7 +2681,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       // ignore download error
     } finally {
       resCleanup?.();
-      if (mountedRef.current) {
+      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
         setDownloadingChapterIds((prev) => ({...prev, [ch.id]: false}));
       }
     }
@@ -2574,6 +2710,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   const handleBatchDownload = async (mode: 'next10' | 'all') => {
     if (!detail || batchDownloadProgress || chapters.length === 0) return;
+    const reqAnimeId = detail.id;
     const asc = [...chapters].sort(
       (a, b) => (a.numericChapter ?? 0) - (b.numericChapter ?? 0)
     );
@@ -2593,22 +2730,22 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setBatchDownloadProgress({done: 0, total: queue.length, rangeLabel});
     try {
       for (let i = 0; i < queue.length; i += 1) {
-        if (!mountedRef.current) break;
+        if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) break;
         const ch = queue[i];
         let resCleanup: (() => void) | undefined;
         try {
-          const res = await fetchMangaPages(ch, preferences.dataSaver, detail.id);
+          const res = await fetchMangaPages(ch, preferences.dataSaver, reqAnimeId);
           resCleanup = res.cleanup;
-          if (!mountedRef.current) break;
+          if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) break;
           if (res.pages.length > 0) {
             await saveOfflineChapter({
-              anilistId: detail.id,
+              anilistId: reqAnimeId,
               mangaTitle: title,
               coverImage: coverSrc || undefined,
               chapter: ch,
               pages: res.pages,
             });
-            if (mountedRef.current) {
+            if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
               setOfflineChapterIds((prev) => {
                 const next = new Set(prev);
                 next.add(ch.id);
@@ -2621,12 +2758,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         } finally {
           resCleanup?.();
         }
-        if (mountedRef.current) {
+        if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
           setBatchDownloadProgress({done: i + 1, total: queue.length, rangeLabel});
         }
       }
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
         setBatchDownloadProgress(null);
       }
     }
@@ -2645,11 +2782,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         [arc.name]: !prev[arc.name],
       }));
       if (!willOpen || !effectiveMalId) return;
+      const reqMalId = effectiveMalId;
 
       const pages = computeArcRequiredJikanPages(arc.start, arc.end);
       for (const page of pages) {
         if (loadedJikanPagesRef.current.has(page)) continue;
-        const syncCached = getCachedAnimeEpisodesSync(effectiveMalId, page);
+        const syncCached = getCachedAnimeEpisodesSync(reqMalId, page);
         if (syncCached && syncCached.episodes.length > 0) {
           loadedJikanPagesRef.current.add(page);
           setJikanEpCacheByNum((prev) => {
@@ -2660,9 +2798,15 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           continue;
         }
         loadedJikanPagesRef.current.add(page);
-        void fetchAnimeEpisodes(effectiveMalId, page)
+        void fetchAnimeEpisodes(reqMalId, page)
           .then((res) => {
-            if (!mountedRef.current || res.episodes.length === 0) return;
+            if (
+              !mountedRef.current ||
+              activeMalIdRef.current !== reqMalId ||
+              res.episodes.length === 0
+            ) {
+              return;
+            }
             setJikanEpCacheByNum((prev) => {
               const next = {...prev};
               for (const ep of res.episodes) next[ep.mal_id] = ep;
@@ -2670,7 +2814,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             });
           })
           .catch(() => {
-            loadedJikanPagesRef.current.delete(page);
+            if (activeMalIdRef.current === reqMalId) {
+              loadedJikanPagesRef.current.delete(page);
+            }
           });
       }
     },
@@ -2707,8 +2853,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         await navigator.share({title: `${title} on Ryuxy`, url: shareUrl});
       } else {
         await navigator.clipboard.writeText(shareUrl);
+        if (!mountedRef.current) return;
         setShareCopied(true);
-        setTimeout(() => setShareCopied(false), 2000);
+        if (shareCopiedTimerRef.current !== null) window.clearTimeout(shareCopiedTimerRef.current);
+        shareCopiedTimerRef.current = window.setTimeout(() => {
+          shareCopiedTimerRef.current = null;
+          if (mountedRef.current) setShareCopied(false);
+        }, 2000);
       }
     } catch {
       // ignore cancelled share
@@ -2921,21 +3072,31 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           ? 'TMDB'
                           : '';
                       if (resolvedRating.source === 'imdb') {
+                        const rawImdbUrl =
+                          resolvedRating.url ||
+                          (resolvedRating.imdbId || detail?.imdbId
+                            ? `https://www.imdb.com/title/${resolvedRating.imdbId || detail?.imdbId}/`
+                            : `https://www.imdb.com/find/?q=${encodeURIComponent(title)}`);
+                        const safeImdbHref = isSafeExternalUrl(rawImdbUrl, false)
+                          ? rawImdbUrl
+                          : undefined;
+                        if (safeImdbHref) {
+                          return (
+                            <a
+                              href={safeImdbHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px] hover:bg-amber-400/25 transition-colors"
+                            >
+                              ★ {resolvedRating.rating.toFixed(1)} IMDb
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          );
+                        }
                         return (
-                          <a
-                            href={
-                              resolvedRating.url ||
-                              (resolvedRating.imdbId || detail?.imdbId
-                                ? `https://www.imdb.com/title/${resolvedRating.imdbId || detail?.imdbId}/`
-                                : `https://www.imdb.com/find/?q=${encodeURIComponent(title)}`)
-                            }
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px] hover:bg-amber-400/25 transition-colors"
-                          >
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px]">
                             ★ {resolvedRating.rating.toFixed(1)} IMDb
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
+                          </span>
                         );
                       }
                       return (
@@ -3271,6 +3432,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       type="button"
                       disabled={sharingCard}
                       onClick={() => {
+                        const reqAnimeId = detail.id;
                         setSharingCard(true);
                         void import('../services/shareCard')
                           .then(({generateCompletionShareCardBlob}) =>
@@ -3291,6 +3453,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                 currentUserProfile.displayName || user?.displayName || 'Hunter',
                               rankTitle: computeSeasonalRank(xpStats.seasonalXP).rank,
                             }).then((blob) => {
+                              if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) {
+                                return;
+                              }
                               setCompletionCardPreview({
                                 blob,
                                 fileName: `${displayTitle}-completed-ryuxy.png`,
@@ -3300,7 +3465,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             })
                           )
                           .catch(() => undefined)
-                          .finally(() => setSharingCard(false));
+                          .finally(() => {
+                            if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+                              setSharingCard(false);
+                            }
+                          });
                       }}
                       className="min-h-[28px] px-2 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition"
                     >
@@ -4567,13 +4736,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                             void deleteDirectLink(link.id);
                                           } else {
                                             setConfirmDeleteLinkId(link.id);
-                                            setTimeout(
-                                              () =>
+                                            if (deleteConfirmTimerRef.current !== null) {
+                                              window.clearTimeout(deleteConfirmTimerRef.current);
+                                            }
+                                            deleteConfirmTimerRef.current = window.setTimeout(() => {
+                                              deleteConfirmTimerRef.current = null;
+                                              if (mountedRef.current) {
                                                 setConfirmDeleteLinkId((curr) =>
                                                   curr === link.id ? null : curr
-                                                ),
-                                              3000
-                                            );
+                                                );
+                                              }
+                                            }, 3000);
                                           }
                                         }}
                                         aria-label={
@@ -4721,21 +4894,24 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   )}
                 </div>
 
-                {!isBook && !isManga && detail.trailer?.site === 'youtube' && detail.trailer.id && (
-                  <button
-                    onClick={() => setShowTrailer((v) => !v)}
-                    className="min-h-[36px] px-3 rounded-xl bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-secondary)]/60 text-xs font-medium text-slate-200 flex items-center gap-1.5"
-                  >
-                    <Play className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                    <span>{showTrailer ? 'Hide Trailer' : 'Watch Trailer'}</span>
-                  </button>
-                )}
+                {!isBook &&
+                  !isManga &&
+                  detail.trailer?.site === 'youtube' &&
+                  isValidYoutubeId(detail.trailer.id) && (
+                    <button
+                      onClick={() => setShowTrailer((v) => !v)}
+                      className="min-h-[36px] px-3 rounded-xl bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-secondary)]/60 text-xs font-medium text-slate-200 flex items-center gap-1.5"
+                    >
+                      <Play className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+                      <span>{showTrailer ? 'Hide Trailer' : 'Watch Trailer'}</span>
+                    </button>
+                  )}
               </div>
 
-              {showTrailer && detail.trailer?.id && (
+              {showTrailer && isValidYoutubeId(detail.trailer?.id) && (
                 <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black border border-white/10">
                   <iframe
-                    src={`https://www.youtube.com/embed/${detail.trailer.id}`}
+                    src={`https://www.youtube.com/embed/${encodeURIComponent(detail.trailer.id.trim())}`}
                     title={`${displayTitle} Trailer`}
                     className="w-full h-full"
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -5066,10 +5242,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       )}
                     </div>
 
-                    {activeTrailerVideo && (
+                    {activeTrailerVideo && isValidYoutubeId(activeTrailerVideo.key) && (
                       <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black border border-white/12">
                         <iframe
-                          src={`https://www.youtube.com/embed/${activeTrailerVideo.key}?autoplay=1&rel=0`}
+                          src={`https://www.youtube.com/embed/${encodeURIComponent(activeTrailerVideo.key.trim())}?autoplay=1&rel=0`}
                           title={activeTrailerVideo.name}
                           className="w-full h-full"
                           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"

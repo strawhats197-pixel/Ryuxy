@@ -143,9 +143,26 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
   previewUrlsRef.current = previewUrls;
   const slideBlobsRef = useRef<Partial<Record<number, Blob>>>({});
   slideBlobsRef.current = slideBlobs;
+  const mountedRef = useRef(true);
+  const activeSessionRef = useRef(0);
 
   useEffect(() => {
-    if (!open) return;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      activeSessionRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      activeSessionRef.current += 1;
+      setExportingVideo(false);
+      setSharing(false);
+      setSaving(false);
+      setVideoProgress(0);
+      return;
+    }
     setMode(initialMode);
     setSlideIndex(0);
     setFeedback(null);
@@ -455,6 +472,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
 
   // Clear cached slides & video whenever underlying stats/mode/persona change
   useEffect(() => {
+    activeSessionRef.current += 1;
     Object.values(previewUrlsRef.current).forEach((u) => {
       if (u) URL.revokeObjectURL(u);
     });
@@ -463,6 +481,8 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     setSlideBlobs({});
     setVideoBlob(null);
     setPreviewUrls({});
+    setExportingVideo(false);
+    setVideoProgress(0);
   }, [baseParams]);
 
   // Render active slide (and pre-render next slide quietly)
@@ -545,6 +565,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
   };
 
   const handleShare = async () => {
+    const session = activeSessionRef.current;
     setSharing(true);
     setFeedback(null);
     try {
@@ -552,21 +573,27 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         ensureCurrentBlob(),
         import('../services/shareCard'),
       ]);
+      if (!mountedRef.current || activeSessionRef.current !== session) return;
       const res = await shareOrDownloadCardBlob({
         blob,
         fileName: `ryuxy-${mode}-wrapped-${activeWrapped.monthKey}-slide-${slideIndex + 1}.png`,
         title: `Ryuxy ${activeWrapped.monthLabel} Wrapped (${SLIDE_LABELS[slideIndex]})`,
         text: `${currentUserProfile.displayName}'s ${activeWrapped.monthLabel} Wrapped on Ryuxy`,
       });
+      if (!mountedRef.current || activeSessionRef.current !== session) return;
       setFeedback(res === 'shared' ? 'Story slide ready to share!' : 'Saved 9:16 story PNG!');
     } catch {
+      if (!mountedRef.current || activeSessionRef.current !== session) return;
       setFeedback('Could not share right now — try Save Image instead.');
     } finally {
-      setSharing(false);
+      if (mountedRef.current && activeSessionRef.current === session) {
+        setSharing(false);
+      }
     }
   };
 
   const handleDownload = async () => {
+    const session = activeSessionRef.current;
     setSaving(true);
     setFeedback(null);
     try {
@@ -574,10 +601,12 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         ensureCurrentBlob(),
         import('../services/shareCard'),
       ]);
+      if (!mountedRef.current || activeSessionRef.current !== session) return;
       const saveRes = await saveCardBlobToDevice({
         blob,
         fileName: `ryuxy-${mode}-wrapped-${activeWrapped.monthKey}-slide-${slideIndex + 1}.png`,
       });
+      if (!mountedRef.current || activeSessionRef.current !== session) return;
       if (saveRes.status === 'pictures') {
         setFeedback('Saved to Pictures/Ryuxy!');
       } else if (saveRes.status === 'documents') {
@@ -586,40 +615,51 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         setFeedback('Saved 1080×1920 Story PNG!');
       }
     } catch {
+      if (!mountedRef.current || activeSessionRef.current !== session) return;
       setFeedback('Could not save PNG image.');
     } finally {
-      setSaving(false);
+      if (mountedRef.current && activeSessionRef.current === session) {
+        setSaving(false);
+      }
     }
   };
 
-  const ensureRenderedVideoBlob = async (): Promise<Blob> => {
+  const ensureRenderedVideoBlob = async (session: number): Promise<Blob> => {
     if (videoBlob) return videoBlob;
     const {generateWrappedStoryVideoBlob} = await import('../services/shareCard');
     const blob = await generateWrappedStoryVideoBlob({
       ...baseParams,
       slideIndex,
-      onProgress: (pct) =>
-        setVideoProgress(Math.max(0, Math.min(100, Math.round(pct)))),
+      onProgress: (pct) => {
+        if (mountedRef.current && activeSessionRef.current === session) {
+          setVideoProgress(Math.max(0, Math.min(100, Math.round(pct))));
+        }
+      },
     });
-    setVideoBlob(blob);
+    if (mountedRef.current && activeSessionRef.current === session) {
+      setVideoBlob(blob);
+    }
     return blob;
   };
 
   const handleExportStoryVideo = async (action: 'share' | 'download') => {
     if (exportingVideo) return;
+    const session = activeSessionRef.current;
     setExportingVideo(true);
     if (!videoBlob) setVideoProgress(0);
     setVideoNotice(null);
     setFeedback(null);
     try {
       const [blob, {saveCardBlobToDevice, shareOrDownloadCardBlob}] = await Promise.all([
-        ensureRenderedVideoBlob(),
+        ensureRenderedVideoBlob(session),
         import('../services/shareCard'),
       ]);
+      if (!mountedRef.current || activeSessionRef.current !== session) return;
       const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
       const fileName = `ryuxy-${mode}-wrapped-${activeWrapped.monthKey}-story.${ext}`;
       if (action === 'download') {
         const saveRes = await saveCardBlobToDevice({blob, fileName});
+        if (!mountedRef.current || activeSessionRef.current !== session) return;
         setFeedback(
           saveRes.status === 'downloaded'
             ? `Saved 9:16 story video (${ext.toUpperCase()})!`
@@ -632,6 +672,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
           title: `Ryuxy ${activeWrapped.monthLabel} Animated Story`,
           text: `${currentUserProfile.displayName}'s ${activeWrapped.monthLabel} Animated Wrapped Story on Ryuxy`,
         });
+        if (!mountedRef.current || activeSessionRef.current !== session) return;
         setFeedback(
           res === 'shared'
             ? `Story video (${ext.toUpperCase()}) ready to share!`
@@ -639,36 +680,45 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         );
       }
     } catch (err) {
+      if (!mountedRef.current || activeSessionRef.current !== session) return;
       const msg =
         err instanceof Error && err.message
           ? err.message
           : 'Story video capture is unsupported in this browser — use Download Card (9:16 PNG) below.';
       setVideoNotice(msg);
     } finally {
-      setExportingVideo(false);
+      if (mountedRef.current && activeSessionRef.current === session) {
+        setExportingVideo(false);
+      }
     }
   };
 
   const handleDownloadFullStoryPng = async () => {
+    const session = activeSessionRef.current;
     setSaving(true);
     setFeedback(null);
     try {
       const {generateWrappedSlideBlob, saveCardBlobToDevice} = await import('../services/shareCard');
       const summaryBlob =
         slideBlobs[4] || (await generateWrappedSlideBlob({...baseParams, slideIndex: 4}));
+      if (!mountedRef.current || activeSessionRef.current !== session) return;
       const saveRes = await saveCardBlobToDevice({
         blob: summaryBlob,
         fileName: `ryuxy-${mode}-wrapped-${activeWrapped.monthKey}-9x16-card.png`,
       });
+      if (!mountedRef.current || activeSessionRef.current !== session) return;
       setFeedback(
         saveRes.status === 'downloaded'
           ? 'Downloaded 9:16 Luxury Story Card PNG!'
           : `Saved 9:16 Luxury Story Card to ${saveRes.pathLabel}!`
       );
     } catch {
+      if (!mountedRef.current || activeSessionRef.current !== session) return;
       setFeedback('Could not save 9:16 Story PNG.');
     } finally {
-      setSaving(false);
+      if (mountedRef.current && activeSessionRef.current === session) {
+        setSaving(false);
+      }
     }
   };
 
