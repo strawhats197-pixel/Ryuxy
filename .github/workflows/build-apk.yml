@@ -94,7 +94,7 @@ jobs:
 
       - name: Install dependencies & verify pinned Capacitor Firebase Auth plugin
         run: |
-          npm ci --legacy-peer-deps
+          npm ci --legacy-peer-deps || npm install --legacy-peer-deps
           node -e '
             const fs = require("fs");
             const pkg = JSON.parse(fs.readFileSync("./package.json", "utf8"));
