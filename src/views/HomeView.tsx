@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import {useAppUpdater} from '../context/AppUpdateContext';
 import {PosterGridSkeleton} from '../components/MediaPosterImage';
+import {RyuxyLoader} from '../components/RyuxyLoader';
 import {useVault} from '../context/VaultContext';
 import {ANIME_QUOTES, getDailyAnimeQuoteIndex} from '../data/animeQuotes';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
@@ -1154,11 +1155,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {loading ? (
-          <PosterGridSkeleton
-            count={6}
-            density="3col"
-            gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5"
-          />
+          <div className="space-y-3">
+            <RyuxyLoader variant="compact" caption="Syncing today's drops…" />
+            <PosterGridSkeleton
+              count={6}
+              density="3col"
+              gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5"
+            />
+          </div>
         ) : (
           <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
             {airingToday.map((slot) => {
@@ -1460,11 +1464,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {loading ? (
-          <PosterGridSkeleton
-            count={5}
-            density="3col"
-            gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"
-          />
+          <div className="space-y-3">
+            <RyuxyLoader variant="compact" caption="Scanning upcoming…" />
+            <PosterGridSkeleton
+              count={5}
+              density="3col"
+              gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"
+            />
+          </div>
         ) : (
           <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
             {dedupeUpcomingMedia(upcoming).slice(0, 12).map((anime) => {

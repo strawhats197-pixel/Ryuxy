@@ -163,7 +163,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
       className="fixed inset-0 z-[10000] w-full max-w-full min-w-0 box-border bg-[#060912] text-white flex flex-col overflow-hidden"
     >
       {/* Sticky Full-Screen Page Top Bar */}
-      <header className="sticky top-0 z-30 shrink-0 w-full max-w-full min-w-0 box-border bg-[#070B15]/95 backdrop-blur-sm border-b border-white/[0.08] px-3.5 sm:px-6 pb-3 pt-[max(env(safe-area-inset-top,0px),2.25rem)] lg:pt-[max(env(safe-area-inset-top,0px),0.9rem)]">
+      <header className="sticky top-0 z-30 shrink-0 w-full max-w-full min-w-0 box-border bg-[#070B15]/98 border-b border-white/[0.08] px-3.5 sm:px-6 pb-3 pt-[max(env(safe-area-inset-top,0px),2.25rem)] lg:pt-[max(env(safe-area-inset-top,0px),0.9rem)]">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border">
           <button
             type="button"

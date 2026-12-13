@@ -1,7 +1,9 @@
+import {Suspense} from 'react';
 import {Capacitor} from '@capacitor/core';
 import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
+import {RyuxyLoader} from './components/RyuxyLoader';
 import './index.css';
 import {applyStoredDisplayScaleOnBoot} from './services/appMeta';
 
@@ -20,4 +22,8 @@ if (Capacitor.isNativePlatform() || !import.meta.env.PROD) {
   });
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <Suspense fallback={<RyuxyLoader variant="fullscreen" caption="Syncing your vault…" />}>
+    <App />
+  </Suspense>
+);

@@ -1276,6 +1276,40 @@ function sigAborted(sig?: AbortSignal): boolean {
   return Boolean(sig?.aborted);
 }
 
+const CINEMA_SEARCH_MEM_TTL_MS = 5 * 60 * 1000;
+const CINEMA_SEARCH_MEM_MAX = 120;
+const cinemaSearchMemCache = new Map<
+  string,
+  {expiresAt: number; value: {items: AnimeMedia[]; matchedStudio?: string; error?: string}}
+>();
+
+function readCinemaSearchMemCache(
+  key: string
+): {items: AnimeMedia[]; matchedStudio?: string; error?: string} | null {
+  const hit = cinemaSearchMemCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    cinemaSearchMemCache.delete(key);
+    return null;
+  }
+  return hit.value;
+}
+
+function writeCinemaSearchMemCache(
+  key: string,
+  value: {items: AnimeMedia[]; matchedStudio?: string; error?: string}
+): void {
+  if (value.items.length === 0) return;
+  if (cinemaSearchMemCache.size >= CINEMA_SEARCH_MEM_MAX) {
+    const oldestKey = cinemaSearchMemCache.keys().next().value;
+    if (oldestKey !== undefined) cinemaSearchMemCache.delete(oldestKey);
+  }
+  cinemaSearchMemCache.set(key, {
+    expiresAt: Date.now() + CINEMA_SEARCH_MEM_TTL_MS,
+    value,
+  });
+}
+
 export async function searchCinema(params: {
   query?: string;
   kind?: 'all' | 'movie' | 'tv' | 'kdrama';
@@ -1287,6 +1321,10 @@ export async function searchCinema(params: {
 }): Promise<{items: AnimeMedia[]; matchedStudio?: string; error?: string}> {
   const {query = '', kind = 'all', genreId = '', sort = 'popular', page = 1, signal, onUpdate} = params;
   const swrKey = `tmdb:search:v3:${query.trim().toLowerCase()}:${kind}:${genreId}:${sort}:${page}`;
+  const memHit = readCinemaSearchMemCache(swrKey);
+  if (memHit) {
+    return memHit;
+  }
   const clientMatchedStudio = query.trim() ? matchClientCinemaStudio(query.trim())?.name : undefined;
 
   return swrFetch<{items: AnimeMedia[]; matchedStudio?: string; error?: string}>(
@@ -1301,7 +1339,7 @@ export async function searchCinema(params: {
           });
           const res = await fetch(apiUrl(`/api/tmdb/search?${qs.toString()}`), {
             headers: getCinemaKeyHeaders(),
-            signal: buildTmdbSignal(sig, 9000),
+            signal: buildTmdbSignal(sig, 5000),
           });
           if (res.ok) {
             const json = (await res.json()) as {
@@ -1324,32 +1362,44 @@ export async function searchCinema(params: {
               if (kind === 'kdrama') {
                 items = items.filter((i) => i.countryOfOrigin === 'KR');
               }
-              if (page === 1 && items.length < 5 && !sig?.aborted && !matchedStudio) {
-                const extraFallback = filterOutJapaneseAnimeMedia(
-                  await fetchDirectClientFallback(params).catch(() => []),
-                  matchedStudio
-                );
-                const seenIds = new Set(items.map((i) => i.id));
-                const seenTitles = new Set(
-                  items.map(
-                    (i) =>
-                      `${(i.title.english || i.title.romaji || '')
-                        .toLowerCase()
-                        .replace(/[^a-z0-9]/g, '')}:${i.seasonYear || ''}`
-                  )
-                );
-                for (const extra of extraFallback) {
-                  const titleKey = `${(extra.title.english || extra.title.romaji || '')
-                    .toLowerCase()
-                    .replace(/[^a-z0-9]/g, '')}:${extra.seasonYear || ''}`;
-                  if (seenIds.has(extra.id) || seenTitles.has(titleKey)) continue;
-                  seenIds.add(extra.id);
-                  seenTitles.add(titleKey);
-                  items.push(extra);
-                }
-              }
               if (items.length > 0 || page > 1) {
-                return {items, matchedStudio};
+                const immediate = {items, matchedStudio};
+                writeCinemaSearchMemCache(swrKey, immediate);
+                // Hydrate sparse results in the background without blocking initial display
+                if (page === 1 && items.length < 5 && !sig?.aborted && !matchedStudio && onUpdate) {
+                  void (async () => {
+                    const extraFallback = filterOutJapaneseAnimeMedia(
+                      await fetchDirectClientFallback(params).catch(() => []),
+                      matchedStudio
+                    );
+                    if (sig?.aborted || extraFallback.length === 0) return;
+                    const merged = [...items];
+                    const seenIds = new Set(merged.map((i) => i.id));
+                    const seenTitles = new Set(
+                      merged.map(
+                        (i) =>
+                          `${(i.title.english || i.title.romaji || '')
+                            .toLowerCase()
+                            .replace(/[^a-z0-9]/g, '')}:${i.seasonYear || ''}`
+                      )
+                    );
+                    for (const extra of extraFallback) {
+                      const titleKey = `${(extra.title.english || extra.title.romaji || '')
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]/g, '')}:${extra.seasonYear || ''}`;
+                      if (seenIds.has(extra.id) || seenTitles.has(titleKey)) continue;
+                      seenIds.add(extra.id);
+                      seenTitles.add(titleKey);
+                      merged.push(extra);
+                    }
+                    if (merged.length > items.length) {
+                      const updated = {items: merged, matchedStudio};
+                      writeCinemaSearchMemCache(swrKey, updated);
+                      onUpdate(updated);
+                    }
+                  })();
+                }
+                return immediate;
               }
             }
           }
@@ -1358,6 +1408,7 @@ export async function searchCinema(params: {
           if (trendingRes.error && trendingRes.items.length === 0) {
             throw new Error(trendingRes.error);
           }
+          writeCinemaSearchMemCache(swrKey, trendingRes);
           return trendingRes;
         } else {
           const qs = new URLSearchParams({
@@ -1368,7 +1419,7 @@ export async function searchCinema(params: {
           if (genreId) qs.set('genreId', String(genreId));
           const res = await fetch(apiUrl(`/api/tmdb/discover?${qs.toString()}`), {
             headers: getCinemaKeyHeaders(),
-            signal: buildTmdbSignal(sig, 9000),
+            signal: buildTmdbSignal(sig, 5000),
           });
           if (res.ok) {
             const json = (await res.json()) as {
@@ -1378,11 +1429,13 @@ export async function searchCinema(params: {
             };
             if (json.ok && (json.results?.length ?? 0) > 0) {
               const forced = kind === 'movie' ? 'movie' : kind === 'tv' || kind === 'kdrama' ? 'tv' : undefined;
-              return {
+              const payload = {
                 items: filterOutJapaneseAnimeMedia(
                   (json.results ?? []).map((r) => normalizeTmdbToAnimeMedia(r, forced))
                 ),
               };
+              writeCinemaSearchMemCache(swrKey, payload);
+              return payload;
             }
           }
         }
@@ -1395,10 +1448,12 @@ export async function searchCinema(params: {
       if (fallbackItems.length === 0 && !query.trim()) {
         throw new Error('Unable to search Cinema.');
       }
-      return {
+      const fallbackPayload = {
         items: filterOutJapaneseAnimeMedia(fallbackItems, clientMatchedStudio),
         matchedStudio: fallbackItems.length > 0 ? clientMatchedStudio : undefined,
       };
+      writeCinemaSearchMemCache(swrKey, fallbackPayload);
+      return fallbackPayload;
     },
     {signal, ttlMs: SWR_DEFAULT_TTL_MS, onUpdate}
   ).catch((err) => {

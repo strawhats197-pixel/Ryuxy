@@ -95,7 +95,7 @@ const TierBezelArchitecture: React.FC<{
         </g>
       )}
 
-      {/* Lv. 50 — Otaku: Deeper beveled velvet-ruby rim + sharp angular inner flare accents */}
+      {/* Lv. 50 — Awakened: Deeper beveled velvet-ruby rim + sharp angular inner flare accents */}
       {emblemKey === 'otaku' && (
         <g>
           <circle
@@ -574,7 +574,7 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
       className={`relative flex items-center justify-center select-none overflow-visible ${className}`}
       style={{width: stageSize, height: stageSize}}
     >
-      {/* Tier-scaled Ambient Halo Glow (living breath on Otaku+ tiers) */}
+      {/* Tier-scaled Ambient Halo Glow (living breath on Awakened+ tiers) */}
       <div
         aria-hidden="true"
         className={`absolute inset-1 rounded-full pointer-events-none ${

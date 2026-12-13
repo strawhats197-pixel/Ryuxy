@@ -19,9 +19,33 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Montserrat:wght@400;500;600;700;800;900&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      @keyframes rxBootCw{to{transform:rotate(360deg)}}
+      @keyframes rxBootCcw{to{transform:rotate(-360deg)}}
+      @keyframes rxBootPulse{0%,100%{transform:scale(.86);opacity:.72}50%{transform:scale(1.08);opacity:1}}
+      @media(prefers-reduced-motion:reduce){.rx-boot-anim{animation:none!important}}
+    </style>
   </head>
-  <body class="antialiased selection:text-white">
-    <div id="root"></div>
+  <body class="antialiased selection:text-white" style="background:#07090f;color:#f8fafc;">
+    <div id="root">
+      <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#07090f;color:#94a3b8;font-family:Montserrat,system-ui,sans-serif;">
+        <div style="position:relative;width:68px;height:68px;display:flex;align-items:center;justify-content:center;">
+          <svg viewBox="0 0 64 64" width="68" height="68" class="rx-boot-anim" style="position:absolute;inset:0;animation:rxBootCw 1.25s linear infinite;">
+            <circle cx="32" cy="32" r="28.5" fill="none" stroke="#f43f5e" stroke-opacity=".16" stroke-width="1"/>
+            <circle cx="32" cy="32" r="28.5" fill="none" stroke="#f43f5e" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="58 122"/>
+          </svg>
+          <svg viewBox="0 0 64 64" width="68" height="68" class="rx-boot-anim" style="position:absolute;inset:0;animation:rxBootCcw 1.7s linear infinite;">
+            <circle cx="32" cy="32" r="20.5" fill="none" stroke="#38bdf8" stroke-opacity=".16" stroke-width="1"/>
+            <circle cx="32" cy="32" r="20.5" fill="none" stroke="#38bdf8" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="42 88"/>
+          </svg>
+          <svg viewBox="0 0 24 24" width="20" height="20" class="rx-boot-anim" style="position:relative;animation:rxBootPulse 1.6s ease-in-out infinite;">
+            <path d="M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4Z" fill="#f8fafc"/>
+            <circle cx="12" cy="12" r="2.2" fill="#f43f5e"/>
+          </svg>
+        </div>
+        <div style="font-size:11px;font-weight:500;letter-spacing:.2em;text-transform:uppercase;color:#94a3b8;">Syncing your vault…</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

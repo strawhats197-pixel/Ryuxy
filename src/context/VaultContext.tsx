@@ -7208,9 +7208,23 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   }, [authReady, user, isBanned, incrementEpisode]);
 
   useEffect(() => {
-    if (authReady && user && hasWatchlistEntries) {
-      void syncPendingWidgetUpdates();
+    if (!authReady || !user || !hasWatchlistEntries || typeof window === 'undefined') return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: {timeout: number}) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(() => {
+        void syncPendingWidgetUpdates();
+      }, {timeout: 2200});
+      return () => {
+        win.cancelIdleCallback?.(idleId);
+      };
     }
+    const timer = globalThis.setTimeout(() => {
+      void syncPendingWidgetUpdates();
+    }, 900);
+    return () => globalThis.clearTimeout(timer);
   }, [authReady, user, hasWatchlistEntries, syncPendingWidgetUpdates]);
 
   const toggleEpisodeNumber = useCallback(

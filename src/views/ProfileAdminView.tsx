@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   Award,
   Ban,
+  BarChart3,
   Bell,
   BellRing,
   BookOpen,
@@ -30,6 +31,7 @@ import {
   Globe,
   HardDriveDownload,
   Headphones,
+  HelpCircle,
   History,
   Image as ImageIcon,
   KeyRound,
@@ -63,7 +65,6 @@ import {
   Sun,
   Tag,
   Trash2,
-  Trophy,
   Tv,
   Type,
   Upload,
@@ -80,9 +81,8 @@ import {
 } from '../components/SovereignRoleBadge';
 import {CollectorAvatarMedallion} from '../components/CollectorAvatarMedallion';
 import {CollectorEmblem} from '../components/CollectorEmblem';
-import {ContentMixDonut} from '../components/ContentMixDonut';
 import {DirectLinkModal, DirectLinkSubmissionPreset} from '../components/DirectLinkModal';
-import {EditProfileModal, EditProfilePayload} from '../components/EditProfileModal';
+import type {EditProfilePayload} from '../components/EditProfileModal';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
 import {
   detectStaffAuraEligibility,
@@ -93,11 +93,18 @@ import {LauncherMonogramIcon} from '../components/LauncherMonogramIcon';
 import {IconAssemblyStage} from '../components/IconAssemblyStage';
 import {getRyuEvolutionStage} from '../components/RyuCompanion';
 import {RyuSpiritAvatar} from '../components/RyuSpiritAvatar';
+import {RyuxyLoader} from '../components/RyuxyLoader';
 import {ShareCardPreviewModal} from '../components/ShareCardPreviewModal';
 import {
   getCollectorEmblemForLevel,
   getLevelEmblemKeyForLevel,
 } from '../services/collectorEmblems';
+const EditProfileModal = React.lazy(() =>
+  import('../components/EditProfileModal').then((m) => ({default: m.EditProfileModal}))
+);
+const TasteAnalyticsPage = React.lazy(() =>
+  import('../components/TasteAnalyticsPage').then((m) => ({default: m.TasteAnalyticsPage}))
+);
 const RanksXpGuideModal = React.lazy(() =>
   import('../components/RanksXpGuideModal').then((m) => ({default: m.RanksXpGuideModal}))
 );
@@ -415,6 +422,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [section, setSection] = useState<ProfileSection>('account');
   const [importerOpen, setImporterOpen] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
+  const [analyticsPageOpen, setAnalyticsPageOpen] = useState(false);
   const [wrappedPeriod, setWrappedPeriod] = useState<'monthly' | 'yearly' | 'all_time'>('monthly');
   const [recalculatingXp, setRecalculatingXp] = useState(false);
   const [recalcMsg, setRecalcMsg] = useState<{ok: boolean; text: string} | null>(null);
@@ -423,7 +431,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [guideQuery, setGuideQuery] = useState('');
   const [fullGuideOpen, setFullGuideOpen] = useState(false);
   const [signInMethodsExpanded, setSignInMethodsExpanded] = useState(false);
-  const [hallOfFameExpanded, setHallOfFameExpanded] = useState(false);
+  const [securitySectionExpanded, setSecuritySectionExpanded] = useState(false);
 
   const filteredGuideFeatures = useMemo(() => {
     const q = guideQuery.trim().toLowerCase();
@@ -2046,6 +2054,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     linkModalOpen ||
     importerOpen ||
     wrappedOpen ||
+    analyticsPageOpen ||
     appLockSetupOpen;
 
   useEffect(() => {
@@ -2217,34 +2226,33 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     [myGlobalTop5Badges, currentUserProfile.featuredTop5Categories]
   );
 
-  const myHallOfFameSlots = useMemo(
-    () =>
-      Array.isArray(currentUserProfile.topFavorites)
-        ? currentUserProfile.topFavorites.slice(0, 5)
-        : [],
-    [currentUserProfile.topFavorites]
-  );
-
   return (
     <div
       ref={sectionContainerRef}
       className="rx-profile-enter w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-4 sm:space-y-5 px-0.5 pb-12"
     >
-      {/* Profile Header with Top-Left Back Button & Internal Settings Tabs */}
-      <div className="flex items-center gap-2 w-full max-w-full min-w-0 box-border">
+      {/* Profile Header with Top-Left Back Button & Sleek Borderless Underline Tabs */}
+      <div className="flex items-center gap-2 w-full max-w-full min-w-0 box-border border-b border-white/[0.07]">
         {onBack && (
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back to previous tab"
-            className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/15 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>Back</span>
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back to previous tab"
+              className="min-h-[44px] px-2 -ml-1 text-xs sm:text-sm font-medium text-zinc-300 hover:text-white inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>Back</span>
+            </button>
+            <span aria-hidden="true" className="h-4 w-px bg-white/10 shrink-0" />
+          </>
         )}
 
-        <div className="flex gap-2 overflow-x-auto no-scrollbar py-0.5 flex-1 min-w-0">
+        <div
+          role="tablist"
+          aria-label="Profile sections"
+          className="rx-tab-scroll-fade flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar flex-1 min-w-0 pl-1 pr-8"
+        >
           {sectionTabs.map((tab) => {
             const Icon = tab.icon;
             const active = section === tab.key;
@@ -2252,17 +2260,29 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               <button
                 key={tab.key}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setSection(tab.key)}
-                className={`min-h-[44px] px-3.5 sm:px-4 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-2 shrink-0 transition-colors whitespace-nowrap relative ${
+                className={`relative min-h-[44px] py-2.5 text-xs sm:text-sm flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'rx-pill-cta text-white'
-                    : 'rx-glass-card text-slate-300 hover:border-white/20'
+                    ? 'text-white font-semibold'
+                    : 'text-zinc-400 hover:text-zinc-200 font-medium'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    active ? 'text-[#f43f5e]' : 'opacity-75'
+                  }`}
+                />
                 <span>{tab.label}</span>
                 {tab.badge && (
-                  <span className="w-2 h-2 rounded-full bg-[var(--rx-secondary)] shrink-0" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#f43f5e] shrink-0" />
+                )}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[#f43f5e] rounded-full"
+                  />
                 )}
               </button>
             );
@@ -2531,13 +2551,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       </div>
 
                       {/* Right: Clean Next Level Target */}
-                      <div className="text-right shrink-0 min-w-0 max-w-[46%] sm:max-w-none space-y-0.5">
-                        <div className="inline-flex items-center justify-end gap-0.5 text-sm font-bold text-white tabular-nums max-w-full">
-                          <span className="truncate">LV. {lifetimeInfo.level + 1}</span>
+                      <div className="text-right shrink-0 min-w-0">
+                        <div className="inline-flex items-center justify-end gap-0.5 text-sm font-bold text-white tabular-nums">
+                          <span>LV. {lifetimeInfo.level + 1}</span>
                           <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
-                        </div>
-                        <div className="text-[10.5px] font-mono text-slate-400 tabular-nums truncate max-w-full">
-                          {effectiveXp.lifetimeXp.toLocaleString()} / {lifetimeInfo.nextLevelXp.toLocaleString()} XP
                         </div>
                       </div>
                     </div>
@@ -2621,396 +2638,185 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </p>
           )}
 
-          {/* 2-Column Compact Utility Tile Pair: Ryu Sanctuary & Public Watchlist */}
-          <div
-            data-testid="profile-utility-panel"
-            className="rx-keep-white grid grid-cols-2 gap-2.5 w-full max-w-full min-w-0"
-          >
-            {/* Left Tile — Ryu Companion (Tap tile to open Sanctuary) */}
-            {(() => {
-              const ryuEnabled = preferences.ryuCompanionEnabled !== false;
-              const ryuEvo = getRyuEvolutionStage(lifetimeInfo.level);
-              const ryuDisplayName = (preferences.ryuCompanionName ?? 'Ryu').trim() || 'Ryu';
-              const openSanctuary = () => {
-                try {
-                  window.dispatchEvent(new CustomEvent('ryuxy:open-ryu-sanctuary'));
-                } catch {
-                  // ignore
-                }
-              };
-              return (
-                <div
-                  data-testid="quick-row-ryu"
-                  role="button"
-                  tabIndex={0}
-                  onClick={openSanctuary}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      openSanctuary();
-                    }
-                  }}
-                  aria-label={`Open ${ryuDisplayName} Sanctuary (Stage ${ryuEvo.stage})`}
-                  className="group relative rounded-2xl bg-white/[0.035] hover:bg-white/[0.06] active:scale-[0.99] p-3.5 flex flex-col justify-between gap-2.5 min-w-0 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/25"
-                >
-                  <div className="flex items-start justify-between gap-2 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-[var(--rx-accent)]/12 flex items-center justify-center shrink-0 overflow-hidden">
-                      <RyuSpiritAvatar
-                        pose="idle_happy"
-                        stage={ryuEvo.stage}
-                        size={32}
-                        showParticles={false}
-                        disableMotion
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-label="Toggle Ryu Companion"
-                      aria-checked={ryuEnabled}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        updatePreferences({ryuCompanionEnabled: !ryuEnabled});
-                      }}
-                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus:outline-none cursor-pointer ${
-                        ryuEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                          ryuEnabled ? 'translate-x-[18px]' : 'translate-x-[3px]'
-                        }`}
-                      />
-                    </button>
+          {/* Slim Full-Width Ryu Companion Row (Toggle lives cleanly inside Sanctuary) */}
+          {(() => {
+            const ryuEnabled = preferences.ryuCompanionEnabled !== false;
+            const ryuEvo = getRyuEvolutionStage(lifetimeInfo.level);
+            const ryuDisplayName = (preferences.ryuCompanionName ?? 'Ryu').trim() || 'Ryu';
+            const openSanctuary = () => {
+              try {
+                window.dispatchEvent(new CustomEvent('ryuxy:open-ryu-sanctuary'));
+              } catch {
+                // ignore
+              }
+            };
+            return (
+              <button
+                type="button"
+                data-testid="quick-row-ryu"
+                onClick={openSanctuary}
+                aria-label={`Open ${ryuDisplayName} Sanctuary (Stage ${ryuEvo.stage} ${ryuEvo.title})`}
+                className="rx-keep-white group w-full max-w-full min-w-0 box-border rounded-2xl bg-[#0B0F1A] hover:bg-[#101626] border border-white/[0.08] px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/25"
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div className="w-8 h-8 rounded-xl bg-[var(--rx-accent)]/12 flex items-center justify-center shrink-0 overflow-hidden">
+                    <RyuSpiritAvatar
+                      pose="idle_happy"
+                      stage={ryuEvo.stage}
+                      size={28}
+                      showParticles={false}
+                      disableMotion
+                    />
                   </div>
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center justify-between gap-1 min-w-0">
-                      <span className="text-[13px] font-semibold text-white truncate">
-                        {ryuDisplayName} · Stage {ryuEvo.stage}
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-[13px] font-semibold text-white truncate">
+                      {ryuDisplayName} · Stage {ryuEvo.stage} {ryuEvo.title}
+                    </span>
+                    {!ryuEnabled && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-white/[0.06] text-[10px] font-mono text-slate-400 shrink-0">
+                        Off
                       </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-200 group-hover:translate-x-0.5 transition-all shrink-0" />
-                    </div>
-                    <p className="text-[11px] text-slate-400 truncate">
-                      {ryuEvo.title}
-                    </p>
+                    )}
                   </div>
                 </div>
-              );
-            })()}
-
-            {/* Right Tile — Public Watchlist */}
-            <div
-              data-testid="quick-row-watchlist-shelf"
-              className="relative rounded-2xl bg-white/[0.035] p-3.5 flex flex-col justify-between gap-2.5 min-w-0"
-            >
-              <div className="flex items-start justify-between gap-2 min-w-0">
-                <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                    isListPublic
-                      ? 'bg-sky-500/15 text-sky-400'
-                      : 'bg-white/[0.06] text-slate-400'
-                  }`}
-                >
-                  {isListPublic ? <Globe className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={isListPublic}
-                  aria-label="Toggle Public Watchlist Shelf"
-                  disabled={savingPrivacy}
-                  onClick={() => {
-                    setSavingPrivacy(true);
-                    void setIsListPublic(!isListPublic).finally(() => setSavingPrivacy(false));
-                  }}
-                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus:outline-none disabled:opacity-60 cursor-pointer ${
-                    isListPublic ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                      isListPublic ? 'translate-x-[18px]' : 'translate-x-[3px]'
-                    }`}
-                  />
-                </button>
-              </div>
-              <div className="min-w-0 space-y-0.5">
-                <div className="text-[13px] font-semibold text-white truncate">
-                  Public Watchlist
-                </div>
-                <p
-                  className={`text-[11px] font-medium truncate ${
-                    isListPublic ? 'text-sky-300/90' : 'text-slate-400'
-                  }`}
-                >
-                  {isListPublic ? 'Public' : 'Private'}
-                </p>
-              </div>
-            </div>
-          </div>
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rx-accent-text)] group-hover:text-white transition-colors shrink-0 whitespace-nowrap">
+                  <span>Sanctuary</span>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
+                </span>
+              </button>
+            );
+          })()}
 
           <div className="flex items-center gap-2 px-1 pt-1">
             <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-[var(--rx-accent-text)]">
-              02 • TASTE ANALYTICS &amp; WRAPPED
+              02 • WRAPPED &amp; ANALYTICS
             </span>
             <div className="flex-1 h-px bg-white/10" />
           </div>
 
-          {/* Compact Borderless Taste Analytics & Wrapped */}
-          <section className="rx-keep-white w-full max-w-full min-w-0 overflow-x-hidden box-border rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
-            {contentMix.totalTracked > 0 && (
-              <ContentMixDonut contentMix={contentMix} entries={watchlistArray} horizontal />
-            )}
-
-            {/* Monthly / Yearly / All-Time Wrapped Summary (Borderless, Flat Inline Stats) */}
-            {(() => {
-              const activeWrapped =
-                wrappedPeriod === 'all_time'
-                  ? allTimeWrappedStats
-                  : wrappedPeriod === 'yearly'
-                  ? yearlyWrappedStats
-                  : monthlyWrappedStats;
-              return (
+          {/* Restored Glowing Obsidian-Crimson-Gold Wrapped Card + Dedicated Analytics Page Launcher */}
+          {(() => {
+            const activeWrapped =
+              wrappedPeriod === 'all_time'
+                ? allTimeWrappedStats
+                : wrappedPeriod === 'yearly'
+                ? yearlyWrappedStats
+                : monthlyWrappedStats;
+            return (
+              <section className="rx-keep-white relative w-full max-w-full min-w-0 overflow-hidden box-border rounded-2xl bg-gradient-to-br from-[#230b14] via-[#0B0F1A] to-[#1d1208] border border-amber-400/25 shadow-[0_14px_34px_-14px_rgba(245,158,11,0.28),0_0_24px_-12px_rgba(225,29,72,0.24)] p-4 space-y-3.5">
+                {/* Subtle crimson-gold top edge specular sheen */}
                 <div
-                  className={`${
-                    contentMix.totalTracked > 0 ? 'border-t border-white/[0.06] pt-3' : ''
-                  } space-y-2.5 min-w-0`}
-                >
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                      <h3 className="font-display text-[13px] font-bold text-white truncate">
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/60 to-transparent"
+                />
+
+                {/* Top Header Row: Wrapped Title + Open Wrapped CTA */}
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-rose-500/25 to-amber-500/25 border border-amber-300/30 flex items-center justify-center shrink-0">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                    </span>
+                    <div className="min-w-0">
+                      <h3 className="font-display text-sm sm:text-[15px] font-bold text-white truncate">
                         {activeWrapped.monthLabel} Wrapped
                       </h3>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setWrappedOpen(true)}
-                      className="h-7 px-2.5 rounded-full bg-amber-400/14 hover:bg-amber-400/22 text-[11px] font-semibold text-amber-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                    >
-                      <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />
-                      <span>Open Wrapped</span>
-                    </button>
-                  </div>
-
-                  {/* Slim Borderless Period Switcher */}
-                  <div className="grid grid-cols-3 h-[30px] items-center rounded-xl bg-white/[0.04] p-0.5 text-[11px] font-semibold w-full sm:w-fit">
-                    <button
-                      type="button"
-                      onClick={() => setWrappedPeriod('monthly')}
-                      className={`h-full px-3 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                        wrappedPeriod === 'monthly'
-                          ? 'bg-[var(--rx-accent)] text-white'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Monthly
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setWrappedPeriod('yearly')}
-                      className={`h-full px-3 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                        wrappedPeriod === 'yearly'
-                          ? 'bg-[var(--rx-accent)] text-white'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Yearly
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setWrappedPeriod('all_time')}
-                      className={`h-full px-3 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                        wrappedPeriod === 'all_time'
-                          ? 'bg-[var(--rx-accent)] text-white'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      All-Time
-                    </button>
-                  </div>
-
-                  {/* Flat Borderless 3-Column Inline Stat Strip */}
-                  <div className="grid grid-cols-3 divide-x divide-white/[0.06] py-0.5">
-                    <div className="px-2 text-center">
-                      <div className="font-mono text-base font-bold text-white tabular-nums leading-tight">
-                        {activeWrapped.titlesCompleted.toLocaleString()}
-                      </div>
-                      <div className="text-[10px] font-medium text-slate-400 mt-0.5">
-                        Titles
-                      </div>
-                    </div>
-                    <div className="px-2 text-center">
-                      <div className="font-mono text-base font-bold text-white tabular-nums leading-tight">
-                        {activeWrapped.episodesLogged.toLocaleString()}
-                      </div>
-                      <div className="text-[10px] font-medium text-slate-400 mt-0.5">
-                        Episodes
-                      </div>
-                    </div>
-                    <div className="px-2 text-center">
-                      <div className="font-mono text-base font-bold text-[var(--rx-accent-text)] tabular-nums leading-tight">
-                        {activeWrapped.chaptersLogged.toLocaleString()}
-                      </div>
-                      <div className="text-[10px] font-medium text-slate-400 mt-0.5">
-                        Chapters
-                      </div>
+                      <p className="text-[10.5px] text-amber-200/75 truncate">
+                        Personal anime &amp; manga recap
+                      </p>
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setWrappedOpen(true)}
+                    className="rx-pill-cta min-h-[34px] px-3 rounded-full text-[11px] font-bold text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3 text-amber-200 shrink-0" />
+                    <span>Open Wrapped</span>
+                  </button>
+                </div>
 
-                  {/* Single Clean Borderless Footer Line */}
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.05] text-[11px]">
-                    <span className="text-slate-400 font-medium">Top Genre · Streak</span>
+                {/* Period Switcher: Monthly / Yearly / All-Time */}
+                <div className="grid grid-cols-3 h-[32px] items-center rounded-xl bg-black/40 border border-white/[0.07] p-0.5 text-[11px] font-semibold w-full sm:w-fit">
+                  <button
+                    type="button"
+                    onClick={() => setWrappedPeriod('monthly')}
+                    className={`h-full px-3 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      wrappedPeriod === 'monthly'
+                        ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-sm'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Monthly
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWrappedPeriod('yearly')}
+                    className={`h-full px-3 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      wrappedPeriod === 'yearly'
+                        ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-sm'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Yearly
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWrappedPeriod('all_time')}
+                    className={`h-full px-3 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      wrappedPeriod === 'all_time'
+                        ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-sm'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    All-Time
+                  </button>
+                </div>
+
+                {/* Crisp Stat Tiles */}
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-xl bg-black/35 border border-white/[0.07] px-2.5 py-2.5 text-center">
+                    <div className="font-mono text-base sm:text-lg font-extrabold text-white tabular-nums leading-tight">
+                      {activeWrapped.titlesCompleted.toLocaleString()}
+                    </div>
+                    <div className="text-[10px] font-medium text-slate-400 mt-0.5">Titles</div>
+                  </div>
+                  <div className="rounded-xl bg-black/35 border border-white/[0.07] px-2.5 py-2.5 text-center">
+                    <div className="font-mono text-base sm:text-lg font-extrabold text-white tabular-nums leading-tight">
+                      {activeWrapped.episodesLogged.toLocaleString()}
+                    </div>
+                    <div className="text-[10px] font-medium text-slate-400 mt-0.5">Episodes</div>
+                  </div>
+                  <div className="rounded-xl bg-black/35 border border-white/[0.07] px-2.5 py-2.5 text-center">
+                    <div className="font-mono text-base sm:text-lg font-extrabold text-amber-200 tabular-nums leading-tight">
+                      {activeWrapped.chaptersLogged.toLocaleString()}
+                    </div>
+                    <div className="text-[10px] font-medium text-slate-400 mt-0.5">Chapters</div>
+                  </div>
+                </div>
+
+                {/* Footer Row: Top Genre · Active Streak + Analytics & Details Launcher */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.08]">
+                  <div className="flex items-center gap-1.5 text-[11px] min-w-0">
+                    <span className="text-slate-400 font-medium shrink-0">Top Genre · Streak</span>
                     <span className="font-semibold text-amber-200 truncate tabular-nums">
                       {activeWrapped.topGenre} · {activeWrapped.streak}d
                     </span>
                   </div>
-                </div>
-              );
-            })()}
-          </section>
 
-          {/* Top 5 Hall of Fame Card (Dedicated Obsidian Glass Card below Wrapped) */}
-          <div
-            data-testid="quick-row-hall-of-fame"
-            className="rx-keep-white w-full max-w-full min-w-0 box-border rounded-2xl bg-[#0B0F1A] border border-white/[0.08] overflow-hidden shadow-[0_8px_28px_rgba(0,0,0,0.35)]"
-          >
-            <div className="px-4 py-3.5 min-h-[66px] flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border">
-              <div className="flex items-center gap-3 min-w-0 flex-1">
-                <div className="w-[42px] h-[42px] rounded-xl bg-[var(--rx-accent)]/10 border border-[var(--rx-accent)]/25 text-[var(--rx-accent-bright)] flex items-center justify-center shrink-0">
-                  <Trophy className="w-5 h-5" />
-                </div>
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-sm font-semibold text-white truncate">
-                      Top 5 Hall of Fame
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded-full bg-[var(--rx-accent)]/12 border border-[var(--rx-accent)]/25 text-[10px] font-mono font-semibold text-[var(--rx-accent-text)] tabular-nums shrink-0">
-                      {myHallOfFameSlots.length}/5
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400 truncate">
-                    Showcase your all-time favorites
-                  </p>
-                </div>
-              </div>
-
-              <div className="shrink-0 flex items-center gap-2">
-                {myHallOfFameSlots.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setHallOfFameExpanded((prev) => !prev)}
-                    aria-expanded={hallOfFameExpanded}
-                    aria-label={hallOfFameExpanded ? 'Hide Hall of Fame slots' : 'View Hall of Fame slots'}
-                    className="px-2.5 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-xs font-medium text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    data-testid="open-taste-analytics-btn"
+                    onClick={() => setAnalyticsPageOpen(true)}
+                    className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-white transition-colors shrink-0 whitespace-nowrap cursor-pointer"
                   >
-                    <span>{hallOfFameExpanded ? 'Hide' : 'View'}</span>
-                    {hallOfFameExpanded ? (
-                      <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    )}
+                    <BarChart3 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>Analytics &amp; Details</span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!user) {
-                      requestSignIn('Sign in to curate your Top 5 Hall of Fame.');
-                      return;
-                    }
-                    setEditProfileFocus('hallOfFame');
-                    setEditingProfile(true);
-                  }}
-                  className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--rx-accent)]/15 text-[var(--rx-accent-bright)] border border-[var(--rx-accent)]/30 hover:bg-[var(--rx-accent)]/25 inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                  <span>Curate</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Expandable Full-Width Top 5 Hall of Fame Poster Tray */}
-            {hallOfFameExpanded && myHallOfFameSlots.length > 0 && (
-              <div className="border-t border-white/[0.06] px-4 pb-3.5 pt-3 space-y-2.5 w-full max-w-full min-w-0 box-border">
-                <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
-                  {Array.from({length: 5}).map((_, idx) => {
-                    const slot = myHallOfFameSlots[idx];
-                    if (slot) {
-                      return (
-                        <button
-                          key={slot.anilistId}
-                          type="button"
-                          onClick={() =>
-                            onSelectMedia?.({
-                              id: slot.anilistId,
-                              type: slot.mediaType || 'ANIME',
-                              title: {english: slot.title, romaji: slot.title},
-                              coverImage: {
-                                large: slot.coverImage,
-                                extraLarge: slot.coverImage,
-                              },
-                            } as AnimeMedia)
-                          }
-                          className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-[var(--rx-accent-bright)]/65 text-left transition cursor-pointer"
-                        >
-                          {slot.coverImage ? (
-                            <img
-                              src={slot.coverImage}
-                              alt={slot.title}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-1 text-[9px] text-slate-400 text-center">
-                              {slot.title}
-                            </div>
-                          )}
-                          <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 border border-white/15 font-mono text-[8.5px] font-bold text-[var(--rx-accent-text)]">
-                            #{idx + 1}
-                          </span>
-                          <div className="absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/95 via-black/60 to-transparent">
-                            <div className="text-[9px] font-semibold text-white line-clamp-1">
-                              {slot.title}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    }
-
-                    const isFirstEmpty = idx === myHallOfFameSlots.length;
-                    return (
-                      <button
-                        key={`empty-hof-${idx}`}
-                        type="button"
-                        onClick={() => {
-                          if (!user) {
-                            requestSignIn('Sign in to pin your Top 5 Hall of Fame.');
-                            return;
-                          }
-                          setEditProfileFocus('hallOfFame');
-                          setEditingProfile(true);
-                        }}
-                        className={`aspect-[2/3] rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 p-1 text-center transition cursor-pointer ${
-                          isFirstEmpty
-                            ? 'border-[var(--rx-accent)]/45 bg-[var(--rx-accent)]/8 hover:bg-[var(--rx-accent)]/15 text-[var(--rx-accent-text)]'
-                            : 'border-white/12 bg-white/[0.02] hover:border-white/25 text-slate-500 hover:text-slate-300'
-                        }`}
-                        title="Pin Favorite to Top 5 Hall of Fame"
-                      >
-                        <Plus className="w-3.5 h-3.5 shrink-0" />
-                        <span className="text-[8.5px] font-semibold leading-tight">
-                          {isFirstEmpty ? 'Pin Favorite' : `#${idx + 1}`}
-                        </span>
-                      </button>
-                    );
-                  })}
                 </div>
-              </div>
-            )}
-          </div>
+              </section>
+            );
+          })()}
 
           <div className="flex items-center gap-2 px-1 pt-1">
             <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-[var(--rx-accent-text)]">
@@ -3041,61 +2847,50 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </section>
           )}
 
-          {/* Community & Support Links Bar (3-column horizontal icon pills) */}
-          {(communityLinks.instagram || communityLinks.discord || communityLinks.telegram) && (
-            <section className="rounded-2xl bg-[#0A0D16] border border-white/[0.08] p-3.5 sm:p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Users className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                  <h2 className="font-display text-sm font-semibold text-white truncate">
-                    Community &amp; Support
-                  </h2>
-                </div>
-                <span className="text-[10.5px] text-slate-400 shrink-0">Alerts &amp; Help</span>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                {communityLinks.instagram && (
-                  <button
-                    type="button"
-                    onClick={() => void openExternalReaderUrl(communityLinks.instagram)}
-                    className="min-h-[44px] px-2.5 rounded-xl bg-white/[0.04] hover:bg-pink-500/15 border border-white/[0.08] hover:border-pink-400/45 flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <span className="w-6 h-6 rounded-md bg-pink-500/20 text-pink-300 flex items-center justify-center shrink-0">
-                      <Camera className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="text-[11px] font-bold text-white truncate">Instagram</span>
-                  </button>
-                )}
-
-                {communityLinks.discord && (
-                  <button
-                    type="button"
-                    onClick={() => void openExternalReaderUrl(communityLinks.discord)}
-                    className="min-h-[44px] px-2.5 rounded-xl bg-white/[0.04] hover:bg-indigo-500/15 border border-white/[0.08] hover:border-indigo-400/45 flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <span className="w-6 h-6 rounded-md bg-indigo-500/20 text-indigo-300 flex items-center justify-center shrink-0">
-                      <MessageCircle className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="text-[11px] font-bold text-white truncate">Discord</span>
-                  </button>
-                )}
-
-                {communityLinks.telegram && (
-                  <button
-                    type="button"
-                    onClick={() => void openExternalReaderUrl(communityLinks.telegram)}
-                    className="min-h-[44px] px-2.5 rounded-xl bg-white/[0.04] hover:bg-sky-500/15 border border-white/[0.08] hover:border-sky-400/45 flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <span className="w-6 h-6 rounded-md bg-sky-500/20 text-sky-300 flex items-center justify-center shrink-0">
-                      <Send className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="text-[11px] font-bold text-white truncate">Telegram</span>
-                  </button>
-                )}
-              </div>
-            </section>
-          )}
+          {/* Compact Single-Strip Community & Support Bar (Zero Nested Boxes) */}
+          <div
+            aria-label="Community and Support"
+            className="flex items-center divide-x divide-white/[0.07] rounded-2xl bg-[#0A0D16] border border-white/[0.08] overflow-hidden"
+          >
+            {communityLinks.instagram && (
+              <button
+                type="button"
+                onClick={() => void openExternalReaderUrl(communityLinks.instagram)}
+                className="flex-1 min-h-[44px] px-2 hover:bg-pink-500/10 flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0"
+              >
+                <Camera className="w-3.5 h-3.5 text-pink-300 shrink-0" />
+                <span className="text-[11px] font-semibold text-slate-200 truncate">Instagram</span>
+              </button>
+            )}
+            {communityLinks.discord && (
+              <button
+                type="button"
+                onClick={() => void openExternalReaderUrl(communityLinks.discord)}
+                className="flex-1 min-h-[44px] px-2 hover:bg-indigo-500/10 flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0"
+              >
+                <MessageCircle className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+                <span className="text-[11px] font-semibold text-slate-200 truncate">Discord</span>
+              </button>
+            )}
+            {communityLinks.telegram && (
+              <button
+                type="button"
+                onClick={() => void openExternalReaderUrl(communityLinks.telegram)}
+                className="flex-1 min-h-[44px] px-2 hover:bg-sky-500/10 flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0"
+              >
+                <Send className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                <span className="text-[11px] font-semibold text-slate-200 truncate">Telegram</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setFullGuideOpen(true)}
+              className="flex-1 min-h-[44px] px-2 hover:bg-white/[0.06] flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0"
+            >
+              <HelpCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="text-[11px] font-semibold text-slate-200 truncate">Help</span>
+            </button>
+          </div>
 
           {/* Unified Obsidian Row: Ryuxy Feature Handbook */}
           <section className="rounded-2xl bg-[#0A0D16] border border-white/[0.08] px-4 py-3.5 flex items-center justify-between gap-3">
@@ -3129,73 +2924,42 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             <div className="flex-1 h-px bg-white/10" />
           </div>
 
-          {/* Account Linking Card (Collapsed by default with compact status summary) */}
-          {user && (
-            <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Link2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                  <h2 className="font-display text-sm sm:text-base font-semibold text-white truncate">
-                    Linked Sign-In Methods
-                  </h2>
-                </div>
+          {/* Account Linking — Single-Line Expandable Row */}
+          {user && (() => {
+            const linkedSummaryParts: string[] = [];
+            if (linkedProviderStatus.googleConnected) linkedSummaryParts.push('Google');
+            if (linkedProviderStatus.phonePinLinked) linkedSummaryParts.push('Mobile + PIN');
+            if (linkedProviderStatus.emailPasswordLinked) linkedSummaryParts.push('Email');
+            const linkedPreview =
+              linkedSummaryParts.length > 0 ? linkedSummaryParts.join(' · ') : 'Not Linked';
+            return (
+              <section className="rounded-2xl bg-[#0A0D16] border border-white/[0.08] overflow-hidden">
                 <button
                   type="button"
+                  aria-expanded={signInMethodsExpanded}
                   onClick={() => setSignInMethodsExpanded((v) => !v)}
-                  className="min-h-[32px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0"
+                  className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
                 >
-                  <span>{signInMethodsExpanded ? 'Close' : 'Manage'}</span>
-                  {signInMethodsExpanded ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <Link2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                    <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                      Linked Sign-In Methods
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 max-w-[48%]">
+                    <span className="text-[11px] font-medium text-emerald-300/90 truncate">
+                      {linkedPreview}
+                    </span>
+                    {signInMethodsExpanded ? (
+                      <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                    )}
+                  </div>
                 </button>
-              </div>
 
-              <div className="text-xs text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span>
-                  Google:{' '}
-                  <strong
-                    className={
-                      linkedProviderStatus.googleConnected ? 'text-emerald-300' : 'text-slate-400'
-                    }
-                  >
-                    {linkedProviderStatus.googleConnected ? 'Connected' : 'Not Linked'}
-                  </strong>
-                </span>
-                <span aria-hidden="true" className="text-slate-600">
-                  ·
-                </span>
-                <span>
-                  Mobile + PIN:{' '}
-                  <strong
-                    className={
-                      linkedProviderStatus.phonePinLinked ? 'text-emerald-300' : 'text-slate-400'
-                    }
-                  >
-                    {linkedProviderStatus.phonePinLinked ? 'Linked' : 'Not Linked'}
-                  </strong>
-                </span>
-                <span aria-hidden="true" className="text-slate-600">
-                  ·
-                </span>
-                <span>
-                  Email:{' '}
-                  <strong
-                    className={
-                      linkedProviderStatus.emailPasswordLinked
-                        ? 'text-emerald-300'
-                        : 'text-slate-400'
-                    }
-                  >
-                    {linkedProviderStatus.emailPasswordLinked ? 'Linked' : 'Not Linked'}
-                  </strong>
-                </span>
-              </div>
-
-              {signInMethodsExpanded && (
-                <div className="space-y-4 pt-2 border-t border-white/8">
+                {signInMethodsExpanded && (
+                  <div className="px-4 pb-4 pt-3 space-y-4 border-t border-white/[0.07]">
 
               {linkedProviderStatus.phonePinLinked && (
                 <div className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -3368,26 +3132,47 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       <span>{linkStatusMsg.text}</span>
                     </p>
                   )}
-                </div>
-              )}
-            </section>
-          )}
+                  </div>
+                )}
+              </section>
+            );
+          })()}
 
-          {/* Security, App Lock, Airing Alerts & Backup Card (Cleanly above Sign Out & Delete Account) */}
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
-            <div className="flex items-center gap-2.5">
-              <Lock className="w-5 h-5 text-[var(--rx-accent-bright)]" />
-              <div>
-                <h2 className="font-display text-base font-semibold text-white">
-                  Security, Airing Alerts &amp; Backup
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Manage your login PIN/password, startup App Lock, episode release reminders, and JSON backup
-                </p>
-              </div>
-            </div>
+          {/* Security, Airing Alerts & Backup — Single-Line Expandable Row */}
+          {(() => {
+            const secParts = [
+              appLockEnabled ? 'Lock On' : 'App Lock',
+              preferences.airingAlertsEnabled ? 'Alerts On' : 'Alerts',
+              'Backup',
+            ];
+            return (
+              <section className="rounded-2xl bg-[#0A0D16] border border-white/[0.08] overflow-hidden">
+                <button
+                  type="button"
+                  aria-expanded={securitySectionExpanded}
+                  onClick={() => setSecuritySectionExpanded((v) => !v)}
+                  className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <Lock className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                    <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                      Security, Airing Alerts &amp; Backup
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 max-w-[48%]">
+                    <span className="text-[11px] font-medium text-slate-400 truncate">
+                      {secParts.join(' · ')}
+                    </span>
+                    {securitySectionExpanded ? (
+                      <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                    )}
+                  </div>
+                </button>
 
-            <div className="space-y-2.5">
+                {securitySectionExpanded && (
+                  <div className="px-4 pb-4 pt-3 space-y-2.5 border-t border-white/[0.07]">
               {/* App Lock on Startup Toggle */}
               <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-4">
@@ -3683,8 +3468,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <span>{backupMsg.text}</span>
                 </p>
               )}
-            </div>
-          </section>
+                </div>
+                )}
+              </section>
+            );
+          })()}
 
           {/* Compact Account Action Rows: Sign Out & Delete Account */}
           {user && (
@@ -7921,12 +7709,24 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       )}
 
       {importerOpen && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[95] bg-[#07090f]/80 flex items-center justify-center">
+              <RyuxyLoader variant="section" caption="Opening Importer…" />
+            </div>
+          }
+        >
           <WatchlistImporterModal open={importerOpen} onClose={() => setImporterOpen(false)} />
         </Suspense>
       )}
       {wrappedOpen && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[95] bg-[#07090f]/85 flex items-center justify-center">
+              <RyuxyLoader variant="section" caption="Preparing Wrapped…" />
+            </div>
+          }
+        >
           <RyuxyWrappedModal
             open={wrappedOpen}
             initialMode={wrappedPeriod}
@@ -7935,7 +7735,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         </Suspense>
       )}
       {ranksGuideOpen && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[95] bg-[#07090f]/80 flex items-center justify-center">
+              <RyuxyLoader variant="section" caption="Loading Levels & XP…" />
+            </div>
+          }
+        >
           <RanksXpGuideModal
             open={ranksGuideOpen}
             onClose={() => setRanksGuideOpen(false)}
@@ -7943,23 +7749,55 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           />
         </Suspense>
       )}
+      {analyticsPageOpen && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[95] bg-[#07090f]/90 flex items-center justify-center">
+              <RyuxyLoader variant="section" caption="Analyzing vault…" />
+            </div>
+          }
+        >
+          <TasteAnalyticsPage
+            open={analyticsPageOpen}
+            onClose={() => setAnalyticsPageOpen(false)}
+            contentMix={contentMix}
+            entries={watchlistArray}
+            streakDays={monthlyWrappedStats.streak}
+            onOpenWrapped={() => setWrappedOpen(true)}
+          />
+        </Suspense>
+      )}
       {editingProfile && (
-        <EditProfileModal
-          open={editingProfile}
-          initialProfile={currentUserProfile}
-          bannerSuggestionTitles={watchlistArray.slice(0, 6).map((w) => w.title)}
-          earnedTop5Badges={myGlobalTop5Badges}
-          initialFocusSection={editProfileFocus}
-          onClose={() => {
-            setEditingProfile(false);
-            setEditProfileFocus(null);
-          }}
-          checkUsernameAvailable={checkUsernameAvailable}
-          onSave={async (payload: EditProfilePayload) => {
-            await updateUserProfile(payload);
-            setProfileMsg({ok: true, text: 'Profile saved and synced!'});
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[95] bg-[#07090f]/90 flex items-center justify-center">
+              <RyuxyLoader variant="section" caption="Opening Editor…" />
+            </div>
+          }
+        >
+          <EditProfileModal
+            open={editingProfile}
+            initialProfile={currentUserProfile}
+            bannerSuggestionTitles={watchlistArray.slice(0, 6).map((w) => w.title)}
+            earnedTop5Badges={myGlobalTop5Badges}
+            initialFocusSection={editProfileFocus}
+            isListPublic={isListPublic}
+            savingPrivacy={savingPrivacy}
+            onToggleListPublic={() => {
+              setSavingPrivacy(true);
+              void setIsListPublic(!isListPublic).finally(() => setSavingPrivacy(false));
+            }}
+            onClose={() => {
+              setEditingProfile(false);
+              setEditProfileFocus(null);
+            }}
+            checkUsernameAvailable={checkUsernameAvailable}
+            onSave={async (payload: EditProfilePayload) => {
+              await updateUserProfile(payload);
+              setProfileMsg({ok: true, text: 'Profile saved and synced!'});
+            }}
+          />
+        </Suspense>
       )}
       {Boolean(rankCardPreview) && (
         <ShareCardPreviewModal

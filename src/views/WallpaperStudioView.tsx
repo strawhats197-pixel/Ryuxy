@@ -1925,11 +1925,11 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
 
                           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
                           <div className="pointer-events-none absolute inset-x-0 top-0 p-2 flex items-center justify-between gap-1.5">
-                            <span className="rounded-md bg-black/60 backdrop-blur-md border border-white/15 px-1.5 py-0.5 text-[9.5px] font-mono font-semibold text-slate-100">
+                            <span className="rounded-md bg-[#090c14]/88 border border-white/15 px-1.5 py-0.5 text-[9.5px] font-mono font-semibold text-slate-100">
                               {getAspectLabel(item.format)}
                             </span>
                             {isAvatarActive && (
-                              <span className="rounded-md bg-emerald-500/25 backdrop-blur-md border border-emerald-400/50 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-200 inline-flex items-center gap-1">
+                              <span className="rounded-md bg-emerald-950/90 border border-emerald-400/50 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-200 inline-flex items-center gap-1">
                                 <Check className="w-2.5 h-2.5" />
                                 <span>PFP</span>
                               </span>
@@ -1967,7 +1967,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                             disabled={downloadingId === item.id}
                             aria-label={`Download ${item.title}`}
                             title="Download"
-                            className="w-8 h-8 rounded-xl bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/20 text-white flex items-center justify-center transition-colors disabled:opacity-60"
+                            className="w-8 h-8 rounded-xl bg-[#090c14]/90 hover:bg-[#090c14] border border-white/20 text-white flex items-center justify-center transition-colors disabled:opacity-60"
                           >
                             {downloadingId === item.id ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1984,7 +1984,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                             }}
                             aria-label={`Share ${item.title}`}
                             title="Share"
-                            className="w-8 h-8 rounded-xl bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/20 text-white flex items-center justify-center transition-colors"
+                            className="w-8 h-8 rounded-xl bg-[#090c14]/90 hover:bg-[#090c14] border border-white/20 text-white flex items-center justify-center transition-colors"
                           >
                             <Share2 className="w-3.5 h-3.5" />
                           </button>
@@ -1999,7 +1999,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                               disabled={deletingId === item.id}
                               aria-label={`Delete ${item.title}`}
                               title="Delete"
-                              className="w-8 h-8 rounded-xl bg-rose-950/80 hover:bg-rose-600/80 backdrop-blur-md border border-rose-400/40 text-rose-200 hover:text-white flex items-center justify-center transition-colors disabled:opacity-60"
+                              className="w-8 h-8 rounded-xl bg-rose-950/92 hover:bg-rose-700 border border-rose-400/40 text-rose-200 hover:text-white flex items-center justify-center transition-colors disabled:opacity-60"
                             >
                               {deletingId === item.id ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />

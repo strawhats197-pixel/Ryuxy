@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {App as CapApp} from '@capacitor/app';
 import {Capacitor} from '@capacitor/core';
@@ -17,11 +17,9 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import {AnimeDetailSheet} from './components/AnimeDetailSheet';
 import {LuxuryFrameKey} from './components/SovereignRoleBadge';
 import {CollectorAvatarMedallion} from './components/CollectorAvatarMedallion';
 import {ErrorBoundary} from './components/ErrorBoundary';
-import {LevelMilestoneModal} from './components/LevelMilestoneModal';
 import {MiniMusicPlayer} from './components/MiniMusicPlayer';
 import {
   NavPerimeterEnergyWave,
@@ -29,14 +27,9 @@ import {
   resolveUserWaveCoatKey,
 } from './components/NavEnergyWave';
 import {NavTabIcon, NavTabKey} from './components/NavTabIcon';
-import {OnboardingModal} from './components/OnboardingModal';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
-import {PublicProfileModal} from './components/PublicProfileModal';
 import {RyuCompanionOverlay} from './components/RyuCompanionOverlay';
-import {RyuSanctuaryView} from './views/RyuSanctuaryView';
-const RaphaelAssistantModal = React.lazy(() =>
-  import('./components/RaphaelAssistantModal').then((m) => ({default: m.RaphaelAssistantModal}))
-);
+import {RyuxyLoader} from './components/RyuxyLoader';
 import {SignInModal} from './components/SignInModal';
 import {UpdateAvailableModal} from './components/UpdateAvailableModal';
 import {WaterRippleOverlay} from './components/WaterRippleOverlay';
@@ -71,13 +64,44 @@ import {
   parseMediaDeepLinkParam,
   shouldHandleHorizontalSwipe,
 } from './services/part4Logic';
-import {ExploreView} from './views/ExploreView';
-import {FriendsView} from './views/FriendsView';
 import {HomeView} from './views/HomeView';
-import {MangaView} from './views/MangaView';
-import {MyListsView} from './views/MyListsView';
-import {ProfileAdminView} from './views/ProfileAdminView';
-import {WallpaperStudioView} from './views/WallpaperStudioView';
+
+const ExploreView = React.lazy(() =>
+  import('./views/ExploreView').then((m) => ({default: m.ExploreView}))
+);
+const MangaView = React.lazy(() =>
+  import('./views/MangaView').then((m) => ({default: m.MangaView}))
+);
+const MyListsView = React.lazy(() =>
+  import('./views/MyListsView').then((m) => ({default: m.MyListsView}))
+);
+const FriendsView = React.lazy(() =>
+  import('./views/FriendsView').then((m) => ({default: m.FriendsView}))
+);
+const ProfileAdminView = React.lazy(() =>
+  import('./views/ProfileAdminView').then((m) => ({default: m.ProfileAdminView}))
+);
+const WallpaperStudioView = React.lazy(() =>
+  import('./views/WallpaperStudioView').then((m) => ({default: m.WallpaperStudioView}))
+);
+const RyuSanctuaryView = React.lazy(() =>
+  import('./views/RyuSanctuaryView').then((m) => ({default: m.RyuSanctuaryView}))
+);
+const AnimeDetailSheet = React.lazy(() =>
+  import('./components/AnimeDetailSheet').then((m) => ({default: m.AnimeDetailSheet}))
+);
+const PublicProfileModal = React.lazy(() =>
+  import('./components/PublicProfileModal').then((m) => ({default: m.PublicProfileModal}))
+);
+const LevelMilestoneModal = React.lazy(() =>
+  import('./components/LevelMilestoneModal').then((m) => ({default: m.LevelMilestoneModal}))
+);
+const OnboardingModal = React.lazy(() =>
+  import('./components/OnboardingModal').then((m) => ({default: m.OnboardingModal}))
+);
+const RaphaelAssistantModal = React.lazy(() =>
+  import('./components/RaphaelAssistantModal').then((m) => ({default: m.RaphaelAssistantModal}))
+);
 
 type TabKey = 'anime' | 'manga' | 'explore' | 'lists' | 'friends' | 'profile';
 
@@ -198,6 +222,10 @@ const AppShell: React.FC = () => {
     toastNotification,
     dismissToast,
     publicProfileUid,
+    pendingLevelMilestone,
+    isAuthResolved,
+    isCloudProfileSynced,
+    onboardingDone,
   } = useVault();
   const [activeTab, setActiveTab] = useState<TabKey>('anime');
   const [exploreStatusFilter, setExploreStatusFilter] = useState<MediaStatus | ''>('');
@@ -1871,26 +1899,30 @@ const AppShell: React.FC = () => {
             onOpenWallpapers={handleOpenWallpapers}
           />
         )}
-        {activeTab === 'manga' && <MangaView onSelectMedia={openMedia} />}
-        {activeTab === 'explore' && (
-          <ExploreView
-            onSelectAnime={openMedia}
-            initialStatusFilter={exploreStatusFilter}
-            initialPanel={exploreAiPanel}
-          />
-        )}
-        {activeTab === 'lists' && (
-          <MyListsView
-            onSelectAnimeId={openMediaById}
-            onGoExplore={() => handleSelectTab('explore')}
-          />
-        )}
-        {activeTab === 'friends' && <FriendsView onSelectAnimeId={openMediaById} />}
-        {activeTab === 'profile' && (
-          <ProfileAdminView
-            onSelectMedia={openMedia}
-            onBack={() => handleSelectTab(lastNonProfileTabRef.current || 'anime')}
-          />
+        {activeTab !== 'anime' && (
+          <Suspense fallback={<RyuxyLoader variant="section" caption="Loading view…" />}>
+            {activeTab === 'manga' && <MangaView onSelectMedia={openMedia} />}
+            {activeTab === 'explore' && (
+              <ExploreView
+                onSelectAnime={openMedia}
+                initialStatusFilter={exploreStatusFilter}
+                initialPanel={exploreAiPanel}
+              />
+            )}
+            {activeTab === 'lists' && (
+              <MyListsView
+                onSelectAnimeId={openMediaById}
+                onGoExplore={() => handleSelectTab('explore')}
+              />
+            )}
+            {activeTab === 'friends' && <FriendsView onSelectAnimeId={openMediaById} />}
+            {activeTab === 'profile' && (
+              <ProfileAdminView
+                onSelectMedia={openMedia}
+                onBack={() => handleSelectTab(lastNonProfileTabRef.current || 'anime')}
+              />
+            )}
+          </Suspense>
         )}
       </main>
 
@@ -2233,19 +2265,35 @@ const AppShell: React.FC = () => {
       />
 
       {/* Modals, Water Ripple & Offline Banner */}
-      <AnimeDetailSheet
-        animeId={detailId}
-        initialMedia={detailInitial}
-        initialScrollTarget={detailScrollTarget}
-        onClose={() => {
-          setDetailId(null);
-          setDetailScrollTarget(null);
-        }}
-        onNavigateAnime={openMediaById}
-        onRegisterReaderClose={registerReaderClose}
-      />
+      {detailId !== null && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[95] bg-[#07090f]/80 flex items-center justify-center">
+              <RyuxyLoader variant="section" caption="Loading details…" />
+            </div>
+          }
+        >
+          <AnimeDetailSheet
+            animeId={detailId}
+            initialMedia={detailInitial}
+            initialScrollTarget={detailScrollTarget}
+            onClose={() => {
+              setDetailId(null);
+              setDetailScrollTarget(null);
+            }}
+            onNavigateAnime={openMediaById}
+            onRegisterReaderClose={registerReaderClose}
+          />
+        </Suspense>
+      )}
       {raphaelOpen && (
-        <React.Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[95] bg-[#07090f]/80 flex items-center justify-center">
+              <RyuxyLoader variant="section" caption="Opening Raphael…" />
+            </div>
+          }
+        >
           <RaphaelAssistantModal
             open={raphaelOpen}
             onClose={() => setRaphaelOpen(false)}
@@ -2265,25 +2313,54 @@ const AppShell: React.FC = () => {
             isMusicMuted={isMusicMuted}
             preferredMusicApp={preferredMusicApp}
           />
-        </React.Suspense>
+        </Suspense>
       )}
-      <PublicProfileModal onSelectAnimeId={openMediaById} />
+      {Boolean(publicProfileUid) && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[95] bg-[#07090f]/80 flex items-center justify-center">
+              <RyuxyLoader variant="section" caption="Loading profile…" />
+            </div>
+          }
+        >
+          <PublicProfileModal onSelectAnimeId={openMediaById} />
+        </Suspense>
+      )}
       {wallpaperStudioOpen && (
-        <WallpaperStudioView
-          onBack={closeWallpaperStudio}
-          initialMediaId={deepLinkMediaId}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[95] bg-[#07090f]/90 flex items-center justify-center">
+              <RyuxyLoader variant="section" caption="Opening Wallpapers…" />
+            </div>
+          }
+        >
+          <WallpaperStudioView
+            onBack={closeWallpaperStudio}
+            initialMediaId={deepLinkMediaId}
+          />
+        </Suspense>
       )}
-      <LevelMilestoneModal
-        onShareMilestone={() =>
-          switchToTab('profile', () => {
-            window.setTimeout(() => {
-              window.dispatchEvent(new CustomEvent('ryuxy:trigger-rank-card'));
-            }, 90);
-          })
-        }
-      />
-      <OnboardingModal />
+      {Boolean(pendingLevelMilestone) && (
+        <Suspense fallback={<RyuxyLoader variant="section" caption="Forging milestone…" />}>
+          <LevelMilestoneModal
+            onShareMilestone={() =>
+              switchToTab('profile', () => {
+                window.setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent('ryuxy:trigger-rank-card'));
+                }, 90);
+              })
+            }
+          />
+        </Suspense>
+      )}
+      {!onboardingDone &&
+        ((typeof window !== 'undefined' &&
+          new URLSearchParams(window.location.search).get('onboarding') === '1') ||
+          (isAuthResolved && isCloudProfileSynced && Boolean(user))) && (
+          <Suspense fallback={<RyuxyLoader variant="section" caption="Preparing vault…" />}>
+            <OnboardingModal />
+          </Suspense>
+        )}
       <SignInModal />
       <UpdateAvailableModal />
       <OfflineIndicator />
@@ -2308,17 +2385,27 @@ const AppShell: React.FC = () => {
         isMusicPlaying={isMusicPlaying}
         onOpenSanctuary={() => setRyuSanctuaryOpen(true)}
       />
-      <RyuSanctuaryView
-        open={ryuSanctuaryOpen}
-        onClose={() => setRyuSanctuaryOpen(false)}
-        level={ryuLevel}
-        rank={levelTitleMeta.title}
-        name={preferences.ryuCompanionName || 'Ryu'}
-        enabled={preferences.ryuCompanionEnabled !== false}
-        flightMode={preferences.ryuFlightMode || 'perch'}
-        anticsEnabled={preferences.ryuAnticsEnabled !== false}
-        onUpdatePreferences={updatePreferences}
-      />
+      {ryuSanctuaryOpen && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[95] bg-[#07090f]/85 flex items-center justify-center">
+              <RyuxyLoader variant="section" caption="Entering Sanctuary…" />
+            </div>
+          }
+        >
+          <RyuSanctuaryView
+            open={ryuSanctuaryOpen}
+            onClose={() => setRyuSanctuaryOpen(false)}
+            level={ryuLevel}
+            rank={levelTitleMeta.title}
+            name={preferences.ryuCompanionName || 'Ryu'}
+            enabled={preferences.ryuCompanionEnabled !== false}
+            flightMode={preferences.ryuFlightMode || 'perch'}
+            anticsEnabled={preferences.ryuAnticsEnabled !== false}
+            onUpdatePreferences={updatePreferences}
+          />
+        </Suspense>
+      )}
       <WaterRippleOverlay />
       {appLocked && (
         <div className="fixed inset-0 z-[200] w-full max-w-full min-w-0 box-border overflow-x-hidden bg-[var(--rx-bg)] text-[var(--rx-text)] flex items-center justify-center p-6">

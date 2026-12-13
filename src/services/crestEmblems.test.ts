@@ -65,7 +65,7 @@ test('Permanent Named Lifetime Levels map Lv. 1 through Lv. 199+ and computeLife
     [
       [1, 'Newbie'],
       [25, 'Wanderer'],
-      [50, 'Otaku'],
+      [50, 'Awakened'],
       [75, 'Knight'],
       [100, 'Elite'],
       [150, 'Emperor'],
@@ -76,7 +76,7 @@ test('Permanent Named Lifetime Levels map Lv. 1 through Lv. 199+ and computeLife
   assert.equal(getLevelTitle(1).title, 'Newbie');
   assert.equal(getLevelTitle(24).title, 'Newbie');
   assert.equal(getLevelTitle(25).title, 'Wanderer');
-  assert.equal(getLevelTitle(50).title, 'Otaku');
+  assert.equal(getLevelTitle(50).title, 'Awakened');
   assert.equal(getLevelTitle(75).title, 'Knight');
   assert.equal(getLevelTitle(100).title, 'Elite');
   assert.equal(getLevelTitle(150).title, 'Emperor');

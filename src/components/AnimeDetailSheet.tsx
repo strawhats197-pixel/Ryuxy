@@ -54,6 +54,7 @@ import {
 } from 'lucide-react';
 import {MediaPosterImage} from './MediaPosterImage';
 import {DirectLinkModal} from './DirectLinkModal';
+import {RyuxyLoader} from './RyuxyLoader';
 import {ShareCardPreviewModal} from './ShareCardPreviewModal';
 import {SubmitLinkModal} from './SubmitLinkModal';
 const MangaReaderOverlay = React.lazy(() =>
@@ -6266,7 +6267,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       )}
 
       {detail && isManga && activeReaderIdx !== null && chapters[activeReaderIdx] && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[110] bg-[#07090f]/90 flex items-center justify-center">
+              <RyuxyLoader variant="section" caption="Opening Manga Reader…" />
+            </div>
+          }
+        >
           <MangaReaderOverlay
             anilistId={detail.id}
             mangaTitle={title}
@@ -6306,7 +6313,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       )}
 
       {detail && isBook && bookReaderOpen && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[110] bg-[#07090f]/90 flex items-center justify-center">
+              <RyuxyLoader variant="section" caption="Opening Book Reader…" />
+            </div>
+          }
+        >
           <BookReaderModal
             open={bookReaderOpen}
             book={bookCatalogItem}

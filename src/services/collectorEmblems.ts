@@ -73,7 +73,7 @@ export const COLLECTOR_EMBLEMS: Record<CollectorEmblemKey, CollectorEmblemMeta> 
   otaku: {
     key: 'otaku',
     kind: 'level',
-    title: 'Otaku',
+    title: 'Awakened',
     materialName: 'Velvet Ruby',
     imageSrc: '/crests/otaku.png',
     minLevel: 50,
@@ -85,7 +85,7 @@ export const COLLECTOR_EMBLEMS: Record<CollectorEmblemKey, CollectorEmblemMeta> 
     surfaceTintRgba: 'rgba(244, 63, 94, 0.09)',
     titleGradientClass: 'from-[#ffe4e6] via-[#f43f5e] to-[#9f1239]',
     insigniaLabel: 'Luminous Eye & Angular Flare Ring',
-    description: 'Dedicated connoisseur with deep archive mastery and sharp seasonal instinct.',
+    description: 'Eyes open to the full archive — sharp seasonal instinct and devoted mastery.',
   },
   knight: {
     key: 'knight',
@@ -176,7 +176,7 @@ export const COLLECTOR_EMBLEMS: Record<CollectorEmblemKey, CollectorEmblemMeta> 
     kind: 'role',
     title: 'Monarch',
     materialName: 'Imperial 24k Gold & Blood Ruby',
-    imageSrc: '/crests/monarch.png?v=3',
+    imageSrc: '/crests/monarch.png?v=4',
     lightHex: '#fef08a',
     midHex: '#f59e0b',
     deepHex: '#be123c',

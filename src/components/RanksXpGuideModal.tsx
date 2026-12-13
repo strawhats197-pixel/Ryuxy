@@ -107,7 +107,7 @@ const SOVEREIGN_TIERS: SovereignTierEntry[] = [
 const LEVEL_MILESTONE_SUBTITLES: Record<number, string> = {
   1: 'Opening chapter of your permanent anime & manga archive.',
   25: 'Charting wider horizons across series, films, and genres.',
-  50: 'Dedicated enthusiast with a thriving cross-media library.',
+  50: 'Eyes open to the full archive — sharp seasonal instinct and devoted mastery.',
   75: 'Battle-tested collector standing firm across hundreds of entries.',
   100: 'Century milestone forged by consistent completion and mastery.',
   150: 'Commanding vast archives with unrivaled dedication.',

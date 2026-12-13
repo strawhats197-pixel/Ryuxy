@@ -25,6 +25,7 @@ import {AIRecommenderPanel} from '../components/AIRecommenderPanel';
 import {AnimeCard, CardBadgePrefs} from '../components/AnimeCard';
 import {PosterGridSkeleton} from '../components/MediaPosterImage';
 import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
+import {RyuxyLoader} from '../components/RyuxyLoader';
 import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
 import {useVault} from '../context/VaultContext';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
@@ -374,7 +375,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       } catch {
         // ignore
       }
-    }, 350);
+    }, 200);
     return () => clearTimeout(t);
   }, [query]);
 
@@ -649,48 +650,51 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     return set;
   }, [directLinks]);
 
-  const visibleResults = useMemo(() => {
+  const instantLocalHits = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const localHits: AnimeMedia[] = [];
-    if (q.length >= 2 && q !== debouncedQuery.trim().toLowerCase()) {
-      for (const entry of Object.values(watchlist)) {
-        const entryIsCinema = isCinemaMedia({id: entry.anilistId, type: entry.mediaType});
-        const entryIsManga = isMangaMedia({type: entry.mediaType, format: entry.format});
-        if (exploreMode === 'cinema' && !entryIsCinema) continue;
-        if (exploreMode === 'anime' && (entryIsCinema || entryIsManga)) continue;
-        if (!entry.title.toLowerCase().includes(q)) continue;
-        localHits.push({
-          id: entry.anilistId,
-          idMal: entry.malId ?? null,
-          type: entry.mediaType || (exploreMode === 'cinema' ? 'CINEMA' : 'ANIME'),
-          countryOfOrigin: entry.countryOfOrigin ?? null,
-          title: {english: entry.title, romaji: entry.title, native: null},
-          coverImage: {
-            large: entry.coverImage ?? null,
-            extraLarge: entry.coverImage ?? null,
-            color: null,
-          },
-          bannerImage: null,
-          description: null,
-          genres: entry.genres ?? [],
-          averageScore: null,
-          popularity: null,
-          format: entry.format,
-          episodes: entry.totalEpisodes ?? null,
-          chapters: null,
-          volumes: null,
-          duration: entry.runtimeMinutes ?? null,
-          status: entry.mediaStatus ?? null,
-          startDate: null,
-          endDate: null,
-          season: null,
-          seasonYear: null,
-          nextAiringEpisode: null,
-        });
-      }
+    if (q.length < 2) return [] as AnimeMedia[];
+    const hits: AnimeMedia[] = [];
+    for (const entry of Object.values(watchlist)) {
+      const entryIsCinema = isCinemaMedia({id: entry.anilistId, type: entry.mediaType});
+      const entryIsManga = isMangaMedia({type: entry.mediaType, format: entry.format});
+      if (exploreMode === 'cinema' && !entryIsCinema) continue;
+      if (exploreMode === 'anime' && (entryIsCinema || entryIsManga)) continue;
+      if (!entry.title.toLowerCase().includes(q)) continue;
+      if (displayPrefs.hideSaved) continue;
+      hits.push({
+        id: entry.anilistId,
+        idMal: entry.malId ?? null,
+        type: entry.mediaType || (exploreMode === 'cinema' ? 'CINEMA' : 'ANIME'),
+        countryOfOrigin: entry.countryOfOrigin ?? null,
+        title: {english: entry.title, romaji: entry.title, native: null},
+        coverImage: {
+          large: entry.coverImage ?? null,
+          extraLarge: entry.coverImage ?? null,
+          color: null,
+        },
+        bannerImage: null,
+        description: null,
+        genres: entry.genres ?? [],
+        averageScore: null,
+        popularity: null,
+        format: entry.format,
+        episodes: entry.totalEpisodes ?? null,
+        chapters: null,
+        volumes: null,
+        duration: entry.runtimeMinutes ?? null,
+        status: entry.mediaStatus ?? null,
+        startDate: null,
+        endDate: null,
+        season: null,
+        seasonYear: null,
+        nextAiringEpisode: null,
+      });
     }
+    return hits;
+  }, [query, watchlist, exploreMode, displayPrefs.hideSaved]);
 
-    const merged = dedupeMediaPreserveLibrary([...localHits, ...results], watchlist);
+  const visibleResults = useMemo(() => {
+    const merged = dedupeMediaPreserveLibrary([...instantLocalHits, ...results], watchlist);
     return merged.filter((m) => {
       if (displayPrefs.hideSaved && watchlist[m.id]) return false;
       if (hindiDubOnly) {
@@ -702,7 +706,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       }
       return true;
     });
-  }, [results, query, debouncedQuery, exploreMode, displayPrefs.hideSaved, watchlist, hindiDubOnly, hindiTitleIdSet]);
+  }, [results, instantLocalHits, displayPrefs.hideSaved, watchlist, hindiDubOnly, hindiTitleIdSet]);
 
   const gridClass =
     displayPrefs.density === 'detailed'
@@ -1138,11 +1142,37 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
       {/* Results Grid */}
       {loading ? (
-        <PosterGridSkeleton
-          count={12}
-          density={displayPrefs.density}
-          gridClass={gridClass}
-        />
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <RyuxyLoader
+              variant="compact"
+              caption={debouncedQuery.trim() ? 'Scanning archives…' : 'Loading catalog…'}
+            />
+            {instantLocalHits.length > 0 && (
+              <span className="text-[11px] font-medium text-slate-400">
+                {instantLocalHits.length} in your vault
+              </span>
+            )}
+          </div>
+          {instantLocalHits.length > 0 && (
+            <div className={gridClass}>
+              {instantLocalHits.map((media) => (
+                <AnimeCard
+                  key={`local-${media.id}`}
+                  anime={media}
+                  onSelect={onSelectAnime}
+                  density={displayPrefs.density}
+                  badgePrefs={displayPrefs}
+                />
+              ))}
+            </div>
+          )}
+          <PosterGridSkeleton
+            count={instantLocalHits.length > 0 ? 6 : 12}
+            density={displayPrefs.density}
+            gridClass={gridClass}
+          />
+        </div>
       ) : error ? (
         <div className="rx-glass-card rounded-2xl p-6 text-center space-y-3">
           <p className="text-sm text-[var(--rx-text-muted)]">{error}</p>

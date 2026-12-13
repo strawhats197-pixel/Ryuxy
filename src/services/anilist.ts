@@ -1146,7 +1146,7 @@ export async function searchAnimeByStudio(
       studioQueryGql,
       {studioSearch: studioSearchTerm, page, perPage, sort: [sort]},
       `studio_${studioSearchTerm.toLowerCase()}_${page}_${sort}`,
-      {signal: opts.signal, timeoutMs: 7500}
+      {signal: opts.signal, timeoutMs: 5000}
     );
     const studio = data?.Studio;
     const nodes = (studio?.media?.nodes ?? []).filter(
@@ -1198,6 +1198,65 @@ export async function searchAnimeByStudio(
   return null;
 }
 
+const ANILIST_SEARCH_MEM_TTL_MS = 5 * 60 * 1000;
+const ANILIST_SEARCH_MEM_MAX = 120;
+
+const animeSearchMemCache = new Map<
+  string,
+  {expiresAt: number; value: {items: AnimeMedia[]; matchedStudio?: string}}
+>();
+
+const mangaSearchMemCache = new Map<string, {expiresAt: number; value: AnimeMedia[]}>();
+
+function readAnimeSearchMemCache(
+  key: string
+): {items: AnimeMedia[]; matchedStudio?: string} | null {
+  const hit = animeSearchMemCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    animeSearchMemCache.delete(key);
+    return null;
+  }
+  return hit.value;
+}
+
+function writeAnimeSearchMemCache(
+  key: string,
+  value: {items: AnimeMedia[]; matchedStudio?: string}
+): void {
+  if (value.items.length === 0) return;
+  if (animeSearchMemCache.size >= ANILIST_SEARCH_MEM_MAX) {
+    const oldestKey = animeSearchMemCache.keys().next().value;
+    if (oldestKey !== undefined) animeSearchMemCache.delete(oldestKey);
+  }
+  animeSearchMemCache.set(key, {
+    expiresAt: Date.now() + ANILIST_SEARCH_MEM_TTL_MS,
+    value,
+  });
+}
+
+function readMangaSearchMemCache(key: string): AnimeMedia[] | null {
+  const hit = mangaSearchMemCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    mangaSearchMemCache.delete(key);
+    return null;
+  }
+  return hit.value;
+}
+
+function writeMangaSearchMemCache(key: string, value: AnimeMedia[]): void {
+  if (value.length === 0) return;
+  if (mangaSearchMemCache.size >= ANILIST_SEARCH_MEM_MAX) {
+    const oldestKey = mangaSearchMemCache.keys().next().value;
+    if (oldestKey !== undefined) mangaSearchMemCache.delete(oldestKey);
+  }
+  mangaSearchMemCache.set(key, {
+    expiresAt: Date.now() + ANILIST_SEARCH_MEM_TTL_MS,
+    value,
+  });
+}
+
 export async function searchAnimeWithMeta(
   params: SearchAnimeParams
 ): Promise<{items: AnimeMedia[]; matchedStudio?: string}> {
@@ -1214,6 +1273,12 @@ export async function searchAnimeWithMeta(
   } = params;
   const trimmedSearch = search?.trim() || '';
   const hasSearch = Boolean(trimmedSearch);
+  const memCacheKey = `${trimmedSearch.toLowerCase()}|${genre || ''}|${format || ''}|${status || ''}|${sort}|${page}|${perPage || ''}`;
+  const memHit = readAnimeSearchMemCache(memCacheKey);
+  if (memHit) {
+    return memHit;
+  }
+
   const studioAlias = hasSearch ? resolveKnownAnimeStudioAlias(trimmedSearch) : null;
   const looksLikeStudioQuery =
     Boolean(studioAlias) || /\b(studio|studios|animation|pictures|works|films)\b/i.test(trimmedSearch);
@@ -1227,7 +1292,9 @@ export async function searchAnimeWithMeta(
       signal,
     });
     if (studioRes && studioRes.items.length > 0) {
-      return {items: studioRes.items, matchedStudio: studioRes.studioName};
+      const payload = {items: studioRes.items, matchedStudio: studioRes.studioName};
+      writeAnimeSearchMemCache(memCacheKey, payload);
+      return payload;
     }
   }
 
@@ -1284,7 +1351,7 @@ export async function searchAnimeWithMeta(
   try {
     const data = await queryAniList<{Page: {media: AnimeMedia[]}}>(query, variables, key, {
       signal,
-      timeoutMs: hasSearch ? 6500 : 9000,
+      timeoutMs: hasSearch ? 5000 : 8000,
       onUpdate: onUpdate
         ? (fresh) => onUpdate(dedupeAnimeResults(fresh.Page.media ?? []))
         : undefined,
@@ -1309,34 +1376,15 @@ export async function searchAnimeWithMeta(
         signal,
       });
       if (browseFallback.length > 0) {
-        return {items: browseFallback};
+        const payload = {items: browseFallback};
+        writeAnimeSearchMemCache(memCacheKey, payload);
+        return payload;
       }
     } catch {
       // ignore fallback error
     }
     if (anilistFailed) {
       throw new Error('Unable to load anime catalog right now. Please try again.');
-    }
-  }
-
-  // Check if an unrecognized query matches an anime studio cleanly when title hits are sparse
-  if (
-    hasSearch &&
-    page === 1 &&
-    primaryResults.length <= 3 &&
-    !genre &&
-    !format &&
-    !status &&
-    !signal?.aborted
-  ) {
-    const dynamicStudio = await searchAnimeByStudio(trimmedSearch, {
-      page,
-      perPage: perPage ?? 24,
-      sort,
-      signal,
-    }).catch(() => null);
-    if (dynamicStudio && dynamicStudio.items.length > 0) {
-      return {items: dynamicStudio.items, matchedStudio: dynamicStudio.studioName};
     }
   }
 
@@ -1361,8 +1409,80 @@ export async function searchAnimeWithMeta(
     return [...list].sort((a, b) => scoreHit(b) - scoreHit(a));
   };
 
-  // Trigger Jikan + Kitsu fallback when text search yields <= 2 AniList results
-  if (hasSearch && page === 1 && primaryResults.length <= 2 && !signal?.aborted) {
+  // Render primary results immediately — never block initial search rendering on secondary studio/Jikan enrichment
+  if (hasSearch && primaryResults.length > 0) {
+    const rankedPrimary = rankSearchHits(primaryResults);
+    const immediatePayload = {items: rankedPrimary};
+    writeAnimeSearchMemCache(memCacheKey, immediatePayload);
+
+    if (page === 1 && primaryResults.length <= 3 && onUpdate && !signal?.aborted) {
+      void (async () => {
+        try {
+          if (!genre && !format && !status) {
+            const dynamicStudio = await searchAnimeByStudio(trimmedSearch, {
+              page,
+              perPage: perPage ?? 24,
+              sort,
+              signal,
+            }).catch(() => null);
+            if (signal?.aborted) return;
+            if (dynamicStudio && dynamicStudio.items.length > rankedPrimary.length) {
+              writeAnimeSearchMemCache(memCacheKey, {
+                items: dynamicStudio.items,
+                matchedStudio: dynamicStudio.studioName,
+              });
+              onUpdate(dynamicStudio.items);
+              return;
+            }
+          }
+          if (primaryResults.length <= 2) {
+            const fallbackExtras = await fetchJikanAndKitsuAnimeFallback(
+              trimmedSearch,
+              primaryResults,
+              signal
+            ).catch(() => []);
+            if (signal?.aborted || fallbackExtras.length === 0) return;
+            const merged = rankSearchHits(
+              dedupeAnimeResults([...primaryResults, ...fallbackExtras])
+            );
+            if (merged.length > rankedPrimary.length) {
+              writeAnimeSearchMemCache(memCacheKey, {items: merged});
+              onUpdate(merged);
+            }
+          }
+        } catch {
+          // keep primary results visible
+        }
+      })();
+    }
+
+    return immediatePayload;
+  }
+
+  // Only await secondary studio/Jikan+Kitsu fallback when primary AniList returned zero hits
+  if (
+    hasSearch &&
+    page === 1 &&
+    primaryResults.length === 0 &&
+    !genre &&
+    !format &&
+    !status &&
+    !signal?.aborted
+  ) {
+    const dynamicStudio = await searchAnimeByStudio(trimmedSearch, {
+      page,
+      perPage: perPage ?? 24,
+      sort,
+      signal,
+    }).catch(() => null);
+    if (dynamicStudio && dynamicStudio.items.length > 0) {
+      const payload = {items: dynamicStudio.items, matchedStudio: dynamicStudio.studioName};
+      writeAnimeSearchMemCache(memCacheKey, payload);
+      return payload;
+    }
+  }
+
+  if (hasSearch && page === 1 && primaryResults.length === 0 && !signal?.aborted) {
     try {
       const fallbackExtras = await fetchJikanAndKitsuAnimeFallback(
         trimmedSearch,
@@ -1371,7 +1491,9 @@ export async function searchAnimeWithMeta(
       );
       const merged = rankSearchHits(dedupeAnimeResults([...primaryResults, ...fallbackExtras]));
       if (merged.length > 0) {
-        return {items: merged};
+        const payload = {items: merged};
+        writeAnimeSearchMemCache(memCacheKey, payload);
+        return payload;
       }
     } catch {
       if (anilistFailed) {
@@ -1384,7 +1506,9 @@ export async function searchAnimeWithMeta(
     throw new Error('Search unavailable right now. Please try again.');
   }
 
-  return {items: rankSearchHits(primaryResults)};
+  const finalPayload = {items: rankSearchHits(primaryResults)};
+  writeAnimeSearchMemCache(memCacheKey, finalPayload);
+  return finalPayload;
 }
 
 export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia[]> {
@@ -1506,12 +1630,26 @@ export async function searchManga(params: SearchMangaParams): Promise<AnimeMedia
     }
   `;
 
+  const trimmed = search?.trim() || '';
   const key = `search_manga_${JSON.stringify(variables)}`;
+  const memHit = readMangaSearchMemCache(key);
+  if (memHit) {
+    return memHit;
+  }
   const data = await queryAniList<{Page: {media: AnimeMedia[]}}>(query, variables, key, {
     signal,
-    onUpdate: onUpdate ? (fresh) => onUpdate(fresh.Page.media ?? []) : undefined,
+    timeoutMs: trimmed ? 5000 : 8000,
+    onUpdate: onUpdate
+      ? (fresh) => {
+          const list = fresh.Page.media ?? [];
+          writeMangaSearchMemCache(key, list);
+          onUpdate(list);
+        }
+      : undefined,
   });
-  return data.Page.media;
+  const list = data.Page.media ?? [];
+  writeMangaSearchMemCache(key, list);
+  return list;
 }
 
 export async function resolveAniListMalId(id: number): Promise<number | null> {

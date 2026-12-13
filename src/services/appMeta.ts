@@ -1097,7 +1097,7 @@ export interface LevelMilestoneTitleMeta {
 export const LEVEL_MILESTONE_TITLES: readonly LevelMilestoneTitleMeta[] = [
   {minLevel: 1, title: 'Newbie', color: '#94a3b8', secondaryColor: '#f1f5f9'},
   {minLevel: 25, title: 'Wanderer', color: '#2dd4bf', secondaryColor: '#ccfbf1'},
-  {minLevel: 50, title: 'Otaku', color: '#f43f5e', secondaryColor: '#ffe4e6'},
+  {minLevel: 50, title: 'Awakened', color: '#f43f5e', secondaryColor: '#ffe4e6'},
   {minLevel: 75, title: 'Knight', color: '#60a5fa', secondaryColor: '#e2e8f0'},
   {minLevel: 100, title: 'Elite', color: '#a855f7', secondaryColor: '#f3e8ff'},
   {minLevel: 150, title: 'Emperor', color: '#fb923c', secondaryColor: '#fef08a'},

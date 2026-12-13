@@ -1,13 +1,16 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
+  ArrowLeft,
   Award,
   Camera,
   Check,
   Crop,
+  Globe,
   Image as ImageIcon,
   Link2,
   Loader2,
+  Lock,
   Plus,
   RotateCcw,
   Save,
@@ -44,6 +47,9 @@ interface EditProfileModalProps {
   bannerSuggestionTitles?: string[];
   earnedTop5Badges?: GlobalPrestigeBadge[];
   initialFocusSection?: 'hallOfFame' | 'badges' | null;
+  isListPublic?: boolean;
+  savingPrivacy?: boolean;
+  onToggleListPublic?: () => void;
   onClose: () => void;
   onSave: (payload: EditProfilePayload) => Promise<void>;
   checkUsernameAvailable: (
@@ -133,10 +139,14 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   bannerSuggestionTitles,
   earnedTop5Badges = [],
   initialFocusSection = null,
+  isListPublic,
+  savingPrivacy = false,
+  onToggleListPublic,
   onClose,
   onSave,
   checkUsernameAvailable,
 }) => {
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [nameDraft, setNameDraft] = useState(initialProfile.displayName);
   const [usernameDraft, setUsernameDraft] = useState(initialProfile.username);
   const [avatarDraft, setAvatarDraft] = useState(initialProfile.photoURL);
@@ -381,6 +391,23 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     };
   }, [open, bannerSearch, bannerSuggestionTitles]);
 
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) {
+        if (cropSource) setCropSource(null);
+        else onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, saving, cropSource, onClose]);
+
   if (!open) return null;
 
   const openCropperWithSrc = (src: string) => {
@@ -490,27 +517,14 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
 
   return createPortal(
     <div
-      role="dialog"
-      aria-modal="true"
+      data-testid="edit-profile-page"
+      role="region"
       aria-label="Edit Profile"
-      className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-md"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose();
-      }}
+      className="fixed inset-0 z-[95] w-full max-w-full min-w-0 box-border bg-[#06080f] text-white flex flex-col overflow-hidden"
     >
-      <div className="rx-glass-panel rx-modal-enter w-full sm:max-w-xl max-h-[88dvh] rounded-t-3xl sm:rounded-3xl border border-white/15 flex flex-col overflow-hidden shadow-2xl">
-        {/* Sticky Header */}
-        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
-          <div>
-            <h2 className="font-display text-base sm:text-lg font-bold text-white">
-              {cropSource ? 'Crop & Adjust Avatar' : 'Edit Profile'}
-            </h2>
-            <p className="text-[11px] text-slate-400">
-              {cropSource
-                ? 'Drag to reposition inside the circle and adjust zoom'
-                : 'Customize your Avatar Studio, identity, and Top 5 Hall of Fame'}
-            </p>
-          </div>
+      {/* Dedicated Sticky Full-Screen Page Header */}
+      <header className="sticky top-0 z-30 shrink-0 w-full max-w-full min-w-0 box-border bg-[#080b14]/98 border-b border-white/[0.08] px-3.5 sm:px-6 pb-3 pt-[max(env(safe-area-inset-top,0px),1.25rem)] lg:pt-[max(env(safe-area-inset-top,0px),0.9rem)]">
+        <div className="max-w-2xl mx-auto flex items-center justify-between gap-2.5 w-full min-w-0">
           <button
             type="button"
             disabled={saving}
@@ -518,16 +532,45 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
               if (cropSource) setCropSource(null);
               else onClose();
             }}
-            aria-label="Close modal"
-            className="w-9 h-9 rounded-full bg-white/8 hover:bg-white/15 text-slate-300 hover:text-white flex items-center justify-center transition"
+            aria-label={cropSource ? 'Back to Edit Profile' : 'Back to Profile'}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/12 text-xs font-semibold text-white transition-colors shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50"
           >
-            <X className="w-4 h-4" />
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+            <span>{cropSource ? 'Back' : 'Back to Profile'}</span>
           </button>
-        </div>
 
-        {/* Interactive Circular Avatar Cropper Stage */}
-        {cropSource ? (
-          <div className="p-5 overflow-y-auto flex-1 flex flex-col items-center gap-4">
+          <h2 className="font-display text-sm sm:text-base font-bold text-white truncate min-w-0">
+            {cropSource ? 'Crop Avatar' : 'Edit Profile'}
+          </h2>
+
+          {!cropSource ? (
+            <button
+              type="button"
+              disabled={saving || usernameStatus.available === false}
+              onClick={() => formRef.current?.requestSubmit()}
+              className="rx-pill-cta min-h-[38px] px-4 rounded-full text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50"
+            >
+              {saving ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <>
+                  <Save className="w-3.5 h-3.5" />
+                  <span>Save</span>
+                </>
+              )}
+            </button>
+          ) : (
+            <div className="w-14 shrink-0" />
+          )}
+        </div>
+      </header>
+
+      {/* Interactive Circular Avatar Cropper Stage */}
+      {cropSource ? (
+        <div className="p-5 overflow-y-auto flex-1 flex flex-col items-center justify-center gap-4 max-w-2xl mx-auto w-full">
             <div
               style={{width: CROP_VIEW_SIZE, height: CROP_VIEW_SIZE}}
               className="relative rounded-2xl overflow-hidden bg-black border border-white/15 touch-none select-none cursor-grab active:cursor-grabbing shadow-inner"
@@ -653,10 +696,15 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
               </div>
             </div>
           </div>
-        ) : (
-          <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col flex-1 min-h-0">
-            {/* Scrollable Body */}
-            <div className="p-5 overflow-y-auto space-y-5 flex-1">
+      ) : (
+        <form
+          ref={formRef}
+          onSubmit={(e) => void handleSubmit(e)}
+          className="flex flex-col flex-1 min-h-0 overflow-hidden"
+        >
+          {/* Full-Screen Scrollable Body */}
+          <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-5 pb-12">
+            <div className="max-w-2xl mx-auto w-full space-y-5">
               {/* Avatar Studio */}
               <div className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 p-4 space-y-3">
                 <div className="flex flex-col sm:flex-row items-center gap-4">
@@ -955,6 +1003,50 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                 </div>
               </div>
 
+              {/* Privacy: Public Watchlist Toggle */}
+              {typeof isListPublic === 'boolean' && onToggleListPublic && (
+                <div className="rounded-2xl bg-[#0B0F1A] border border-white/[0.08] px-4 py-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        isListPublic
+                          ? 'bg-sky-500/15 text-sky-400'
+                          : 'bg-white/[0.06] text-slate-400'
+                      }`}
+                    >
+                      {isListPublic ? <Globe className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                        Public Watchlist
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-snug">
+                        {isListPublic
+                          ? 'Friends and leaderboard members can view your watchlist shelves.'
+                          : 'Private — only you can browse your anime & manga shelves.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isListPublic}
+                    aria-label="Toggle Public Watchlist Shelf"
+                    disabled={savingPrivacy}
+                    onClick={onToggleListPublic}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none disabled:opacity-60 cursor-pointer ${
+                      isListPublic ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                        isListPublic ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              )}
+
               {/* Featured Top-5 Leaderboard Badges (Max 2 when holding 3+) */}
               {(earnedTop5Badges.length >= 3 || featuredBadgesDraft.length > 0) &&
                 earnedTop5Badges.length > 0 && (
@@ -1125,39 +1217,39 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                   {errorMsg}
                 </p>
               )}
-            </div>
 
-            {/* Sticky Pinned Footer */}
-            <div className="px-5 py-3.5 border-t border-white/10 bg-[var(--rx-surface)]/80 backdrop-blur-md flex items-center justify-end gap-2.5 shrink-0">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={onClose}
-                className="min-h-[42px] px-4 rounded-xl bg-white/8 hover:bg-white/15 text-xs font-semibold text-slate-300 hover:text-white transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving || usernameStatus.available === false}
-                className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {saving ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Saving...</span>
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Save Profile</span>
-                  </>
-                )}
-              </button>
+              {/* Bottom Save Action */}
+              <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={onClose}
+                  className="min-h-[44px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-slate-300 hover:text-white transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || usernameStatus.available === false}
+                  className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  {saving ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-3.5 h-3.5" />
+                      <span>Save Profile</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
-          </form>
-        )}
-      </div>
+          </div>
+        </form>
+      )}
     </div>,
     document.body
   );

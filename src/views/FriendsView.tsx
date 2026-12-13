@@ -6,6 +6,8 @@ import {
   BarChart3,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ChevronUp,
   Clock,
   Copy,
@@ -17,7 +19,6 @@ import {
   Flame,
   Gift,
   Globe,
-  HeartHandshake,
   Link2,
   ListPlus,
   Loader2,
@@ -55,6 +56,7 @@ import {
   resolveUserWaveCoatKey,
 } from '../components/NavEnergyWave';
 import {SubmitLinkModal} from '../components/SubmitLinkModal';
+import {RyuxyLoader} from '../components/RyuxyLoader';
 import {useVault} from '../context/VaultContext';
 
 const TriviaArenaPanel = React.lazy(() =>
@@ -779,7 +781,7 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = React.memo(
               onClick={(e) => e.stopPropagation()}
               className={`absolute -top-7 z-20 ${
                 isOwn ? 'right-0' : 'left-0'
-              } rounded-full bg-[#0b0f19]/95 backdrop-blur-md border border-white/15 px-1.5 py-0.5 shadow-lg flex items-center gap-0.5 transition-all duration-150 ${
+              } rounded-full bg-[#0b0f19]/98 border border-white/15 px-1.5 py-0.5 shadow-lg flex items-center gap-0.5 transition-all duration-150 ${
                 isToolbarOpen
                   ? 'opacity-100 translate-y-0 pointer-events-auto'
                   : 'opacity-0 translate-y-1 pointer-events-none group-hover/msg:opacity-100 group-hover/msg:translate-y-0 group-hover/msg:pointer-events-auto'
@@ -831,7 +833,7 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = React.memo(
                     e.stopPropagation();
                     onToggleToolbar(msg.id);
                   }}
-                  className={`cursor-pointer border px-3 py-1.5 rounded-2xl text-[13px] leading-snug space-y-1.5 backdrop-blur-md transition-colors max-w-full ${
+                  className={`cursor-pointer border px-3 py-1.5 rounded-2xl text-[13px] leading-snug space-y-1.5 transition-colors max-w-full ${
                     isOwn
                       ? 'rx-keep-white rounded-br-sm bg-gradient-to-br from-[#2d121c]/95 via-[#1c0f17]/95 to-[#25170e]/90 border-amber-300/25 shadow-[0_4px_14px_rgba(225,29,72,0.16)] text-white'
                       : 'rounded-bl-sm bg-[#0e121e]/92 border-[rgba(255,255,255,0.08)] shadow-[0_4px_12px_rgba(0,0,0,0.3)] text-slate-100'
@@ -856,7 +858,7 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = React.memo(
                     e.stopPropagation();
                     if (!hasBubbleTextContent) onToggleToolbar(msg.id);
                   }}
-                  className="rx-keep-white rounded-2xl bg-[#0b101c]/92 backdrop-blur-md border border-white/[0.1] p-2 flex items-center gap-2.5 text-left w-full max-w-[268px] sm:max-w-[285px] shadow-[0_6px_18px_rgba(0,0,0,0.35)]"
+                  className="rx-keep-white rounded-2xl bg-[#0b101c]/96 border border-white/[0.1] p-2 flex items-center gap-2.5 text-left w-full max-w-[268px] sm:max-w-[285px] shadow-[0_6px_18px_rgba(0,0,0,0.35)]"
                 >
                   <button
                     type="button"
@@ -1064,6 +1066,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   const [copiedFriendCode, setCopiedFriendCode] = useState(false);
   const [friendBusyUid, setFriendBusyUid] = useState<string | null>(null);
   const [friendMsg, setFriendMsg] = useState<{ok: boolean; text: string} | null>(null);
+  const [pendingSentOpen, setPendingSentOpen] = useState(false);
+  const [inviteHubOpen, setInviteHubOpen] = useState(false);
 
   // Referral Hub state
   const [referralCodeDraft, setReferralCodeDraft] = useState('');
@@ -2147,339 +2151,335 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
           : 'w-full max-w-full min-w-0 box-border space-y-6 pb-28 lg:pb-8'
       }
     >
-      {/* Sub-navigation tabs (tap-only) */}
-      <div className="w-full max-w-full min-w-0 box-border flex gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-        <button
-          type="button"
-          onClick={() => setSection('friends')}
-          className={`min-h-[32px] h-[32px] sm:min-h-[34px] sm:h-[34px] px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-            section === 'friends'
-              ? 'rx-pill-cta text-white'
-              : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
-          }`}
+      {/* Sleek borderless horizontal underline sub-tabs with right-edge scroll fade */}
+      <div className="w-full max-w-full min-w-0 box-border border-b border-white/[0.07]">
+        <div
+          role="tablist"
+          aria-label="Friends sections"
+          className="rx-tab-scroll-fade flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar pr-8"
         >
-          <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-          <span>My Friends</span>
-          {incomingFriendRequests.length > 0 && (
-            <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[var(--rx-secondary)] text-white text-[10px] font-bold tabular-nums">
-              {incomingFriendRequests.length}
-            </span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setSection('chat')}
-          className={`min-h-[32px] h-[32px] sm:min-h-[34px] sm:h-[34px] px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-            section === 'chat'
-              ? 'rx-pill-cta text-white'
-              : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
-          }`}
-        >
-          <MessageCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-          <span>Community</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSection('arena')}
-          className={`min-h-[32px] h-[32px] sm:min-h-[34px] sm:h-[34px] px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-            section === 'arena'
-              ? 'rx-pill-cta text-white'
-              : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
-          }`}
-        >
-          <Swords className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-          <span>Arena</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSection('leaderboard')}
-          className={`min-h-[32px] h-[32px] sm:min-h-[34px] sm:h-[34px] px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-            section === 'leaderboard'
-              ? 'rx-pill-cta text-white'
-              : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
-          }`}
-        >
-          <Trophy className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-          <span>Leaderboard</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSection('shared')}
-          className={`min-h-[32px] h-[32px] sm:min-h-[34px] sm:h-[34px] px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-            section === 'shared'
-              ? 'rx-pill-cta text-white'
-              : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
-          }`}
-        >
-          <ListPlus className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-          <span>Shared Lists ({sharedWatchlists.length})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSection('polls')}
-          className={`min-h-[32px] h-[32px] sm:min-h-[34px] sm:h-[34px] px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-            section === 'polls'
-              ? 'rx-pill-cta text-white'
-              : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
-          }`}
-        >
-          <Vote className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-          <span>Polls ({polls.length})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSection('requests')}
-          className={`min-h-[32px] h-[32px] sm:min-h-[34px] sm:h-[34px] px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-            section === 'requests'
-              ? 'bg-[var(--rx-secondary)] text-white'
-              : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
-          }`}
-        >
-          <MessageSquarePlus className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-          <span>Requests ({pendingReqCount})</span>
-        </button>
+          {(
+            [
+              {
+                key: 'friends' as const,
+                label: 'My Friends',
+                icon: Users,
+                badgeCount: incomingFriendRequests.length,
+              },
+              {
+                key: 'chat' as const,
+                label: 'Community',
+                icon: MessageCircle,
+                badgeCount: 0,
+              },
+              {
+                key: 'arena' as const,
+                label: 'Arena',
+                icon: Swords,
+                badgeCount: 0,
+              },
+              {
+                key: 'leaderboard' as const,
+                label: 'Leaderboard',
+                icon: Trophy,
+                badgeCount: 0,
+              },
+              {
+                key: 'shared' as const,
+                label: `Shared Lists (${sharedWatchlists.length})`,
+                icon: ListPlus,
+                badgeCount: 0,
+              },
+              {
+                key: 'polls' as const,
+                label: `Polls (${polls.length})`,
+                icon: Vote,
+                badgeCount: 0,
+              },
+              {
+                key: 'requests' as const,
+                label: `Requests (${pendingReqCount})`,
+                icon: MessageSquarePlus,
+                badgeCount: 0,
+              },
+            ]
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = section === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSection(tab.key)}
+                className={`relative min-h-[42px] py-2.5 text-xs sm:text-sm flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'text-white font-semibold'
+                    : 'text-zinc-400 hover:text-zinc-200 font-medium'
+                }`}
+              >
+                <Icon
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    active ? 'text-[#f43f5e]' : 'opacity-75'
+                  }`}
+                />
+                <span>{tab.label}</span>
+                {tab.badgeCount > 0 && (
+                  <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#f43f5e] text-white text-[10px] font-bold leading-none tabular-nums">
+                    {tab.badgeCount}
+                  </span>
+                )}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[#f43f5e] rounded-full"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* My Friends Tab: Friend ID, Search, Requests & Friends List */}
+      {/* My Friends Tab: Streamlined, de-boxed layout */}
       {section === 'friends' && (
-        <div className="space-y-5 w-full max-w-full min-w-0 overflow-x-hidden">
-          {/* My Friend ID & Search */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 w-full max-w-full min-w-0">
-            <div className="lg:col-span-5 rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3 w-full max-w-full min-w-0 overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Your Friend ID
-                  </div>
-                  <div className="font-mono text-xl font-bold text-white tracking-wider mt-0.5 truncate">
-                    {myFriendCode}
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyFriendCode()}
-                    className="min-h-[38px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                  >
-                    {copiedFriendCode ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{copiedFriendCode ? 'Copied' : 'Copy'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleShareFriendCode()}
-                    aria-label="Share Friend ID"
-                    className="rx-pill-cta min-h-[38px] px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                  >
-                    <Share2 className="w-3.5 h-3.5" />
-                    <span>Share</span>
-                  </button>
-                </div>
-              </div>
-              <p className="text-xs text-slate-400 leading-relaxed break-words">
-                Share your <span className="font-mono text-slate-200">{myFriendCode}</span> ID with friends so they can add you, compare Taste Match %, and browse your lists.
-              </p>
+        <div className="space-y-4 pb-4 w-full max-w-full min-w-0 overflow-x-hidden">
+          {/* Top Search Input + Slim 1-Line Friend ID Strip */}
+          <div className="space-y-2 w-full max-w-full min-w-0">
+            <div className="relative">
+              <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={friendSearch}
+                onChange={(e) => setFriendSearch(e.target.value)}
+                placeholder="Find by RYX-XXXX, @handle, or name…"
+                className="w-full min-h-[44px] rounded-xl bg-white/[0.04] focus:bg-white/[0.065] pl-10 pr-9 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[#f43f5e]/45 transition-colors"
+              />
+              {friendSearch.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFriendSearch('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.08] flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
-            <div className="lg:col-span-7 rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3 w-full max-w-full min-w-0 overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-1.5 min-w-0">
-                <h2 className="font-display text-sm sm:text-base font-semibold text-white">
-                  Find Friends
-                </h2>
-                <span className="text-[11px] text-slate-400 min-w-0">
-                  Search by RYX-XXXX, @username, or name
+            {/* Slim 1-line Friend ID Header */}
+            <div className="flex items-center justify-between gap-3 py-2 border-b border-white/[0.07]">
+              <button
+                type="button"
+                onClick={() => void handleCopyFriendCode()}
+                aria-label="Copy Friend ID"
+                className="group inline-flex items-center gap-2 min-w-0 text-left cursor-pointer"
+              >
+                <span className="text-xs text-zinc-400 shrink-0">ID:</span>
+                <span className="font-mono text-sm font-semibold text-white tracking-wider truncate">
+                  {myFriendCode}
                 </span>
-              </div>
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={friendSearch}
-                  onChange={(e) => setFriendSearch(e.target.value)}
-                  placeholder="Enter RYX-XXXX, @handle, or display name..."
-                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 pl-9 pr-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                />
-              </div>
-
-              {friendMsg && (
-                <p
-                  className={`text-xs flex items-center gap-1.5 ${
-                    friendMsg.ok ? 'text-emerald-400' : 'text-rose-400'
-                  }`}
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <span className="min-w-0 break-words">{friendMsg.text}</span>
-                </p>
-              )}
-
-              {friendSearch.trim().length > 0 && (
-                <div className="rounded-xl bg-[var(--rx-bg)]/85 border border-white/10 divide-y divide-white/8 max-h-60 overflow-y-auto w-full max-w-full min-w-0">
-                  {friendSearchMatches.length === 0 ? (
-                    <div className="p-3.5 text-xs text-slate-400 text-center">
-                      No matching Ryuxy members found for &ldquo;{friendSearch.trim()}&rdquo;.
-                    </div>
+                <span className="inline-flex items-center gap-1 text-zinc-400 group-hover:text-white transition-colors shrink-0">
+                  {copiedFriendCode ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="text-[11px] font-medium text-emerald-400">Copied</span>
+                    </>
                   ) : (
-                    friendSearchMatches.map((fp) => {
-                      const isFriend = myFriendUids.includes(fp.uid);
-                      const incoming = incomingFriendRequests.find((r) => r.fromUid === fp.uid);
-                      const outgoing = outgoingFriendRequests.find((r) => r.toUid === fp.uid);
-                      const matchPct = friendMatchScores.get(fp.uid) ?? null;
-                      const busy = friendBusyUid === fp.uid;
-                      const resolvedFpRole = getEffectiveUserRole(fp.uid, fp.role, {
-                        sentinelUids,
-                        staffSettings,
-                      });
-                      return (
-                        <div
-                          key={fp.uid}
-                          className="p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 w-full max-w-full min-w-0"
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleShareFriendCode()}
+                aria-label="Share Friend ID"
+                className="min-h-[34px] px-3.5 rounded-lg bg-[#f43f5e] hover:bg-rose-500 active:scale-[0.98] text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Share</span>
+              </button>
+            </div>
+
+            {friendMsg && (
+              <p
+                className={`text-xs flex items-center gap-1.5 pt-0.5 ${
+                  friendMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="min-w-0 break-words">{friendMsg.text}</span>
+              </p>
+            )}
+
+            {/* Live Search Matches Dropdown */}
+            {friendSearch.trim().length > 0 && (
+              <div className="rounded-2xl bg-white/[0.035] divide-y divide-white/[0.06] max-h-64 overflow-y-auto w-full max-w-full min-w-0">
+                {friendSearchMatches.length === 0 ? (
+                  <div className="p-4 text-xs text-zinc-400 text-center">
+                    No matching Ryuxy members found for &ldquo;{friendSearch.trim()}&rdquo;.
+                  </div>
+                ) : (
+                  friendSearchMatches.map((fp) => {
+                    const isFriend = myFriendUids.includes(fp.uid);
+                    const incoming = incomingFriendRequests.find((r) => r.fromUid === fp.uid);
+                    const outgoing = outgoingFriendRequests.find((r) => r.toUid === fp.uid);
+                    const matchPct = friendMatchScores.get(fp.uid) ?? null;
+                    const busy = friendBusyUid === fp.uid;
+                    const resolvedFpRole = getEffectiveUserRole(fp.uid, fp.role, {
+                      sentinelUids,
+                      staffSettings,
+                    });
+                    return (
+                      <div
+                        key={fp.uid}
+                        className="p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 w-full max-w-full min-w-0"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => openPublicProfile(fp.uid)}
+                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
                         >
+                          <AvatarEnergyWaveFrame
+                            coatKey={resolveUserWaveCoatKey({
+                              role: resolvedFpRole,
+                              sentinelUids,
+                              staffSettings,
+                              lifetimeLevel: computeLifetimeLevel(computeEffectiveXp(fp).lifetimeXp)
+                                .level,
+                            })}
+                            enabled={preferences?.navCoatEnabled !== false}
+                            size="sm"
+                            className="shrink-0"
+                          >
+                            {fp.photoURL ? (
+                              <img
+                                src={fp.photoURL}
+                                alt={fp.displayName}
+                                referrerPolicy="no-referrer"
+                                className="w-9 h-9 rounded-full object-cover bg-[var(--rx-bg)]"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-full bg-white/[0.08] text-white text-xs font-bold flex items-center justify-center">
+                                {getSafeDisplayInitial(fp.displayName)}
+                              </div>
+                            )}
+                          </AvatarEnergyWaveFrame>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-semibold text-white truncate">
+                                {fp.displayName}
+                              </span>
+                              <RoleBadge role={resolvedFpRole} />
+                              {fp.username && (
+                                <span className="text-[11px] font-mono text-zinc-400 truncate">
+                                  @{fp.username}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400 tabular-nums">
+                              <span className="font-mono">
+                                {fp.friendCode || `RYX-${fp.uid.slice(0, 4).toUpperCase()}`}
+                              </span>
+                              {matchPct !== null && (
+                                <span className="text-rose-300 font-medium">
+                                  · {matchPct}% Match
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+
+                        {isFriend ? (
+                          <span className="min-h-[34px] px-3 rounded-lg bg-emerald-500/12 text-emerald-300 text-xs font-semibold inline-flex items-center gap-1 shrink-0">
+                            <UserCheck className="w-3.5 h-3.5" />
+                            <span>Friends</span>
+                          </span>
+                        ) : incoming ? (
                           <button
                             type="button"
-                            onClick={() => openPublicProfile(fp.uid)}
-                            className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                            disabled={busy}
+                            onClick={async () => {
+                              setFriendBusyUid(fp.uid);
+                              try {
+                                await acceptFriendRequest(incoming);
+                                setFriendMsg({ok: true, text: `Accepted ${fp.displayName}!`});
+                              } catch (err) {
+                                setFriendMsg({
+                                  ok: false,
+                                  text:
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Unable to accept request.',
+                                });
+                              } finally {
+                                setFriendBusyUid(null);
+                              }
+                            }}
+                            className="min-h-[34px] px-3 rounded-lg bg-[#f43f5e] hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer"
                           >
-                            <AvatarEnergyWaveFrame
-                              coatKey={resolveUserWaveCoatKey({
-                                role: resolvedFpRole,
-                                sentinelUids,
-                                staffSettings,
-                                lifetimeLevel: computeLifetimeLevel(computeEffectiveXp(fp).lifetimeXp).level,
-                              })}
-                              enabled={preferences?.navCoatEnabled !== false}
-                              size="sm"
-                              className="shrink-0"
-                            >
-                              {fp.photoURL ? (
-                                <img
-                                  src={fp.photoURL}
-                                  alt={fp.displayName}
-                                  referrerPolicy="no-referrer"
-                                  className="w-9 h-9 rounded-full object-cover border border-white/15 bg-[var(--rx-bg)]"
-                                />
-                              ) : (
-                                <div className="w-9 h-9 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center">
-                                  {getSafeDisplayInitial(fp.displayName)}
-                                </div>
-                              )}
-                            </AvatarEnergyWaveFrame>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-xs font-semibold text-white truncate hover:text-[var(--rx-accent-text)]">
-                                  {fp.displayName}
-                                </span>
-                                <RoleBadge role={resolvedFpRole} />
-                                {fp.username && (
-                                  <span className="text-[11px] font-mono text-slate-400 truncate">
-                                    @{fp.username}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-                                <span className="font-mono">
-                                  {fp.friendCode || `RYX-${fp.uid.slice(0, 4).toUpperCase()}`}
-                                </span>
-                                {matchPct !== null && (
-                                  <span className="text-[var(--rx-accent-text)] font-semibold">
-                                    · {matchPct}% Match
-                                  </span>
-                                )}
-                              </div>
-                            </div>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Accept</span>
                           </button>
-
-                          {isFriend ? (
-                            <span className="min-h-[34px] px-3 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs font-semibold inline-flex items-center gap-1 shrink-0">
-                              <UserCheck className="w-3.5 h-3.5" />
-                              <span>Friends</span>
-                            </span>
-                          ) : incoming ? (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={async () => {
-                                setFriendBusyUid(fp.uid);
-                                try {
-                                  await acceptFriendRequest(incoming);
-                                  setFriendMsg({ok: true, text: `Accepted ${fp.displayName}!`});
-                                } catch (err) {
-                                  setFriendMsg({
-                                    ok: false,
-                                    text: err instanceof Error ? err.message : 'Unable to accept request.',
-                                  });
-                                } finally {
-                                  setFriendBusyUid(null);
-                                }
-                              }}
-                              className="rx-pill-cta min-h-[34px] px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 disabled:opacity-50"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              <span>Accept</span>
-                            </button>
-                          ) : outgoing ? (
-                            <span className="min-h-[34px] px-3 rounded-xl bg-white/8 border border-white/10 text-xs font-semibold text-slate-300 inline-flex items-center gap-1 shrink-0">
-                              <Clock className="w-3.5 h-3.5" />
-                              <span>Requested</span>
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={async () => {
-                                setFriendBusyUid(fp.uid);
-                                try {
-                                  await sendFriendRequest(fp);
-                                  setFriendMsg({
-                                    ok: true,
-                                    text: `Friend request sent to ${fp.displayName}.`,
-                                  });
-                                } catch (err) {
-                                  setFriendMsg({
-                                    ok: false,
-                                    text: err instanceof Error ? err.message : 'Unable to send request.',
-                                  });
-                                } finally {
-                                  setFriendBusyUid(null);
-                                }
-                              }}
-                              className="rx-pill-cta min-h-[34px] px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 disabled:opacity-50"
-                            >
-                              <UserPlus className="w-3.5 h-3.5" />
-                              <span>Add Friend</span>
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-            </div>
+                        ) : outgoing ? (
+                          <span className="min-h-[34px] px-3 rounded-lg bg-white/[0.06] text-xs font-medium text-zinc-300 inline-flex items-center gap-1 shrink-0">
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>Requested</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setFriendBusyUid(fp.uid);
+                              try {
+                                await sendFriendRequest(fp);
+                                setFriendMsg({
+                                  ok: true,
+                                  text: `Friend request sent to ${fp.displayName}.`,
+                                });
+                              } catch (err) {
+                                setFriendMsg({
+                                  ok: false,
+                                  text:
+                                    err instanceof Error ? err.message : 'Unable to send request.',
+                                });
+                              } finally {
+                                setFriendBusyUid(null);
+                              }
+                            }}
+                            className="min-h-[34px] px-3 rounded-lg bg-[#f43f5e] hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            <span>Add Friend</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Incoming & Outgoing Friend Requests */}
-          {(activeIncomingRequests.length > 0 || activeOutgoingRequests.length > 0) && (
-            <div className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3 w-full max-w-full min-w-0 overflow-hidden">
-              <h2 className="font-display text-sm sm:text-base font-semibold text-white">
-                Friend Requests ({activeIncomingRequests.length} incoming
-                {activeOutgoingRequests.length > 0
-                  ? ` · ${activeOutgoingRequests.length} sent`
-                  : ''}
-                )
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 w-full max-w-full min-w-0">
+          {/* Incoming Friend Requests (only shown when actionable incoming requests exist) */}
+          {activeIncomingRequests.length > 0 && (
+            <div className="space-y-2 w-full max-w-full min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-rose-300/90">
+                Incoming Requests ({activeIncomingRequests.length})
+              </div>
+              <div className="space-y-2">
                 {activeIncomingRequests.map((req) => (
                   <div
                     key={req.id}
-                    className="rounded-xl bg-[var(--rx-bg)]/80 border border-[var(--rx-accent)]/35 p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 w-full max-w-full min-w-0"
+                    className="rounded-2xl bg-rose-500/[0.07] p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 w-full max-w-full min-w-0"
                   >
                     <button
                       type="button"
                       onClick={() => openPublicProfile(req.fromUid)}
-                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
                     >
                       {req.fromPhoto ? (
                         <img
@@ -2489,20 +2489,20 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           className="w-9 h-9 rounded-full object-cover shrink-0"
                         />
                       ) : (
-                        <div className="w-9 h-9 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center shrink-0">
+                        <div className="w-9 h-9 rounded-full bg-white/[0.08] text-white text-xs font-bold flex items-center justify-center shrink-0">
                           {getSafeDisplayInitial(req.fromName)}
                         </div>
                       )}
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold text-white truncate hover:text-[var(--rx-accent-text)]">
+                        <div className="text-xs font-semibold text-white truncate">
                           {req.fromName}
                         </div>
-                        <div className="text-[11px] text-slate-400 truncate">
+                        <div className="text-[11px] text-zinc-400 truncate">
                           {req.fromUsername ? `@${req.fromUsername} · ` : ''}Wants to connect
                         </div>
                       </div>
                     </button>
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         disabled={friendBusyUid === req.id}
@@ -2515,13 +2515,14 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           } catch (err) {
                             setFriendMsg({
                               ok: false,
-                              text: err instanceof Error ? err.message : 'Unable to accept request.',
+                              text:
+                                err instanceof Error ? err.message : 'Unable to accept request.',
                             });
                           } finally {
                             setFriendBusyUid(null);
                           }
                         }}
-                        className="rx-pill-cta min-h-[34px] px-3 rounded-lg text-xs font-semibold text-white disabled:opacity-50"
+                        className="min-h-[34px] px-3 rounded-lg bg-[#f43f5e] hover:bg-rose-500 text-xs font-semibold text-white disabled:opacity-50 transition-colors cursor-pointer"
                       >
                         Accept
                       </button>
@@ -2536,105 +2537,42 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           } catch (err) {
                             setFriendMsg({
                               ok: false,
-                              text: err instanceof Error ? err.message : 'Unable to decline request.',
+                              text:
+                                err instanceof Error ? err.message : 'Unable to decline request.',
                             });
                           } finally {
                             setFriendBusyUid(null);
                           }
                         }}
-                        className="min-h-[34px] px-2.5 rounded-lg bg-white/8 hover:bg-rose-500/20 text-xs font-semibold text-slate-300 hover:text-rose-200 disabled:opacity-50"
+                        className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-rose-500/20 text-xs font-medium text-zinc-300 hover:text-rose-200 disabled:opacity-50 transition-colors cursor-pointer"
                       >
                         Decline
                       </button>
                     </div>
                   </div>
                 ))}
-
-                {activeOutgoingRequests.map((req) => (
-                  <div
-                    key={req.id}
-                    className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/10 p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 w-full max-w-full min-w-0"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => openPublicProfile(req.toUid)}
-                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
-                    >
-                      {req.toPhoto ? (
-                        <img
-                          src={req.toPhoto}
-                          alt={req.toName}
-                          referrerPolicy="no-referrer"
-                          className="w-9 h-9 rounded-full object-cover shrink-0"
-                        />
-                      ) : (
-                        <div className="w-9 h-9 rounded-full bg-white/10 text-white text-xs font-bold flex items-center justify-center shrink-0">
-                          {getSafeDisplayInitial(req.toName)}
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-white truncate">
-                          {req.toName}
-                        </div>
-                        <div className="text-[11px] text-slate-400">Request pending</div>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={friendBusyUid === req.id}
-                      onClick={async () => {
-                        setFriendBusyUid(req.id);
-                        setFriendMsg(null);
-                        try {
-                          await cancelFriendRequest(req.id);
-                          setFriendMsg({ok: true, text: 'Friend request canceled.'});
-                        } catch (err) {
-                          setFriendMsg({
-                            ok: false,
-                            text:
-                              err instanceof Error
-                                ? err.message
-                                : 'Could not cancel friend request right now.',
-                          });
-                        } finally {
-                          setFriendBusyUid(null);
-                        }
-                      }}
-                      className="min-h-[32px] px-2.5 rounded-lg bg-white/6 hover:bg-rose-500/20 text-[11px] font-medium text-slate-300 hover:text-rose-200 shrink-0 disabled:opacity-50"
-                    >
-                      {friendBusyUid === req.id ? 'Canceling...' : 'Cancel'}
-                    </button>
-                  </div>
-                ))}
               </div>
             </div>
           )}
 
-          {/* Friends List */}
-          <div className="rx-glass-card rounded-2xl overflow-hidden w-full max-w-full min-w-0">
-            <div className="p-4 sm:p-5 border-b border-white/8 flex items-center justify-between gap-3 min-w-0">
-              <div className="min-w-0">
-                <h2 className="font-display text-base font-semibold text-white">
-                  Connected Friends ({myFriendsList.length})
-                </h2>
-                <p className="text-xs text-slate-400 break-words">
-                  Tap any friend to open their Public Profile, Taste Match %, and tracked lists
-                </p>
-              </div>
-              <Users className="w-5 h-5 text-[var(--rx-accent-bright)] shrink-0" />
+          {/* Connected Friends (Primary Section — Immediately Visible Above Sent Requests) */}
+          <div className="space-y-2.5 w-full max-w-full min-w-0">
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+                Connected Friends ({myFriendsList.length})
+              </h2>
             </div>
 
             {myFriendsList.length === 0 ? (
-              <div className="p-8 text-center space-y-2">
-                <p className="text-xs sm:text-sm text-slate-300 font-medium">
-                  No friends connected yet
-                </p>
-                <p className="text-xs text-slate-400">
-                  Search above using a friend&apos;s <span className="font-mono">RYX-XXXX</span> code or @username to send an invite.
+              <div className="rounded-2xl bg-white/[0.025] px-5 py-8 text-center space-y-1.5">
+                <p className="text-sm text-zinc-200 font-medium">No friends connected yet</p>
+                <p className="text-xs text-zinc-400">
+                  Search above using a friend&apos;s{' '}
+                  <span className="font-mono text-zinc-300">RYX-XXXX</span> code or @username.
                 </p>
               </div>
             ) : (
-              <div className="p-3 sm:p-4 space-y-2.5 w-full max-w-full min-w-0">
+              <div className="space-y-2 w-full max-w-full min-w-0">
                 {myFriendsList.map((fp) => {
                   const matchPct = friendMatchScores.get(fp.uid) ?? null;
                   const fpEff = computeEffectiveXp(fp);
@@ -2644,29 +2582,15 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     sentinelUids,
                     staffSettings,
                   });
-                  const frameKey = getLuxuryFrameKey(resolvedFpRole);
-                  const auraHex =
-                    frameKey === 'monarch'
-                      ? '#FACC15'
-                      : frameKey === 'sentinel'
-                      ? '#22D3EE'
-                      : fpLevelMeta.color;
                   return (
                     <div
                       key={fp.uid}
-                      className={`rx-friend-card rx-friend-${frameKey} w-full max-w-full min-w-0 overflow-hidden p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}
+                      className="rounded-2xl bg-white/[0.03] hover:bg-white/[0.045] transition-colors p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full max-w-full min-w-0"
                     >
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 pointer-events-none"
-                        style={{
-                          background: `radial-gradient(circle at 96% 12%, ${auraHex}20 0%, transparent 56%)`,
-                        }}
-                      />
                       <button
                         type="button"
                         onClick={() => openPublicProfile(fp.uid)}
-                        className="relative z-10 flex items-center gap-3 w-full sm:w-auto min-w-0 flex-1 text-left"
+                        className="flex items-center gap-3 w-full sm:w-auto min-w-0 flex-1 text-left cursor-pointer"
                       >
                         <AvatarEnergyWaveFrame
                           coatKey={resolveUserWaveCoatKey({
@@ -2684,24 +2608,20 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               src={fp.photoURL}
                               alt={fp.displayName}
                               referrerPolicy="no-referrer"
-                              className="w-11 h-11 rounded-full object-cover border border-white/15 bg-[var(--rx-bg)]"
+                              className="w-11 h-11 rounded-full object-cover bg-[var(--rx-bg)]"
                             />
                           ) : (
-                            <div className="w-11 h-11 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-sm font-bold flex items-center justify-center">
+                            <div className="w-11 h-11 rounded-full bg-white/[0.08] text-white text-sm font-bold flex items-center justify-center">
                               {getSafeDisplayInitial(fp.displayName)}
                             </div>
                           )}
                         </AvatarEnergyWaveFrame>
+
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                            <span className="text-sm font-semibold text-white truncate max-w-full hover:text-[var(--rx-accent-text)]">
+                            <span className="text-sm font-semibold text-white truncate max-w-full">
                               {fp.displayName}
                             </span>
-                            {fp.username && (
-                              <span className="text-[11px] font-mono text-slate-400 truncate max-w-full">
-                                @{fp.username}
-                              </span>
-                            )}
                             <RoleBadge role={resolvedFpRole} />
                             <LevelTitlePill
                               level={level}
@@ -2710,32 +2630,35 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               size="xs"
                             />
                           </div>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400 tabular-nums min-w-0">
+                          <div className="text-xs text-zinc-400 tabular-nums truncate">
                             {matchPct !== null && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] font-mono text-[11px] font-semibold">
-                                <HeartHandshake className="w-3 h-3 shrink-0" />
-                                Taste Match: {matchPct}%
-                              </span>
+                              <>
+                                <span className="text-rose-300 font-medium">
+                                  {matchPct}% Taste Match
+                                </span>
+                                <span className="mx-1.5 text-zinc-600">·</span>
+                              </>
                             )}
                             <span>{fp.completedCount} completed</span>
-                            <span>· {fp.episodesWatched} Eps/Ch</span>
+                            <span className="mx-1.5 text-zinc-600">·</span>
+                            <span>{fp.episodesWatched} ep</span>
                           </div>
                         </div>
                       </button>
 
-                      <div className="relative z-10 flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto max-w-full min-w-0 shrink-0">
+                      <div className="flex items-center justify-end gap-2 w-full sm:w-auto shrink-0">
                         <button
                           type="button"
                           onClick={() => openPublicProfile(fp.uid)}
-                          className="min-h-[34px] px-2.5 sm:px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                          className="min-h-[34px] px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] text-xs font-medium text-zinc-100 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors cursor-pointer"
                         >
-                          <Eye className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                          <Eye className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
                           <span>View Lists</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => handleRecommendFriend(fp)}
-                          className="min-h-[34px] px-2.5 sm:px-3 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/35 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors shrink-0 whitespace-nowrap"
+                          className="min-h-[34px] px-3 rounded-lg bg-white/[0.06] hover:bg-[#f43f5e]/20 text-xs font-medium text-rose-300 hover:text-white inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors cursor-pointer"
                         >
                           <Send className="w-3.5 h-3.5 shrink-0" />
                           <span>Recommend</span>
@@ -2756,11 +2679,15 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                             setFriendMsg(null);
                             try {
                               await removeFriend(fp.uid);
-                              setFriendMsg({ok: true, text: `Removed ${fp.displayName} from friends.`});
+                              setFriendMsg({
+                                ok: true,
+                                text: `Removed ${fp.displayName} from friends.`,
+                              });
                             } catch (err) {
                               setFriendMsg({
                                 ok: false,
-                                text: err instanceof Error ? err.message : 'Unable to remove friend.',
+                                text:
+                                  err instanceof Error ? err.message : 'Unable to remove friend.',
                               });
                             } finally {
                               setFriendBusyUid(null);
@@ -2776,10 +2703,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               ? 'Tap again to confirm removal'
                               : 'Remove friend'
                           }
-                          className={`min-h-[34px] px-2 rounded-xl flex items-center justify-center shrink-0 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                          className={`min-h-[34px] px-2 rounded-lg flex items-center justify-center shrink-0 text-[11px] font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
                             confirmRemoveFriendUid === fp.uid
                               ? 'bg-rose-600 text-white'
-                              : 'min-w-[34px] bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300'
+                              : 'min-w-[34px] bg-white/[0.04] hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300'
                           }`}
                         >
                           {confirmRemoveFriendUid === fp.uid ? (
@@ -2796,177 +2723,274 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             )}
           </div>
 
-          {/* Referral Hub: Invite Friends & Earn +200 XP */}
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 flex items-center justify-center shrink-0">
-                  <Gift className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                </div>
-                <div>
-                  <h2 className="font-display text-sm sm:text-base font-semibold text-white">
-                    Invite Friends &amp; Earn +200 XP
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Friends claim +100 XP when joining with your code, and you receive +200 XP per invite.
-                  </p>
-                </div>
-              </div>
-              <span className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-bold text-emerald-300">
-                +200 XP / Friend
-              </span>
-            </div>
+          {/* Clean Hairline Rows: Pending Sent (Collapsible) & Invite Friends · +200 XP */}
+          <div className="pt-1 border-t border-white/[0.07] divide-y divide-white/[0.07] w-full max-w-full min-w-0">
+            {/* Collapsible Pending Sent Row */}
+            {activeOutgoingRequests.length > 0 && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setPendingSentOpen((prev) => !prev)}
+                  aria-expanded={pendingSentOpen}
+                  className="w-full min-h-[48px] py-2.5 flex items-center justify-between gap-3 text-left text-sm font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2.5 min-w-0">
+                    <Clock className="w-4 h-4 text-zinc-400 shrink-0" />
+                    <span className="truncate">
+                      Pending Sent ({activeOutgoingRequests.length})
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform duration-200 ${
+                      pendingSentOpen ? 'rotate-180 text-white' : ''
+                    }`}
+                  />
+                </button>
 
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5">
-                <div className="space-y-0.5">
-                  <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
-                    Your Unique Referral Code
-                  </div>
-                  <div className="font-mono text-base sm:text-lg font-bold tracking-wider text-white">
-                    {myFriendCode}
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyFriendCode()}
-                    className="min-h-[42px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                  >
-                    {copiedFriendCode ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{copiedFriendCode ? 'Copied' : 'Copy Code'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleShareReferralInvite()}
-                    className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                  >
-                    <Share2 className="w-3.5 h-3.5" />
-                    <span>Share Invite</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/8 p-3">
-                  <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                    <span>Friends Invited</span>
-                  </div>
-                  <div className="font-mono text-xl font-bold text-white tabular-nums mt-1">
-                    {referralCount}
-                  </div>
-                </div>
-                <div className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/8 p-3">
-                  <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Referral XP Earned</span>
-                  </div>
-                  <div className="font-mono text-xl font-bold text-emerald-300 tabular-nums mt-1">
-                    +{referralXpEarned.toLocaleString()} XP
-                  </div>
-                </div>
-              </div>
-
-              {referrals.length > 0 && (
-                <div className="rounded-xl bg-[var(--rx-bg)]/55 border border-white/8 p-3 space-y-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Recent Invited Friends
-                  </div>
-                  <div className="space-y-1.5">
-                    {referrals.slice(0, 3).map((rec) => (
+                {pendingSentOpen && (
+                  <div className="pb-3.5 space-y-2">
+                    {activeOutgoingRequests.map((req) => (
                       <div
-                        key={rec.inviteeUid}
-                        className="flex items-center justify-between gap-2 text-xs"
+                        key={req.id}
+                        className="rounded-xl bg-white/[0.03] px-3 py-2.5 flex items-center justify-between gap-2.5 w-full max-w-full min-w-0"
                       >
-                        <span className="text-slate-200 font-medium truncate">
-                          {rec.inviteeName || 'Ryuxy Member'}
-                        </span>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[11px] text-slate-500">
-                            {formatShortReferralTime(rec.createdAt)}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 font-mono text-[11px] font-bold text-emerald-300">
-                            +{rec.referrerBonusXp || 200} XP
-                          </span>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openPublicProfile(req.toUid)}
+                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          {req.toPhoto ? (
+                            <img
+                              src={req.toPhoto}
+                              alt={req.toName}
+                              referrerPolicy="no-referrer"
+                              className="w-8 h-8 rounded-full object-cover shrink-0"
+                            />
+                          ) : (
+                            <div className="w-8 h-8 rounded-full bg-white/[0.08] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                              {getSafeDisplayInitial(req.toName)}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-white truncate">
+                              {req.toName}
+                            </div>
+                            <div className="text-[11px] text-zinc-400">Request pending</div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={friendBusyUid === req.id}
+                          onClick={async () => {
+                            setFriendBusyUid(req.id);
+                            setFriendMsg(null);
+                            try {
+                              await cancelFriendRequest(req.id);
+                              setFriendMsg({ok: true, text: 'Friend request canceled.'});
+                            } catch (err) {
+                              setFriendMsg({
+                                ok: false,
+                                text:
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Could not cancel friend request right now.',
+                              });
+                            } finally {
+                              setFriendBusyUid(null);
+                            }
+                          }}
+                          className="min-h-[32px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-rose-500/20 text-[11px] font-medium text-zinc-300 hover:text-rose-200 shrink-0 disabled:opacity-50 transition-colors cursor-pointer"
+                        >
+                          {friendBusyUid === req.id ? 'Canceling…' : 'Cancel'}
+                        </button>
                       </div>
                     ))}
                   </div>
-                </div>
-              )}
+                )}
+              </div>
+            )}
 
-              {redeemedReferralCode ? (
-                <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/30 px-3.5 py-2.5 flex items-center gap-2 text-xs text-emerald-200">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>
-                    Referral code <strong className="font-mono">{redeemedReferralCode}</strong>{' '}
-                    applied (+100 XP welcome bonus unlocked).
+            {/* Single-Line Invite Friends · +200 XP Row (Expands Streamlined Referral Hub) */}
+            <div>
+              <button
+                type="button"
+                onClick={() => setInviteHubOpen((prev) => !prev)}
+                aria-expanded={inviteHubOpen}
+                className="w-full min-h-[48px] py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2.5 min-w-0">
+                  <Gift className="w-4 h-4 text-[#f43f5e] shrink-0" />
+                  <span className="text-sm font-medium text-white truncate">Invite Friends</span>
+                  <span className="text-zinc-600">·</span>
+                  <span className="text-xs font-semibold text-emerald-400 tabular-nums shrink-0">
+                    +200 XP
                   </span>
-                </div>
-              ) : (
-                <form
-                  onSubmit={(e) => void handleRedeemReferral(e)}
-                  className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/10 p-3 space-y-2"
-                >
-                  <label
-                    htmlFor="friends-referral-code-input"
-                    className="text-xs font-semibold text-white block"
-                  >
-                    Have a Referral Code?
-                  </label>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      id="friends-referral-code-input"
-                      type="text"
-                      value={referralCodeDraft}
-                      onChange={(e) => setReferralCodeDraft(e.target.value.toUpperCase())}
-                      placeholder="Enter friend code (e.g., RYX-4A92)"
-                      maxLength={16}
-                      className="flex-1 min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white uppercase tracking-wider focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
-                    <button
-                      type="submit"
-                      disabled={applyingReferral || !referralCodeDraft.trim()}
-                      className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0"
-                    >
-                      {applyingReferral ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Gift className="w-3.5 h-3.5" />
-                      )}
-                      <span>{applyingReferral ? 'Applying...' : 'Claim +100 XP'}</span>
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {referralMsg && (
-                <p
-                  className={`text-xs flex items-center gap-1.5 ${
-                    referralMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
+                </span>
+                <ChevronRight
+                  className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform duration-200 ${
+                    inviteHubOpen ? 'rotate-90 text-white' : ''
                   }`}
-                >
-                  {referralMsg.ok ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <XCircle className="w-3.5 h-3.5 shrink-0" />
+                />
+              </button>
+
+              {inviteHubOpen && (
+                <div className="pb-4 pt-1 space-y-3">
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    Friends claim +100 XP when joining with your code, and you receive +200 XP per
+                    invite.
+                  </p>
+
+                  <div className="rounded-xl bg-white/[0.03] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="text-[10px] uppercase tracking-wider font-semibold text-zinc-400">
+                        Your Referral Code
+                      </div>
+                      <div className="font-mono text-base font-bold tracking-wider text-white">
+                        {myFriendCode}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyFriendCode()}
+                        className="min-h-[38px] px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        {copiedFriendCode ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedFriendCode ? 'Copied' : 'Copy Code'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleShareReferralInvite()}
+                        className="min-h-[38px] px-3.5 rounded-lg bg-[#f43f5e] hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>Share Invite</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="rounded-xl bg-white/[0.03] p-3">
+                      <div className="text-[11px] text-zinc-400 flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-zinc-300" />
+                        <span>Friends Invited</span>
+                      </div>
+                      <div className="font-mono text-lg font-bold text-white tabular-nums mt-1">
+                        {referralCount}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-white/[0.03] p-3">
+                      <div className="text-[11px] text-zinc-400 flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Referral XP Earned</span>
+                      </div>
+                      <div className="font-mono text-lg font-bold text-emerald-300 tabular-nums mt-1">
+                        +{referralXpEarned.toLocaleString()} XP
+                      </div>
+                    </div>
+                  </div>
+
+                  {referrals.length > 0 && (
+                    <div className="rounded-xl bg-white/[0.03] p-3 space-y-2">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Recent Invited Friends
+                      </div>
+                      <div className="space-y-1.5">
+                        {referrals.slice(0, 3).map((rec) => (
+                          <div
+                            key={rec.inviteeUid}
+                            className="flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span className="text-zinc-200 font-medium truncate">
+                              {rec.inviteeName || 'Ryuxy Member'}
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-[11px] text-zinc-500">
+                                {formatShortReferralTime(rec.createdAt)}
+                              </span>
+                              <span className="font-mono text-[11px] font-semibold text-emerald-400">
+                                +{rec.referrerBonusXp || 200} XP
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
-                  <span>{referralMsg.text}</span>
-                </p>
+
+                  {redeemedReferralCode ? (
+                    <div className="rounded-xl bg-emerald-500/10 px-3.5 py-2.5 flex items-center gap-2 text-xs text-emerald-200">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span>
+                        Referral code <strong className="font-mono">{redeemedReferralCode}</strong>{' '}
+                        applied (+100 XP welcome bonus unlocked).
+                      </span>
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={(e) => void handleRedeemReferral(e)}
+                      className="rounded-xl bg-white/[0.03] p-3 space-y-2"
+                    >
+                      <label
+                        htmlFor="friends-referral-code-input"
+                        className="text-xs font-semibold text-white block"
+                      >
+                        Have a Referral Code?
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          id="friends-referral-code-input"
+                          type="text"
+                          value={referralCodeDraft}
+                          onChange={(e) => setReferralCodeDraft(e.target.value.toUpperCase())}
+                          placeholder="Enter friend code (e.g., RYX-4A92)"
+                          maxLength={16}
+                          className="flex-1 min-h-[40px] rounded-lg bg-white/[0.05] px-3 text-xs font-mono text-white uppercase tracking-wider placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[#f43f5e]/45"
+                        />
+                        <button
+                          type="submit"
+                          disabled={applyingReferral || !referralCodeDraft.trim()}
+                          className="min-h-[40px] px-4 rounded-lg bg-[#f43f5e] hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0 transition-colors cursor-pointer"
+                        >
+                          {applyingReferral ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Gift className="w-3.5 h-3.5" />
+                          )}
+                          <span>{applyingReferral ? 'Applying…' : 'Claim +100 XP'}</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {referralMsg && (
+                    <p
+                      className={`text-xs flex items-center gap-1.5 ${
+                        referralMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {referralMsg.ok ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>{referralMsg.text}</span>
+                    </p>
+                  )}
+                </div>
               )}
             </div>
-          </section>
+          </div>
         </div>
       )}
 
       {/* Daily Trivia Arena */}
       {section === 'arena' && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<RyuxyLoader variant="section" caption="Entering Trivia Arena…" />}>
           <TriviaArenaPanel />
         </Suspense>
       )}
@@ -2995,7 +3019,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               </div>
 
               {/* Sleek Compact Segmented Glass Bar (Scope) */}
-              <div className="rounded-2xl bg-[#070a13]/85 backdrop-blur-md border border-white/[0.09] p-1.5 flex items-center justify-between gap-1.5">
+              <div className="rounded-2xl bg-[#070a13]/96 border border-white/[0.09] p-1.5 flex items-center justify-between gap-1.5">
                 <div className="grid grid-cols-2 items-center justify-between p-0.5 rounded-xl bg-white/[0.04] border border-white/[0.06] gap-1 flex-1">
                   <button
                     type="button"
@@ -3091,10 +3115,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                       const isCurrentUser = entry.uid === user.uid;
 
                       const podiumCardClass = isFirst
-                        ? 'rx-keep-white relative rounded-2xl border border-[#FBBF24]/85 bg-gradient-to-b from-[#2f180b]/95 via-[#1c0c15]/96 to-[#070a12]/98 px-2 py-3.5 sm:px-3.5 sm:py-4 flex flex-col items-center text-center shadow-[0_14px_34px_rgba(251,191,36,0.24),0_0_24px_rgba(225,29,72,0.16)] backdrop-blur-md hover:brightness-110 transition overflow-hidden min-h-[204px] sm:min-h-[224px]'
+                        ? 'rx-keep-white relative rounded-2xl border border-[#FBBF24]/85 bg-gradient-to-b from-[#2f180b]/96 via-[#1c0c15]/98 to-[#070a12] px-2 py-3.5 sm:px-3.5 sm:py-4 flex flex-col items-center text-center shadow-[0_14px_34px_rgba(251,191,36,0.24),0_0_24px_rgba(225,29,72,0.16)] hover:brightness-110 transition overflow-hidden min-h-[204px] sm:min-h-[224px]'
                         : isSecond
-                        ? 'rx-keep-white relative rounded-2xl border border-cyan-300/60 bg-gradient-to-b from-[#0d2233]/95 via-[#0e1627]/96 to-[#070a12]/98 px-2 py-3 sm:px-3 sm:py-3.5 flex flex-col items-center text-center shadow-[0_10px_26px_rgba(56,189,248,0.18)] backdrop-blur-md hover:brightness-110 transition overflow-hidden min-h-[180px] sm:min-h-[198px]'
-                        : 'rx-keep-white relative rounded-2xl border border-amber-500/60 bg-gradient-to-b from-[#2b150b]/95 via-[#171014]/96 to-[#070a12]/98 px-2 py-3 sm:px-3 sm:py-3.5 flex flex-col items-center text-center shadow-[0_10px_26px_rgba(217,119,6,0.18)] backdrop-blur-md hover:brightness-110 transition overflow-hidden min-h-[168px] sm:min-h-[184px]';
+                        ? 'rx-keep-white relative rounded-2xl border border-cyan-300/60 bg-gradient-to-b from-[#0d2233]/96 via-[#0e1627]/98 to-[#070a12] px-2 py-3 sm:px-3 sm:py-3.5 flex flex-col items-center text-center shadow-[0_10px_26px_rgba(56,189,248,0.18)] hover:brightness-110 transition overflow-hidden min-h-[180px] sm:min-h-[198px]'
+                        : 'rx-keep-white relative rounded-2xl border border-amber-500/60 bg-gradient-to-b from-[#2b150b]/96 via-[#171014]/98 to-[#070a12] px-2 py-3 sm:px-3 sm:py-3.5 flex flex-col items-center text-center shadow-[0_10px_26px_rgba(217,119,6,0.18)] hover:brightness-110 transition overflow-hidden min-h-[168px] sm:min-h-[184px]';
 
                       const rankBadgeClass = isFirst
                         ? 'bg-gradient-to-r from-amber-300/25 via-amber-500/25 to-rose-500/25 border-amber-300/75 text-[#FEF08A]'
@@ -4378,7 +4402,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             )}
 
             {chatShowMediaPicker && (
-              <div className="rounded-2xl bg-[#0b101b]/95 backdrop-blur-md border border-white/12 p-2.5 space-y-2 shadow-xl">
+              <div className="rounded-2xl bg-[#0b101b]/98 border border-white/12 p-2.5 space-y-2 shadow-xl">
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
@@ -4503,7 +4527,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               </div>
             )}
 
-            <div className="h-[44px] min-h-[44px] flex items-center gap-1.5 rounded-full bg-[#0b101d]/95 backdrop-blur-xl border border-white/[0.12] px-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.06)]">
+            <div className="h-[44px] min-h-[44px] flex items-center gap-1.5 rounded-full bg-[#0b101d]/98 border border-white/[0.12] px-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.06)]">
               <button
                 type="button"
                 onClick={() => setChatShowMediaPicker((v) => !v)}

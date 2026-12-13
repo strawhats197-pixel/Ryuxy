@@ -41,7 +41,8 @@ export interface RyuCompanionOverlayProps {
 
 type WarpPhase = 'idle' | 'warp-out' | 'warp-gap' | 'warp-in';
 
-const IDLE_SLEEP_MS = 18000;
+const IDLE_SLEEP_MS = 90000;
+const LOW_PRIORITY_REACTION_COOLDOWN_MS = 8000;
 const DOUBLE_TAP_WINDOW_MS = 340;
 const HOLD_TO_DRAG_MS = 180;
 const SANCTUARY_LONG_PRESS_MS = 720;
@@ -613,11 +614,15 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
   const baselineRef = useRef(baselinePose);
   baselineRef.current = baselinePose;
   const roamingEnabledRef = useRef(roamingEnabled);
+  const lastLowPriorityReactionRef = useRef(0);
   roamingEnabledRef.current = roamingEnabled;
   const cornerRef = useRef<RyuPerchCorner>(perchCorner);
   cornerRef.current = perchCorner;
   const stageRef = useRef<RyuEvolutionStage>(stageMeta.stage);
   stageRef.current = stageMeta.stage;
+  const poseRef = useRef<RyuSpritePose>(pose);
+  poseRef.current = pose;
+  const lastScrollWakeRef = useRef<number>(0);
   const warpPhaseRef = useRef<WarpPhase>(warpPhase);
   warpPhaseRef.current = warpPhase;
   const manualDisplacedRef = useRef(manualDisplaced);
@@ -1170,10 +1175,25 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
     stopPhysics,
   ]);
 
-  // Pre-warm all sprites of the active stage once on idle
+  // Defer sprite prefetching until after first paint so initial startup stays snappy
   useEffect(() => {
-    if (!enabled) return;
-    prefetchAllCoreRyuSprites(stageMeta.stage);
+    if (!enabled || typeof window === 'undefined') return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: {timeout: number}) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(() => {
+        prefetchAllCoreRyuSprites(stageMeta.stage);
+      }, {timeout: 2400});
+      return () => {
+        win.cancelIdleCallback?.(idleId);
+      };
+    }
+    const timer = globalThis.setTimeout(() => {
+      prefetchAllCoreRyuSprites(stageMeta.stage);
+    }, 1200);
+    return () => globalThis.clearTimeout(timer);
   }, [enabled, stageMeta.stage]);
 
   // Sync baseline pose when active tab, stage, or music playback changes
@@ -1220,17 +1240,20 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
     return () => window.removeEventListener('resize', onResize);
   }, [applyTransformDom, stopPhysics]);
 
-  // Wake Ryu from cozy nap on user scroll/touch
+  // Wake Ryu from cozy nap on user scroll/touch (calmly throttled so minor scrolls never cause rapid flips)
   useEffect(() => {
     if (!enabled || hidden || typeof window === 'undefined') return;
     const onWake = () => {
-      lastInteractionRef.current = Date.now();
-      scheduleSleepCheck();
-      setPose((curr) =>
-        curr === 'cozy_sleep' || curr === 'dreaming_food' || curr === 'dj_sleep'
-          ? baselineRef.current
-          : curr
-      );
+      const now = Date.now();
+      lastInteractionRef.current = now;
+      if (now - lastScrollWakeRef.current >= 2500) {
+        lastScrollWakeRef.current = now;
+        scheduleSleepCheck();
+        const currPose = poseRef.current;
+        if (currPose === 'cozy_sleep' || currPose === 'dreaming_food' || currPose === 'dj_sleep') {
+          setPose(baselineRef.current);
+        }
+      }
     };
     window.addEventListener('scroll', onWake, {passive: true});
     window.addEventListener('pointerdown', onWake, {passive: true});
@@ -1257,11 +1280,21 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
         }
         return;
       }
-      lastInteractionRef.current = Date.now();
+      const now = Date.now();
+      lastInteractionRef.current = now;
       scheduleSleepCheck();
+      if (
+        (eventName === 'ryuxy:search-active' || (reaction.priority ?? 1) <= 1) &&
+        now - lastLowPriorityReactionRef.current < LOW_PRIORITY_REACTION_COOLDOWN_MS
+      ) {
+        return;
+      }
+      if (eventName === 'ryuxy:search-active' || (reaction.priority ?? 1) <= 1) {
+        lastLowPriorityReactionRef.current = now;
+      }
       triggerPoseReaction(reaction.pose, {
         quip: reaction.quip,
-        durationMs: reaction.durationMs,
+        durationMs: Math.max(reaction.durationMs ?? 3600, 3600),
         priority: reaction.priority,
         celebrateHop: reaction.celebrateHop,
       });
@@ -1288,7 +1321,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
     };
   }, [enabled, hidden, scheduleSleepCheck, stageMeta.stage, triggerPoseReaction]);
 
-  // Autonomous antics + Crimson/Cyan Rift Portal travel during idle moments
+  // Autonomous antics + Crimson/Cyan Rift Portal travel during idle moments (calm 35-60s cadence)
   useEffect(() => {
     clearTimer(anticTimerRef);
     if (!enabled || hidden || !anticsEnabled || typeof window === 'undefined') {
@@ -1298,7 +1331,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
     scheduleSleepCheck();
 
     const queueNext = () => {
-      const delay = 7500 + Math.round(Math.random() * 4500);
+      const delay = 35000 + Math.round(Math.random() * 25000);
       anticTimerRef.current = window.setTimeout(() => {
         if (
           !isInteractingRef.current &&
@@ -1318,7 +1351,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
             triggerRiftPortalTravel();
           } else {
             triggerPoseReaction(antic.pose, {
-              durationMs: 2800,
+              durationMs: 4200,
               priority: 1,
             });
           }

@@ -5164,3 +5164,79 @@ html[data-display-scale="large"] {
     animation: none !important;
   }
 }
+
+/* Smooth 60fps WebView scrolling for long media grids */
+.rx-cv-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 260px;
+}
+
+.rx-cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 128px;
+}
+
+/* Zero-lag 2D RyuxyLoader (GPU transform + opacity only, zero filter/blur/rAF) */
+@keyframes rx-loader-spin-cw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rx-loader-spin-ccw {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes rx-loader-core-breathe {
+  0%, 100% {
+    transform: scale(0.86);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+.rx-loader-arc-cw {
+  will-change: transform;
+  animation: rx-loader-spin-cw 1.25s linear infinite;
+}
+
+.rx-loader-arc-ccw {
+  will-change: transform;
+  animation: rx-loader-spin-ccw 1.7s linear infinite;
+}
+
+.rx-loader-core {
+  will-change: transform, opacity;
+  animation: rx-loader-core-breathe 1.6s ease-in-out infinite;
+}
+
+[data-data-saver="true"] .rx-loader-arc-cw,
+[data-data-saver="true"] .rx-loader-arc-ccw,
+[data-data-saver="true"] .rx-loader-core {
+  animation-duration: 3.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-loader-arc-cw,
+  .rx-loader-arc-ccw,
+  .rx-loader-core {
+    animation: none !important;
+  }
+}
+
+/* Sleek right-edge horizontal scroll fade mask for underline sub-tab bars */
+.rx-tab-scroll-fade {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
+}
