@@ -147,16 +147,16 @@ export const TasteAnalyticsPage: React.FC<TasteAnalyticsPageProps> = ({
       </header>
 
       {/* Scrollable Analytics Content */}
-      <main className="flex-1 overflow-y-auto overflow-x-hidden px-3.5 sm:px-6 pt-4 pb-12">
-        <div className="max-w-2xl mx-auto w-full space-y-4">
+      <main className="flex-1 overflow-y-auto overflow-x-hidden px-3.5 sm:px-6 pt-5 pb-12">
+        <div className="max-w-2xl mx-auto w-full space-y-6">
           {/* Interactive Content Mix Donut & Tap-to-Inspect Medium Genres */}
-          <section className="rounded-2xl bg-[#0B0F1A] border border-white/[0.08] p-4 sm:p-5">
+          <section>
             <ContentMixDonut contentMix={contentMix} entries={entries} />
           </section>
 
           {/* Lifetime Activity Snapshot */}
-          <section className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="rounded-2xl bg-[#0B0F1A] border border-white/[0.08] p-3.5 space-y-1">
+          <section className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-5 border-t border-white/[0.06]">
+            <div className="space-y-1">
               <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
                 <Play className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                 <span>Episodes</span>
@@ -166,7 +166,7 @@ export const TasteAnalyticsPage: React.FC<TasteAnalyticsPageProps> = ({
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#0B0F1A] border border-white/[0.08] p-3.5 space-y-1">
+            <div className="space-y-1">
               <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
                 <BookOpen className="w-3.5 h-3.5 text-violet-400 shrink-0" />
                 <span>Chapters</span>
@@ -176,7 +176,7 @@ export const TasteAnalyticsPage: React.FC<TasteAnalyticsPageProps> = ({
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#0B0F1A] border border-white/[0.08] p-3.5 space-y-1">
+            <div className="space-y-1">
               <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
                 <Star className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                 <span>Avg Score</span>
@@ -186,7 +186,7 @@ export const TasteAnalyticsPage: React.FC<TasteAnalyticsPageProps> = ({
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#0B0F1A] border border-white/[0.08] p-3.5 space-y-1">
+            <div className="space-y-1">
               <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
                 <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" />
                 <span>Active Streak</span>
@@ -198,7 +198,7 @@ export const TasteAnalyticsPage: React.FC<TasteAnalyticsPageProps> = ({
           </section>
 
           {/* Shelf Status Breakdown */}
-          <section className="rounded-2xl bg-[#0B0F1A] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+          <section className="pt-5 border-t border-white/[0.06] space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-300">
                 Library Status Breakdown
@@ -208,7 +208,7 @@ export const TasteAnalyticsPage: React.FC<TasteAnalyticsPageProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3">
               {[
                 {
                   label: 'Watching',
@@ -244,7 +244,7 @@ export const TasteAnalyticsPage: React.FC<TasteAnalyticsPageProps> = ({
                 return (
                   <div
                     key={row.label}
-                    className="rounded-xl bg-white/[0.03] px-3 py-2.5 space-y-1.5"
+                    className="space-y-1.5 py-1"
                   >
                     <div className="flex items-center justify-between gap-1 text-[11px]">
                       <span className="inline-flex items-center gap-1 text-slate-300 font-medium truncate">
@@ -268,7 +268,7 @@ export const TasteAnalyticsPage: React.FC<TasteAnalyticsPageProps> = ({
           </section>
 
           {/* Overall Top Genres & Styles */}
-          <section className="rounded-2xl bg-[#0B0F1A] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+          <section className="pt-5 border-t border-white/[0.06] space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />

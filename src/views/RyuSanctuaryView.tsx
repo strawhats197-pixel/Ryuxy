@@ -182,9 +182,9 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
 
       {/* Dedicated Full-Screen Scroll Body */}
       <main className="flex-1 overflow-y-auto overflow-x-hidden w-full max-w-full min-w-0 box-border px-3.5 sm:px-6 pt-4 pb-12">
-        <div className="max-w-3xl mx-auto space-y-4 w-full max-w-full min-w-0 box-border">
+        <div className="max-w-3xl mx-auto space-y-5 w-full max-w-full min-w-0 box-border">
           {/* Identity & Active Level Strip */}
-          <div className="rounded-2xl bg-[#0B0F1A] border border-white/[0.09] px-4 py-3 flex items-center justify-between gap-3 min-w-0">
+          <div className="py-1 flex items-center justify-between gap-3 min-w-0">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <span className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center shrink-0">
                 <Sparkles className="w-4 h-4 text-amber-300" />
@@ -292,7 +292,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
           </section>
 
           {/* Strictly 3 Level-Based Evolution Stages */}
-          <section className="rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-4 space-y-3 w-full max-w-full min-w-0 box-border">
+          <section className="pt-5 border-t border-white/[0.06] space-y-3 w-full max-w-full min-w-0 box-border">
             <div className="flex items-center justify-between gap-2 text-[11px] min-w-0">
               <span className="font-mono font-bold uppercase tracking-wider text-slate-200">
                 3-Stage Evolution
@@ -358,7 +358,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
           </section>
 
           {/* Stage-Consistent Expression Deck (Zero Cross-Stage Mixing, Fixed Lock Badges) */}
-          <section className="rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-4 space-y-3 w-full max-w-full min-w-0 box-border">
+          <section className="pt-5 border-t border-white/[0.06] space-y-3 w-full max-w-full min-w-0 box-border">
             <div className="flex items-center justify-between gap-2 min-w-0">
               <span
                 data-testid="ryu-expression-deck-count"
@@ -414,7 +414,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
           </section>
 
           {/* Companion Size Adjuster (72px Default + Presets + 52px–112px Slider) */}
-          <section className="rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-4 space-y-3 w-full max-w-full min-w-0 box-border">
+          <section className="pt-5 border-t border-white/[0.06] space-y-3 w-full max-w-full min-w-0 box-border">
             <div className="flex items-center justify-between gap-2 min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
                 <Maximize2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -472,8 +472,8 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
           </section>
 
           {/* Sanctuary Companion Preferences (No Aura Theme Selector) */}
-          <section className="rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-4 space-y-3.5 w-full max-w-full min-w-0 box-border">
-            <div className="flex items-center justify-between gap-3">
+          <section className="pt-4 border-t border-white/[0.06] divide-y divide-white/[0.06] w-full max-w-full min-w-0 box-border">
+            <div className="py-3.5 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-white">Active on Screen</div>
                 <div className="text-[11px] text-slate-400">
@@ -498,11 +498,11 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-3">
+            <div className="py-3.5 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-white">App Reactions &amp; Starlight Teleport</div>
                 <div className="text-[11px] text-slate-400">
-                  React to episodes, manga, music, ratings, and occasionally warp between safe corners
+                  React to episodes, manga, music, and double-tap Starlight Teleport
                 </div>
               </div>
               <button
@@ -523,7 +523,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-3">
+            <div className="py-3.5 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-white">Free Drag &amp; Glide</div>
                 <div className="text-[11px] text-slate-400">
@@ -553,7 +553,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
               </button>
             </div>
 
-            <div className="pt-2 border-t border-white/[0.08] text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
+            <div className="pt-3 text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
               <span>Tap Ryu to play an expression · Double-tap to Starlight Teleport · Hold to open Sanctuary</span>
             </div>
           </section>

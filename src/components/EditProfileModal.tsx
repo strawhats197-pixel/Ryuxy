@@ -706,7 +706,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
           <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-5 pb-12">
             <div className="max-w-2xl mx-auto w-full space-y-5">
               {/* Avatar Studio */}
-              <div className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 p-4 space-y-3">
+              <div className="space-y-3">
                 <div className="flex flex-col sm:flex-row items-center gap-4">
                   <div className="relative w-24 h-24 rounded-full overflow-hidden border-2 border-[var(--rx-accent)]/55 bg-[var(--rx-accent-soft)] flex items-center justify-center shrink-0 shadow-lg">
                     {avatarDraft ? (
@@ -803,7 +803,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
               </div>
 
               {/* Profile Cover Banner Studio */}
-              <div className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 p-4 space-y-3">
+              <div className="pt-5 border-t border-white/[0.06] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
@@ -1005,7 +1005,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
 
               {/* Privacy: Public Watchlist Toggle */}
               {typeof isListPublic === 'boolean' && onToggleListPublic && (
-                <div className="rounded-2xl bg-[#0B0F1A] border border-white/[0.08] px-4 py-3.5 flex items-center justify-between gap-3">
+                <div className="pt-4 border-t border-white/[0.06] flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div
                       className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
@@ -1217,35 +1217,6 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                   {errorMsg}
                 </p>
               )}
-
-              {/* Bottom Save Action */}
-              <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-white/[0.06]">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={onClose}
-                  className="min-h-[44px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-slate-300 hover:text-white transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving || usernameStatus.available === false}
-                  className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                >
-                  {saving ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Saving...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Save className="w-3.5 h-3.5" />
-                      <span>Save Profile</span>
-                    </>
-                  )}
-                </button>
-              </div>
             </div>
           </div>
         </form>

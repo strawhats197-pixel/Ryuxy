@@ -20,29 +20,96 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Montserrat:wght@400;500;600;700;800;900&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
     <style>
-      @keyframes rxBootCw{to{transform:rotate(360deg)}}
-      @keyframes rxBootCcw{to{transform:rotate(-360deg)}}
-      @keyframes rxBootPulse{0%,100%{transform:scale(.86);opacity:.72}50%{transform:scale(1.08);opacity:1}}
-      @media(prefers-reduced-motion:reduce){.rx-boot-anim{animation:none!important}}
+      @keyframes rx-boot-aura{0%,100%{transform:scale(.96);opacity:.68}48%{transform:scale(1.05);opacity:.96}}
+      @keyframes rx-boot-iris{0%,100%{transform:scale(1);opacity:.94}48%{transform:scale(1.045);opacity:1}}
+      @keyframes rx-boot-pupil{0%,100%{transform:scale(1,1)}48%{transform:scale(.84,1.06)}}
+      @keyframes rx-boot-glint{0%{transform:rotate(-22deg) translateX(-44px) scaleX(.42) scaleY(.72);opacity:0}20%{transform:rotate(-22deg) translateX(-18px) scaleX(.94) scaleY(1.06);opacity:.96}48%{transform:rotate(-22deg) translateX(2px) scaleX(1.12) scaleY(1.02);opacity:1}78%,100%{transform:rotate(-22deg) translateX(44px) scaleX(.4) scaleY(.6);opacity:0}}
+      @keyframes rx-boot-spark{0%,24%{transform:scale(.2);opacity:0}48%{transform:scale(1.12);opacity:1}78%,100%{transform:scale(.15);opacity:0}}
+      .rx-boot-aura{transform-box:view-box;transform-origin:64px 38px;will-change:transform,opacity;animation:rx-boot-aura .85s ease-in-out infinite}
+      .rx-boot-iris{transform-box:view-box;transform-origin:64px 37.5px;will-change:transform,opacity;animation:rx-boot-iris .85s ease-in-out infinite}
+      .rx-boot-pupil{transform-box:view-box;transform-origin:64px 37.5px;will-change:transform;animation:rx-boot-pupil .85s ease-in-out infinite}
+      .rx-boot-glint{transform-box:view-box;transform-origin:64px 38px;will-change:transform,opacity;animation:rx-boot-glint .85s ease-in-out infinite}
+      .rx-boot-spark{transform-box:view-box;will-change:transform,opacity;animation:rx-boot-spark .85s ease-in-out infinite}
+      @media(prefers-reduced-motion:reduce){
+        .rx-boot-glint,.rx-boot-spark{animation:none!important;opacity:0!important}
+        .rx-boot-aura,.rx-boot-iris,.rx-boot-pupil{animation:none!important;transform:none!important;opacity:1!important}
+      }
     </style>
   </head>
   <body class="antialiased selection:text-white" style="background:#07090f;color:#f8fafc;">
     <div id="root">
-      <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#07090f;color:#94a3b8;font-family:Montserrat,system-ui,sans-serif;">
-        <div style="position:relative;width:68px;height:68px;display:flex;align-items:center;justify-content:center;">
-          <svg viewBox="0 0 64 64" width="68" height="68" class="rx-boot-anim" style="position:absolute;inset:0;animation:rxBootCw 1.25s linear infinite;">
-            <circle cx="32" cy="32" r="28.5" fill="none" stroke="#f43f5e" stroke-opacity=".16" stroke-width="1"/>
-            <circle cx="32" cy="32" r="28.5" fill="none" stroke="#f43f5e" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="58 122"/>
-          </svg>
-          <svg viewBox="0 0 64 64" width="68" height="68" class="rx-boot-anim" style="position:absolute;inset:0;animation:rxBootCcw 1.7s linear infinite;">
-            <circle cx="32" cy="32" r="20.5" fill="none" stroke="#38bdf8" stroke-opacity=".16" stroke-width="1"/>
-            <circle cx="32" cy="32" r="20.5" fill="none" stroke="#38bdf8" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="42 88"/>
-          </svg>
-          <svg viewBox="0 0 24 24" width="20" height="20" class="rx-boot-anim" style="position:relative;animation:rxBootPulse 1.6s ease-in-out infinite;">
-            <path d="M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4Z" fill="#f8fafc"/>
-            <circle cx="12" cy="12" r="2.2" fill="#f43f5e"/>
-          </svg>
-        </div>
+      <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#07090f;color:#94a3b8;font-family:Montserrat,system-ui,sans-serif;">
+        <svg viewBox="0 0 128 76" width="120" height="71" fill="none" aria-hidden="true" style="flex-shrink:0;overflow:visible;">
+          <defs>
+            <clipPath id="rx-boot-eye-clip">
+              <path d="M21 41 L36 22 L66 15.5 L94 21.5 L107 33.5 L96 47.5 L68 55.5 L35 51 Z" />
+            </clipPath>
+            <radialGradient id="rx-boot-eye-aura-g" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.44" />
+              <stop offset="48%" stop-color="#9f1239" stop-opacity="0.18" />
+              <stop offset="100%" stop-color="#06080f" stop-opacity="0" />
+            </radialGradient>
+            <linearGradient id="rx-boot-eye-sclera-g" x1="20" y1="16" x2="106" y2="56" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#0c101b" />
+              <stop offset="52%" stop-color="#141a2b" />
+              <stop offset="100%" stop-color="#080b13" />
+            </linearGradient>
+            <radialGradient id="rx-boot-eye-iris-g" cx="50%" cy="46%" r="54%">
+              <stop offset="0%" stop-color="#fda4af" />
+              <stop offset="32%" stop-color="#f43f5e" />
+              <stop offset="72%" stop-color="#9f1239" />
+              <stop offset="100%" stop-color="#4c0519" />
+            </radialGradient>
+            <linearGradient id="rx-boot-eye-slash-g" x1="8" y1="38" x2="120" y2="38" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0" />
+              <stop offset="22%" stop-color="#38bdf8" stop-opacity="0.95" />
+              <stop offset="50%" stop-color="#f0f9ff" stop-opacity="1" />
+              <stop offset="78%" stop-color="#38bdf8" stop-opacity="0.95" />
+              <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <ellipse cx="64" cy="38" rx="58" ry="32" fill="url(#rx-boot-eye-aura-g)" class="rx-boot-aura" />
+          <g>
+            <path d="M21 41 L36 22 L66 15.5 L94 21.5 L107 33.5 L96 47.5 L68 55.5 L35 51 Z" fill="url(#rx-boot-eye-sclera-g)" />
+            <g clip-path="url(#rx-boot-eye-clip)">
+              <g class="rx-boot-iris">
+                <circle cx="64" cy="37.5" r="22.5" fill="#f43f5e" fill-opacity="0.22" />
+                <circle cx="64" cy="37.5" r="19.5" fill="url(#rx-boot-eye-iris-g)" stroke="#4c0519" stroke-width="1.3" />
+                <g opacity="0.72">
+                  <polygon points="64,19 69,28 64,33 59,28" fill="#fda4af" fill-opacity="0.55" />
+                  <polygon points="64,56 69,47 64,42 59,47" fill="#be123c" fill-opacity="0.75" />
+                  <polygon points="46,37.5 55,33 58,37.5 55,42" fill="#fb7185" fill-opacity="0.48" />
+                  <polygon points="82,37.5 73,33 70,37.5 73,42" fill="#fb7185" fill-opacity="0.48" />
+                </g>
+                <circle cx="64" cy="37.5" r="13.5" stroke="#fda4af" stroke-opacity="0.45" stroke-width="0.85" />
+              </g>
+              <g class="rx-boot-pupil">
+                <path d="M64 23.2 L67.8 37.5 L64 51.8 L60.2 37.5 Z" fill="#05070e" stroke="#fda4af" stroke-opacity="0.45" stroke-width="0.65" />
+              </g>
+              <polygon points="56.5,27 58.6,30.2 56.5,33.4 54.4,30.2" fill="#fff1f2" fill-opacity="0.94" />
+              <polygon points="71.5,41 72.9,43 71.5,45 70.1,43" fill="#ffe4e6" fill-opacity="0.78" />
+            </g>
+            <path d="M21 41 L36 22 L66 15.5 L94 21.5 L107 33.5" stroke="#f43f5e" stroke-opacity="0.68" stroke-width="1.15" stroke-linejoin="miter" />
+          </g>
+          <g>
+            <path d="M15 41.5 L34 19.5 L66.5 11.5 L98 18 L117 26.5 L108.5 34.5 L94 22 L66 16 L36 22.5 L20.5 41.5 Z" fill="#06080f" stroke="#f43f5e" stroke-width="1.1" stroke-linejoin="miter" />
+            <path d="M34 19.5 L66.5 11.5 L98 18 L115 26" stroke="#fda4af" stroke-opacity="0.6" stroke-width="0.75" />
+          </g>
+          <path d="M24 44.5 L36.5 52.5 L68 57.5 L97.5 48.5 L105 40.5 L96 47.2 L68 55 L35.5 50.5 Z" fill="#06080f" stroke="#f43f5e" stroke-opacity="0.85" stroke-width="0.95" stroke-linejoin="miter" />
+          <g class="rx-boot-glint">
+            <path d="M8 38 L64 33 L120 38 L64 43 Z" fill="#38bdf8" fill-opacity="0.26" />
+            <path d="M12 38 L64 35.4 L116 38 L64 40.6 Z" fill="url(#rx-boot-eye-slash-g)" />
+            <path d="M22 38 L64 36.8 L106 38 L64 39.2 Z" fill="#f0f9ff" />
+          </g>
+          <g style="transform-origin:38px 47px;" class="rx-boot-spark">
+            <path d="M38 42.5 L39.2 45.8 L42.5 47 L39.2 48.2 L38 51.5 L36.8 48.2 L33.5 47 L36.8 45.8 Z" fill="#f0f9ff" />
+            <circle cx="38" cy="47" r="1.3" fill="#38bdf8" />
+          </g>
+          <g style="transform-origin:91px 27px;" class="rx-boot-spark">
+            <path d="M91 22 L92.3 25.7 L96 27 L92.3 28.3 L91 32 L89.7 28.3 L86 27 L89.7 25.7 Z" fill="#f0f9ff" />
+            <circle cx="91" cy="27" r="1.4" fill="#38bdf8" />
+          </g>
+        </svg>
         <div style="font-size:11px;font-weight:500;letter-spacing:.2em;text-transform:uppercase;color:#94a3b8;">Syncing your vault…</div>
       </div>
     </div>

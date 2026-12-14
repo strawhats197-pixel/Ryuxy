@@ -231,7 +231,7 @@ export const ContentMixDonut: React.FC<ContentMixDonutProps> = ({
             ? 'space-y-2'
             : compact
             ? 'rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-3.5 space-y-3'
-            : 'space-y-3 pt-3 border-t border-white/8'
+            : 'space-y-3'
         }
       >
         <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -472,7 +472,7 @@ export const ContentMixDonut: React.FC<ContentMixDonutProps> = ({
       className={
         compact
           ? 'rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-3.5 space-y-3'
-          : 'space-y-3 pt-3 border-t border-white/8'
+          : 'space-y-3'
       }
     >
       <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -598,7 +598,13 @@ export const ContentMixDonut: React.FC<ContentMixDonutProps> = ({
 
       {/* Expanded Top Genres & Styles Breakdown */}
       {selectedMedium && activeSeg && (
-        <div className="rounded-xl bg-[var(--rx-bg)]/85 border border-white/10 p-3.5 space-y-2.5 animate-in fade-in duration-200">
+        <div
+          className={
+            compact
+              ? 'rounded-xl bg-[var(--rx-bg)]/85 border border-white/10 p-3.5 space-y-2.5 animate-in fade-in duration-200'
+              : 'pt-3.5 border-t border-white/[0.06] space-y-2.5 animate-in fade-in duration-200'
+          }
+        >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-white">
               <Tag className={`w-3.5 h-3.5 ${MEDIUM_META[selectedMedium].badgeTextClass}`} />

@@ -5441,3 +5441,113 @@ html[data-display-scale="large"] {
   -webkit-mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
   mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
 }
+
+/* ============================================================
+   Monarch Living Sovereign Emblem Effects (transform + opacity only)
+   ============================================================ */
+@keyframes rx-monarch-sheen-kf {
+  0%,
+  42% {
+    opacity: 0;
+    transform: translate3d(-120%, -120%, 0);
+  }
+  56% {
+    opacity: 0.92;
+  }
+  78% {
+    opacity: 0.72;
+  }
+  92%,
+  100% {
+    opacity: 0;
+    transform: translate3d(120%, 120%, 0);
+  }
+}
+
+@keyframes rx-monarch-orbit-kf {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rx-monarch-glint-kf {
+  0%,
+  100% {
+    opacity: 0.56;
+    transform: scale(0.84);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+}
+
+@keyframes rx-monarch-ruby-pulse-kf {
+  0%,
+  100% {
+    opacity: 0.68;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+.rx-monarch-sheen-sweep {
+  will-change: transform, opacity;
+  animation: rx-monarch-sheen-kf 4.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.rx-monarch-halo-orbit {
+  transform-box: view-box;
+  transform-origin: 60px 60px;
+  will-change: transform;
+  animation: rx-monarch-orbit-kf 22s linear infinite;
+}
+
+.rx-monarch-glint-a {
+  transform-box: view-box;
+  will-change: transform, opacity;
+  animation: rx-monarch-glint-kf 3.2s ease-in-out infinite;
+}
+
+.rx-monarch-glint-b {
+  transform-box: view-box;
+  will-change: transform, opacity;
+  animation: rx-monarch-glint-kf 3.2s ease-in-out 1.6s infinite;
+}
+
+.rx-monarch-ruby-pulse {
+  will-change: transform, opacity;
+  animation: rx-monarch-ruby-pulse-kf 3.6s ease-in-out infinite;
+}
+
+[data-data-saver="true"] .rx-monarch-sheen-sweep,
+[data-data-saver="true"] .rx-monarch-halo-orbit,
+[data-data-saver="true"] .rx-monarch-glint-a,
+[data-data-saver="true"] .rx-monarch-glint-b,
+[data-data-saver="true"] .rx-monarch-ruby-pulse {
+  animation: none !important;
+}
+
+[data-data-saver="true"] .rx-monarch-sheen-sweep {
+  opacity: 0 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-monarch-sheen-sweep,
+  .rx-monarch-halo-orbit,
+  .rx-monarch-glint-a,
+  .rx-monarch-glint-b,
+  .rx-monarch-ruby-pulse {
+    animation: none !important;
+  }
+  .rx-monarch-sheen-sweep {
+    opacity: 0 !important;
+  }
+}
+

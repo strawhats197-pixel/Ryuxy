@@ -6,8 +6,10 @@ import {getLevelTitle} from '../services/appMeta';
 import {
   getCollectorEmblemForLevel,
   getExactMilestoneEmblemKey,
+  getLevelEmblemKeyForLevel,
 } from '../services/collectorEmblems';
-import {CollectorEmblemAssemblyStage} from './CollectorEmblem';
+import {CollectorEmblem, CollectorEmblemAssemblyStage} from './CollectorEmblem';
+import {AvatarEnergyWaveFrame} from './NavEnergyWave';
 
 interface LevelMilestoneModalProps {
   onShareMilestone?: () => void;
@@ -43,7 +45,13 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
   onShareMilestone,
 }) => {
   const uid = useId().replace(/:/g, '');
-  const {pendingLevelMilestone, dismissLevelMilestone, preferences} = useVault();
+  const {
+    pendingLevelMilestone,
+    dismissLevelMilestone,
+    preferences,
+    activeAvatarUrl,
+    currentUserProfile,
+  } = useVault();
   const [phase, setPhase] = useState<1 | 2 | 3>(1);
   const [iconReplayKey, setIconReplayKey] = useState(0);
   const vibratedForKeyRef = useRef<string | null>(null);
@@ -107,10 +115,22 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
 
   if (!isVisible || !pendingLevelMilestone) return null;
 
-  const {level, totalXp, levelTitle: customLevelTitle, isPreview} = pendingLevelMilestone;
-  const emblemMeta = getCollectorEmblemForLevel(level);
-  const resolvedLevelTitle = customLevelTitle || emblemMeta.title || getLevelTitle(level).title;
-  const unlockedMilestoneEmblem = getExactMilestoneEmblemKey(level);
+  const {
+    level,
+    totalXp,
+    levelTitle: customLevelTitle,
+    isPreview,
+    isNamedLevelUnlock,
+    namedLevelThreshold,
+  } = pendingLevelMilestone;
+  const isNamedUnlock = Boolean(isNamedLevelUnlock);
+  const displayLevel = namedLevelThreshold ?? level;
+  const emblemMeta = getCollectorEmblemForLevel(displayLevel);
+  const resolvedLevelTitle = customLevelTitle || emblemMeta.title || getLevelTitle(displayLevel).title;
+  const unlockedMilestoneEmblem = isNamedUnlock
+    ? getLevelEmblemKeyForLevel(displayLevel)
+    : getExactMilestoneEmblemKey(displayLevel);
+  const profileInitial = (currentUserProfile.displayName || 'R').trim().charAt(0).toUpperCase();
 
   const handleContinue = () => {
     dismissLevelMilestone();
@@ -126,7 +146,11 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
       className="fixed inset-0 z-[135] flex items-center justify-center p-4 overflow-hidden select-none bg-[#04060c]/95 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label={`${isPreview ? 'Preview ' : ''}Level Milestone Reached: Level ${level}`}
+      aria-label={`${isPreview ? 'Preview ' : ''}${
+        isNamedUnlock
+          ? `New Named Level Unlocked: Level ${displayLevel} ${resolvedLevelTitle}`
+          : `Level Milestone Reached: Level ${displayLevel}`
+      }`}
       onClick={(e) => {
         if (isPreview && e.target === e.currentTarget) {
           dismissLevelMilestone();
@@ -367,7 +391,11 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
                 style={{color: emblemMeta.lightHex}}
               />
               <span className="relative z-10">
-                {isPreview ? 'MILESTONE PREVIEW' : 'LEVEL MILESTONE REACHED'}
+                {isNamedUnlock
+                  ? 'NEW NAMED LEVEL UNLOCKED'
+                  : isPreview
+                  ? 'MILESTONE PREVIEW'
+                  : 'LEVEL MILESTONE REACHED'}
               </span>
             </div>
 
@@ -376,11 +404,15 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
                 phase >= 3 && !reducedMotion ? 'rx-ceremony-title-slam' : ''
               }`}
             >
-              LEVEL {level}
+              {isNamedUnlock
+                ? `LV. ${displayLevel} · ${resolvedLevelTitle.toUpperCase()}`
+                : `LEVEL ${displayLevel}`}
             </h2>
 
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-300">
-              {unlockedMilestoneEmblem
+              {isNamedUnlock
+                ? `${emblemMeta.materialName} Emblem Forged • ${emblemMeta.insigniaLabel}`
+                : unlockedMilestoneEmblem
                 ? `${resolvedLevelTitle} • ${emblemMeta.materialName} Unlocked`
                 : `${emblemMeta.title} • ${emblemMeta.materialName}`}
             </p>
@@ -399,6 +431,49 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
             </span>
           </div>
 
+          {/* Synced Aura Wave Live Preview for Named Level Unlocks */}
+          {isNamedUnlock && (
+            <div
+              className="mx-auto max-w-xs w-full rounded-2xl bg-[#0a0e18]/90 px-3.5 py-2.5 flex items-center gap-3 text-left"
+              style={{
+                border: `1px solid ${emblemMeta.rimRgba}`,
+                boxShadow: `0 12px 28px -18px ${emblemMeta.glowRgba}`,
+              }}
+            >
+              <AvatarEnergyWaveFrame
+                coatKey={emblemMeta.key}
+                enabled={true}
+                size="sm"
+                className="w-10 h-10 shrink-0"
+              >
+                <div className="w-10 h-10 rounded-full overflow-hidden bg-[#111626] flex items-center justify-center">
+                  {activeAvatarUrl ? (
+                    <img
+                      src={activeAvatarUrl}
+                      alt={currentUserProfile.displayName || 'Collector avatar'}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <CollectorEmblem emblemKey={emblemMeta.key} sizePx={36} crisp />
+                  )}
+                  {!activeAvatarUrl && profileInitial && <span className="sr-only">{profileInitial}</span>}
+                </div>
+              </AvatarEnergyWaveFrame>
+              <div className="min-w-0 flex-1">
+                <div
+                  className="text-[10px] font-mono font-bold uppercase tracking-[0.14em]"
+                  style={{color: emblemMeta.lightHex}}
+                >
+                  Synced Aura Wave Preview
+                </div>
+                <div className="text-xs font-semibold text-white truncate">
+                  {resolvedLevelTitle} · {emblemMeta.materialName}
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
             {unlockedMilestoneEmblem && (
               <button
@@ -415,7 +490,7 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
               onClick={handleContinue}
               className="rx-pill-cta w-full sm:w-auto min-h-[44px] px-6 rounded-xl text-sm font-bold text-white cursor-pointer"
             >
-              {isPreview ? 'Close Preview' : 'Continue'}
+              {isPreview && !isNamedUnlock ? 'Close Preview' : 'Continue'}
             </button>
             {onShareMilestone && (
               <button
@@ -424,7 +499,7 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
                 className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/15 text-sm font-semibold text-white inline-flex items-center justify-center gap-2 cursor-pointer transition"
               >
                 <Share2 className="w-4 h-4" style={{color: emblemMeta.lightHex}} />
-                <span>Share Milestone</span>
+                <span>{isNamedUnlock ? 'Share Level Card' : 'Share Milestone'}</span>
               </button>
             )}
           </div>

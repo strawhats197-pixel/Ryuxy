@@ -134,13 +134,12 @@ test('clampRyuSizePx clamps smoothly between 52px and 112px with 72px default', 
   assert.equal(clampRyuSizePx(88.4), 88);
 });
 
-test('pickNextRyuPerchCorner cycles cleanly across the 3 safe corner perches without repeating', () => {
+test('pickNextRyuPerchCorner toggles cleanly between bottom-right and bottom-left without top-right', () => {
   const first = pickNextRyuPerchCorner('bottom-right');
   const second = pickNextRyuPerchCorner(first);
-  const third = pickNextRyuPerchCorner(second);
   assert.equal(first, 'bottom-left');
-  assert.equal(second, 'top-right');
-  assert.equal(third, 'bottom-right');
+  assert.equal(second, 'bottom-right');
+  assert.equal(pickNextRyuPerchCorner('top-right'), 'bottom-right');
   assert.notEqual(pickNextRyuPerchCorner('bottom-right', 0.2), 'bottom-right');
   assert.notEqual(pickNextRyuPerchCorner('bottom-left', 0.8), 'bottom-left');
 });
@@ -277,6 +276,6 @@ test('throw reactions, contextual poses, app events, and autonomous starlight te
   assert.equal(isRyuRoamingEnabled('roam'), true);
 
   const idleWarp = pickAutonomousRyuAntic({flightMode: 'perch', activeTab: 'explore', stage: 3, seed: 0.9});
-  assert.equal(idleWarp.shouldTeleport, true);
+  assert.equal(idleWarp.shouldTeleport, false);
   assert.equal(idleWarp.shouldRoam, false);
 });

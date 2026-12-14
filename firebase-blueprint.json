@@ -1372,6 +1372,7 @@
         "onboardingDone": { "type": "boolean" },
         "lastCelebratedRank": { "type": "string", "maxLength": 40 },
         "lastCelebratedMilestoneLevel": { "type": "number" },
+        "lastCelebratedNamedLevel": { "type": "number" },
         "awardedTitleKeys": { "type": "array" },
         "highestRewardedProgress": { "type": "object" },
         "completedRewardedKeys": { "type": "array" },

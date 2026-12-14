@@ -413,7 +413,7 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = ({
       className={
         embeddedInModal
           ? 'space-y-4'
-          : 'rounded-2xl bg-[var(--rx-surface)]/85 border border-white/10 p-4 sm:p-5 space-y-5'
+          : 'space-y-5'
       }
     >
       {/* Header / Modal Toolbar Row */}
@@ -535,7 +535,7 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = ({
       </div>
 
       {!canRunAi && (
-        <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-3.5 text-xs text-slate-300">
+        <div className="rounded-xl bg-white/[0.035] px-3.5 py-3 text-xs text-slate-300 leading-relaxed">
           Add your Gemini API key in <span className="text-white font-semibold">Profile → AI &amp; Key</span> to generate personalized Wallpaper &amp; PFP concepts.
         </div>
       )}
@@ -557,7 +557,7 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = ({
           ))}
         </div>
       ) : visibleSuggestions.length === 0 && !loading ? (
-        <div className="rounded-2xl bg-[var(--rx-bg)]/60 border border-white/8 p-8 text-center space-y-3">
+        <div className="py-10 px-4 text-center space-y-3">
           <Sparkles className="w-7 h-7 text-[var(--rx-accent-bright)] mx-auto" />
           <div className="space-y-1">
             <h4 className="font-display text-sm font-semibold text-white">

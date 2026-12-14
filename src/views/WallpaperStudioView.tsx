@@ -1589,43 +1589,49 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         </div>
 
         {/* Studio Mode Switcher */}
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pb-2.5">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
           <div
             role="tablist"
             aria-label="Wallpaper Studio Modes"
-            className="inline-flex w-full sm:w-auto items-center rounded-2xl bg-[#05070d] border border-white/10 p-1 gap-1"
+            className="flex items-center gap-6 overflow-x-auto no-scrollbar"
           >
             <button
               type="button"
               role="tab"
               aria-selected={studioTab === 'gallery'}
               onClick={() => setStudioTab('gallery')}
-              className={`flex-1 sm:flex-initial min-h-[38px] px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+              className={`relative min-h-[40px] px-1 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                 studioTab === 'gallery'
-                  ? 'rx-pill-cta text-white'
-                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+                  ? 'text-white'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <ImageIcon className="w-4 h-4 shrink-0" />
+              <ImageIcon className={`w-4 h-4 shrink-0 ${studioTab === 'gallery' ? 'text-[#f43f5e]' : ''}`} />
               <span>Gallery</span>
+              {studioTab === 'gallery' && (
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[#f43f5e]" />
+              )}
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={studioTab === 'shared'}
               onClick={() => setStudioTab('shared')}
-              className={`flex-1 sm:flex-initial min-h-[38px] px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+              className={`relative min-h-[40px] px-1 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                 studioTab === 'shared'
-                  ? 'rx-pill-cta text-white'
-                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+                  ? 'text-white'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Inbox className="w-4 h-4 shrink-0" />
+              <Inbox className={`w-4 h-4 shrink-0 ${studioTab === 'shared' ? 'text-[#f43f5e]' : ''}`} />
               <span>Shared</span>
               {sharedWithMe.length > 0 && (
                 <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-mono leading-none">
                   {sharedWithMe.length}
                 </span>
+              )}
+              {studioTab === 'shared' && (
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[#f43f5e]" />
               )}
             </button>
             <button
@@ -1633,14 +1639,17 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
               role="tab"
               aria-selected={studioTab === 'finder'}
               onClick={() => setStudioTab('finder')}
-              className={`flex-1 sm:flex-initial min-h-[38px] px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+              className={`relative min-h-[40px] px-1 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                 studioTab === 'finder'
-                  ? 'rx-pill-cta text-white'
-                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+                  ? 'text-white'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Sparkles className="w-4 h-4 shrink-0" />
+              <Sparkles className={`w-4 h-4 shrink-0 ${studioTab === 'finder' ? 'text-[#f43f5e]' : ''}`} />
               <span>Finder</span>
+              {studioTab === 'finder' && (
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[#f43f5e]" />
+              )}
             </button>
           </div>
         </div>
@@ -1808,7 +1817,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
 
               {/* Edge-to-Edge 2-Column Masonry Gallery */}
               {visibleItems.length === 0 ? (
-                <div className="rx-glass-card rounded-2xl p-8 text-center space-y-3.5">
+                <div className="py-12 px-4 text-center space-y-3.5">
                   {communityOnly ? (
                     <>
                       <Users className="w-9 h-9 text-amber-300 mx-auto" />
@@ -2018,7 +2027,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
           ) : studioTab === 'shared' ? (
             <div className="space-y-6">
               {!user || user.isAnonymous ? (
-                <div className="rx-glass-card rounded-2xl p-8 text-center space-y-3">
+                <div className="py-12 px-4 text-center space-y-3">
                   <Inbox className="w-9 h-9 text-[var(--rx-accent-bright)] mx-auto" />
                   <h2 className="font-display text-base font-bold text-[var(--rx-text)]">
                     Sign in to view Shared Artwork
@@ -2045,15 +2054,15 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                     </div>
 
                     {sharedWithMe.length === 0 ? (
-                      <div className="rounded-2xl bg-[#0D101B] border border-white/10 p-6 text-center text-xs text-slate-400">
+                      <div className="py-8 px-4 text-center text-xs text-slate-400">
                         No wallpapers or PFPs shared with you yet. When friends recommend art, it appears here.
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
                         {sharedWithMe.map((rec) => (
                           <article
                             key={rec.id}
-                            className="rounded-2xl bg-[#0D101B] border border-white/10 p-3 flex items-center gap-3 rx-keep-white"
+                            className="py-3.5 flex items-center gap-3 rx-keep-white"
                           >
                             <button
                               type="button"
@@ -2112,20 +2121,20 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   </section>
 
                   {/* Shared By You */}
-                  <section className="space-y-3">
+                  <section className="space-y-3 border-t border-white/[0.06] pt-6">
                     <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)]">
                       Shared By You ({sharedByMe.length})
                     </h2>
                     {sharedByMe.length === 0 ? (
-                      <div className="rounded-2xl bg-[#0D101B] border border-white/10 p-6 text-center text-xs text-slate-400">
+                      <div className="py-8 px-4 text-center text-xs text-slate-400">
                         Use the Share button on any wallpaper or PFP to recommend it to your Ryuxy friends.
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
                         {sharedByMe.map((rec) => (
                           <article
                             key={rec.id}
-                            className="rounded-2xl bg-[#0D101B] border border-white/10 p-3 flex items-center gap-3 rx-keep-white"
+                            className="py-3.5 flex items-center gap-3 rx-keep-white"
                           >
                             <button
                               type="button"
@@ -2186,7 +2195,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
               )}
             </div>
           ) : (
-            <div className="rounded-2xl bg-[#0B0E18] border border-white/10 p-3.5 sm:p-5 rx-keep-white">
+            <div className="rx-keep-white">
               <WallpaperFinderPanel embeddedInModal />
             </div>
           )}

@@ -778,7 +778,11 @@ export function getUserAvatarStorageKey(uid: string): string {
   return `ryuxy_avatar_${uid}`;
 }
 
-export function clearUserLocalCaches(options?: {deleteAvatarUid?: string; deleteAppLockUid?: string}): void {
+export function clearUserLocalCaches(options?: {
+  deleteAvatarUid?: string;
+  deleteAppLockUid?: string;
+  preserveUidBackups?: boolean;
+}): void {
   try {
     const uidToClear = options?.deleteAppLockUid ?? options?.deleteAvatarUid;
     if (options?.deleteAvatarUid) {
@@ -787,6 +791,7 @@ export function clearUserLocalCaches(options?: {deleteAvatarUid?: string; delete
     if (uidToClear) {
       clearAppLockStorage(uidToClear);
     }
+    const preserveUidBackups = options?.preserveUidBackups === true;
     const exactKeys = new Set([
       'ryuxy_suwayomi_prefs_v1',
       'ryuxy_cinema_keys_v1',
@@ -799,11 +804,28 @@ export function clearUserLocalCaches(options?: {deleteAvatarUid?: string; delete
       'ryuxy_profile_meta_v1',
       'ryuxy_xp_stats_v1',
       'ryuxy_user_app_settings_v1',
+      'ryuxy_watchlist_cache_v1',
+      'ryuxy_offline_queue_v1',
     ]);
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i);
       if (!k || k.startsWith('firebase:')) continue;
+      if (
+        preserveUidBackups &&
+        (k.startsWith('ryuxy_watchlist_cache_v1_') ||
+          k.startsWith('ryuxy_offline_queue_v1_') ||
+          k.startsWith('ryuxy_profile_meta_v1_') ||
+          k.startsWith('ryuxy_xp_stats_v1_') ||
+          k.startsWith('ryuxy_user_app_settings_v1_') ||
+          k.startsWith('ryuxy_onboarding_done_v1_') ||
+          k.startsWith('ryuxy_public_shelf_v1_') ||
+          k.startsWith('ryuxy_friend_profiles_cache_v1_') ||
+          k.startsWith('ryuxy_friendships_cache_v1_') ||
+          k.startsWith('ryuxy_pending_profile_sync_v1_'))
+      ) {
+        continue;
+      }
       if (
         exactKeys.has(k) ||
         k.startsWith('ryuxy_offline_queue') ||
@@ -1343,7 +1365,7 @@ export async function confirmPhoneOtp(
 }
 
 export async function signOutAccount() {
-  clearUserLocalCaches();
+  clearUserLocalCaches({preserveUidBackups: true});
   if (Capacitor.isNativePlatform()) {
     try {
       await FirebaseAuthentication.signOut();

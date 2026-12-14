@@ -351,9 +351,9 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Suwayomi + Keiyoushi Per-User Extension Manager */}
-      <div className="rounded-2xl bg-[var(--rx-surface)]/85 border border-white/10 p-4 sm:p-5 space-y-4 relative">
+      <div className="space-y-4 relative">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <Puzzle className="w-5 h-5 text-[var(--rx-accent-bright)] shrink-0" />
@@ -439,7 +439,7 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
         )}
 
         {/* Extension Repositories */}
-        <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/10 p-3 space-y-2.5">
+        <div className="pt-4 border-t border-white/[0.06] space-y-2.5">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
             <Globe className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
             <span>Extension Repos ({extensionRepos.length})</span>
@@ -545,19 +545,19 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
             <span>Loading Ryuxy extension catalog...</span>
           </div>
         ) : filteredExtensions.length === 0 ? (
-          <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-5 text-center text-xs text-slate-400">
+          <div className="py-6 text-center text-xs text-slate-400">
             No extensions matched &ldquo;{extSearch}&rdquo;.
           </div>
         ) : (
-          <div className="space-y-2">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-96 overflow-y-auto pr-0.5">
+          <div className="space-y-2 border-t border-white/[0.06]">
+            <div className="divide-y divide-white/[0.06] max-h-96 overflow-y-auto pr-0.5">
               {filteredExtensions.map((ext) => {
                 const isInstalled = installedSet.has(ext.pkgName);
                 const isBusy = busyPkg === ext.pkgName;
                 return (
                   <div
                     key={ext.pkgName}
-                    className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-2 flex items-center justify-between gap-2"
+                    className="py-2.5 flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <ExtensionIcon src={ext.iconUrl} name={ext.name} />
@@ -600,7 +600,7 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
               })}
             </div>
             {matchedExtensions.length > filteredExtensions.length && (
-              <p className="text-[11px] text-slate-400 text-center">
+              <p className="text-[11px] text-slate-400 text-center pt-1">
                 Showing {filteredExtensions.length} of {matchedExtensions.length} matching extensions — search to narrow results
               </p>
             )}
@@ -609,7 +609,7 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
       </div>
 
       {/* Collapsible Web Fallback Reader Templates */}
-      <div className="rounded-2xl bg-[var(--rx-surface)]/75 border border-white/10 p-4 space-y-3">
+      <div className="pt-5 border-t border-white/[0.06] space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
@@ -642,11 +642,11 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
 
         {showWebFallback && (
           <div className="space-y-3 pt-1">
-            <div className="space-y-2">
+            <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
               {mangaExtensions.map((ext) => (
                 <div
                   key={ext.id}
-                  className="flex items-center justify-between gap-3 rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 px-3 py-2"
+                  className="flex items-center justify-between gap-3 py-2.5"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <button

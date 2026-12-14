@@ -343,6 +343,122 @@ export function shouldTriggerDecadeMilestone(
   return currentDecade > prevDecade ? currentDecade : null;
 }
 
+export const NAMED_LEVEL_UNLOCK_THRESHOLDS = [25, 50, 75, 100, 150, 199] as const;
+
+export function normalizeNamedLevelFloor(level: number | null | undefined): number {
+  if (typeof level !== 'number' || !Number.isFinite(level) || level < 25) return 0;
+  let matched = 0;
+  for (const threshold of NAMED_LEVEL_UNLOCK_THRESHOLDS) {
+    if (level >= threshold) matched = threshold;
+  }
+  return matched;
+}
+
+export function resolveInitialCelebratedNamedLevel(
+  persistedLevel: number | null | undefined,
+  currentLevel: number
+): number {
+  if (typeof persistedLevel === 'number' && Number.isFinite(persistedLevel) && persistedLevel >= 0) {
+    return normalizeNamedLevelFloor(persistedLevel);
+  }
+  return normalizeNamedLevelFloor(currentLevel);
+}
+
+/**
+ * Triggers whenever lifetime level crosses into a new Named Level threshold
+ * (25 Wanderer, 50 Awakened, 75 Knight, 100 Elite, 150 Emperor, 199 Transcended)
+ * above the user's persisted `lastCelebratedNamedLevel`.
+ */
+export function shouldTriggerNamedLevelUnlock(
+  prevCelebratedNamedLevel: number | null | undefined,
+  currentLevel: number
+): number | null {
+  if (
+    typeof prevCelebratedNamedLevel !== 'number' ||
+    !Number.isFinite(prevCelebratedNamedLevel) ||
+    prevCelebratedNamedLevel < 0
+  ) {
+    return null;
+  }
+  const currentThreshold = normalizeNamedLevelFloor(currentLevel);
+  const prevThreshold = normalizeNamedLevelFloor(prevCelebratedNamedLevel);
+  if (currentThreshold < 25) return null;
+  return currentThreshold > prevThreshold ? currentThreshold : null;
+}
+
+export const USER_PRIVATE_PROFILE_ALLOWED_KEYS = [
+  'uid',
+  'displayName',
+  'name',
+  'username',
+  'linkedProviders',
+  'avatar',
+  'photoURL',
+  'bannerUrl',
+  'mood',
+  'bio',
+  'favoriteCharacter',
+  'topFavorites',
+  'top3x3',
+  'featuredTop5Categories',
+  'role',
+  'isOwner',
+  'isMonarch',
+  'isDeleted',
+  'isListPublic',
+  'hasCompletedOnboarding',
+  'episodesWatched',
+  'chaptersRead',
+  'moviesWatched',
+  'completedCount',
+  'animeXp',
+  'mangaXp',
+  'booksXp',
+  'cinemaXp',
+  'arenaXp',
+  'episodesCount',
+  'chaptersCount',
+  'booksCount',
+  'cinemaCount',
+  'arenaWins',
+  'astralRank',
+  'xp',
+  'lifetimeXP',
+  'seasonalXP',
+  'activeSeasonKey',
+  'level',
+  'rankTitle',
+  'streak',
+  'dailyStreak',
+  'lastActiveDate',
+  'redeemedReferralCode',
+  'referredByUid',
+  'referralCount',
+  'referralXpEarned',
+  'contentMix',
+  'topGenres',
+  'watchlistItems',
+  'createdAt',
+  'updatedAt',
+] as const;
+
+const USER_PRIVATE_PROFILE_KEY_SET = new Set<string>(USER_PRIVATE_PROFILE_ALLOWED_KEYS);
+
+export function filterUserPrivateProfileFields<T extends Record<string, unknown>>(payload: T): Partial<T> {
+  const clean: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(payload)) {
+    if (val !== undefined && USER_PRIVATE_PROFILE_KEY_SET.has(key)) {
+      clean[key] = val;
+    }
+  }
+  return clean as Partial<T>;
+}
+
+export function getDisallowedUserPrivateProfileKeys(existingDoc: Record<string, unknown> | null | undefined): string[] {
+  if (!existingDoc || typeof existingDoc !== 'object') return [];
+  return Object.keys(existingDoc).filter((k) => !USER_PRIVATE_PROFILE_KEY_SET.has(k));
+}
+
 export function computeCategoryBreakdown(
   watchlistEntries: Pick<
     WatchlistEntry,

@@ -4,13 +4,12 @@ export type RyuEvolutionStage = 1 | 2 | 3;
 
 export type RyuAuraTheme = 'rank' | 'monarch' | 'cyan' | 'violet';
 export type RyuFlightMode = 'roam' | 'perch';
-export type RyuPerchCorner = 'bottom-right' | 'bottom-left' | 'top-right';
+export type RyuPerchCorner = 'bottom-right' | 'bottom-left';
 
 export const RYU_DEFAULT_FLIGHT_MODE: RyuFlightMode = 'perch';
 export const RYU_SAFE_PERCH_CORNERS: readonly RyuPerchCorner[] = [
   'bottom-right',
   'bottom-left',
-  'top-right',
 ] as const;
 
 export function isRyuRoamingEnabled(mode?: RyuFlightMode | null): boolean {
@@ -18,16 +17,12 @@ export function isRyuRoamingEnabled(mode?: RyuFlightMode | null): boolean {
 }
 
 export function pickNextRyuPerchCorner(
-  current: RyuPerchCorner,
-  seed?: number
+  current: RyuPerchCorner | string,
+  _seed?: number
 ): RyuPerchCorner {
-  const candidates = RYU_SAFE_PERCH_CORNERS.filter((c) => c !== current);
-  if (typeof seed === 'number' && Number.isFinite(seed)) {
-    const idx = Math.floor(Math.abs(seed % 1) * candidates.length) % candidates.length;
-    return candidates[idx] ?? 'bottom-left';
-  }
-  const currentIdx = RYU_SAFE_PERCH_CORNERS.indexOf(current);
-  return RYU_SAFE_PERCH_CORNERS[(currentIdx + 1) % RYU_SAFE_PERCH_CORNERS.length] ?? 'bottom-right';
+  if (current === 'bottom-right') return 'bottom-left';
+  if (current === 'bottom-left') return 'bottom-right';
+  return 'bottom-right';
 }
 
 export const RYU_SIZE_STORAGE_KEY = 'ryuxy_ryu_size_px';
@@ -723,8 +718,8 @@ export function pickAutonomousRyuAntic(opts: {
         ]
       : ['cheeky_wink', 'shy_blush', 'smug_proud', 'curious_tilt', 'excited_sparkle', 'fierce_crouch'];
 
-  // Occasional Astral Starlight Teleport between safe corner perches during idle
-  const shouldTeleport = r >= 0.82;
+  // Keep idle antics anchored cleanly in bottom-right (manual double-tap still toggles bottom-right <-> bottom-left)
+  const shouldTeleport = false;
   const pose = idlePool[Math.floor(r * idlePool.length) % idlePool.length] ?? 'idle_happy';
   return {
     pose,

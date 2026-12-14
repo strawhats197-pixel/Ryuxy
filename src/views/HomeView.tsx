@@ -1175,9 +1175,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <button
                   key={slot.id}
                   onClick={() => onSelectAnime(m)}
-                  className="rx-glass-card w-36 sm:w-44 shrink-0 text-left group rounded-2xl overflow-hidden transition-transform duration-200 hover:-translate-y-0.5 hover:border-[var(--rx-secondary)]/50"
+                  className="w-36 sm:w-44 shrink-0 text-left group transition-transform duration-200 hover:-translate-y-0.5"
                 >
-                  <div className="relative aspect-[2/3] bg-[var(--rx-bg)]">
+                  <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-surface)]">
                     {cover ? (
                       <img
                         src={cover}
@@ -1185,7 +1185,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         loading="lazy"
                         decoding="async"
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       />
                     ) : null}
                     <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 via-black/45 to-transparent" />
@@ -1196,7 +1196,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       </span>
                     </div>
                   </div>
-                  <div className="p-2">
+                  <div className="pt-2 px-0.5">
                     <h3 className="font-display text-xs sm:text-sm font-semibold text-[var(--rx-text)] line-clamp-2 leading-snug group-hover:text-[var(--rx-accent-text)] transition-colors">
                       {title}
                     </h3>
@@ -1209,7 +1209,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* Weekly Airing Schedule (Mon–Sun) */}
-      <section className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl p-4 sm:p-5 space-y-4">
+      <section className="w-full max-w-full min-w-0 box-border border-t border-white/[0.06] pt-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <CalendarDays className="w-4 h-4 text-[var(--rx-accent-bright)]" />
@@ -1224,7 +1224,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           <div
-            className="inline-flex items-center rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] p-1 gap-1"
+            className="inline-flex items-center rounded-xl bg-white/[0.04] p-1 gap-1"
             role="tablist"
             aria-label="Weekly schedule filter"
           >
@@ -1273,10 +1273,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 key={dayIdx}
                 type="button"
                 onClick={() => setSelectedWeekday(dayIdx)}
-                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 transition ${
+                className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 transition ${
                   active
                     ? 'rx-pill-cta text-white'
-                    : 'bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
+                    : 'bg-white/[0.04] hover:bg-white/[0.08] text-[var(--rx-text-muted)]'
                 }`}
               >
                 <span>{isToday ? `${WEEKDAY_LABELS[dayIdx]} · Today` : WEEKDAY_LABELS[dayIdx]}</span>
@@ -1309,7 +1309,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
             {weeklyByDay[selectedWeekday].slice(0, scheduleScope === 'all' ? 12 : 9).map((slot) => {
               const airDate = new Date(slot.airingAt * 1000);
               const localTime = airDate.toLocaleTimeString([], {
@@ -1322,7 +1322,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={`wk-${slot.id}`}
                   type="button"
                   onClick={() => onSelectAnime(slot.media)}
-                  className="rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/50 p-2.5 flex items-center gap-3 text-left transition"
+                  className="py-3 flex items-center gap-3.5 text-left hover:bg-white/[0.025] transition-colors"
                 >
                   {(slot.media.coverImage?.large || slot.media.coverImage?.extraLarge) && (
                     <img
@@ -1331,11 +1331,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       loading="lazy"
                       decoding="async"
                       referrerPolicy="no-referrer"
-                      className="w-10 h-14 rounded-lg object-cover shrink-0"
+                      className="w-11 h-[60px] rounded-lg object-cover shrink-0 bg-[var(--rx-surface)]"
                     />
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-[var(--rx-text)] truncate">
+                    <div className="text-xs sm:text-[13px] font-semibold text-[var(--rx-text)] truncate">
                       {getPreferredTitle(slot.media.title)}
                     </div>
                     <div className="text-[11px] font-mono text-[var(--rx-accent-text)] mt-0.5 truncate">
@@ -1365,11 +1365,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {telegramLinks.length === 0 ? (
-          <div className="rounded-xl bg-[#0D101B] border border-white/10 p-4 text-xs text-[var(--rx-text-muted)]">
+          <p className="py-2 text-xs text-[var(--rx-text-muted)]">
             {user
               ? 'No Telegram drops have been added yet.'
               : 'Sign in with Google to view your friend group’s shared Telegram anime drops.'}
-          </div>
+          </p>
         ) : (
           <div className="space-y-2.5">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
@@ -1483,12 +1483,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
               return (
                 <article
                   key={anime.id}
-                  className="w-36 sm:w-44 shrink-0 rounded-2xl overflow-hidden bg-[#0D101B] border border-white/10 flex flex-col justify-between"
+                  className="w-36 sm:w-44 shrink-0 flex flex-col justify-between gap-2"
                 >
                   <button
                     type="button"
                     onClick={() => onSelectAnime(anime)}
-                    className="relative aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden group text-left"
+                    className="relative aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] overflow-hidden group text-left"
                   >
                     {coverSrc && (
                       <img
@@ -1500,13 +1500,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
                     )}
-                    <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#0D101B] via-[#0D101B]/60 to-transparent" />
+                    <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/90 via-black/55 to-transparent" />
                     <span className="absolute bottom-2 left-2 right-2 px-2 py-0.5 rounded-md bg-black/80 border border-white/15 text-[10px] font-mono text-slate-200 truncate">
                       {dateStr}
                     </span>
                   </button>
 
-                  <div className="p-2.5 space-y-2">
+                  <div className="px-0.5 space-y-2">
                     <button
                       type="button"
                       onClick={() => onSelectAnime(anime)}

@@ -47,7 +47,15 @@ const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
   emperor: buildWavePaletteFromEmblem('emperor'),
   transcended: buildWavePaletteFromEmblem('transcended'),
   sentinel: buildWavePaletteFromEmblem('sentinel'),
-  monarch: buildWavePaletteFromEmblem('monarch'),
+  monarch: {
+    ...buildWavePaletteFromEmblem('monarch'),
+    c0: '#fef08a',
+    c1: '#f59e0b',
+    c2: '#f43f5e',
+    c3: '#be123c',
+    c4: '#fef08a',
+    glow: 'rgba(245, 158, 11, 0.48)',
+  },
   default: DEFAULT_TITANIUM_WAVE,
 };
 
@@ -372,11 +380,11 @@ function buildClosedWaveStrandPath(
 /**
  * Tight PFP aura strands in viewBox="-16 -16 132 132" (center 50,50; avatarOuterRadius = 50.0).
  * Uses strictly non-negative radial displacement:
- *   r = 50.0 + amp * (0.5 + 0.5 * sin(...))
- * so troughs sit directly on the 50.0 avatar rim (zero gap, zero dark spacer)
- * while the z-20 circular photo cleanly clips any inward stroke thickness.
+ *   r = 50.2 + amp * (0.5 + 0.5 * sin(...))
+ * so troughs sit directly on the 50.2 avatar rim (zero gap, zero dark spacer)
+ * while the z-30 aura SVG stays centered directly over the circular avatar.
  */
-const AVATAR_BASE_RING_RADIUS = 50.0;
+const AVATAR_BASE_RING_RADIUS = 50.2;
 
 const AVATAR_STRAND_SPECS = [
   {baseOffset: 0.0, amp: 2.2, freq: 3, speed: 0.046, basePhase: 0.35, opacity: 0.94},
@@ -505,7 +513,8 @@ export const PentagonActiveMedallion: React.FC<{
   const palette = resolveNavWavePalette(coatKey);
   const evolution = getWaveEvolutionProfile(coatKey);
   const strandRefs = useRef<(SVGPathElement | null)[]>([null, null]);
-  const glowStrandRefs = useRef<(SVGPathElement | null)[]>([null, null]);
+  const glowWideRefs = useRef<(SVGPathElement | null)[]>([null, null]);
+  const glowMidRefs = useRef<(SVGPathElement | null)[]>([null, null]);
   const particleRefs = useRef<(SVGElement | null)[]>([null, null, null, null]);
   const pulseRingRef = useRef<SVGPathElement | null>(null);
 
@@ -545,7 +554,8 @@ export const PentagonActiveMedallion: React.FC<{
     if (shouldPauseWaveMotion()) {
       initialStrands.forEach((d, idx) => {
         strandRefs.current[idx]?.setAttribute('d', d);
-        glowStrandRefs.current[idx]?.setAttribute('d', d);
+        glowWideRefs.current[idx]?.setAttribute('d', d);
+        glowMidRefs.current[idx]?.setAttribute('d', d);
       });
       return;
     }
@@ -574,7 +584,8 @@ export const PentagonActiveMedallion: React.FC<{
             i === 0 ? 0.2 : 1.05
           );
           strandRefs.current[i]?.setAttribute('d', nextD);
-          glowStrandRefs.current[i]?.setAttribute('d', nextD);
+          glowWideRefs.current[i]?.setAttribute('d', nextD);
+          glowMidRefs.current[i]?.setAttribute('d', nextD);
         }
 
         if (evolution.innerPulse && pulseRingRef.current) {
@@ -748,19 +759,31 @@ export const PentagonActiveMedallion: React.FC<{
           </g>
         )}
 
-        {/* Tier-scaled active wave strands with lightweight glow under-strokes */}
+        {/* Tier-scaled active wave strands with stacked lightweight SVG glow under-strokes */}
         {enabled &&
           initialStrands.map((d, idx) => (
             <React.Fragment key={idx}>
               <path
                 ref={(el) => {
-                  glowStrandRefs.current[idx] = el;
+                  glowWideRefs.current[idx] = el;
                 }}
                 d={d}
                 fill="none"
                 stroke={strandColors[idx % strandColors.length]}
-                strokeWidth={evolution.strokeWidth + 2.4}
-                strokeOpacity={0.22}
+                strokeWidth={6.5}
+                strokeOpacity={0.16}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                ref={(el) => {
+                  glowMidRefs.current[idx] = el;
+                }}
+                d={d}
+                fill="none"
+                stroke={strandColors[idx % strandColors.length]}
+                strokeWidth={3.4}
+                strokeOpacity={0.36}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -841,7 +864,8 @@ export const NavPerimeterEnergyWave: React.FC<{
   const uid = useId().replace(/:/g, '');
   const hostRef = useRef<HTMLDivElement | null>(null);
   const strandRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
-  const glowStrandRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
+  const glowWideRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
+  const glowMidRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
   const particleRefs = useRef<(SVGElement | null)[]>([null, null, null, null, null, null]);
   const pulsePathRef = useRef<SVGPathElement | null>(null);
   const palette = resolveNavWavePalette(coatKey);
@@ -902,7 +926,8 @@ export const NavPerimeterEnergyWave: React.FC<{
     if (shouldPauseWaveMotion()) {
       initialStrands.forEach((d, idx) => {
         strandRefs.current[idx]?.setAttribute('d', d);
-        glowStrandRefs.current[idx]?.setAttribute('d', d);
+        glowWideRefs.current[idx]?.setAttribute('d', d);
+        glowMidRefs.current[idx]?.setAttribute('d', d);
       });
       return;
     }
@@ -935,7 +960,8 @@ export const NavPerimeterEnergyWave: React.FC<{
             NAV_WAVE_TOP_PAD
           );
           strandRefs.current[i]?.setAttribute('d', nextD);
-          glowStrandRefs.current[i]?.setAttribute('d', nextD);
+          glowWideRefs.current[i]?.setAttribute('d', nextD);
+          glowMidRefs.current[i]?.setAttribute('d', nextD);
         }
 
         if (evolution.innerPulse && pulsePathRef.current) {
@@ -1122,19 +1148,30 @@ export const NavPerimeterEnergyWave: React.FC<{
           </g>
         )}
 
-        {/* Tier-scaled top edge filaments with lightweight glow under-strokes */}
+        {/* Tier-scaled top edge filaments with stacked lightweight SVG glow under-strokes */}
         {enabled &&
           initialStrands.map((d, idx) => (
             <React.Fragment key={idx}>
               <path
                 ref={(el) => {
-                  glowStrandRefs.current[idx] = el;
+                  glowWideRefs.current[idx] = el;
                 }}
                 d={d}
                 fill="none"
                 stroke={`url(#${strandGradIds[idx]})`}
-                strokeWidth={evolution.strokeWidth + 2.6}
-                strokeOpacity={0.22}
+                strokeWidth={6.5}
+                strokeOpacity={0.16}
+                strokeLinecap="round"
+              />
+              <path
+                ref={(el) => {
+                  glowMidRefs.current[idx] = el;
+                }}
+                d={d}
+                fill="none"
+                stroke={`url(#${strandGradIds[idx]})`}
+                strokeWidth={3.4}
+                strokeOpacity={0.36}
                 strokeLinecap="round"
               />
               <path
@@ -1261,7 +1298,8 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
   const palette = resolveNavWavePalette(coatKey);
   const evolution = getWaveEvolutionProfile(coatKey);
   const strandRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
-  const glowStrandRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
+  const glowWideRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
+  const glowMidRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
   const particleRefs = useRef<(SVGElement | null)[]>([null, null, null, null]);
   const pulseCircleRef = useRef<SVGCircleElement | null>(null);
 
@@ -1300,7 +1338,8 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
     if (shouldPauseWaveMotion()) {
       initialStrands.forEach((d, idx) => {
         strandRefs.current[idx]?.setAttribute('d', d);
-        glowStrandRefs.current[idx]?.setAttribute('d', d);
+        glowWideRefs.current[idx]?.setAttribute('d', d);
+        glowMidRefs.current[idx]?.setAttribute('d', d);
       });
       return;
     }
@@ -1331,7 +1370,8 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
             spec.basePhase + frames60 * speed
           );
           strandRefs.current[i]?.setAttribute('d', nextD);
-          glowStrandRefs.current[i]?.setAttribute('d', nextD);
+          glowWideRefs.current[i]?.setAttribute('d', nextD);
+          glowMidRefs.current[i]?.setAttribute('d', nextD);
         }
 
         if (evolution.innerPulse && pulseCircleRef.current) {
@@ -1417,12 +1457,14 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
     <div
       className={`relative inline-flex items-center justify-center rounded-full shrink-0 overflow-visible ${className}`}
     >
-      <div className="relative z-20 rounded-full">{children}</div>
+      <div className="relative z-20 rounded-full flex items-center justify-center leading-none">
+        {children}
+      </div>
 
-      {/* Exact pixel-locked PFP aura frame: -inset-[16%] w-[132%] h-[132%] with viewBox="-16 -16 132 132" */}
+      {/* Exact pixel-locked PFP aura frame centered over the avatar with viewBox="-16 -16 132 132" */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -inset-[16%] w-[132%] h-[132%] z-10 overflow-visible flex items-center justify-center"
+        className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[132%] h-[132%] z-30 overflow-visible flex items-center justify-center"
       >
         <svg
           key={coatKey || 'default'}
@@ -1512,20 +1554,32 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
             </g>
           )}
 
-          {/* Tier-scaled thin electric wave strands hugging strictly outside 50.0 */}
+          {/* Tier-scaled thin electric wave strands with stacked lightweight SVG glow under-strokes */}
           {enabled &&
             initialStrands.map((d, idx) => (
               <React.Fragment key={idx}>
                 <path
                   ref={(el) => {
-                    glowStrandRefs.current[idx] = el;
+                    glowWideRefs.current[idx] = el;
                   }}
                   d={d}
                   fill="none"
                   stroke={strandColors[idx % strandColors.length]}
-                  strokeWidth={isSmall ? 2.6 : 3.2}
+                  strokeWidth={6.5}
                   vectorEffect="non-scaling-stroke"
-                  strokeOpacity={0.22}
+                  strokeOpacity={0.16}
+                  strokeLinecap="round"
+                />
+                <path
+                  ref={(el) => {
+                    glowMidRefs.current[idx] = el;
+                  }}
+                  d={d}
+                  fill="none"
+                  stroke={strandColors[idx % strandColors.length]}
+                  strokeWidth={3.4}
+                  vectorEffect="non-scaling-stroke"
+                  strokeOpacity={0.36}
                   strokeLinecap="round"
                 />
                 <path

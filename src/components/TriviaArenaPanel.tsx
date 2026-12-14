@@ -1420,11 +1420,11 @@ export const TriviaArenaPanel: React.FC = () => {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Main Arena Game Card */}
-      <div className="lg:col-span-7 rx-glass-card rounded-2xl p-4 sm:p-5 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Main Arena Stage */}
+      <div className="lg:col-span-7 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/[0.06]">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center shrink-0">
               <Swords className="w-5 h-5" />
             </div>
             <div>
@@ -1452,7 +1452,11 @@ export const TriviaArenaPanel: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)]">
+          <div
+            role="tablist"
+            aria-label="Arena categories"
+            className="flex items-center gap-5 border-b border-white/[0.07] w-full sm:w-auto overflow-x-auto no-scrollbar"
+          >
             {(
               [
                 {id: 'all', label: 'All'},
@@ -1460,28 +1464,37 @@ export const TriviaArenaPanel: React.FC = () => {
                 {id: 'MANGA', label: 'Manga'},
                 {id: 'CINEMA', label: 'Cinema'},
               ] as const
-            ).map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                disabled={phase === 'playing'}
-                onClick={() => setCategory(c.id)}
-                className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors disabled:opacity-60 ${
-                  category === c.id
-                    ? 'bg-[var(--rx-accent)] text-white'
-                    : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-                }`}
-              >
-                {c.label}
-              </button>
-            ))}
+            ).map((c) => {
+              const active = category === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  disabled={phase === 'playing'}
+                  onClick={() => setCategory(c.id)}
+                  className={`relative min-h-[38px] py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                    active ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <span>{c.label}</span>
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-0 bottom-0 h-[2px] bg-[#f43f5e] rounded-full"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
 
         {phase === 'lobby' && (
-          <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-[var(--rx-border)] p-5 space-y-4">
+          <div className="space-y-4">
             <div className="grid grid-cols-3 gap-2.5 text-center">
-              <div className="rounded-xl bg-[var(--rx-surface)] border border-emerald-400/25 p-3">
+              <div className="rounded-xl bg-emerald-500/[0.08] p-3">
                 <div className="text-[10px] font-semibold text-emerald-300 uppercase tracking-wider">
                   Easy
                 </div>
@@ -1492,7 +1505,7 @@ export const TriviaArenaPanel: React.FC = () => {
                   {roundTierSummary.easy * 3} XP total
                 </div>
               </div>
-              <div className="rounded-xl bg-[var(--rx-surface)] border border-sky-400/25 p-3">
+              <div className="rounded-xl bg-sky-500/[0.08] p-3">
                 <div className="text-[10px] font-semibold text-sky-300 uppercase tracking-wider">
                   Medium
                 </div>
@@ -1503,7 +1516,7 @@ export const TriviaArenaPanel: React.FC = () => {
                   {roundTierSummary.medium * 5} XP total
                 </div>
               </div>
-              <div className="rounded-xl bg-[var(--rx-surface)] border border-amber-400/30 p-3">
+              <div className="rounded-xl bg-amber-500/[0.08] p-3">
                 <div className="text-[10px] font-semibold text-amber-300 uppercase tracking-wider">
                   Hard
                 </div>
@@ -1517,7 +1530,7 @@ export const TriviaArenaPanel: React.FC = () => {
             </div>
 
             {questions.length === 0 ? (
-              <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-3 text-xs text-amber-100 leading-relaxed">
+              <div className="rounded-xl bg-amber-500/[0.08] px-3.5 py-3 text-xs text-amber-100 leading-relaxed">
                 No watched or completed titles in this category match the lore bank yet. Log progress on watched anime, manga, or cinema entries (or switch to <strong>All</strong>) — unwatched shows are strictly excluded to avoid spoilers.
               </div>
             ) : (
@@ -1593,7 +1606,7 @@ export const TriviaArenaPanel: React.FC = () => {
               </div>
             )}
 
-            <div className="rounded-2xl bg-[var(--rx-bg)]/80 border border-[var(--rx-border)] p-4 space-y-1">
+            <div className="pt-1 space-y-1">
               {currentQ.subtitle && (
                 <div className="text-[11px] font-medium text-[var(--rx-text-muted)]">
                   {currentQ.subtitle}
@@ -1610,7 +1623,7 @@ export const TriviaArenaPanel: React.FC = () => {
                 const isCorrect = i === currentQ.correctIndex;
                 const isChosen = selectedOpt === i;
                 let styleClass =
-                  'bg-[var(--rx-bg)]/70 border-[var(--rx-border)] text-[var(--rx-text)] hover:border-[var(--rx-accent)]';
+                  'bg-white/[0.04] border-white/[0.08] text-[var(--rx-text)] hover:border-[var(--rx-accent)]';
                 if (answered) {
                   if (isCorrect) {
                     styleClass = 'bg-emerald-500/20 border-emerald-400 text-emerald-200';
@@ -1618,7 +1631,7 @@ export const TriviaArenaPanel: React.FC = () => {
                     styleClass = 'bg-rose-500/20 border-rose-400 text-rose-200';
                   } else {
                     styleClass =
-                      'bg-[var(--rx-bg)]/40 border-[var(--rx-border)] text-[var(--rx-text-muted)] opacity-60';
+                      'bg-white/[0.025] border-white/[0.06] text-[var(--rx-text-muted)] opacity-60';
                   }
                 }
                 return (
@@ -1647,7 +1660,7 @@ export const TriviaArenaPanel: React.FC = () => {
             </div>
 
             {(selectedOpt !== null || timedOut) && (
-              <div className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="rounded-xl bg-white/[0.04] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <p className="text-xs text-[var(--rx-text-muted)]">
                   {timedOut ? 'Time ran out! ' : ''}
                   {currentQ.explanation}
@@ -1666,8 +1679,8 @@ export const TriviaArenaPanel: React.FC = () => {
         )}
 
         {phase === 'summary' && (
-          <div className="rounded-2xl bg-[var(--rx-bg)]/80 border border-[var(--rx-accent)]/40 p-6 text-center space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
+          <div className="pt-4 text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
               <Sparkles className="w-7 h-7" />
             </div>
             <div>
@@ -1684,11 +1697,11 @@ export const TriviaArenaPanel: React.FC = () => {
               </p>
             </div>
             <div className="grid grid-cols-2 gap-3 max-w-xs mx-auto">
-              <div className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-3">
+              <div className="rounded-xl bg-white/[0.04] p-3">
                 <div className="text-[11px] text-[var(--rx-text-muted)]">Arena Score</div>
                 <div className="font-mono text-lg font-bold text-[var(--rx-text)]">{score}</div>
               </div>
-              <div className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-3">
+              <div className="rounded-xl bg-white/[0.04] p-3">
                 <div className="text-[11px] text-[var(--rx-text-muted)]">XP Earned</div>
                 <div className="font-mono text-lg font-bold text-emerald-400">
                   +{xpEarned} / 50
@@ -1700,7 +1713,7 @@ export const TriviaArenaPanel: React.FC = () => {
               {(['Easy', 'Medium', 'Hard'] as QuestionTier[]).map((tier) => (
                 <div
                   key={tier}
-                  className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-2.5 text-center"
+                  className="rounded-xl bg-white/[0.04] p-2.5 text-center"
                 >
                   <div className="text-[10px] font-semibold text-[var(--rx-text-muted)] uppercase">
                     {tier}
@@ -1718,7 +1731,7 @@ export const TriviaArenaPanel: React.FC = () => {
             <button
               type="button"
               onClick={() => setPhase('lobby')}
-              className="min-h-[42px] px-5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-2"
+              className="min-h-[42px] px-5 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-2"
             >
               <RotateCcw className="w-4 h-4" />
               <span>Back to Lobby</span>
@@ -1728,8 +1741,8 @@ export const TriviaArenaPanel: React.FC = () => {
       </div>
 
       {/* Today's Squad High Scores Leaderboard */}
-      <div className="lg:col-span-5 rx-glass-card rounded-2xl overflow-hidden">
-        <div className="p-4 border-b border-[var(--rx-border)] flex items-center justify-between gap-2">
+      <div className="lg:col-span-5 lg:border-l lg:border-white/[0.06] lg:pl-6 space-y-2">
+        <div className="pb-3 border-b border-white/[0.06] flex items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)]">
               Today&apos;s Squad High Scores
@@ -1740,16 +1753,16 @@ export const TriviaArenaPanel: React.FC = () => {
         </div>
 
         {todaysScores.length === 0 ? (
-          <div className="p-6 text-center text-xs text-[var(--rx-text-muted)] space-y-1.5">
+          <div className="py-10 px-4 text-center text-xs text-[var(--rx-text-muted)] space-y-1.5">
             <Award className="w-6 h-6 text-[var(--rx-accent-bright)] mx-auto" />
             <p>No squad runs recorded today yet. Be the first on the board!</p>
           </div>
         ) : (
-          <div className="divide-y divide-[var(--rx-border)]">
+          <div className="divide-y divide-white/[0.06]">
             {todaysScores.map((entry, idx) => (
               <div
                 key={entry.id}
-                className="px-4 py-3 flex items-center justify-between gap-3"
+                className="py-3 flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span

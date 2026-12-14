@@ -259,8 +259,8 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
             onOpenMenu(entry);
           }
         }}
-        className={`rx-glass-card w-full max-w-full min-w-0 overflow-x-hidden box-border rounded-2xl p-2.5 sm:p-3 transition-colors hover:border-[var(--rx-accent)]/40 ${
-          isFlashed ? 'ring-2 ring-emerald-400/75 bg-emerald-500/10' : ''
+        className={`w-full max-w-full min-w-0 overflow-x-hidden box-border py-3 px-1 transition-colors hover:bg-white/[0.02] ${
+          isFlashed ? 'bg-emerald-500/10' : ''
         }`}
       >
         <div className="flex items-center gap-2.5 sm:gap-3 w-full max-w-full min-w-0">
@@ -996,7 +996,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   return (
     <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-2.5 pb-28 lg:pb-8">
       {authReady && !user && (
-        <div className="rx-glass-card w-full max-w-full min-w-0 overflow-x-hidden box-border rounded-2xl border-[var(--rx-accent)]/40 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border border-b border-white/[0.06] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-display text-base font-semibold text-[var(--rx-text)]">
               Sign in to back up your watchlist across devices
@@ -1016,9 +1016,13 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         </div>
       )}
 
-      {/* Row 1: Category Filter (All | Anime | Manga | Books | Cinema) + Inline Merge + Franchise Toggle + Share */}
-      <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between flex-nowrap gap-1">
-        <div className="inline-flex items-center gap-0.5 p-0.5 sm:p-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] overflow-x-auto no-scrollbar min-w-0 flex-1 max-w-full box-border">
+      {/* Row 1: Borderless Underline Category Tabs (All | Anime | Manga | Books | Cinema) + Inline Merge + Franchise Toggle + Share */}
+      <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between flex-nowrap gap-2 border-b border-white/[0.07]">
+        <div
+          role="tablist"
+          aria-label="List media categories"
+          className="rx-tab-scroll-fade flex items-center gap-3 sm:gap-5 overflow-x-auto no-scrollbar min-w-0 flex-1 max-w-full box-border pr-2"
+        >
           {(['ALL', 'ANIME', 'MANGA', 'BOOK', 'CINEMA'] as MediaFilter[]).map((key) => {
             const isSelected = mediaFilter === key;
             const label =
@@ -1035,25 +1039,33 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               <button
                 key={key}
                 type="button"
+                role="tab"
+                aria-selected={isSelected}
                 onClick={() => setMediaFilter(key)}
-                className={`px-1.5 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+                className={`relative min-h-[40px] py-2 text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isSelected
-                    ? 'rx-pill-cta text-white'
-                    : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                    ? 'text-white font-semibold'
+                    : 'text-zinc-400 hover:text-zinc-200 font-medium'
                 }`}
               >
                 <span>{label}</span>
                 {isSelected && (
-                  <span className="font-mono text-[9.5px] px-1 py-0.5 rounded-full bg-white/20 text-white tabular-nums leading-none">
-                    {mediaTypeCounts[key]}
+                  <span className="font-mono text-[10px] text-zinc-300 tabular-nums leading-none">
+                    ({mediaTypeCounts[key]})
                   </span>
+                )}
+                {isSelected && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[#f43f5e] rounded-full"
+                  />
                 )}
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0 pb-1">
           {duplicateGroups.length > 0 && (
             <button
               type="button"
@@ -1287,7 +1299,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         />
       ) : franchiseView ? (
         franchiseGroups.length === 0 ? (
-          <div className="rx-glass-card rounded-2xl p-10 text-center space-y-4">
+          <div className="py-12 px-4 text-center space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
               <Layers className="w-6 h-6" />
             </div>
@@ -1302,7 +1314,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           </div>
         ) : (
           <>
-          <div className="w-full max-w-full min-w-0 box-border grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="w-full max-w-full min-w-0 box-border grid grid-cols-1 md:grid-cols-2 md:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
             {visibleFranchiseGroups.map((group) => {
               const expanded = Boolean(expandedFranchises[group.key]);
               const primary = group.primaryEntry;
@@ -1317,7 +1329,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               return (
                 <div
                   key={group.key}
-                  className="rx-glass-card w-full max-w-full min-w-0 overflow-x-hidden box-border rounded-2xl p-3 space-y-2.5 border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/40 transition-colors"
+                  className="w-full max-w-full min-w-0 overflow-x-hidden box-border py-3.5 px-1 space-y-2.5 hover:bg-white/[0.02] transition-colors"
                 >
                   <div className="flex items-start gap-3 w-full max-w-full min-w-0">
                     <button
@@ -1480,7 +1492,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           </>
         )
       ) : filtered.length === 0 ? (
-        <div className="rx-glass-card rounded-2xl p-10 text-center space-y-4">
+        <div className="py-12 px-4 text-center space-y-4">
           <div className="w-12 h-12 rounded-2xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
             <BookmarkCheck className="w-6 h-6" />
           </div>
@@ -1506,7 +1518,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         </div>
       ) : (
         <>
-          <div className="w-full max-w-full min-w-0 box-border grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="w-full max-w-full min-w-0 box-border grid grid-cols-1 md:grid-cols-2 md:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
             {visibleFiltered.map((entry) => (
               <WatchlistEntryCard
                 key={entry.anilistId}

@@ -70,15 +70,21 @@ import {isBookMedia, isCinemaMedia} from '../services/mediaUtils';
 import {getAllOfflineBooks, updateOfflineBookProgress} from '../services/offlineBooks';
 import {
   GlobalPrestigeBadge,
+  NAMED_LEVEL_UNLOCK_THRESHOLDS,
   computeCategoryBreakdown,
   computeGlobalTop5Badges,
+  filterUserPrivateProfileFields,
+  getDisallowedUserPrivateProfileKeys,
   getEffectiveUserRole,
   isSafeBackupUrl,
+  normalizeDecadeFloor,
   parseAndValidateVaultBackup,
   resolveInitialCelebratedMilestoneLevel,
+  resolveInitialCelebratedNamedLevel,
   sanitizeBackupUrl,
   serializeFullVaultBackup,
   shouldTriggerDecadeMilestone,
+  shouldTriggerNamedLevelUnlock,
 } from '../services/part2Logic';
 import {
   APP_VERSION,
@@ -91,6 +97,7 @@ import {
   computeLifetimeLevel,
   computeMinimumEarnedXpFromWatchlist,
   computeStreakMilestoneXp,
+  getCumulativeXpForLevel,
   getLevelTitle,
   getStoredCinemaKeys,
   getStoredDisplayScale,
@@ -351,9 +358,11 @@ interface VaultContextValue {
     totalXp: number;
     levelTitle: string;
     isPreview?: boolean;
+    isNamedLevelUnlock?: boolean;
+    namedLevelThreshold?: number;
   } | null;
   dismissLevelMilestone: () => void;
-  triggerLevelMilestonePreview: (targetLevel?: number) => void;
+  triggerLevelMilestonePreview: (targetLevel?: number, options?: {namedUnlock?: boolean}) => void;
   globalTop5Badges: GlobalPrestigeBadge[];
   isOnline: boolean;
   pendingSyncCount: number;
@@ -729,6 +738,7 @@ interface LocalUserAppSettingsState {
   preferredMusicApp: PreferredMusicApp;
   onboardingDone: boolean;
   lastCelebratedMilestoneLevel?: number;
+  lastCelebratedNamedLevel?: number;
   awardedTitleKeys: string[];
   highestRewardedProgress: Record<string, number>;
   completedRewardedKeys: string[];
@@ -747,6 +757,7 @@ const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
   preferredMusicApp: getStoredPreferredMusicApp(),
   onboardingDone: false,
   lastCelebratedMilestoneLevel: undefined,
+  lastCelebratedNamedLevel: undefined,
   awardedTitleKeys: [],
   highestRewardedProgress: {},
   completedRewardedKeys: [],
@@ -1191,9 +1202,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     totalXp: number;
     levelTitle: string;
     isPreview?: boolean;
+    isNamedLevelUnlock?: boolean;
+    namedLevelThreshold?: number;
   } | null>(null);
   const milestoneInitUidRef = useRef<string>('');
   const milestoneTriggeredFloorRef = useRef<number>(-1);
+  const namedMilestoneTriggeredFloorRef = useRef<number>(-1);
   const prevUidRef = useRef<string | null>(bootUid || null);
   const bookProgressCacheRef = useRef<
     Record<
@@ -1456,6 +1470,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         typeof parsed.lastCelebratedMilestoneLevel === 'number' &&
         Number.isFinite(parsed.lastCelebratedMilestoneLevel)
           ? Math.floor(parsed.lastCelebratedMilestoneLevel)
+          : undefined,
+      lastCelebratedNamedLevel:
+        typeof parsed.lastCelebratedNamedLevel === 'number' &&
+        Number.isFinite(parsed.lastCelebratedNamedLevel)
+          ? Math.floor(parsed.lastCelebratedNamedLevel)
           : undefined,
       awardedTitleKeys: toSafeArray<string>(parsed.awardedTitleKeys),
       highestRewardedProgress:
@@ -1850,16 +1869,22 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const hasMilestoneField =
           typeof next.lastCelebratedMilestoneLevel === 'number' &&
           Number.isFinite(next.lastCelebratedMilestoneLevel);
+        const hasNamedLevelField =
+          typeof next.lastCelebratedNamedLevel === 'number' &&
+          Number.isFinite(next.lastCelebratedNamedLevel);
         const fullPayload = {
           ...basePayload,
           ...(hasMilestoneField
             ? {lastCelebratedMilestoneLevel: Math.floor(next.lastCelebratedMilestoneLevel!)}
             : {}),
+          ...(hasNamedLevelField
+            ? {lastCelebratedNamedLevel: Math.floor(next.lastCelebratedNamedLevel!)}
+            : {}),
         };
         try {
           await setDoc(settingsRef, fullPayload);
         } catch {
-          if (hasMilestoneField) {
+          if (hasMilestoneField || hasNamedLevelField) {
             try {
               await setDoc(settingsRef, basePayload);
             } catch {
@@ -2311,16 +2336,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       // Atomically reserve usernames/{nextUsername} and release usernames/{oldUsername} before updating profile docs
       const userRef = doc(db, 'users', user.uid);
       const existingUserSnap = await getDoc(userRef).catch(() => null);
-      const existingUser = existingUserSnap?.exists()
-        ? (existingUserSnap.data() as {
-            email?: string;
-            phoneNumber?: string;
-            username?: string;
-            role?: string;
-            isOwner?: boolean;
-            createdAt?: unknown;
-          })
+      const existingUserData = existingUserSnap?.exists()
+        ? (existingUserSnap.data() as Record<string, unknown>)
         : null;
+      const existingUser = existingUserData as {
+        email?: string;
+        phoneNumber?: string;
+        username?: string;
+        role?: string;
+        isOwner?: boolean;
+        createdAt?: unknown;
+      } | null;
       let resolvedUserDoc: {role?: string; isOwner?: boolean} | null = existingUser ?? userPrivateDoc;
 
       const oldUsername = normalizeUsername(
@@ -2419,15 +2445,21 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         if (!existingUser || !existingUser.createdAt) {
           cleanRawPayload.createdAt = serverTimestamp();
         }
+        const filteredPayload = filterUserPrivateProfileFields(cleanRawPayload);
+        const disallowedDeletions: Record<string, unknown> = {};
+        for (const disallowedKey of getDisallowedUserPrivateProfileKeys(existingUserData)) {
+          disallowedDeletions[disallowedKey] = deleteField();
+        }
         if (existingUser?.email !== undefined) {
-          cleanRawPayload.email = deleteField();
+          disallowedDeletions.email = deleteField();
         }
         if (existingUser?.phoneNumber !== undefined) {
-          cleanRawPayload.phoneNumber = deleteField();
+          disallowedDeletions.phoneNumber = deleteField();
         }
-        const cleanPayload = Object.fromEntries(
-          Object.entries(cleanRawPayload).filter(([, v]) => v !== undefined)
-        );
+        const cleanPayload = {
+          ...filteredPayload,
+          ...disallowedDeletions,
+        };
         await setDoc(userRef, cleanPayload, {merge: true});
         try {
           localStorage.removeItem(scopedStorageKey(LOCAL_PENDING_PROFILE_SYNC_KEY, user.uid));
@@ -2575,11 +2607,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             visibility: 'friends',
             updatedAt: serverTimestamp(),
           };
+          const canWriteMember = writableRole === 'member' && userRole === 'member';
+          const initialRolePatch =
+            writableRole !== 'member'
+              ? {role: writableRole}
+              : canWriteMember
+              ? {role: 'member' as const}
+              : {};
           try {
-            await setDoc(friendRef, {...baseCreate, role: writableRole}, {merge: true});
+            await setDoc(friendRef, {...baseCreate, ...initialRolePatch}, {merge: true});
           } catch (createErr) {
-            if (isPermissionDeniedError(createErr) && writableRole !== 'member') {
-              await setDoc(friendRef, {...baseCreate, role: 'member'}, {merge: true}).catch(() => undefined);
+            if (isPermissionDeniedError(createErr) && 'role' in initialRolePatch) {
+              await setDoc(friendRef, baseCreate, {merge: true}).catch(() => undefined);
             }
           }
         }
@@ -2668,11 +2707,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setSignInPromptOpen(false);
   }, []);
 
-  const resetAllUserState = useCallback((wipeUid?: string | null) => {
-    clearUserLocalCaches(
-      wipeUid ? {deleteAvatarUid: wipeUid, deleteAppLockUid: wipeUid} : undefined
-    );
-    if (wipeUid) {
+  const resetAllUserState = useCallback(
+    (wipeUid?: string | null, opts?: {wipeStorage?: boolean}) => {
+      const wipeStorage = opts?.wipeStorage === true && Boolean(wipeUid);
+      clearUserLocalCaches(
+        wipeStorage && wipeUid
+          ? {deleteAvatarUid: wipeUid, deleteAppLockUid: wipeUid}
+          : {preserveUidBackups: true}
+      );
+      if (wipeStorage && wipeUid) {
       void removeUserCacheFromIdb(getWatchlistIdbKey(wipeUid));
       try {
         localStorage.removeItem(scopedStorageKey(LOCAL_PROFILE_META_KEY, wipeUid));
@@ -2781,7 +2824,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     const signingOutUid = userRef.current?.uid ?? auth.currentUser?.uid ?? null;
     isSigningOutRef.current = true;
     teardownAuthSubscriptions();
-    resetAllUserState(signingOutUid);
+    resetAllUserState(signingOutUid, {wipeStorage: false});
     try {
       await signOutAccount();
     } finally {
@@ -2903,9 +2946,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       // 1. Delete personal watchlist subcollection
       try {
-        const wlSnap = await getDocs(
-          query(collection(db, 'users', uid, 'watchlist'), where('uid', '==', uid))
-        );
+        const wlSnap = await getDocs(collection(db, 'users', uid, 'watchlist'));
         wlSnap.docs.forEach((d) => addDeleteRef(d.ref));
       } catch {
         Object.keys(watchlist).forEach((id) =>
@@ -3066,7 +3107,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       // 8. Tear down listeners & wipe all local state including this account's per-UID storage
       isSigningOutRef.current = true;
       teardownAuthSubscriptions();
-      resetAllUserState(uid);
+      resetAllUserState(uid, {wipeStorage: true});
 
       // 9. Delete Firebase Auth account
       try {
@@ -3120,7 +3161,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         if (prevUidRef.current && prevUidRef.current !== nextUid) {
           const previousUid = prevUidRef.current;
           teardownAuthSubscriptions();
-          resetAllUserState(previousUid);
+          resetAllUserState(previousUid, {wipeStorage: false});
         }
         prevUidRef.current = nextUid;
         writeLastUid(nextUid);
@@ -3230,6 +3271,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               typeof parsedSettings.lastCelebratedMilestoneLevel === 'number' &&
               Number.isFinite(parsedSettings.lastCelebratedMilestoneLevel)
                 ? Math.floor(parsedSettings.lastCelebratedMilestoneLevel)
+                : undefined,
+            lastCelebratedNamedLevel:
+              typeof (parsedSettings as {lastCelebratedNamedLevel?: unknown}).lastCelebratedNamedLevel ===
+                'number' &&
+              Number.isFinite(
+                (parsedSettings as {lastCelebratedNamedLevel?: number}).lastCelebratedNamedLevel
+              )
+                ? Math.floor(
+                    (parsedSettings as {lastCelebratedNamedLevel: number}).lastCelebratedNamedLevel
+                  )
                 : undefined,
             awardedTitleKeys: toSafeArray<string>(parsedSettings.awardedTitleKeys),
             highestRewardedProgress:
@@ -3839,7 +3890,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               ? {mediaType: e.mediaType}
               : {}),
             progressText:
-              e.mediaType === 'MANGA'
+              isMangaMedia({type: e.mediaType, format: e.format})
                 ? `Ch ${epNum}${totNum ? ` / ${totNum}` : ''}`
                 : e.format === 'MOVIE'
                 ? 'Movie'
@@ -4042,6 +4093,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             updatedAt: serverTimestamp(),
           };
 
+          const canWriteMemberCreate = writableRole === 'member' && roleNow === 'member';
           const writeMinimalAndEnrich = async () => {
             const minimalPayload = {
               uid: firebaseUser.uid,
@@ -4049,11 +4101,25 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               episodesWatched: safeEpCount,
               moviesWatched: safeMovieCount,
               completedCount: safeCompleted,
-              role: 'member' as const,
+              ...(writableRole !== 'member'
+                ? {role: writableRole}
+                : canWriteMemberCreate
+                ? {role: 'member' as const}
+                : {}),
               visibility: 'friends' as const,
               updatedAt: serverTimestamp(),
             };
-            await setDoc(ref, minimalPayload);
+            try {
+              await setDoc(ref, minimalPayload);
+            } catch (minRoleErr) {
+              if (isPermissionDeniedError(minRoleErr) && 'role' in minimalPayload) {
+                const minimalNoRole: Record<string, unknown> = {...minimalPayload};
+                delete minimalNoRole.role;
+                await setDoc(ref, minimalNoRole);
+              } else {
+                throw minRoleErr;
+              }
+            }
             const optionalGroups: Record<string, unknown>[] = [
               {
                 ...(safePhoto ? {photoURL: safePhoto} : {}),
@@ -4095,14 +4161,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             }
           };
 
+          const createPayloadWithResolvedRole =
+            writableRole !== 'member' || canWriteMemberCreate
+              ? {...baseCreatePayload, role: writableRole}
+              : baseCreatePayload;
+
           try {
-            await setDoc(ref, {...baseCreatePayload, role: writableRole});
+            await setDoc(ref, createPayloadWithResolvedRole);
           } catch (createErr) {
-            if (isPermissionDeniedError(createErr) && writableRole !== 'member') {
+            if (isPermissionDeniedError(createErr) && 'role' in createPayloadWithResolvedRole) {
               try {
-                await setDoc(ref, {...baseCreatePayload, role: 'member'});
-              } catch (memberErr) {
-                if (isPermissionDeniedError(memberErr)) {
+                await setDoc(ref, baseCreatePayload);
+              } catch (noRoleErr) {
+                if (isPermissionDeniedError(noRoleErr)) {
                   try {
                     await writeMinimalAndEnrich();
                   } catch (minErr) {
@@ -4112,8 +4183,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                     );
                   }
                 } else {
-                  const baseMsg = memberErr instanceof Error ? memberErr.message : String(memberErr);
-                  throw new Error(`[create:member] ${baseMsg}`);
+                  const baseMsg = noRoleErr instanceof Error ? noRoleErr.message : String(noRoleErr);
+                  throw new Error(`[create:no-role] ${baseMsg}`);
                 }
               }
             } else if (isPermissionDeniedError(createErr)) {
@@ -4337,6 +4408,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
           const recreateCleanProfileDoc = async () => {
             const recreateBasePayload = buildRecreatePayload();
+            const existingValidSovereignRole =
+              typeof existingData.role === 'string' &&
+              ['owner', 'monarch', 'admin', 'sentinel'].includes(existingData.role)
+                ? existingData.role
+                : undefined;
+            const resolvedRecreateRole =
+              writableRole !== 'member'
+                ? writableRole
+                : existingValidSovereignRole ??
+                  (roleNow === 'member' ? ('member' as const) : undefined);
             try {
               await deleteDoc(ref);
             } catch (delErr) {
@@ -4344,25 +4425,40 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               throw new Error(`[delete] ${baseMsg}`);
             }
             const writeMinimalRecreate = async () => {
-              await setDoc(ref, {
+              const minRecreatePayload = {
                 uid: firebaseUser.uid,
                 displayName: recreateBasePayload.displayName,
                 episodesWatched: safeEpCount,
+                chaptersRead: safeChapterCount,
                 moviesWatched: safeMovieCount,
                 completedCount: safeCompleted,
-                role: 'member' as const,
+                ...(resolvedRecreateRole ? {role: resolvedRecreateRole} : {}),
                 visibility: 'friends' as const,
                 updatedAt: serverTimestamp(),
-              });
+              };
+              try {
+                await setDoc(ref, minRecreatePayload);
+              } catch (minRoleErr) {
+                if (isPermissionDeniedError(minRoleErr) && 'role' in minRecreatePayload) {
+                  const minNoRole: Record<string, unknown> = {...minRecreatePayload};
+                  delete minNoRole.role;
+                  await setDoc(ref, minNoRole);
+                } else {
+                  throw minRoleErr;
+                }
+              }
             };
+            const recreateWithRole = resolvedRecreateRole
+              ? {...recreateBasePayload, role: resolvedRecreateRole}
+              : recreateBasePayload;
             try {
-              await setDoc(ref, {...recreateBasePayload, role: writableRole});
+              await setDoc(ref, recreateWithRole);
             } catch (recreateErr) {
-              if (isPermissionDeniedError(recreateErr) && writableRole !== 'member') {
+              if (isPermissionDeniedError(recreateErr) && 'role' in recreateWithRole) {
                 try {
-                  await setDoc(ref, {...recreateBasePayload, role: 'member'});
-                } catch (memberErr) {
-                  if (isPermissionDeniedError(memberErr)) {
+                  await setDoc(ref, recreateBasePayload);
+                } catch (noRoleErr) {
+                  if (isPermissionDeniedError(noRoleErr)) {
                     try {
                       await writeMinimalRecreate();
                     } catch (minErr) {
@@ -4370,8 +4466,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                       throw new Error(`[recreate:minimal(after:${writableRole})] ${baseMsg}`);
                     }
                   } else {
-                    const baseMsg = memberErr instanceof Error ? memberErr.message : String(memberErr);
-                    throw new Error(`[recreate:member] ${baseMsg}`);
+                    const baseMsg = noRoleErr instanceof Error ? noRoleErr.message : String(noRoleErr);
+                    throw new Error(`[recreate:no-role] ${baseMsg}`);
                   }
                 }
               } else if (isPermissionDeniedError(recreateErr)) {
@@ -4401,6 +4497,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             const nameNeedsSync = Boolean(
               userDocPreferredName && existingData.displayName !== userDocPreferredName
             );
+            const existingMix =
+              existingData.contentMix && typeof existingData.contentMix === 'object'
+                ? (existingData.contentMix as Partial<ContentMix>)
+                : null;
+            const contentMixMatches = Boolean(
+              existingMix &&
+                existingMix.animeCount === computedMix.animeCount &&
+                existingMix.mangaCount === computedMix.mangaCount &&
+                existingMix.cinemaCount === computedMix.cinemaCount &&
+                existingMix.bookCount === computedMix.bookCount &&
+                existingMix.totalTracked === computedMix.totalTracked
+            );
             const alreadyInSync =
               !mergedOverrideXp &&
               mergedOverrideIsListPublic === undefined &&
@@ -4410,6 +4518,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               existingData.chaptersRead === safeChapterCount &&
               existingData.moviesWatched === safeMovieCount &&
               existingData.completedCount === safeCompleted &&
+              existingData.episodesCount === catStats.episodesCount &&
+              existingData.chaptersCount === catStats.chaptersCount &&
+              existingData.booksCount === catStats.booksCount &&
+              existingData.cinemaCount === catStats.cinemaCount &&
+              existingData.arenaWins === catStats.arenaWins &&
               existingData.animeXp === catStats.animeXp &&
               existingData.mangaXp === catStats.mangaXp &&
               existingData.booksXp === catStats.booksXp &&
@@ -4421,7 +4534,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               existingStreak === mergedStreak &&
               existingData.friendCode === computedCode &&
               existingData.isListPublic === isPublicNow &&
-              Boolean(existingData.contentMix) &&
+              contentMixMatches &&
               Boolean(existingData.topGenres) &&
               (!mergedLastDate || existingLastDate === mergedLastDate);
 
@@ -5165,7 +5278,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     const watchlistPath = `users/${activeUid}/watchlist`;
     const unsubWatchlist = registerAuthUnsub(
       onSnapshot(
-        query(collection(db, 'users', activeUid, 'watchlist'), where('uid', '==', activeUid)),
+        collection(db, 'users', activeUid, 'watchlist'),
         (snapshot) => {
           if (isSigningOutRef.current || auth.currentUser?.uid !== activeUid) return;
           const now = Date.now();
@@ -5245,7 +5358,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
           const activeUser = auth.currentUser ?? userRef.current;
           if (activeUser && activeUser.uid === activeUid && (!snapshot.metadata.fromCache || entries.length > 0)) {
-            const syncSig = `${activeUid}:${entries.length}:${entries.reduce(
+            const mangaCount = entries.filter(
+              (e) =>
+                !isBookMedia({id: e.anilistId, type: e.mediaType, format: e.format}) &&
+                isMangaMedia({type: e.mediaType, format: e.format})
+            ).length;
+            const syncSig = `${activeUid}:${entries.length}:${mangaCount}:${entries.reduce(
               (acc, e) => acc + (e.episodesWatched || 0) + (e.status === 'completed' ? 1000 : 0),
               0
             )}`;
@@ -5280,6 +5398,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             preferredMusicApp?: PreferredMusicApp;
             onboardingDone?: boolean;
             lastCelebratedMilestoneLevel?: number;
+            lastCelebratedNamedLevel?: number;
             awardedTitleKeys?: string[];
             highestRewardedProgress?: Record<string, number>;
             completedRewardedKeys?: string[];
@@ -5326,6 +5445,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 Number.isFinite(raw.lastCelebratedMilestoneLevel)
                   ? Math.floor(raw.lastCelebratedMilestoneLevel)
                   : prev.lastCelebratedMilestoneLevel,
+              lastCelebratedNamedLevel:
+                typeof raw.lastCelebratedNamedLevel === 'number' &&
+                Number.isFinite(raw.lastCelebratedNamedLevel)
+                  ? Math.floor(raw.lastCelebratedNamedLevel)
+                  : prev.lastCelebratedNamedLevel,
               awardedTitleKeys:
                 Array.isArray(raw.awardedTitleKeys) && raw.awardedTitleKeys.length > 0
                   ? Array.from(new Set([...(prev.awardedTitleKeys || []), ...raw.awardedTitleKeys]))
@@ -6727,7 +6851,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const isManga =
         !isBook &&
         !isCinema &&
-        (currentEntry.mediaType === 'MANGA' || currentEntry.format === 'MANGA');
+        isMangaMedia({type: currentEntry.mediaType, format: currentEntry.format});
 
       let airedCap = airedCapsRef.current.get(currentEntry.anilistId) ?? null;
       if (
@@ -11010,6 +11134,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   useEffect(() => {
     milestoneTriggeredFloorRef.current = -1;
+    namedMilestoneTriggeredFloorRef.current = -1;
   }, [activeUid]);
 
   useEffect(() => {
@@ -11017,21 +11142,97 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     const effectiveLifetimeXp = computeEffectiveXp(xpStatsRef.current).lifetimeXp;
     const currentLevel = computeLifetimeLevel(effectiveLifetimeXp).level;
     const prevCelebrated = userSettings.lastCelebratedMilestoneLevel;
+    const prevCelebratedNamed = userSettings.lastCelebratedNamedLevel;
 
-    if (typeof prevCelebrated !== 'number' || !Number.isFinite(prevCelebrated)) {
-      if (milestoneInitUidRef.current !== activeUid) {
-        milestoneInitUidRef.current = activeUid;
-        const baseline = resolveInitialCelebratedMilestoneLevel(undefined, currentLevel);
-        milestoneTriggeredFloorRef.current = baseline;
+    const missingDecadeBaseline =
+      typeof prevCelebrated !== 'number' || !Number.isFinite(prevCelebrated);
+    const missingNamedBaseline =
+      typeof prevCelebratedNamed !== 'number' || !Number.isFinite(prevCelebratedNamed);
+
+    if (missingDecadeBaseline || missingNamedBaseline) {
+      if (milestoneInitUidRef.current !== `${activeUid}:${missingDecadeBaseline}:${missingNamedBaseline}`) {
+        milestoneInitUidRef.current = `${activeUid}:${missingDecadeBaseline}:${missingNamedBaseline}`;
+        const decadeBaseline = missingDecadeBaseline
+          ? resolveInitialCelebratedMilestoneLevel(undefined, currentLevel)
+          : Math.floor(prevCelebrated!);
+        const namedBaseline = missingNamedBaseline
+          ? resolveInitialCelebratedNamedLevel(undefined, currentLevel)
+          : Math.floor(prevCelebratedNamed!);
+        milestoneTriggeredFloorRef.current = decadeBaseline;
+        namedMilestoneTriggeredFloorRef.current = namedBaseline;
         void persistUserSettings(
-          (prev) => ({...prev, lastCelebratedMilestoneLevel: baseline}),
+          (prev) => ({
+            ...prev,
+            lastCelebratedMilestoneLevel: decadeBaseline,
+            lastCelebratedNamedLevel: namedBaseline,
+          }),
           userRef.current
         );
       }
+      if (missingDecadeBaseline && missingNamedBaseline) {
+        return;
+      }
+    }
+
+    const resolvedNamedFloor =
+      typeof prevCelebratedNamed === 'number' && Number.isFinite(prevCelebratedNamed)
+        ? prevCelebratedNamed
+        : resolveInitialCelebratedNamedLevel(undefined, currentLevel);
+    const resolvedDecadeFloor =
+      typeof prevCelebrated === 'number' && Number.isFinite(prevCelebrated)
+        ? prevCelebrated
+        : resolveInitialCelebratedMilestoneLevel(undefined, currentLevel);
+
+    const effectivePrevNamed = Math.max(resolvedNamedFloor, namedMilestoneTriggeredFloorRef.current);
+    const crossedNamed = shouldTriggerNamedLevelUnlock(effectivePrevNamed, currentLevel);
+    if (crossedNamed !== null) {
+      namedMilestoneTriggeredFloorRef.current = crossedNamed;
+      const syncedDecade = Math.max(
+        resolvedDecadeFloor,
+        milestoneTriggeredFloorRef.current,
+        normalizeDecadeFloor(currentLevel)
+      );
+      milestoneTriggeredFloorRef.current = syncedDecade;
+      setPendingLevelMilestone((existing) =>
+        existing &&
+        existing.isNamedLevelUnlock &&
+        (existing.namedLevelThreshold ?? existing.level) === crossedNamed &&
+        !existing.isPreview
+          ? existing
+          : {
+              level: crossedNamed,
+              totalXp: effectiveLifetimeXp,
+              levelTitle: getLevelTitle(crossedNamed).title,
+              isNamedLevelUnlock: true,
+              namedLevelThreshold: crossedNamed,
+            }
+      );
+      if (typeof window !== 'undefined') {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('ryuxy:level-up', {
+              detail: {level: currentLevel, namedLevelThreshold: crossedNamed},
+            })
+          );
+        } catch {
+          // ignore
+        }
+      }
+      void persistUserSettings(
+        (prev) => ({
+          ...prev,
+          lastCelebratedNamedLevel: crossedNamed,
+          lastCelebratedMilestoneLevel: Math.max(
+            prev.lastCelebratedMilestoneLevel ?? 0,
+            syncedDecade
+          ),
+        }),
+        userRef.current
+      );
       return;
     }
 
-    const effectivePrev = Math.max(prevCelebrated, milestoneTriggeredFloorRef.current);
+    const effectivePrev = Math.max(resolvedDecadeFloor, milestoneTriggeredFloorRef.current);
     const crossedDecade = shouldTriggerDecadeMilestone(effectivePrev, currentLevel);
     if (crossedDecade !== null) {
       milestoneTriggeredFloorRef.current = crossedDecade;
@@ -11065,19 +11266,47 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     activeUid,
     xpStats.lifetimeXP,
     userSettings.lastCelebratedMilestoneLevel,
+    userSettings.lastCelebratedNamedLevel,
     persistUserSettings,
   ]);
 
   const dismissLevelMilestone = useCallback(() => {
     setPendingLevelMilestone((current) => {
       if (current && !current.isPreview) {
-        const curCelebrated = userSettingsRef.current.lastCelebratedMilestoneLevel;
-        const floor = Math.max(current.level, curCelebrated ?? 0);
-        if (floor > (curCelebrated ?? -1)) {
-          void persistUserSettings(
-            (prev) => ({...prev, lastCelebratedMilestoneLevel: floor}),
-            userRef.current
+        if (current.isNamedLevelUnlock) {
+          const threshold = current.namedLevelThreshold ?? current.level;
+          const curNamed = userSettingsRef.current.lastCelebratedNamedLevel;
+          const nextNamedFloor = Math.max(threshold, curNamed ?? 0);
+          const curDecade = userSettingsRef.current.lastCelebratedMilestoneLevel;
+          const nextDecadeFloor = Math.max(
+            normalizeDecadeFloor(threshold),
+            curDecade ?? 0
           );
+          if (nextNamedFloor > (curNamed ?? -1) || nextDecadeFloor > (curDecade ?? -1)) {
+            void persistUserSettings(
+              (prev) => ({
+                ...prev,
+                lastCelebratedNamedLevel: Math.max(
+                  nextNamedFloor,
+                  prev.lastCelebratedNamedLevel ?? 0
+                ),
+                lastCelebratedMilestoneLevel: Math.max(
+                  nextDecadeFloor,
+                  prev.lastCelebratedMilestoneLevel ?? 0
+                ),
+              }),
+              userRef.current
+            );
+          }
+        } else {
+          const curCelebrated = userSettingsRef.current.lastCelebratedMilestoneLevel;
+          const floor = Math.max(current.level, curCelebrated ?? 0);
+          if (floor > (curCelebrated ?? -1)) {
+            void persistUserSettings(
+              (prev) => ({...prev, lastCelebratedMilestoneLevel: floor}),
+              userRef.current
+            );
+          }
         }
       }
       return null;
@@ -11085,14 +11314,27 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   }, [persistUserSettings]);
 
   const triggerLevelMilestonePreview = useCallback(
-    (targetLevel = 30) => {
-      const normalizedDecade = Math.max(10, Math.round(targetLevel / 10) * 10);
+    (targetLevel = 30, options?: {namedUnlock?: boolean}) => {
+      const safeTarget = Math.max(1, Math.floor(targetLevel));
+      const isNamed = Boolean(
+        options?.namedUnlock ||
+          (NAMED_LEVEL_UNLOCK_THRESHOLDS as readonly number[]).includes(safeTarget)
+      );
+      const normalizedLevel = isNamed
+        ? safeTarget
+        : Math.max(10, Math.round(safeTarget / 10) * 10);
       const effectiveLifetimeXp = computeEffectiveXp(xpStats).lifetimeXp;
       setPendingLevelMilestone({
-        level: normalizedDecade,
-        totalXp: Math.max(effectiveLifetimeXp, 34500),
-        levelTitle: getLevelTitle(normalizedDecade).title,
+        level: normalizedLevel,
+        totalXp: Math.max(effectiveLifetimeXp, getCumulativeXpForLevel(normalizedLevel), 34500),
+        levelTitle: getLevelTitle(normalizedLevel).title,
         isPreview: true,
+        ...(isNamed
+          ? {
+              isNamedLevelUnlock: true,
+              namedLevelThreshold: normalizedLevel,
+            }
+          : {}),
       });
     },
     [xpStats]

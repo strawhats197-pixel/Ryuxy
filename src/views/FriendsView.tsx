@@ -1989,18 +1989,18 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   if (!user) {
     if (!authReady) {
       return (
-        <div className="rx-glass-card rounded-3xl p-8 sm:p-10 text-center max-w-xl mx-auto space-y-3 my-6">
-          <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto animate-pulse">
-            <Users className="w-7 h-7" />
+        <div className="py-16 px-4 text-center max-w-md mx-auto space-y-3 my-4">
+          <div className="w-12 h-12 rounded-2xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto animate-pulse">
+            <Users className="w-6 h-6" />
           </div>
           <h2 className="font-display text-lg font-bold text-white">Restoring your session...</h2>
         </div>
       );
     }
     return (
-      <div className="rx-glass-card rounded-3xl p-8 sm:p-10 text-center max-w-xl mx-auto space-y-4 my-6">
-        <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
-          <Users className="w-7 h-7" />
+      <div className="py-16 px-4 text-center max-w-md mx-auto space-y-4 my-4">
+        <div className="w-12 h-12 rounded-2xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
+          <Users className="w-6 h-6" />
         </div>
         <h2 className="font-display text-xl font-bold text-white">Join the Ryuxy Community</h2>
         <p className="text-sm text-slate-300 leading-relaxed">
@@ -2010,7 +2010,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
           onClick={() =>
             requestSignIn('Sign in to access the Community Hub, shared lists, polls, and live chat.')
           }
-          className="rx-pill-cta min-h-[48px] px-6 rounded-xl text-white font-semibold text-sm inline-flex items-center justify-center transition-colors"
+          className="rx-pill-cta min-h-[46px] px-6 rounded-xl text-white font-semibold text-sm inline-flex items-center justify-center transition-colors"
         >
           Sign In
         </button>
@@ -2564,7 +2564,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             </div>
 
             {myFriendsList.length === 0 ? (
-              <div className="rounded-2xl bg-white/[0.025] px-5 py-8 text-center space-y-1.5">
+              <div className="px-4 py-10 text-center space-y-1.5">
                 <p className="text-sm text-zinc-200 font-medium">No friends connected yet</p>
                 <p className="text-xs text-zinc-400">
                   Search above using a friend&apos;s{' '}
@@ -2997,8 +2997,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
       {/* Multi-Scope Squad & Global Vault Leaderboard */}
       {section === 'leaderboard' && (
-        <div className="rx-glass-card rounded-2xl overflow-hidden w-full max-w-full min-w-0">
-          <div className="p-4 sm:p-5 border-b border-white/8 space-y-3">
+        <div className="w-full max-w-full min-w-0 pt-[env(safe-area-inset-top)] space-y-4">
+          <div className="pb-4 border-b border-white/[0.06] space-y-3">
             <div className="space-y-3">
               <div>
                 <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
@@ -3018,32 +3018,30 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 </p>
               </div>
 
-              {/* Sleek Compact Segmented Glass Bar (Scope) */}
-              <div className="rounded-2xl bg-[#070a13]/96 border border-white/[0.09] p-1.5 flex items-center justify-between gap-1.5">
-                <div className="grid grid-cols-2 items-center justify-between p-0.5 rounded-xl bg-white/[0.04] border border-white/[0.06] gap-1 flex-1">
-                  <button
-                    type="button"
-                    onClick={() => setLbScope('friends')}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold leading-tight flex items-center justify-center text-center transition-all ${
-                      lbScope === 'friends'
-                        ? 'rx-pill-cta text-white shadow-sm'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    Friends Squad
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLbScope('global')}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold leading-tight flex items-center justify-center text-center transition-all ${
-                      lbScope === 'global'
-                        ? 'rx-pill-cta text-white shadow-sm'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    Global Vault
-                  </button>
-                </div>
+              {/* Single-layer Segmented Scope Bar */}
+              <div className="grid grid-cols-2 items-center p-1 rounded-xl bg-white/[0.04] gap-1">
+                <button
+                  type="button"
+                  onClick={() => setLbScope('friends')}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold leading-tight flex items-center justify-center text-center transition-all ${
+                    lbScope === 'friends'
+                      ? 'rx-pill-cta text-white shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Friends Squad
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLbScope('global')}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold leading-tight flex items-center justify-center text-center transition-all ${
+                    lbScope === 'global'
+                      ? 'rx-pill-cta text-white shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Global Vault
+                </button>
               </div>
             </div>
 
@@ -3063,10 +3061,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   key={cat.key}
                   type="button"
                   onClick={() => setLbCategory(cat.key)}
-                  className={`min-h-[30px] px-3 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                  className={`min-h-[30px] px-3 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     lbCategory === cat.key
-                      ? 'rx-pill-cta border-transparent text-white shadow-sm'
-                      : 'bg-[#090d17] border-white/10 text-slate-300 hover:text-white hover:border-white/20'
+                      ? 'rx-pill-cta text-white shadow-sm'
+                      : 'bg-white/[0.05] text-slate-300 hover:text-white hover:bg-white/[0.09]'
                   }`}
                 >
                   {cat.label}
@@ -3076,11 +3074,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
           </div>
 
           {rankedLeaderboard.topList.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-400">
+            <div className="py-10 px-4 text-center text-xs text-slate-400">
               Watch episodes, read chapters, or play Daily Trivia Arena to rank here.
             </div>
           ) : (
-            <div className="p-3 sm:p-4 space-y-3.5">
+            <div className="space-y-4">
               {/* Elevated Top-3 Olympic Podium Stage (#2 Left, #1 Elevated Center, #3 Right) */}
               {(() => {
                 const podiumTop3 = rankedLeaderboard.topList.slice(0, 3);
@@ -3094,13 +3092,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
                 const gridColsClass =
                   podiumTop3.length >= 3
-                    ? 'grid-cols-3 gap-2 sm:gap-3 items-end'
+                    ? 'grid-cols-3 gap-2 sm:gap-3.5 items-end'
                     : podiumTop3.length === 2
                     ? 'grid-cols-2 gap-2.5 max-w-md mx-auto items-end'
                     : 'grid-cols-1 max-w-[240px] mx-auto items-end';
 
                 return (
-                  <div className={`grid ${gridColsClass} pt-2`}>
+                  <div className={`grid ${gridColsClass} pt-1`}>
                     {podiumOrdered.map(({entry, spot}) => {
                       const levelMeta = getLevelTitle(entry.level);
                       const resolvedRole = getEffectiveUserRole(entry.uid, entry.role, {
@@ -3115,10 +3113,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                       const isCurrentUser = entry.uid === user.uid;
 
                       const podiumCardClass = isFirst
-                        ? 'rx-keep-white relative rounded-2xl border border-[#FBBF24]/85 bg-gradient-to-b from-[#2f180b]/96 via-[#1c0c15]/98 to-[#070a12] px-2 py-3.5 sm:px-3.5 sm:py-4 flex flex-col items-center text-center shadow-[0_14px_34px_rgba(251,191,36,0.24),0_0_24px_rgba(225,29,72,0.16)] hover:brightness-110 transition overflow-hidden min-h-[204px] sm:min-h-[224px]'
+                        ? 'rx-keep-white relative rounded-2xl border border-[#FBBF24]/85 bg-gradient-to-b from-[#2f180b]/96 via-[#1c0c15]/98 to-[#070a12] px-2.5 py-3.5 sm:px-4 sm:py-4 flex flex-col items-center text-center shadow-[0_14px_34px_rgba(251,191,36,0.24),0_0_24px_rgba(225,29,72,0.16)] hover:brightness-110 transition overflow-hidden min-h-[200px] sm:min-h-[220px]'
                         : isSecond
-                        ? 'rx-keep-white relative rounded-2xl border border-cyan-300/60 bg-gradient-to-b from-[#0d2233]/96 via-[#0e1627]/98 to-[#070a12] px-2 py-3 sm:px-3 sm:py-3.5 flex flex-col items-center text-center shadow-[0_10px_26px_rgba(56,189,248,0.18)] hover:brightness-110 transition overflow-hidden min-h-[180px] sm:min-h-[198px]'
-                        : 'rx-keep-white relative rounded-2xl border border-amber-500/60 bg-gradient-to-b from-[#2b150b]/96 via-[#171014]/98 to-[#070a12] px-2 py-3 sm:px-3 sm:py-3.5 flex flex-col items-center text-center shadow-[0_10px_26px_rgba(217,119,6,0.18)] hover:brightness-110 transition overflow-hidden min-h-[168px] sm:min-h-[184px]';
+                        ? 'rx-keep-white relative rounded-2xl border border-cyan-300/60 bg-gradient-to-b from-[#0d2233]/96 via-[#0e1627]/98 to-[#070a12] px-2 py-3 sm:px-3.5 sm:py-3.5 flex flex-col items-center text-center shadow-[0_10px_26px_rgba(56,189,248,0.18)] hover:brightness-110 transition overflow-hidden min-h-[178px] sm:min-h-[196px]'
+                        : 'rx-keep-white relative rounded-2xl border border-amber-500/60 bg-gradient-to-b from-[#2b150b]/96 via-[#171014]/98 to-[#070a12] px-2 py-3 sm:px-3.5 sm:py-3.5 flex flex-col items-center text-center shadow-[0_10px_26px_rgba(217,119,6,0.18)] hover:brightness-110 transition overflow-hidden min-h-[168px] sm:min-h-[184px]';
 
                       const rankBadgeClass = isFirst
                         ? 'bg-gradient-to-r from-amber-300/25 via-amber-500/25 to-rose-500/25 border-amber-300/75 text-[#FEF08A]'
@@ -3155,7 +3153,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               You
                             </span>
                           )}
-                          <div className="relative z-10 flex flex-col items-center gap-2 w-full min-w-0">
+                          <div className="relative z-10 flex flex-col items-center gap-1.5 w-full min-w-0">
                             <span
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[10px] sm:text-[11px] font-extrabold tabular-nums ${rankBadgeClass}`}
                             >
@@ -3172,7 +3170,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               })}
                               enabled={preferences?.navCoatEnabled !== false}
                               size="lg"
-                              className="shrink-0"
+                              className="shrink-0 my-0.5"
                             >
                               {entry.avatar ? (
                                 <img
@@ -3203,10 +3201,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                   role={isMonarch ? 'monarch' : 'sentinel'}
                                   sizeVariant="micro"
                                   animated={false}
-                                  className={isFirst ? 'w-5 h-5' : 'w-[18px] h-[18px]'}
+                                  className={isFirst ? 'w-4 h-4 sm:w-5 sm:h-5' : 'w-4 h-4'}
                                 />
                               )}
-                              <span className="text-xs sm:text-sm font-bold text-white truncate">
+                              <span className="text-[11.5px] sm:text-sm font-bold text-white leading-tight truncate">
                                 {entry.displayName}
                               </span>
                             </div>
@@ -3232,11 +3230,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               ))}
                             </div>
 
-                            <div className="pt-0.5 tabular-nums">
-                              <div className={`font-mono text-xs sm:text-sm font-extrabold ${xpColorClass}`}>
+                            <div className="pt-0.5 tabular-nums space-y-0.5">
+                              <div className={`font-mono text-[11px] sm:text-sm font-extrabold ${xpColorClass}`}>
                                 {entry.score.toLocaleString()} XP
                               </div>
-                              <div className="text-[10px] text-slate-400">
+                              <div className="text-[10px] text-slate-300/80 leading-tight truncate">
                                 {formatEntryMetric(entry)}
                               </div>
                             </div>
@@ -3248,9 +3246,9 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 );
               })()}
 
-              {/* Clean #4+ Ranked Rows */}
+              {/* Clean Hairline-Divided #4+ Ranked Rows */}
               {rankedLeaderboard.topList.length > 3 && (
-                <div className="space-y-2">
+                <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
                   {rankedLeaderboard.topList.slice(3).map((entry) => {
                     const matchPct =
                       entry.uid !== user.uid ? (friendMatchScores.get(entry.uid) ?? null) : null;
@@ -3262,39 +3260,22 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     const isMonarch = resolvedRole === 'monarch';
                     const isSentinel = resolvedRole === 'sentinel';
                     const isCurrentUser = entry.uid === user.uid;
-                    const frameKey = getLuxuryFrameKey(resolvedRole);
-                    const auraHex =
-                      frameKey === 'monarch'
-                        ? '#FBBF24'
-                        : frameKey === 'sentinel'
-                        ? '#2DD4BF'
-                        : levelMeta.color;
 
                     return (
                       <button
                         type="button"
                         key={entry.uid}
                         onClick={() => openPublicProfile(entry.uid)}
-                        className={`rx-friend-card rx-friend-${frameKey} w-full max-w-full min-w-0 py-2.5 px-3 text-left flex flex-col gap-1.5 transition-all ${
+                        className={`w-full max-w-full min-w-0 py-3 text-left flex flex-col gap-1 transition-colors ${
                           isCurrentUser
-                            ? '!border-amber-400/60 shadow-[0_0_0_1px_rgba(251,191,36,0.25),0_6px_20px_rgba(245,158,11,0.14)]'
-                            : ''
+                            ? 'bg-amber-500/[0.07] hover:bg-amber-500/[0.11] px-2.5 sm:px-3'
+                            : 'hover:bg-white/[0.03] px-1 sm:px-2'
                         }`}
                       >
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-0 pointer-events-none"
-                          style={{
-                            background: isCurrentUser
-                              ? 'radial-gradient(circle at 96% 14%, rgba(251,191,36,0.22) 0%, transparent 60%)'
-                              : `radial-gradient(circle at 96% 12%, ${auraHex}1c 0%, transparent 56%)`,
-                          }}
-                        />
-
                         {/* Line 1: #Rank + 36px Avatar + Name + single primary badge + right-aligned bold XP */}
-                        <div className="relative z-10 flex items-center justify-between gap-2 min-w-0 w-full">
-                          <div className="flex items-center gap-2 min-w-0 flex-1">
-                            <span className="inline-flex items-center justify-center min-w-[30px] px-1.5 py-0.5 rounded-lg bg-white/[0.04] border border-white/10 font-mono text-[11px] font-bold text-slate-300 tabular-nums shrink-0">
+                        <div className="flex items-center justify-between gap-2 min-w-0 w-full">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <span className="font-mono text-xs font-bold text-slate-400 tabular-nums w-7 text-left shrink-0">
                               #{entry.rank}
                             </span>
 
@@ -3328,20 +3309,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                 {entry.displayName}
                               </span>
                               {isCurrentUser && (
-                                <span className="px-1.5 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/45 text-[9.5px] font-bold uppercase tracking-wider text-amber-200 shrink-0">
+                                <span className="px-1.5 py-0.5 rounded-md bg-amber-400/15 text-[9.5px] font-bold uppercase tracking-wider text-amber-200 shrink-0">
                                   You
                                 </span>
                               )}
                               {isMonarch || isSentinel ? (
-                                <>
-                                  <RoleBadge role={resolvedRole} />
-                                  <SovereignCrest
-                                    role={isMonarch ? 'monarch' : 'sentinel'}
-                                    sizeVariant="micro"
-                                    animated={false}
-                                    className="w-4 h-4"
-                                  />
-                                </>
+                                <RoleBadge role={resolvedRole} />
                               ) : (
                                 <LevelTitlePill
                                   level={entry.level}
@@ -3358,8 +3331,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           </span>
                         </div>
 
-                        {/* Line 2: Compact inline metadata + right-aligned Level label */}
-                        <div className="relative z-10 flex items-center justify-between gap-2 pl-[38px] text-[11px] text-slate-400 tabular-nums">
+                        {/* Line 2: Compact inline metadata (+ level label only for staff who display RoleBadge on line 1) */}
+                        <div className="flex items-center justify-between gap-2 pl-[38px] text-[11px] text-slate-400 tabular-nums">
                           <div className="flex items-center gap-1.5 min-w-0 truncate">
                             <span>{formatEntryMetric(entry)}</span>
                             {!isCurrentUser && matchPct !== null && (
@@ -3380,9 +3353,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               </>
                             )}
                           </div>
-                          <span className="font-semibold shrink-0" style={{color: levelMeta.color}}>
-                            Lv.{entry.level} · {levelMeta.title}
-                          </span>
+                          {(isMonarch || isSentinel) && (
+                            <span className="font-semibold shrink-0" style={{color: levelMeta.color}}>
+                              Lv.{entry.level} · {levelMeta.title}
+                            </span>
+                          )}
                         </div>
                       </button>
                     );
@@ -3390,9 +3365,9 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 </div>
               )}
 
-              {/* Sticky Your Position Summary Bar */}
+              {/* Sticky Your Position Summary Bar raised above mobile floating bottom nav */}
               {rankedLeaderboard.currentUserEntry && (
-                <div className="rx-keep-white sticky bottom-2 z-20 rounded-2xl bg-[#0b101b]/95 border border-[var(--rx-accent)]/45 px-4 py-2.5 flex items-center justify-between gap-3">
+                <div className="rx-keep-white sticky bottom-[calc(5.75rem+env(safe-area-inset-bottom))] lg:bottom-3 z-20 rounded-2xl bg-[#0c111e]/95 backdrop-blur-md border border-[var(--rx-accent)]/40 shadow-[0_12px_28px_rgba(0,0,0,0.72)] px-4 py-2.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span className="px-2 py-0.5 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 font-mono text-xs font-extrabold text-[var(--rx-accent-text)] shrink-0 tabular-nums">
                       #{rankedLeaderboard.currentUserEntry.rank} / {rankedLeaderboard.totalParticipants}
@@ -3421,7 +3396,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
             onSubmit={(e) => void handleCreateSharedList(e)}
-            className="lg:col-span-5 rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4"
+            className="lg:col-span-5 space-y-4"
           >
             <div className="space-y-1">
               <h2 className="font-display text-base font-semibold text-white">
@@ -3470,28 +3445,18 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               Collaborative Squad Lists
             </h2>
             {sharedWatchlists.length === 0 ? (
-              <div className="rx-glass-card rounded-2xl p-8 text-center text-xs text-[var(--rx-text-muted)] space-y-3">
+              <div className="py-10 px-4 text-center text-xs text-[var(--rx-text-muted)]">
                 <p>No shared watchlists yet. Create one above to build a group binge queue!</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    sharedTitleInputRef.current?.focus();
-                    sharedTitleInputRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
-                  }}
-                  className="rx-pill-cta min-h-[36px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Create one above</span>
-                </button>
               </div>
             ) : (
-              sharedWatchlists.map((list) => {
+              <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
+              {sharedWatchlists.map((list) => {
                 const canDelete = isAdmin || list.uid === user.uid;
                 const isSearching = activeSharedSearchId === list.id;
                 return (
                   <div
                     key={list.id}
-                    className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3.5"
+                    className="py-4 sm:py-5 space-y-3.5"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-0.5 min-w-0">
@@ -3667,7 +3632,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     )}
                   </div>
                 );
-              })
+              })}
+              </div>
             )}
           </div>
         </div>
@@ -3678,7 +3644,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
             onSubmit={(e) => void handleCreatePoll(e)}
-            className="lg:col-span-5 rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4"
+            className="lg:col-span-5 space-y-4"
           >
             <div className="space-y-1">
               <h2 className="font-display text-base font-semibold text-white">
@@ -3796,7 +3762,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               Active Squad Polls
             </h2>
             {polls.length === 0 ? (
-              <div className="rx-glass-card rounded-2xl p-8 text-center text-xs text-[var(--rx-text-muted)] space-y-3">
+              <div className="py-10 px-4 text-center text-xs text-[var(--rx-text-muted)] space-y-3">
                 <p>No polls yet. Pick 2–4 titles above to ask your squad what to watch!</p>
                 <button
                   type="button"
@@ -3811,7 +3777,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 </button>
               </div>
             ) : (
-              polls.map((poll) => {
+              <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
+              {polls.map((poll) => {
                 const votes = pollVotes[poll.id] ?? [];
                 const totalVotes = votes.length;
                 const myVote = votes.find((v) => v.uid === user.uid);
@@ -3820,7 +3787,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 return (
                   <div
                     key={poll.id}
-                    className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3.5"
+                    className="py-4 sm:py-5 space-y-3.5"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-0.5">
@@ -3937,7 +3904,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     </div>
                   </div>
                 );
-              })
+              })}
+              </div>
             )}
           </div>
         </div>
@@ -3948,7 +3916,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
             onSubmit={(e) => void handleSubmitRequest(e)}
-            className="lg:col-span-5 rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4"
+            className="lg:col-span-5 space-y-4"
           >
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="space-y-1">
@@ -4057,7 +4025,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             <button
               type="submit"
               disabled={!selectedAnime || submittingReq}
-              className="min-h-[46px] w-full rounded-xl bg-[var(--rx-secondary)] hover:bg-[var(--rx-secondary-hover)] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+              className="rx-pill-cta min-h-[46px] w-full rounded-xl text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
             >
               <Send className="w-4 h-4" />
               <span>{submittingReq ? 'Submitting...' : 'Submit Request'}</span>
@@ -4076,18 +4044,18 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               Group Request Queue
             </h2>
             {requests.length === 0 ? (
-              <div className="rx-glass-card rounded-2xl p-8 text-center text-xs text-slate-400">
-                No upload requests yet. Search an anime on the left to request a link!
+              <div className="py-10 px-4 text-center text-xs text-slate-400">
+                No upload requests yet. Search an anime above to request a link!
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
                 {requests.map((req) => {
                   const isAdded = req.status === 'Added';
                   const canDelete = isAdmin || req.uid === user.uid;
                   return (
                     <div
                       key={req.id}
-                      className="rx-glass-card rounded-2xl p-3.5 flex items-center justify-between gap-3"
+                      className="py-3.5 flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <button

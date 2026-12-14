@@ -297,7 +297,7 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = React.memo(({
   const isCompletedCta = isMangaCtaReRead(chaptersRead, totalChapters, tracked?.status);
 
   return (
-    <article className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl p-3 flex flex-col justify-between gap-2.5 transition-colors hover:border-[var(--rx-accent)]/45 relative">
+    <article className="w-full max-w-full min-w-0 box-border py-3.5 px-1 flex flex-col justify-between gap-2.5 transition-colors hover:bg-white/[0.02] relative">
       <div className="flex gap-3 w-full max-w-full min-w-0 overflow-x-hidden">
         <button
           type="button"
@@ -1572,7 +1572,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
     return (
       <article
         key={book.id}
-        className="rx-glass-card rounded-2xl p-3 flex gap-3 hover:border-[var(--rx-accent)]/45 transition-colors"
+        className="py-3.5 px-1 flex gap-3 hover:bg-white/[0.02] transition-colors"
       >
         <button
           type="button"
@@ -1703,26 +1703,35 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         }}
       />
 
-      {/* Compact Single-Row Sub-Tab Bar: My Manga | Explore | Books + Icon-Only Downloads & Extensions */}
+      {/* Borderless Horizontal Underline Sub-Tab Bar: My Manga | Explore | Books + Downloads & Extensions */}
       <nav
         aria-label="Manga and Books sections"
-        className="w-full max-w-full min-w-0 box-border flex items-center justify-between gap-1.5 p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)]"
+        className="w-full max-w-full min-w-0 box-border flex items-center justify-between gap-2 border-b border-white/[0.07]"
       >
-        <div role="tablist" className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+        <div
+          role="tablist"
+          className="rx-tab-scroll-fade flex items-center gap-5 sm:gap-6 min-w-0 flex-1 overflow-x-auto no-scrollbar pr-4"
+        >
           <button
             type="button"
             role="tab"
             aria-selected={mainSection === 'library'}
             onClick={() => setMainSection('library')}
-            className={`min-h-[36px] px-2.5 sm:px-3.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 ${
+            className={`relative min-h-[42px] py-2.5 text-xs sm:text-sm flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
               mainSection === 'library'
-                ? 'rx-pill-cta text-white'
-                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                ? 'text-white font-semibold'
+                : 'text-zinc-400 hover:text-zinc-200 font-medium'
             }`}
           >
             <span>My Manga</span>
             {mangaEntries.length > 0 && (
-              <span className="hidden sm:inline opacity-80 text-[11px]">({mangaEntries.length})</span>
+              <span className="hidden sm:inline opacity-75 text-[11px]">({mangaEntries.length})</span>
+            )}
+            {mainSection === 'library' && (
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-[2px] bg-[#f43f5e] rounded-full"
+              />
             )}
           </button>
           <button
@@ -1730,30 +1739,42 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             role="tab"
             aria-selected={mainSection === 'explore'}
             onClick={() => setMainSection('explore')}
-            className={`min-h-[36px] px-2.5 sm:px-3.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+            className={`relative min-h-[42px] py-2.5 text-xs sm:text-sm flex items-center shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
               mainSection === 'explore'
-                ? 'rx-pill-cta text-white'
-                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                ? 'text-white font-semibold'
+                : 'text-zinc-400 hover:text-zinc-200 font-medium'
             }`}
           >
             <span>Explore</span>
+            {mainSection === 'explore' && (
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-[2px] bg-[#f43f5e] rounded-full"
+              />
+            )}
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={mainSection === 'books'}
             onClick={() => setMainSection('books')}
-            className={`min-h-[36px] px-2.5 sm:px-3.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+            className={`relative min-h-[42px] py-2.5 text-xs sm:text-sm flex items-center shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
               mainSection === 'books'
-                ? 'rx-pill-cta text-white'
-                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                ? 'text-white font-semibold'
+                : 'text-zinc-400 hover:text-zinc-200 font-medium'
             }`}
           >
             <span>Books</span>
+            {mainSection === 'books' && (
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-[2px] bg-[#f43f5e] rounded-full"
+              />
+            )}
           </button>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1 shrink-0 pb-1">
           <button
             type="button"
             onClick={() => setMainSection('downloads')}
@@ -1762,7 +1783,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             className={`relative h-9 w-9 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
               mainSection === 'downloads'
                 ? 'rx-pill-cta text-white'
-                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] hover:bg-white/8'
+                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] hover:bg-white/[0.07]'
             }`}
           >
             <Download className="w-4 h-4" />
@@ -1781,7 +1802,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             className={`relative h-9 w-9 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
               showExtensions
                 ? 'rx-pill-cta text-white'
-                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] hover:bg-white/8'
+                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] hover:bg-white/[0.07]'
             }`}
           >
             <Puzzle className="w-4 h-4" />
@@ -1903,7 +1924,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                 <HardDrive className="w-4 h-4 text-emerald-400" />
                 <span>My Imported &amp; Offline Books ({offlineBooks.length})</span>
               </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
                 {offlineBooks.map((rec) => {
                   const cat = offlineBookToCatalogItem(rec);
                   const trackedPage = Math.max(
@@ -1913,7 +1934,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                   return (
                     <div
                       key={rec.id}
-                      className="rx-glass-card rounded-2xl p-3 flex items-center justify-between gap-3"
+                      className="py-3 px-1 flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex items-center gap-1.5">
@@ -1996,17 +2017,17 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                 </div>
               </div>
             ) : booksError && debouncedBookQuery.trim() ? (
-              <div className="rx-glass-card rounded-2xl p-6 text-center space-y-2">
+              <div className="py-8 px-4 text-center space-y-2">
                 <p className="text-xs text-[var(--rx-text-muted)]">{booksError}</p>
               </div>
             ) : visibleBooks.length === 0 ? (
-              <div className="rx-glass-card rounded-2xl p-8 text-center">
+              <div className="py-10 px-4 text-center">
                 <p className="text-xs text-[var(--rx-text-muted)]">
                   No matching readable books in this filter yet. Try switching to All Readable or import a local .epub / .pdf file above.
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
                 {visibleBooks.map((book) => renderBookCard(book))}
               </div>
             )}
@@ -2015,7 +2036,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       ) : (
         <>
       {!user && (
-        <div className="rx-glass-card rounded-2xl border-[var(--rx-accent)]/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="py-3.5 border-b border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-0.5">
             <h2 className="font-display text-sm font-semibold text-[var(--rx-text)]">
               Sync chapters &amp; reading lists with Firestore
@@ -2179,7 +2200,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       {/* Content Grid / Offline Downloads View */}
       {mainSection === 'downloads' ? (
         offlineGroups.length === 0 && offlineBooks.length === 0 ? (
-          <div className="rx-glass-card rounded-2xl p-10 text-center space-y-2.5">
+          <div className="py-12 px-4 text-center space-y-2.5">
             <HardDrive className="w-8 h-8 text-[var(--rx-accent-bright)] mx-auto" />
             <h3 className="font-display text-base font-semibold text-[var(--rx-text)]">
               No Offline Manga or Books Saved
@@ -2197,7 +2218,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                 <h3 className="font-display text-xs sm:text-sm font-bold text-[var(--rx-text-muted)] uppercase tracking-wider">
                   Offline Books &amp; Light Novels
                 </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
                   {offlineBooks
                     .filter((b) => !query.trim() || b.title.toLowerCase().includes(query.trim().toLowerCase()))
                     .map((rec) => {
@@ -2206,7 +2227,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                       return (
                         <div
                           key={rec.id}
-                          className="rx-glass-card rounded-2xl p-3 flex items-center justify-between gap-3"
+                          className="py-3 px-1 flex items-center justify-between gap-3"
                         >
                           <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex items-center gap-1.5">
@@ -2289,7 +2310,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                 return (
                   <div
                     key={group.anilistId}
-                    className="rx-glass-card rounded-2xl p-4 space-y-3"
+                    className="py-4 border-t border-white/[0.06] space-y-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
@@ -2387,7 +2408,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         )
       ) : mainSection === 'library' ? (
         trackedShelfItems.length === 0 ? (
-          <div className="rx-glass-card rounded-2xl p-10 text-center space-y-3">
+          <div className="py-12 px-4 text-center space-y-3">
             <h3 className="font-display text-base font-semibold text-[var(--rx-text)]">
               {libraryFilter === 'ALL'
                 ? 'Your Manga Library is empty'
@@ -2408,7 +2429,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             </button>
           </div>
         ) : (
-          <div className="w-full max-w-full min-w-0 box-border grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          <div className="w-full max-w-full min-w-0 box-border grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
             {trackedShelfItems.map(({entry, media}) => (
               <MangaTrackerCard
                 key={entry.anilistId}
@@ -2444,7 +2465,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             )}
           </div>
           {instantLocalMangaHits.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
               {instantLocalMangaHits.map((item) => (
                 <MangaTrackerCard
                   key={`local-manga-${item.id}`}
@@ -2487,7 +2508,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           </div>
         </div>
       ) : error ? (
-        <div className="rx-glass-card rounded-2xl p-6 text-center space-y-3">
+        <div className="py-10 px-4 text-center space-y-3">
           <p className="text-sm text-[var(--rx-text-muted)]">{error}</p>
           <button
             onClick={() => {
@@ -2501,7 +2522,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           </button>
         </div>
       ) : results.length === 0 ? (
-        <div className="rx-glass-card rounded-2xl p-10 text-center space-y-2">
+        <div className="py-12 px-4 text-center space-y-2">
           <h3 className="font-display text-base font-semibold text-[var(--rx-text)]">
             No matching titles
           </h3>
@@ -2511,7 +2532,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
             {dedupedExploreResults.map((item) => (
               <MangaTrackerCard
                 key={item.id}

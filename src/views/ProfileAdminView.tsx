@@ -2306,7 +2306,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       {/* SECTION 1: ACCOUNT, LIFETIME LEVELS, ACCOUNT LINKING & GUIDE */}
       {section === 'account' && (
         <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-4">
-          {/* Unified Black-Card Collector Pass (Identity + Active Level) */}
+          {/* Unified Banner Hero (Cover Banner Fade + Collector Identity + Integrated Level & XP) */}
           {(() => {
             const hasBanner = Boolean(currentUserProfile.bannerUrl);
             const isSentinelProfile =
@@ -2330,43 +2330,56 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             const displayLevelTitle = levelTitleMeta.title.toUpperCase();
 
             return (
-              <div
+              <section
                 data-testid="profile-collector-pass"
-                className="space-y-3 w-full max-w-full min-w-0"
+                className="rx-keep-white relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-3xl bg-[#070A12]"
               >
-                {/* Card 1 — Collector Identity Header (Soft Ambient Surface, No Harsh Wireframe Box) */}
+                {/* Full-Bleed Cover Banner or Crimson-Gold Obsidian Aurora with Seamless Vertical Fade */}
                 <div
-                  data-testid="profile-identity-card"
-                  className="rx-keep-white relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-gradient-to-br from-[#111626]/92 via-[#0B0F1A]/96 to-[#080B14] p-4 shadow-[0_14px_34px_-18px_rgba(0,0,0,0.75)]"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-44 sm:h-48 overflow-hidden"
                 >
                   {hasBanner && currentUserProfile.bannerUrl ? (
-                    <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
-                      <img
-                        src={currentUserProfile.bannerUrl}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover object-center opacity-16"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-b from-[#0B0F1A]/65 via-[#0B0F1A]/88 to-[#080B14]" />
-                      <div
-                        className="absolute inset-0"
-                        style={{
-                          background: `radial-gradient(ellipse 80% 65% at 24% 0%, ${barAccent}18 0%, transparent 72%)`,
-                        }}
-                      />
-                    </div>
+                    <img
+                      src={currentUserProfile.bannerUrl}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover object-center opacity-70"
+                    />
                   ) : (
                     <div
-                      aria-hidden="true"
-                      className="absolute inset-0 pointer-events-none"
+                      className="w-full h-full"
                       style={{
-                        background: `radial-gradient(ellipse 82% 72% at 24% 0%, ${barAccent}18 0%, transparent 70%)`,
+                        background:
+                          'radial-gradient(ellipse 90% 100% at 80% 15%, rgba(251,191,36,0.34) 0%, transparent 62%), radial-gradient(ellipse 75% 95% at 18% 28%, rgba(225,29,72,0.30) 0%, transparent 60%)',
                       }}
                     />
                   )}
+                  <div
+                    className="absolute inset-0"
+                    style={{
+                      background: `radial-gradient(ellipse 80% 65% at 24% 0%, ${barAccent}22 0%, transparent 70%)`,
+                    }}
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-b from-[#070A12]/15 via-[#070A12]/72 to-[#070A12]" />
+                </div>
 
-                  <div className="relative z-10 w-full max-w-full min-w-0 box-border">
-                    {/* Upper Row: Clean 64px Aura Avatar | Name, Role Pill, Metadata & Inline Badges | Compact Edit */}
+                {/* Ambient Floor Fade into Page Canvas */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    background:
+                      'linear-gradient(180deg, transparent 55%, rgba(6,8,15,0.65) 100%)',
+                  }}
+                />
+
+                <div className="relative z-10 w-full max-w-full min-w-0 box-border px-3 sm:px-5 pt-16 sm:pt-20 pb-3 space-y-4">
+                  {/* Collector Identity Header */}
+                  <div
+                    data-testid="profile-identity-card"
+                    className="w-full max-w-full min-w-0 box-border"
+                  >
                     <div className="flex items-start justify-between gap-3 w-full max-w-full min-w-0 box-border">
                       <div className="flex items-start gap-3.5 min-w-0 flex-1 overflow-visible">
                         <div className="p-1 shrink-0 overflow-visible">
@@ -2389,7 +2402,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
                         <div className="min-w-0 flex-1 space-y-1.5 pt-0.5">
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
-                            <h2 className="font-display text-base font-bold text-white truncate max-w-full leading-tight">
+                            <h2 className="font-display text-base sm:text-lg font-bold text-white truncate max-w-full leading-tight">
                               {user ? displayName : 'Guest Mode'}
                             </h2>
                             {user && isSovereignHolder && (
@@ -2401,13 +2414,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               />
                             )}
                             {currentUserProfile.username && (
-                              <span className="text-xs font-mono text-slate-400 truncate max-w-full">
+                              <span className="text-xs font-mono text-slate-300/90 truncate max-w-full">
                                 @{currentUserProfile.username}
                               </span>
                             )}
                           </div>
 
-                          {/* Single clean borderless metadata line: RYX-XXXX · 🔥 Xd streak */}
+                          {/* Subtle Metadata Line: RYX-XXXX · Xd streak */}
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-300/90 min-w-0">
                             {user && friendCode && (
                               <button
@@ -2435,7 +2448,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             </span>
                           </div>
 
-                          {/* Inline Equipped Badges right under metadata line — tap to choose */}
+                          {/* Compact Top-5 Featured Rank Badges */}
                           {(myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length > 0) && (
                             <div className="flex flex-wrap items-center gap-1.5 pt-0.5 min-w-0">
                               {myDisplayedTop5Badges.map((badge) => (
@@ -2465,7 +2478,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                   }}
                                   aria-label="Choose displayed badges"
                                   title="Choose displayed badges"
-                                  className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-white/[0.06] hover:bg-white/[0.14] text-slate-400 hover:text-white transition-colors shrink-0 cursor-pointer"
+                                  className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-slate-300 hover:text-white transition-colors shrink-0 cursor-pointer"
                                 >
                                   <Plus className="w-3 h-3" />
                                 </button>
@@ -2482,7 +2495,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           onClick={() =>
                             requestSignIn('Sign in with Google, Email, or Phone + PIN to sync your account.')
                           }
-                          className="rx-pill-cta shrink-0 min-h-[32px] px-3.5 rounded-full text-xs font-semibold text-white transition-transform active:scale-95 disabled:opacity-60 cursor-pointer"
+                          className="rx-pill-cta shrink-0 min-h-[34px] px-3.5 rounded-full text-xs font-semibold text-white transition-transform active:scale-95 disabled:opacity-60 cursor-pointer"
                         >
                           Sign In
                         </button>
@@ -2491,7 +2504,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           type="button"
                           onClick={() => setEditingProfile(true)}
                           aria-label="Edit Profile"
-                          className="shrink-0 self-start min-h-[32px] px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          className="shrink-0 self-start min-h-[34px] px-3 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-sm border border-white/12 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <Pencil className="w-3 h-3 text-slate-300" />
                           <span>Edit</span>
@@ -2507,136 +2520,123 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       </p>
                     )}
                   </div>
-                </div>
 
-                {/* Card 2 — Compact Permanent Level Card */}
-                <div
-                  data-testid="profile-rank-card"
-                  className="rx-keep-white relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-gradient-to-br from-[#101420]/95 via-[#0B0F1A]/95 to-[#0C101C] shadow-[0_10px_30px_-14px_rgba(0,0,0,0.55)]"
-                >
+                  {/* Integrated Level Emblem + Luminous XP Progress Bar */}
                   <div
-                    aria-hidden="true"
-                    className="absolute inset-0 pointer-events-none"
-                    style={{
-                      background: `radial-gradient(ellipse 68% 62% at 14% 22%, ${barAccent}22 0%, transparent 64%), radial-gradient(ellipse 60% 55% at 92% 14%, ${barSecondary}14 0%, transparent 62%)`,
-                    }}
-                  />
-
-                  {/* Main Body */}
-                  <button
-                    type="button"
-                    onClick={() => setRanksGuideOpen(true)}
-                    aria-label={`Level ${lifetimeInfo.level} ${levelTitleMeta.title}. Open Levels & XP Guide`}
-                    className="group relative z-10 w-full max-w-full min-w-0 overflow-x-hidden box-border text-left p-3.5 space-y-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
-                  >
-                    <div className="flex items-center justify-between gap-2.5 w-full max-w-full min-w-0 box-border">
-                      {/* Left: Luxury Circular Collector Emblem + Permanent Title + XP */}
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <div className="relative shrink-0 flex items-center justify-center">
-                          <CollectorEmblem
-                            emblemKey={levelEmblemKey}
-                            sizePx={48}
-                            showAmbientGlow
-                          />
-                        </div>
-
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
-                            <span
-                              className={`font-display text-[15px] sm:text-base font-extrabold tracking-wider uppercase leading-tight truncate max-w-full bg-gradient-to-r ${levelEmblemMeta.titleGradientClass} bg-clip-text text-transparent`}
-                            >
-                              {displayLevelTitle}
-                            </span>
-                            <span
-                              className="px-1.5 py-0.5 rounded-md text-[9.5px] font-mono font-bold uppercase tracking-[0.06em] shrink-0 max-w-full truncate"
-                              style={{
-                                backgroundColor: levelEmblemMeta.surfaceTintRgba,
-                                color: levelEmblemMeta.lightHex,
-                              }}
-                            >
-                              LV. {lifetimeInfo.level}
-                            </span>
-                          </div>
-                          <div className="text-[11px] font-mono text-slate-400 tabular-nums truncate max-w-full">
-                            {effectiveXp.lifetimeXp.toLocaleString()} XP
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Right: Clean Next Level Target */}
-                      <div className="text-right shrink-0 min-w-0">
-                        <div className="inline-flex items-center justify-end gap-0.5 text-sm font-bold text-white tabular-nums">
-                          <span>LV. {lifetimeInfo.level + 1}</span>
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Sleek Luminous Gradient Progress Bar */}
-                    <div className="relative h-1.5 w-full rounded-full bg-white/[0.07] flex items-center overflow-visible">
-                      <div
-                        className="relative h-full rounded-full transition-all duration-300"
-                        style={{
-                          width: `${progressPct}%`,
-                          background: barGradient,
-                          boxShadow: `0 0 10px ${barAccent}88`,
-                        }}
-                      />
-                      <span
-                        aria-hidden="true"
-                        className="absolute top-1/2 -translate-y-1/2 w-2 h-2 rounded-full z-20 pointer-events-none transition-all duration-300"
-                        style={{
-                          left: `calc(${tipLeftPct}% - 4px)`,
-                          background: `radial-gradient(circle, #FFFFFF 0%, ${barSecondary} 60%, ${barAccent} 100%)`,
-                          boxShadow: `0 0 6px #FFFFFF, 0 0 10px ${barAccent}`,
-                        }}
-                      />
-                    </div>
-
-                    {/* Next Milestone Hint */}
-                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 w-full max-w-full min-w-0 box-border text-[11px] font-mono text-slate-400 tabular-nums">
-                      <span className="min-w-0 truncate">
-                        {nextLevelTitleMeta
-                          ? `Next: Lv. ${nextLevelTitleMeta.minLevel} ${nextLevelTitleMeta.title}`
-                          : 'Max: Transcended'}
-                      </span>
-                      <span className="font-semibold text-slate-200 min-w-0 break-words text-right">
-                        {xpToNextLevel.toLocaleString()} XP to Lv.{lifetimeInfo.level + 1}
-                      </span>
-                    </div>
-                  </button>
-
-                  {/* Docked 2-Column Segmented Action Footer */}
-                  <div
-                    data-testid="collector-pass-footer"
-                    className="relative z-10 w-full max-w-full min-w-0 overflow-x-hidden box-border grid grid-cols-2 divide-x divide-white/[0.06] border-t border-white/[0.06] bg-white/[0.02]"
+                    data-testid="profile-rank-card"
+                    className="w-full max-w-full min-w-0 box-border border-t border-white/[0.08] pt-3.5 space-y-2.5"
                   >
                     <button
                       type="button"
                       onClick={() => setRanksGuideOpen(true)}
-                      className="w-full max-w-full min-w-0 overflow-hidden box-border px-3 py-2 sm:py-2.5 hover:bg-white/[0.05] text-xs font-medium text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      aria-label={`Level ${lifetimeInfo.level} ${levelTitleMeta.title}. Open Levels & XP Guide`}
+                      className="group w-full max-w-full min-w-0 overflow-x-hidden box-border text-left space-y-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
                     >
-                      <Award className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span className="truncate min-w-0">Levels &amp; XP Guide</span>
+                      <div className="flex items-center justify-between gap-2.5 w-full max-w-full min-w-0 box-border">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="relative shrink-0 flex items-center justify-center">
+                            <CollectorEmblem
+                              emblemKey={levelEmblemKey}
+                              sizePx={46}
+                              showAmbientGlow
+                            />
+                          </div>
+
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+                              <span
+                                className={`font-display text-[15px] sm:text-base font-extrabold tracking-wider uppercase leading-tight truncate max-w-full bg-gradient-to-r ${levelEmblemMeta.titleGradientClass} bg-clip-text text-transparent`}
+                              >
+                                {displayLevelTitle}
+                              </span>
+                              <span
+                                className="px-1.5 py-0.5 rounded-md text-[9.5px] font-mono font-bold uppercase tracking-[0.06em] shrink-0 max-w-full truncate"
+                                style={{
+                                  backgroundColor: levelEmblemMeta.surfaceTintRgba,
+                                  color: levelEmblemMeta.lightHex,
+                                }}
+                              >
+                                LV. {lifetimeInfo.level}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-mono text-slate-400 tabular-nums truncate max-w-full">
+                              {effectiveXp.lifetimeXp.toLocaleString()} XP
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0 min-w-0">
+                          <div className="inline-flex items-center justify-end gap-0.5 text-sm font-bold text-white tabular-nums">
+                            <span>LV. {lifetimeInfo.level + 1}</span>
+                            <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="relative h-1.5 w-full rounded-full bg-white/[0.08] flex items-center overflow-visible">
+                        <div
+                          className="relative h-full rounded-full transition-all duration-300"
+                          style={{
+                            width: `${progressPct}%`,
+                            background: barGradient,
+                            boxShadow: `0 0 10px ${barAccent}88`,
+                          }}
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-1/2 -translate-y-1/2 w-2 h-2 rounded-full z-20 pointer-events-none transition-all duration-300"
+                          style={{
+                            left: `calc(${tipLeftPct}% - 4px)`,
+                            background: `radial-gradient(circle, #FFFFFF 0%, ${barSecondary} 60%, ${barAccent} 100%)`,
+                            boxShadow: `0 0 6px #FFFFFF, 0 0 10px ${barAccent}`,
+                          }}
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 w-full max-w-full min-w-0 box-border text-[11px] font-mono text-slate-400 tabular-nums">
+                        <span className="min-w-0 truncate">
+                          {nextLevelTitleMeta
+                            ? `Next: Lv. ${nextLevelTitleMeta.minLevel} ${nextLevelTitleMeta.title}`
+                            : 'Max: Transcended'}
+                        </span>
+                        <span className="font-semibold text-slate-200 min-w-0 break-words text-right">
+                          {xpToNextLevel.toLocaleString()} XP to Lv.{lifetimeInfo.level + 1}
+                        </span>
+                      </div>
                     </button>
-                    <button
-                      type="button"
-                      disabled={sharingRankCard}
-                      onClick={() => void handleShareRankCard()}
-                      className="w-full max-w-full min-w-0 overflow-hidden box-border px-3 py-2 sm:py-2.5 hover:bg-white/[0.05] text-xs font-medium text-white inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors cursor-pointer"
+
+                    {/* Clean Inline Action Links */}
+                    <div
+                      data-testid="collector-pass-footer"
+                      className="w-full max-w-full min-w-0 overflow-x-hidden box-border grid grid-cols-2 divide-x divide-white/[0.06] border-t border-white/[0.06] pt-2"
                     >
-                      {sharingRankCard ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
-                      ) : (
-                        <Share2 className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
-                      )}
-                      <span className="truncate min-w-0">
-                        {sharingRankCard ? 'Rendering...' : 'Share Level Card'}
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setRanksGuideOpen(true)}
+                        className="w-full max-w-full min-w-0 overflow-hidden box-border px-2 py-1.5 text-xs font-medium text-slate-200 hover:text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <Award className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span className="truncate min-w-0">Levels &amp; XP Guide</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={sharingRankCard}
+                        onClick={() => void handleShareRankCard()}
+                        className="w-full max-w-full min-w-0 overflow-hidden box-border px-2 py-1.5 text-xs font-medium text-slate-200 hover:text-white inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors cursor-pointer"
+                      >
+                        {sharingRankCard ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
+                        ) : (
+                          <Share2 className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                        )}
+                        <span className="truncate min-w-0">
+                          {sharingRankCard ? 'Rendering...' : 'Share Level Card'}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
+              </section>
             );
           })()}
 
@@ -2700,12 +2700,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             );
           })()}
 
-          <div className="flex items-center gap-2 px-1 pt-1">
-            <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-[var(--rx-accent-text)]">
-              02 • WRAPPED &amp; ANALYTICS
-            </span>
-            <div className="flex-1 h-px bg-white/10" />
-          </div>
+          <div className="pt-2 border-t border-white/[0.06]" />
 
           {/* Restored Dark Obsidian-Crimson-Violet Wrapped Card + Dedicated Analytics Page Launcher */}
           {(() => {
@@ -2831,113 +2826,132 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             );
           })()}
 
-          <div className="flex items-center gap-2 px-1 pt-1">
-            <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-[var(--rx-accent-text)]">
-              03 • APP &amp; COMMUNITY
-            </span>
-            <div className="flex-1 h-px bg-white/10" />
-          </div>
-
-          {/* Native App Card (Web/PWA only; hidden when running inside native Capacitor APK/IPA) */}
-          {!Capacitor.isNativePlatform() && (
-            <section className="rounded-2xl bg-[#0A0D16] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-start gap-3.5 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
-                  <Smartphone className="w-5 h-5" />
-                </div>
-                <div className="space-y-1 min-w-0">
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Ryuxy Native App Experience
-                  </h2>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    Install Ryuxy to your home screen for standalone app launch, 3 Android widgets, and offline caching.
-                  </p>
-                </div>
-              </div>
-              <div className="shrink-0">
-                <PWAInstallButton compact />
-              </div>
-            </section>
-          )}
-
-          {/* Compact Single-Strip Community & Support Bar (Zero Nested Boxes) */}
-          <div
-            aria-label="Community and Support"
-            className="flex items-center divide-x divide-white/[0.07] rounded-2xl bg-[#0A0D16] border border-white/[0.08] overflow-hidden"
-          >
-            {communityLinks.instagram && (
-              <button
-                type="button"
-                onClick={() => void openExternalReaderUrl(communityLinks.instagram)}
-                className="flex-1 min-h-[44px] px-2 hover:bg-pink-500/10 flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0"
-              >
-                <Camera className="w-3.5 h-3.5 text-pink-300 shrink-0" />
-                <span className="text-[11px] font-semibold text-slate-200 truncate">Instagram</span>
-              </button>
-            )}
-            {communityLinks.discord && (
-              <button
-                type="button"
-                onClick={() => void openExternalReaderUrl(communityLinks.discord)}
-                className="flex-1 min-h-[44px] px-2 hover:bg-indigo-500/10 flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0"
-              >
-                <MessageCircle className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
-                <span className="text-[11px] font-semibold text-slate-200 truncate">Discord</span>
-              </button>
-            )}
-            {communityLinks.telegram && (
-              <button
-                type="button"
-                onClick={() => void openExternalReaderUrl(communityLinks.telegram)}
-                className="flex-1 min-h-[44px] px-2 hover:bg-sky-500/10 flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0"
-              >
-                <Send className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                <span className="text-[11px] font-semibold text-slate-200 truncate">Telegram</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setFullGuideOpen(true)}
-              className="flex-1 min-h-[44px] px-2 hover:bg-white/[0.06] flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0"
-            >
-              <HelpCircle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span className="text-[11px] font-semibold text-slate-200 truncate">Help</span>
-            </button>
-          </div>
-
-          {/* Unified Obsidian Row: Ryuxy Feature Handbook */}
-          <section className="rounded-2xl bg-[#0A0D16] border border-white/[0.08] px-4 py-3.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-slate-200 shrink-0">
-                <BookOpenCheck className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="font-display text-sm font-semibold text-white truncate">
-                  Ryuxy App Guide • {APP_GUIDE_FEATURES.length} Features
-                </h2>
-                <p className="text-[11px] text-slate-400 truncate">
-                  Shortcuts, lists, sync &amp; tools handbook
-                </p>
-              </div>
+          <div className="pt-3 border-t border-white/[0.06] space-y-4">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 px-1">
+              App &amp; Community
             </div>
-            <button
-              type="button"
-              onClick={() => setFullGuideOpen(true)}
-              className="min-h-[36px] px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors"
-            >
-              <span>Open Guide</span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-            </button>
-          </section>
 
-          <div className="flex items-center gap-2 px-1 pt-1">
-            <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-[var(--rx-accent-text)]">
-              04 • ACCOUNT, SECURITY &amp; SESSION
-            </span>
-            <div className="flex-1 h-px bg-white/10" />
+            <div className="space-y-3">
+              {/* Native App Experience (Web/PWA only; hidden when running inside native Capacitor APK/IPA) */}
+              {!Capacitor.isNativePlatform() && (
+                <section className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div className="w-10 h-10 rounded-2xl bg-[var(--rx-accent-soft)] flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
+                      <Smartphone className="w-5 h-5" />
+                    </div>
+                    <div className="space-y-1 min-w-0">
+                      <h2 className="font-display text-sm sm:text-base font-semibold text-white">
+                        Ryuxy Native App Experience
+                      </h2>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        Install Ryuxy to your home screen for standalone app launch, 3 Android widgets, and offline caching.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="shrink-0">
+                    <PWAInstallButton compact />
+                  </div>
+                </section>
+              )}
+
+              {/* Roomy 2x2 Tinted Community & Support Tiles */}
+              <div
+                aria-label="Community and Support"
+                className="grid grid-cols-2 gap-2.5"
+              >
+                {communityLinks.instagram && (
+                  <button
+                    type="button"
+                    onClick={() => void openExternalReaderUrl(communityLinks.instagram)}
+                    className="bg-white/[0.03] hover:bg-white/[0.06] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-colors cursor-pointer min-w-0 text-left"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-pink-500/12 flex items-center justify-center shrink-0">
+                        <Camera className="w-4 h-4 text-pink-300" />
+                      </span>
+                      <span className="text-xs font-semibold text-slate-100 truncate">Instagram</span>
+                    </div>
+                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </button>
+                )}
+                {communityLinks.discord && (
+                  <button
+                    type="button"
+                    onClick={() => void openExternalReaderUrl(communityLinks.discord)}
+                    className="bg-white/[0.03] hover:bg-white/[0.06] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-colors cursor-pointer min-w-0 text-left"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-indigo-500/12 flex items-center justify-center shrink-0">
+                        <MessageCircle className="w-4 h-4 text-indigo-300" />
+                      </span>
+                      <span className="text-xs font-semibold text-slate-100 truncate">Discord</span>
+                    </div>
+                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </button>
+                )}
+                {communityLinks.telegram && (
+                  <button
+                    type="button"
+                    onClick={() => void openExternalReaderUrl(communityLinks.telegram)}
+                    className="bg-white/[0.03] hover:bg-white/[0.06] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-colors cursor-pointer min-w-0 text-left"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-sky-500/12 flex items-center justify-center shrink-0">
+                        <Send className="w-4 h-4 text-sky-300" />
+                      </span>
+                      <span className="text-xs font-semibold text-slate-100 truncate">Telegram</span>
+                    </div>
+                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setFullGuideOpen(true)}
+                  className="bg-white/[0.03] hover:bg-white/[0.06] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-colors cursor-pointer min-w-0 text-left"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-lg bg-amber-500/12 flex items-center justify-center shrink-0">
+                      <HelpCircle className="w-4 h-4 text-amber-300" />
+                    </span>
+                    <span className="text-xs font-semibold text-slate-100 truncate">Help</span>
+                  </div>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                </button>
+              </div>
+
+              {/* Clean Ryuxy Feature Handbook Row */}
+              <section className="border-t border-white/[0.06] py-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-white/[0.05] flex items-center justify-center text-slate-200 shrink-0">
+                    <BookOpenCheck className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-sm font-semibold text-white truncate">
+                      Ryuxy App Guide · {APP_GUIDE_FEATURES.length} Features
+                    </h2>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      Shortcuts, lists, sync &amp; tools handbook
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFullGuideOpen(true)}
+                  className="min-h-[36px] px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors"
+                >
+                  <span>Open Guide</span>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+                </button>
+              </section>
+            </div>
           </div>
 
-          {/* Account Linking — Single-Line Expandable Row */}
+          <div className="pt-2 border-t border-white/[0.06] space-y-1">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 px-1 pb-1">
+              Account, Security &amp; Session
+            </div>
+
+          {/* Account Linking — Clean Hairline Expandable Row */}
           {user && (() => {
             const linkedSummaryParts: string[] = [];
             if (linkedProviderStatus.googleConnected) linkedSummaryParts.push('Google');
@@ -2946,12 +2960,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             const linkedPreview =
               linkedSummaryParts.length > 0 ? linkedSummaryParts.join(' · ') : 'Not Linked';
             return (
-              <section className="rounded-2xl bg-[#0A0D16] border border-white/[0.08] overflow-hidden">
+              <section className="overflow-hidden">
                 <button
                   type="button"
                   aria-expanded={signInMethodsExpanded}
                   onClick={() => setSignInMethodsExpanded((v) => !v)}
-                  className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+                  className="w-full min-h-[52px] py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] rounded-xl px-1 transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <Link2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
@@ -2972,7 +2986,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </button>
 
                 {signInMethodsExpanded && (
-                  <div className="px-4 pb-4 pt-3 space-y-4 border-t border-white/[0.07]">
+                  <div className="pb-4 pt-3 space-y-4 border-t border-white/[0.06]">
 
               {linkedProviderStatus.phonePinLinked && (
                 <div className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -3159,12 +3173,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               'Backup',
             ];
             return (
-              <section className="rounded-2xl bg-[#0A0D16] border border-white/[0.08] overflow-hidden">
+              <section className="border-t border-white/[0.06] overflow-hidden">
                 <button
                   type="button"
                   aria-expanded={securitySectionExpanded}
                   onClick={() => setSecuritySectionExpanded((v) => !v)}
-                  className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+                  className="w-full min-h-[52px] px-1 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] rounded-xl transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <Lock className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
@@ -3185,7 +3199,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </button>
 
                 {securitySectionExpanded && (
-                  <div className="px-4 pb-4 pt-3 space-y-2.5 border-t border-white/[0.07]">
+                  <div className="pb-4 pt-3 space-y-2.5 border-t border-white/[0.06]">
               {/* App Lock on Startup Toggle */}
               <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-4">
@@ -3489,8 +3503,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
           {/* Compact Account Action Rows: Sign Out & Delete Account */}
           {user && (
-            <div className="space-y-2">
-              <section className="rx-glass-card rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <div className="border-t border-white/[0.06] divide-y divide-white/[0.06]">
+              <section className="py-3 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <h2 className="text-xs sm:text-sm font-semibold text-white truncate">
                     Sign Out
@@ -3509,7 +3523,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </button>
               </section>
 
-              <section className="rounded-xl border border-rose-500/25 bg-rose-950/15 px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <section className="py-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-400/30 flex items-center justify-center text-rose-300 shrink-0">
                     <ShieldAlert className="w-4 h-4" />
@@ -3534,13 +3548,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </section>
             </div>
           )}
+          </div>
         </div>
       )}
 
       {/* SECTION 2: THEMES, AMOLED MODE, CUSTOM HEX & PLAYBACK PREFERENCES */}
       {section === 'appearance' && (
         <div className="space-y-6">
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-5">
+          <section className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <Palette className="w-5 h-5 text-[var(--rx-accent-bright)]" />
@@ -3645,7 +3660,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </div>
 
             {/* 6-Font Typography Picker */}
-            <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3.5 sm:p-4 space-y-3">
+            <div className="pt-5 border-t border-white/[0.06] space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-white">
                 <Type className="w-4 h-4 text-[var(--rx-accent-bright)]" />
                 <span>App Font Family (6 Presets)</span>
@@ -3674,7 +3689,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </div>
 
             {/* Display Scale / Screen Size */}
-            <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3.5 sm:p-4 space-y-3">
+            <div className="pt-5 border-t border-white/[0.06] space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-white">
                   <Smartphone className="w-4 h-4 text-[var(--rx-accent-bright)]" />
@@ -3727,7 +3742,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </div>
 
             {/* Nav Bar & Avatar Energy-Wave Outline */}
-            <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3.5 sm:p-4 space-y-2.5">
+            <div className="pt-5 border-t border-white/[0.06] space-y-2.5">
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-start gap-3 min-w-0">
                   <Crown className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
@@ -3801,47 +3816,49 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
               return (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const defaultSeasonPreview =
-                        customVariants.find((v) => v.availability.unlocked)?.id ??
-                        customVariants[0]?.id ??
-                        'sakura';
-                      setPreviewAppIcon(
-                        activeAppIcon === 'default' ? defaultSeasonPreview : activeAppIcon
-                      );
-                      setIconReplayKey((k) => k + 1);
-                      setAppIconModalOpen(true);
-                    }}
-                    className="w-full rounded-2xl bg-[#0D101B] hover:bg-[#121624] border border-white/10 hover:border-white/20 p-3.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <LauncherMonogramIcon
-                        variantId={activeVariant.id}
-                        sizePx={44}
-                        roundedClass="rounded-[12px]"
-                      />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-white truncate">
-                            App Icon Studio
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded bg-white/8 border border-white/10 text-[9px] font-mono uppercase tracking-wider text-slate-300 shrink-0">
-                            {isNativeAndroid ? 'Live' : 'APK'}
-                          </span>
+                  <div className="pt-5 border-t border-white/[0.06]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const defaultSeasonPreview =
+                          customVariants.find((v) => v.availability.unlocked)?.id ??
+                          customVariants[0]?.id ??
+                          'sakura';
+                        setPreviewAppIcon(
+                          activeAppIcon === 'default' ? defaultSeasonPreview : activeAppIcon
+                        );
+                        setIconReplayKey((k) => k + 1);
+                        setAppIconModalOpen(true);
+                      }}
+                      className="w-full rounded-2xl bg-[#0D101B] hover:bg-[#121624] border border-white/10 hover:border-white/20 p-3.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <LauncherMonogramIcon
+                          variantId={activeVariant.id}
+                          sizePx={44}
+                          roundedClass="rounded-[12px]"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-semibold text-white truncate">
+                              App Icon Studio
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-white/8 border border-white/10 text-[9px] font-mono uppercase tracking-wider text-slate-300 shrink-0">
+                              {isNativeAndroid ? 'Live' : 'APK'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-400 truncate">
+                            Active: <span className="text-slate-200 font-medium">{activeVariant.label}</span> ({activeVariant.subtitle})
+                          </p>
                         </div>
-                        <p className="text-xs text-slate-400 truncate">
-                          Active: <span className="text-slate-200 font-medium">{activeVariant.label}</span> ({activeVariant.subtitle})
-                        </p>
                       </div>
-                    </div>
 
-                    <span className="min-h-[34px] px-3 rounded-xl bg-white/8 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
-                      <span>Customize</span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-                    </span>
-                  </button>
+                      <span className="min-h-[34px] px-3 rounded-xl bg-white/8 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
+                        <span>Customize</span>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+                      </span>
+                    </button>
+                  </div>
 
                   {appIconModalOpen &&
                     typeof document !== 'undefined' &&
@@ -4221,7 +4238,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           </section>
 
           {/* Default Audio, Spoiler Protection, Data Saver */}
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-5">
+          <section className="pt-6 border-t border-white/[0.06] space-y-6">
             <div className="space-y-2.5">
               <div className="flex items-center gap-2">
                 <Headphones className="w-4 h-4 text-[var(--rx-secondary)]" />
@@ -4253,7 +4270,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-white/8 space-y-2.5">
+            <div className="pt-5 border-t border-white/[0.06] space-y-2.5">
               <div className="flex items-center gap-2">
                 <Smartphone className="w-4 h-4 text-[var(--rx-accent-bright)]" />
                 <h3 className="font-display text-sm sm:text-base font-semibold text-white">
@@ -4285,7 +4302,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-white/8 space-y-3">
+            <div className="pt-5 border-t border-white/[0.06] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Headphones className="w-4 h-4 text-emerald-400" />
@@ -4304,7 +4321,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 directly on your active Spotify device in the background without leaving Ryuxy.
               </p>
 
-              <div className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/10 p-3 space-y-3">
+              <div className="space-y-3 pt-1">
                 {spotifySession ? (
                   <div className="space-y-2.5 pt-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -4398,9 +4415,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-white/8 space-y-3">
+            <div className="pt-5 border-t border-white/[0.06] divide-y divide-white/[0.06]">
               {/* Spoiler Protection Toggle */}
-              <div className="flex items-center justify-between gap-4 rounded-xl bg-[var(--rx-bg)]/65 border border-white/8 p-3.5">
+              <div className="flex items-center justify-between gap-4 pb-4">
                 <div className="flex items-start gap-3">
                   <ShieldAlert className="w-5 h-5 text-[var(--rx-secondary)] shrink-0 mt-0.5" />
                   <div>
@@ -4430,7 +4447,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
 
               {/* Data Saver Toggle */}
-              <div className="flex items-center justify-between gap-4 rounded-xl bg-[var(--rx-bg)]/65 border border-white/8 p-3.5">
+              <div className="flex items-center justify-between gap-4 pt-4">
                 <div className="flex items-start gap-3">
                   <Wifi className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
                   <div>
@@ -4976,8 +4993,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
       {/* SECTION 6: SINGLE-SCREEN SYSTEM CONSOLE COMMAND HUB + BOTTOM SHEET DRAWERS */}
       {section === 'admin' && isStaff && (
-        <div className="space-y-4">
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3.5">
+        <div className="space-y-5">
+          <section className="space-y-5">
             {/* Compact 2-Line System Console Header */}
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
@@ -5006,7 +5023,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
             {/* Telemetry Card (Fixed Labels, Zero Truncation) */}
             <div
-              className={`rounded-2xl bg-[var(--rx-bg)]/75 border p-3.5 space-y-3 ${
+              className={`rounded-2xl bg-[#0B0F1A]/90 border p-4 space-y-3.5 ${
                 isOwner ? 'border-amber-400/25' : 'border-cyan-400/25'
               }`}
             >
@@ -5055,10 +5072,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               )}
 
               {/* 3-Column Horizontal Stat Strip (Full Visible Labels) */}
-              <div className={`grid gap-2 ${isOwner ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              <div className={`grid divide-x divide-white/[0.06] ${isOwner ? 'grid-cols-3' : 'grid-cols-2'}`}>
                 {isOwner && (
                   <>
-                    <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-2.5 py-2.5 min-w-0">
+                    <div className="px-3 first:pl-0 py-1 min-w-0">
                       <div className="text-[10px] sm:text-[11px] text-slate-400 leading-tight whitespace-nowrap">
                         Total Users
                       </div>
@@ -5066,7 +5083,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         {monarchTelemetry ? monarchTelemetry.totalUsers : '—'}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-2.5 py-2.5 min-w-0">
+                    <div className="px-3 py-1 min-w-0">
                       <div className="text-[10px] sm:text-[11px] text-slate-400 leading-tight whitespace-nowrap">
                         Active Today
                       </div>
@@ -5076,7 +5093,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </div>
                   </>
                 )}
-                <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-2.5 py-2.5 min-w-0">
+                <div className="px-3 first:pl-0 last:pr-0 py-1 min-w-0">
                   <div className="text-[10px] sm:text-[11px] text-slate-400 leading-tight whitespace-nowrap">
                     Pending Reports
                   </div>
@@ -5087,7 +5104,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </div>
                 </div>
                 {!isOwner && (
-                  <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-2.5 py-2.5 min-w-0">
+                  <div className="px-3 last:pr-0 py-1 min-w-0">
                     <div className="text-[10px] sm:text-[11px] text-slate-400 leading-tight whitespace-nowrap">
                       Link Reports
                     </div>
@@ -5099,7 +5116,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
 
               {/* Full-Width Server Status Row with Colored Status Dots */}
-              <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-slate-400">Server Status</span>
                 <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
                   <span className="inline-flex items-center gap-1.5 text-slate-200">
@@ -5194,7 +5211,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </div>
 
             {/* 5 Single-Line Action Rows (Zero Tabs / Sub-Tabs) */}
-            <div className="space-y-2 pt-0.5">
+            <div className="divide-y divide-white/[0.06] border-t border-b border-white/[0.06]">
               {isStaff && (
                 <div
                   role="button"
@@ -5206,7 +5223,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       setActiveConsoleDrawer('links');
                     }
                   }}
-                  className="w-full rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-accent)]/45 px-3.5 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                  className="w-full px-1 py-3.5 hover:bg-white/[0.03] flex items-center justify-between gap-3 cursor-pointer transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
@@ -5251,7 +5268,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveConsoleDrawer('templates')}
-                  className="w-full rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-accent)]/45 px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors"
+                  className="w-full px-1 py-3.5 hover:bg-white/[0.03] flex items-center justify-between gap-3 text-left transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="w-9 h-9 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 text-[var(--rx-accent-bright)] flex items-center justify-center shrink-0">
@@ -5278,7 +5295,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveConsoleDrawer('users')}
-                className="w-full rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-accent)]/45 px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors"
+                className="w-full px-1 py-3.5 hover:bg-white/[0.03] flex items-center justify-between gap-3 text-left transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 flex items-center justify-center shrink-0">
@@ -5306,7 +5323,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveConsoleDrawer('reports')}
-                className="w-full rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-accent)]/45 px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors"
+                className="w-full px-1 py-3.5 hover:bg-white/[0.03] flex items-center justify-between gap-3 text-left transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
@@ -5335,7 +5352,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveConsoleDrawer('community')}
-                  className="w-full rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-accent)]/45 px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors"
+                  className="w-full px-1 py-3.5 hover:bg-white/[0.03] flex items-center justify-between gap-3 text-left transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 flex items-center justify-center shrink-0">
@@ -5360,7 +5377,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   setVmMsg(null);
                   setActiveConsoleDrawer('milestones');
                 }}
-                className="w-full rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-amber-400/45 px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors"
+                className="w-full px-1 py-3.5 hover:bg-white/[0.03] flex items-center justify-between gap-3 text-left transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
@@ -5386,7 +5403,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     setSpotifyClientIdDraft(spotifyClientId || getSpotifyClientId());
                     setActiveConsoleDrawer('spotify');
                   }}
-                  className="w-full rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-emerald-400/45 px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors"
+                  className="w-full px-1 py-3.5 hover:bg-white/[0.03] flex items-center justify-between gap-3 text-left transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
@@ -5635,7 +5652,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
                     {/* Grouped Collapsible Title Accordions */}
                     {groupedDirectLinks.length === 0 ? (
-                      <div className="rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/70 border border-white/8 p-6 text-center text-xs text-slate-400">
+                      <div className="py-10 text-center text-xs text-slate-400">
                         {linkMediaTab === 'CINEMA'
                           ? 'No Cinema links match your filter.'
                           : 'No Anime links match your filter.'}
@@ -5904,13 +5921,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       </button>
                     </div>
 
-                    <div className="space-y-2.5">
+                    <div className="divide-y divide-white/[0.06] border-t border-b border-white/[0.06]">
                       {activeTemplateList.map((site) => {
                         const siteTracks = deriveTemplateAudioTracks(site);
                         return (
                           <div
                             key={site.id}
-                            className="rounded-2xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-2.5"
+                            className="py-4 space-y-2.5"
                           >
                             <div className="flex items-center gap-2">
                               <input
@@ -8130,17 +8147,17 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
               <div className="max-w-5xl mx-auto">
                 {filteredGuideFeatures.length === 0 ? (
-                  <div className="rounded-xl border border-white/10 bg-[var(--rx-surface)] p-8 text-center text-xs text-slate-400">
+                  <div className="py-12 text-center text-xs text-slate-400">
                     No handbook entries matched &ldquo;{guideQuery}&rdquo;. Clear your search or switch categories.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div className="divide-y divide-white/[0.06]">
                     {filteredGuideFeatures.map((feat) => {
                       const FeatureIcon = feat.icon;
                       return (
                         <article
                           key={feat.id}
-                          className="rounded-2xl border border-white/10 bg-[var(--rx-surface)]/90 p-4 space-y-2.5"
+                          className="py-5 first:pt-1 space-y-2.5"
                         >
                           <div className="flex items-start gap-2.5">
                             <div className="w-8 h-8 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0 mt-0.5">

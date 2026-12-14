@@ -1872,8 +1872,7 @@ const AppShell: React.FC = () => {
                 coatKey={navCoatKey}
                 energyWaveEnabled={Boolean(user) && energyWaveEnabled}
                 waveSize="sm"
-                showEmblemBadge
-                emblemBadgeSize="sm"
+                showEmblemBadge={false}
                 className="overflow-visible"
               />
               {hasUpdate && (
@@ -1938,11 +1937,14 @@ const AppShell: React.FC = () => {
         style={{paddingBottom: 'calc(10px + env(safe-area-inset-bottom))'}}
       >
         <div
-          className="pointer-events-auto relative w-full max-w-full min-w-0 h-[54px] px-1.5 box-border rx-keep-white transition-all duration-300 ease-out"
+          className="pointer-events-auto relative w-full max-w-full min-w-0 h-[54px] px-1.5 rounded-full box-border rx-keep-white transition-all duration-300 ease-out"
           style={{
-            filter: energyWaveEnabled
-              ? 'drop-shadow(0 16px 28px rgba(0, 0, 0, 0.88))'
-              : 'drop-shadow(0 14px 24px rgba(0, 0, 0, 0.8))',
+            boxShadow:
+              energyWaveEnabled && navCoatKey === 'monarch'
+                ? '0 14px 30px -6px rgba(0, 0, 0, 0.88), 0 0 22px -4px rgba(245, 158, 11, 0.44), 0 0 34px -8px rgba(244, 63, 94, 0.36)'
+                : energyWaveEnabled
+                ? '0 14px 26px -6px rgba(0, 0, 0, 0.85)'
+                : '0 12px 22px -6px rgba(0, 0, 0, 0.78)',
           }}
         >
           {/* Roaming Ryu Companion lives in RyuCompanionOverlay at viewport root */}

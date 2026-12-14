@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   ArrowUp,
@@ -726,6 +726,11 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       (exploreMode === 'anime' ? animeSort !== 'TRENDING_DESC' : cinemaSort !== 'trending')
   );
 
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const blurSearchInput = useCallback(() => {
+    searchInputRef.current?.blur();
+  }, []);
+
   const [showScrollTop, setShowScrollTop] = useState(false);
   useEffect(() => {
     const onScroll = () => {
@@ -809,6 +814,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       <div className="relative w-full max-w-full min-w-0 box-border">
         <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
+          ref={searchInputRef}
           type="text"
           value={query}
           onFocus={() => setSearchFocused(true)}
@@ -818,11 +824,14 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             if (showSeasonal) setShowSeasonal(false);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && query.trim().length >= 2) {
-              addRecentSearch(query);
-              setDebouncedQuery(query.trim());
-              setPage(1);
+            if (e.key === 'Enter') {
+              if (query.trim().length >= 2) {
+                addRecentSearch(query);
+                setDebouncedQuery(query.trim());
+                setPage(1);
+              }
               setSearchFocused(false);
+              searchInputRef.current?.blur();
             }
           }}
           placeholder={
@@ -856,6 +865,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             setPage(1);
             addRecentSearch(term);
             setSearchFocused(false);
+            searchInputRef.current?.blur();
           }}
         />
       </div>
@@ -1155,7 +1165,11 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             )}
           </div>
           {instantLocalHits.length > 0 && (
-            <div className={gridClass}>
+            <div
+              className={gridClass}
+              onTouchStart={blurSearchInput}
+              onScroll={blurSearchInput}
+            >
               {instantLocalHits.map((media) => (
                 <AnimeCard
                   key={`local-${media.id}`}
@@ -1198,7 +1212,11 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         </div>
       ) : (
         <>
-          <div className={gridClass}>
+          <div
+            className={gridClass}
+            onTouchStart={blurSearchInput}
+            onScroll={blurSearchInput}
+          >
             {exploreMode === 'anime' && combineSeasons && !debouncedQuery.trim()
               ? groupUnifiedFranchises(visibleResults).map((group) => (
                   <AnimeCard

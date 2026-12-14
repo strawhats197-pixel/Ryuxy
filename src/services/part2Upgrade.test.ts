@@ -282,4 +282,63 @@ test('sanitizeGithubReleaseNotes strips internal governance/staff/admin lines wh
   assert.doesNotMatch(clean, /internal role/i);
 });
 
+import {
+  NAMED_LEVEL_UNLOCK_THRESHOLDS,
+  filterUserPrivateProfileFields,
+  getDisallowedUserPrivateProfileKeys,
+  normalizeNamedLevelFloor,
+  resolveInitialCelebratedNamedLevel,
+  shouldTriggerNamedLevelUnlock,
+} from './part2Logic.ts';
+
+test('Named Level unlock helpers trigger cleanly across 25, 50, 75, 100, 150, 199 without duplicate pops', () => {
+  assert.deepEqual([...NAMED_LEVEL_UNLOCK_THRESHOLDS], [25, 50, 75, 100, 150, 199]);
+
+  assert.equal(normalizeNamedLevelFloor(1), 0);
+  assert.equal(normalizeNamedLevelFloor(24), 0);
+  assert.equal(normalizeNamedLevelFloor(25), 25);
+  assert.equal(normalizeNamedLevelFloor(49), 25);
+  assert.equal(normalizeNamedLevelFloor(50), 50);
+  assert.equal(normalizeNamedLevelFloor(199), 199);
+  assert.equal(normalizeNamedLevelFloor(260), 199);
+
+  assert.equal(resolveInitialCelebratedNamedLevel(undefined, 24), 0);
+  assert.equal(resolveInitialCelebratedNamedLevel(undefined, 76), 75);
+
+  assert.equal(shouldTriggerNamedLevelUnlock(0, 24), null);
+  assert.equal(shouldTriggerNamedLevelUnlock(0, 25), 25);
+  assert.equal(shouldTriggerNamedLevelUnlock(25, 25), null);
+  assert.equal(shouldTriggerNamedLevelUnlock(25, 49), null);
+  assert.equal(shouldTriggerNamedLevelUnlock(25, 50), 50);
+  assert.equal(shouldTriggerNamedLevelUnlock(50, 75), 75);
+  assert.equal(shouldTriggerNamedLevelUnlock(75, 100), 100);
+  assert.equal(shouldTriggerNamedLevelUnlock(100, 150), 150);
+  assert.equal(shouldTriggerNamedLevelUnlock(150, 199), 199);
+  assert.equal(shouldTriggerNamedLevelUnlock(199, 250), null);
+});
+
+test('filterUserPrivateProfileFields strips disallowed/undefined keys and getDisallowedUserPrivateProfileKeys flags legacy PII fields', () => {
+  const sanitized = filterUserPrivateProfileFields({
+    uid: 'user-1',
+    displayName: 'Kenji',
+    username: 'kenji_dev',
+    email: 'secret@example.com',
+    phoneNumber: '+15550001111',
+    extraLegacyField: 'bad',
+    bio: undefined,
+  });
+  assert.deepEqual(sanitized, {
+    uid: 'user-1',
+    displayName: 'Kenji',
+    username: 'kenji_dev',
+  });
+
+  const disallowed = getDisallowedUserPrivateProfileKeys({
+    uid: 'user-1',
+    displayName: 'Kenji',
+    email: 'secret@example.com',
+    legacyFlag: true,
+  });
+  assert.deepEqual(disallowed, ['email', 'legacyFlag']);
+});
 

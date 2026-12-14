@@ -336,41 +336,43 @@ const TierBezelArchitecture: React.FC<{
       {/* Role — Monarch: Luminous 24k gold-to-blood-ruby orbital halo arcs & 4 crisp cardinal star-glints (zero cartoon overlays) */}
       {emblemKey === 'monarch' && (
         <g>
-          {/* Two ultra-thin, razor-sharp 24k gold-to-blood-ruby luminous orbital halo arcs hugging outside the r=58 bezel rim */}
-          <path
-            d="M 6.9 26.9 A 62.5 62.5 0 0 1 113.1 26.9"
-            stroke={`url(#rx-bz-monarch-arc-${uid})`}
-            strokeWidth={compact ? 1.35 : 1.05}
-            strokeOpacity={compact ? 0.86 : 0.94}
-            strokeLinecap="round"
-          />
-          <path
-            d="M 6.9 93.1 A 62.5 62.5 0 0 0 113.1 93.1"
-            stroke={`url(#rx-bz-monarch-arc-${uid})`}
-            strokeWidth={compact ? 1.35 : 1.05}
-            strokeOpacity={compact ? 0.86 : 0.94}
-            strokeLinecap="round"
-          />
-          {!compact && (
-            <>
-              <path
-                d="M 11.7 16.5 A 65 65 0 0 1 108.3 16.5"
-                stroke="#fef08a"
-                strokeWidth="0.65"
-                strokeOpacity="0.66"
-                strokeLinecap="round"
-              />
-              <path
-                d="M 11.7 103.5 A 65 65 0 0 0 108.3 103.5"
-                stroke="#fb7185"
-                strokeWidth="0.65"
-                strokeOpacity="0.64"
-                strokeLinecap="round"
-              />
-            </>
-          )}
+          {/* Two ultra-thin, razor-sharp 24k gold-to-blood-ruby luminous orbital halo arcs slowly orbiting the r=58 bezel rim */}
+          <g className="rx-monarch-halo-orbit">
+            <path
+              d="M 6.9 26.9 A 62.5 62.5 0 0 1 113.1 26.9"
+              stroke={`url(#rx-bz-monarch-arc-${uid})`}
+              strokeWidth={compact ? 1.35 : 1.05}
+              strokeOpacity={compact ? 0.86 : 0.94}
+              strokeLinecap="round"
+            />
+            <path
+              d="M 6.9 93.1 A 62.5 62.5 0 0 0 113.1 93.1"
+              stroke={`url(#rx-bz-monarch-arc-${uid})`}
+              strokeWidth={compact ? 1.35 : 1.05}
+              strokeOpacity={compact ? 0.86 : 0.94}
+              strokeLinecap="round"
+            />
+            {!compact && (
+              <>
+                <path
+                  d="M 11.7 16.5 A 65 65 0 0 1 108.3 16.5"
+                  stroke="#fef08a"
+                  strokeWidth="0.65"
+                  strokeOpacity="0.66"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 11.7 103.5 A 65 65 0 0 0 108.3 103.5"
+                  stroke="#fb7185"
+                  strokeWidth="0.65"
+                  strokeOpacity="0.64"
+                  strokeLinecap="round"
+                />
+              </>
+            )}
+          </g>
 
-          {/* 4 sharp 4-point star-glints (white-gold & ruby) accenting the cardinal spikes */}
+          {/* 4 sharp 4-point star-glints (white-gold & ruby) with soft alternating shimmer */}
           {[
             {x: 60, y: -7.5, fill: '#fffbeb', core: '#f43f5e', r: compact ? 3.8 : 5.0},
             {x: 119.5, y: 60, fill: '#fb7185', core: '#fffbeb', r: compact ? 3.5 : 4.5},
@@ -379,7 +381,11 @@ const TierBezelArchitecture: React.FC<{
           ].map((glint, idx) => {
             const inner = glint.r * 0.24;
             return (
-              <g key={idx}>
+              <g
+                key={idx}
+                className={idx % 2 === 0 ? 'rx-monarch-glint-a' : 'rx-monarch-glint-b'}
+                style={{transformOrigin: `${glint.x}px ${glint.y}px`}}
+              >
                 <path
                   d={`M ${glint.x} ${glint.y - glint.r} L ${glint.x + inner} ${glint.y - inner} L ${glint.x + glint.r} ${glint.y} L ${glint.x + inner} ${glint.y + inner} L ${glint.x} ${glint.y + glint.r} L ${glint.x - inner} ${glint.y + inner} L ${glint.x - glint.r} ${glint.y} L ${glint.x - inner} ${glint.y - inner} Z`}
                   fill={glint.fill}
@@ -442,14 +448,14 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
         />
       )}
 
-      {/* Subtle soft radial blood-ruby core & sovereign aura glow behind Monarch */}
+      {/* Living radial blood-ruby core & sovereign aura glow behind Monarch */}
       {emblemKey === 'monarch' && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute -inset-2 rounded-full z-0"
+          className="rx-monarch-ruby-pulse pointer-events-none absolute -inset-2 rounded-full z-0"
           style={{
             background:
-              'radial-gradient(circle at 50% 50%, rgba(244,63,94,0.38) 0%, rgba(225,29,72,0.2) 38%, rgba(245,158,11,0.12) 60%, transparent 76%)',
+              'radial-gradient(circle at 50% 50%, rgba(244,63,94,0.42) 0%, rgba(225,29,72,0.22) 38%, rgba(245,158,11,0.14) 60%, transparent 76%)',
           }}
         />
       )}
@@ -498,16 +504,30 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
         </span>
       )}
 
-      {/* Subtle internal blood-ruby luminescence spotlight over the center gem */}
+      {/* Living blood-ruby luminescence pulse & diagonal 24k gold specular sheen over Monarch */}
       {emblemKey === 'monarch' && !imgFailed && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-[15] rounded-full mix-blend-screen"
-          style={{
-            background:
-              'radial-gradient(circle at 50% 53%, rgba(251,113,133,0.42) 0%, rgba(225,29,72,0.2) 22%, transparent 46%)',
-          }}
-        />
+        <>
+          <span
+            aria-hidden="true"
+            className="rx-monarch-ruby-pulse pointer-events-none absolute inset-0 z-[15] rounded-full mix-blend-screen"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 53%, rgba(251,113,133,0.48) 0%, rgba(225,29,72,0.24) 24%, transparent 48%)',
+            }}
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[16] rounded-full overflow-hidden"
+          >
+            <span
+              className="rx-monarch-sheen-sweep absolute -inset-1/2 block"
+              style={{
+                background:
+                  'linear-gradient(112deg, transparent 34%, rgba(254, 240, 138, 0.34) 47%, rgba(255, 251, 235, 0.56) 50%, rgba(245, 158, 11, 0.28) 53%, transparent 66%)',
+              }}
+            />
+          </span>
+        </>
       )}
 
       {/* Tier-escalating sculptural bezel & breakout silhouette (Monarch renders luminous orbital halo arcs + cardinal star-glints) */}

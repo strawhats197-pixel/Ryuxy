@@ -3069,7 +3069,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             !preferences.dataSaver && ((hasLandscapeBanner && rawBannerSrc) || coverSrc)
               ? '-mt-20 sm:-mt-24'
               : 'mt-0'
-          } relative z-10 space-y-2.5 sm:space-y-3`}
+          } relative z-10 space-y-5`}
         >
           <div>
             {/* Poster Row */}
@@ -3408,9 +3408,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             )}
           </div>
 
-          {/* Compact Progress Tracking Section */}
+          {/* Compact Elevated Progress Tracking Section */}
           {detail && (
-            <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
+            <section className="rounded-2xl bg-white/[0.04] border border-white/[0.07] p-3.5 sm:p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                   <h2 className="font-display text-sm font-semibold text-white">
@@ -4031,7 +4031,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           {detail && isBook ? (
             <section
               ref={launcherSectionRef}
-              className="scroll-mt-24 rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3"
+              className="scroll-mt-24 border-t border-white/[0.06] pt-5 space-y-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div>
@@ -4102,7 +4102,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           ) : detail && isManga ? (
             <section
               ref={launcherSectionRef}
-              className="scroll-mt-24 rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-4"
+              className="scroll-mt-24 border-t border-white/[0.06] pt-5 space-y-4"
             >
               {/* Built-in Chapter Reader Section */}
               <div className="space-y-3">
@@ -4288,12 +4288,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 )}
 
                 {loadingChapters ? (
-                  <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-5 flex items-center gap-2.5 text-xs text-slate-300">
+                  <div className="py-4 flex items-center gap-2.5 text-xs text-slate-300">
                     <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)]" />
                     <span>Searching built-in sources for {title}...</span>
                   </div>
                 ) : filteredAndSortedChapters.length === 0 ? (
-                  <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <p className="text-xs text-slate-400">
                       {chapterTimedOut
                         ? 'Source lookup timed out after 20s. Try another source above or open in WebView.'
@@ -4340,7 +4340,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         })}
                       </div>
                     )}
-                    <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 divide-y divide-white/8 max-h-80 overflow-y-auto">
+                    <div className="border-t border-white/[0.06] divide-y divide-white/[0.06] max-h-80 overflow-y-auto">
                       {pagedChapters.map((ch, localIdx) => {
                         const originalIdx = chapters.findIndex((c) => c.id === ch.id);
                         const chNum = ch.numericChapter ?? localIdx + 1;
@@ -4453,7 +4453,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 </div>
 
                 {compatibleMangaExtensions.length === 0 ? (
-                  <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
+                  <div className="py-2 text-xs text-slate-400">
                     No compatible reader extensions are enabled for this format. Enable or add sources in Manga → Extensions or Profile → Extensions.
                   </div>
                 ) : (
@@ -4485,7 +4485,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           ) : detail && isStrictlyUnreleasedMedia(detail) ? (
             <section
               ref={launcherSectionRef}
-              className="scroll-mt-24 rounded-2xl border border-violet-400/25 bg-[#0d111a]/90 p-4 flex items-center justify-between gap-3"
+              className="scroll-mt-24 border-t border-white/[0.06] pt-5 flex items-center justify-between gap-3"
             >
               <div className="space-y-0.5">
                 <h2 className="font-display text-sm font-semibold text-white">
@@ -4544,7 +4544,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               return (
                 <section
                   ref={launcherSectionRef}
-                  className="scroll-mt-24 rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3"
+                  className="scroll-mt-24 border-t border-white/[0.06] pt-5 space-y-3"
                 >
                   {/* Header Row with borderless soft-filled Copy Title chip */}
                   <div className="flex items-start justify-between gap-2.5">
@@ -4938,7 +4938,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
           {/* Synopsis & Trailer (Spoiler-aware, 3-line crop) */}
           {detail && (
-            <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-2.5">
+            <section className="border-t border-white/[0.06] pt-5 space-y-2.5">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <h2 className="font-display text-base font-semibold text-white">Synopsis</h2>
@@ -5143,10 +5143,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             const moreLikeThis = Array.from(mergedSimilarMap.values()).slice(0, 16);
 
             return (
-              <div className="space-y-3">
+              <div className="space-y-5">
                 {/* 1. Cast & Director Circular Avatar Carousel (Directly Below Synopsis) */}
                 {(castList.length > 0 || directorStr) && (
-                  <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
+                  <section className="border-t border-white/[0.06] pt-5 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <User className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
@@ -5253,7 +5253,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                 {/* 2. Movie / Series Info Grid */}
                 {infoCards.length > 0 && (
-                  <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-2.5">
+                  <section className="border-t border-white/[0.06] pt-5 space-y-2.5">
                     <h2 className="font-display text-base font-semibold text-white">
                       {detail.format === 'MOVIE' ? 'Movie Info' : 'Series Info'}
                     </h2>
@@ -5295,7 +5295,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                 {/* 3. Trailers & Teasers */}
                 {trailerItems.length > 0 && (
-                  <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
+                  <section className="border-t border-white/[0.06] pt-5 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Video className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
@@ -5377,7 +5377,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                 {/* 4a. Franchise Collection */}
                 {cinemaCollectionParts.length > 1 && (
-                  <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
+                  <section className="border-t border-white/[0.06] pt-5 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Layers className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
@@ -5444,7 +5444,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                 {/* 4b. More Like This */}
                 {moreLikeThis.length > 0 && (
-                  <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
+                  <section className="border-t border-white/[0.06] pt-5 space-y-3">
                     <div className="flex items-center gap-2">
                       <Layers className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
                       <h2 className="font-display text-base font-semibold text-white">
@@ -5514,7 +5514,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               const activeTracks = themeTab === 'OP' ? themes.openings : themes.endings;
               const visibleTracks = showAllThemes ? activeTracks : activeTracks.slice(0, 5);
               return (
-                <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3.5">
+                <section className="border-t border-white/[0.06] pt-5 space-y-3.5">
                   <audio
                     ref={themeAudioRef}
                     preload="none"
@@ -5665,7 +5665,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       <div className="h-12 rounded-xl rx-skeleton" />
                     </div>
                   ) : activeTracks.length === 0 ? (
-                    <div className="rounded-xl bg-white/[0.03] border border-white/8 p-3 text-xs text-slate-400">
+                    <div className="py-2 text-xs text-slate-400">
                       No {themeTab === 'OP' ? 'opening' : 'ending'} themes listed for this title.
                     </div>
                   ) : (
@@ -5773,7 +5773,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             !isBook &&
             !isCinema &&
             ((detail.studios?.nodes?.length ?? 0) > 0 || (detail.staff?.edges?.length ?? 0) > 0) && (
-              <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-2.5">
+              <section className="border-t border-white/[0.06] pt-5 space-y-2.5">
                 <div className="flex items-center gap-2">
                   <Building2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
                   <h2 className="font-display text-base font-semibold text-white">
@@ -5825,7 +5825,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
           {/* Related Source Material & Adaptations (Anime / Manga) */}
           {!isBook && connectedRelations.length > 0 && (
-            <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
+            <section className="border-t border-white/[0.06] pt-5 space-y-3">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-[var(--rx-accent-bright)]" />
                 <h2 className="font-display text-base font-semibold text-white">
@@ -5842,9 +5842,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     <button
                       key={`${edge.relationType}-${edge.node.id}`}
                       onClick={() => onNavigateAnime(edge.node.id)}
-                      className="w-36 shrink-0 text-left group rounded-xl bg-white/[0.04] hover:bg-white/[0.08] overflow-hidden transition-colors"
+                      className="w-36 shrink-0 text-left group"
                     >
-                      <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
+                      <div className="aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] overflow-hidden">
                         {relCover ? (
                           <img
                             src={relCover}
@@ -5860,11 +5860,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           </div>
                         )}
                       </div>
-                      <div className="p-2.5 space-y-1">
+                      <div className="pt-2 px-0.5 space-y-0.5">
                         <div className="text-[11px] font-medium text-[var(--rx-secondary)] truncate">
                           {RELATION_LABEL[edge.relationType] || edge.relationType}
                         </div>
-                        <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
+                        <div className="text-xs font-semibold text-white line-clamp-2 leading-snug group-hover:text-[var(--rx-accent-text)] transition-colors">
                           {relTitle}
                         </div>
                         <div className="text-[11px] text-slate-400 truncate tabular-nums">
@@ -5883,7 +5883,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
           {/* Tier 5: Franchise Seasons, Movies & Spin-offs (Relocated below Source Material so Episodes & Player appear first) */}
           {detail && !isBook && !detail.cinemaSeasons?.length && seasonPills.length > 1 && (
-            <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
+            <section className="border-t border-white/[0.06] pt-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Layers className="w-4 h-4 text-[var(--rx-accent-bright)]" />
@@ -5897,7 +5897,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   </span>
                 )}
               </div>
-              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 pt-0.5 px-0.5">
                 {seasonPills.map((sp) => (
                   <button
                     key={sp.id}
@@ -5905,13 +5905,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     onClick={() => {
                       if (!sp.isCurrent) onNavigateAnime(sp.id);
                     }}
-                    className={`w-36 shrink-0 text-left group rounded-xl overflow-hidden transition-all ${
-                      sp.isCurrent
-                        ? 'ring-2 ring-[var(--rx-accent)] bg-[var(--rx-accent-soft)]/25'
-                        : 'bg-white/[0.04] hover:bg-white/[0.08]'
-                    }`}
+                    className="w-36 shrink-0 text-left group"
                   >
-                    <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
+                    <div
+                      className={`relative aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] overflow-hidden transition-all ${
+                        sp.isCurrent ? 'ring-2 ring-rose-500/80' : ''
+                      }`}
+                    >
                       {sp.coverImage ? (
                         <img
                           src={sp.coverImage}
@@ -5926,12 +5926,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           <Tv className="w-6 h-6 text-slate-600" />
                         </div>
                       )}
+                      {sp.isCurrent && (
+                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-rose-500 text-white text-[10px] font-bold uppercase tracking-wider shadow">
+                          Current
+                        </span>
+                      )}
                     </div>
-                    <div className="p-2.5 space-y-1">
+                    <div className="pt-2 px-0.5 space-y-0.5">
                       <div className="text-[11px] font-semibold text-[var(--rx-secondary)] truncate">
                         {sp.typeLabel}
                       </div>
-                      <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
+                      <div className="text-xs font-semibold text-white line-clamp-2 leading-snug group-hover:text-[var(--rx-accent-text)] transition-colors">
                         {sp.label}
                       </div>
                       <div className="text-[11px] text-slate-400 truncate tabular-nums">
@@ -5948,7 +5953,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
           {/* Clean Episode Checklist (Anime Series / OVA / ONA / Special — Relocated below Seasons, zero Play buttons) */}
           {detail && !isBook && !isManga && !isCinema && detail.format !== 'MOVIE' && (
-            <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3.5">
+            <section className="border-t border-white/[0.06] pt-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <h2 className="font-display text-base font-semibold text-white">
@@ -6035,13 +6040,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               )}
 
               {mergedEpisodes.length === 0 ? (
-                <div className="rounded-xl bg-white/[0.03] p-4 text-xs text-slate-400">
+                <div className="py-2 text-xs text-slate-400">
                   {isStrictlyUnreleasedMedia(detail)
                     ? 'Upcoming • Not Yet Released — episodes will appear once broadcast begins.'
                     : 'Use the +1 Ep counter above to track progress.'}
                 </div>
               ) : epViewMode === 'quick' ? (
-                <div className="rounded-2xl bg-white/[0.03] p-3 space-y-2.5">
+                <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
                     <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar flex-nowrap">
                       <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
@@ -6122,7 +6127,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         return (
                           <div
                             key={`${arc.name}-${arc.start}`}
-                            className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 overflow-hidden"
+                            className="rounded-xl bg-white/[0.025] overflow-hidden"
                           >
                             <div className="px-3.5 py-2.5 space-y-2">
                               <button
@@ -6201,7 +6206,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   )}
 
                   {shouldShowFlatChecklistBelowArcs(storyArcs.length) && (
-                    <div className="divide-y divide-white/8 rounded-2xl bg-[var(--rx-bg)]/70 border border-white/8 overflow-hidden max-h-[26rem] overflow-y-auto">
+                    <div className="divide-y divide-white/[0.06] border-t border-white/[0.06] max-h-[26rem] overflow-y-auto">
                       {mergedEpisodes.map((ep) => {
                         const checked =
                           watchedSet.has(ep.mal_id) ||

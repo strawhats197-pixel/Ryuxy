@@ -61,8 +61,9 @@ import {
   getLevelEmblemKeyForLevel,
 } from '../services/collectorEmblems';
 import {CollectorEmblem} from './CollectorEmblem';
+import {CollectorAvatarMedallion} from './CollectorAvatarMedallion';
 import {ContentMixDonut, DonutSourceEntry} from './ContentMixDonut';
-import {AvatarEnergyWaveFrame, resolveUserWaveCoatKey} from './NavEnergyWave';
+import {resolveUserWaveCoatKey} from './NavEnergyWave';
 
 const PUBLIC_USER_CACHE_TTL_MS = 5 * 60 * 1000;
 const publicUserDocCache = new Map<string, {data: PublicUserDoc | null; fetchedAt: number}>();
@@ -134,17 +135,32 @@ function deriveContentMixFromGroup(entries: GroupWatchlistEntry[]): ContentMix {
   }
   let anime = 0;
   let manga = 0;
+  let book = 0;
   let movie = 0;
   let series = 0;
   let kdrama = 0;
   for (const e of entries) {
+    const isBook =
+      e.mediaType === 'BOOK' ||
+      e.format === 'BOOK' ||
+      e.format === 'EPUB' ||
+      e.format === 'PDF' ||
+      (typeof e.anilistId === 'number' && e.anilistId >= 40_000_000 && e.anilistId < 100_000_000);
+    const isCinema =
+      !isBook &&
+      (e.mediaType === 'CINEMA' ||
+        Boolean(e.tmdbId) ||
+        (typeof e.anilistId === 'number' && e.anilistId >= 100_000_000));
     const isManga =
-      e.mediaType === 'MANGA' ||
-      e.format === 'MANGA' ||
-      e.format === 'NOVEL' ||
-      e.format === 'ONE_SHOT';
-    const isCinema = e.mediaType === 'CINEMA' || Boolean(e.tmdbId);
-    if (isManga) {
+      !isBook &&
+      !isCinema &&
+      (e.mediaType === 'MANGA' ||
+        e.format === 'MANGA' ||
+        e.format === 'NOVEL' ||
+        e.format === 'ONE_SHOT');
+    if (isBook) {
+      book += 1;
+    } else if (isManga) {
       manga += 1;
     } else if (isCinema) {
       const isKd = e.countryOfOrigin === 'KR';
@@ -160,9 +176,11 @@ function deriveContentMixFromGroup(entries: GroupWatchlistEntry[]): ContentMix {
     animePct: Math.round((anime / total) * 100),
     mangaPct: Math.round((manga / total) * 100),
     cinemaPct: Math.round((cinema / total) * 100),
+    bookPct: Math.round((book / total) * 100),
     animeCount: anime,
     mangaCount: manga,
     cinemaCount: cinema,
+    bookCount: book,
     moviePct: Math.round((movie / total) * 100),
     seriesPct: Math.round((series / total) * 100),
     kdramaPct: Math.round((kdrama / total) * 100),
@@ -388,15 +406,24 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   }, [publicProfileUid, user?.uid, isListPublic, watchlist, userEntries]);
 
   const contentMix = useMemo<ContentMix>(() => {
-    if (userProfileDoc?.contentMix && userProfileDoc.contentMix.totalTracked > 0) {
-      return userProfileDoc.contentMix;
+    const derived = isListPublic && userEntries.length > 0 ? deriveContentMixFromGroup(userEntries) : null;
+    const stored =
+      userProfileDoc?.contentMix && userProfileDoc.contentMix.totalTracked > 0
+        ? userProfileDoc.contentMix
+        : profile?.contentMix && profile.contentMix.totalTracked > 0
+        ? profile.contentMix
+        : null;
+    if (stored && derived) {
+      if (
+        derived.totalTracked > stored.totalTracked ||
+        ((derived.mangaCount ?? 0) > 0 && (stored.mangaCount ?? 0) === 0)
+      ) {
+        return derived;
+      }
+      return stored;
     }
-    if (profile?.contentMix && profile.contentMix.totalTracked > 0) {
-      return profile.contentMix;
-    }
-    if (isListPublic) {
-      return deriveContentMixFromGroup(userEntries);
-    }
+    if (stored) return stored;
+    if (derived) return derived;
     return {
       animePct: 0,
       mangaPct: 0,
@@ -672,7 +699,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     profile?.favoriteCharacter || userProfileDoc?.favoriteCharacter || '';
   const resolvedRole = profile?.role || userProfileDoc?.role;
   const effectiveRole = getEffectiveUserRole(publicProfileUid, resolvedRole, {
-    isOwner: userProfileDoc?.isOwner === true,
+    isOwner:
+      userProfileDoc?.isOwner === true ||
+      Boolean((profile as {isOwner?: boolean} | null)?.isOwner),
     sentinelUids,
     staffSettings,
   });
@@ -778,7 +807,13 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         role="dialog"
         aria-modal="true"
         aria-label={`${displayName} profile`}
-        className="w-full max-w-md sm:max-w-lg rounded-2xl bg-[#090d16] border border-white/15 shadow-2xl max-h-[86dvh] overflow-y-auto no-scrollbar"
+        className={`w-full max-w-md sm:max-w-lg rounded-2xl bg-[#090d16] max-h-[86dvh] overflow-y-auto no-scrollbar ${
+          isMonarchProfile
+            ? 'border border-amber-400/50 shadow-[0_0_52px_-12px_rgba(245,158,11,0.38),0_0_28px_-10px_rgba(244,63,94,0.24)]'
+            : isSentinelProfile
+            ? 'border border-sky-400/45 shadow-[0_0_48px_-12px_rgba(56,189,248,0.35)]'
+            : 'border border-white/15 shadow-2xl'
+        }`}
       >
         {/* Cinematic Cover Banner + Overlapping Circular Avatar */}
         <div className="relative">
@@ -798,7 +833,11 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               aria-hidden="true"
               className="absolute inset-0 pointer-events-none"
               style={{
-                background: `radial-gradient(ellipse 90% 100% at 80% 15%, ${heroAccentColor}36 0%, transparent 62%), radial-gradient(ellipse 70% 90% at 15% 25%, rgba(225,29,72,0.16) 0%, transparent 60%)`,
+                background: isMonarchProfile
+                  ? 'radial-gradient(ellipse 92% 100% at 80% 15%, rgba(245,158,11,0.34) 0%, transparent 62%), radial-gradient(ellipse 75% 95% at 15% 25%, rgba(244,63,94,0.24) 0%, transparent 62%)'
+                  : isSentinelProfile
+                  ? 'radial-gradient(ellipse 92% 100% at 80% 15%, rgba(56,189,248,0.34) 0%, transparent 62%), radial-gradient(ellipse 75% 95% at 15% 25%, rgba(99,102,241,0.22) 0%, transparent 62%)'
+                  : `radial-gradient(ellipse 90% 100% at 80% 15%, ${heroAccentColor}36 0%, transparent 62%), radial-gradient(ellipse 70% 90% at 15% 25%, rgba(225,29,72,0.16) 0%, transparent 60%)`,
               }}
             />
             <div
@@ -821,7 +860,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             {heroCrestKey && (
               <div
                 aria-hidden="true"
-                className="absolute right-4 top-2.5 opacity-25 pointer-events-none"
+                className="absolute right-4 top-2.5 opacity-40 pointer-events-none"
               >
                 <SovereignCrest role={heroCrestKey} className="w-14 h-14" animated={false} />
               </div>
@@ -841,28 +880,32 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
           {/* Overlapping Avatar + Identity */}
           <div className="px-4 sm:px-5 -mt-10 relative z-10 flex items-end justify-between gap-3">
             <div className="flex items-end gap-3.5 min-w-0">
-              <AvatarEnergyWaveFrame
+              <CollectorAvatarMedallion
+                avatarUrl={avatarPhoto}
+                displayName={displayName}
+                sizeClass="w-20 h-20"
+                role={effectiveRole}
+                isOwner={isMonarchProfile}
+                isAdmin={isSentinelProfile}
+                lifetimeLevel={levelNumber}
+                isSignedIn={true}
                 coatKey={friendWaveCoatKey}
-                enabled={energyWaveEnabled}
-                size="lg"
-              >
-                {avatarPhoto ? (
-                  <img
-                    src={avatarPhoto}
-                    alt={displayName}
-                    referrerPolicy="no-referrer"
-                    className="w-20 h-20 rounded-full object-cover border-2 border-[#090d16] bg-[var(--rx-bg)] shadow-xl"
-                  />
-                ) : (
-                  <div className="w-20 h-20 rounded-full bg-[var(--rx-accent-soft)] border-2 border-[#090d16] flex items-center justify-center text-2xl font-bold text-white shadow-xl">
-                    {displayName.charAt(0).toUpperCase()}
-                  </div>
-                )}
-              </AvatarEnergyWaveFrame>
+                energyWaveEnabled={energyWaveEnabled}
+                waveSize="lg"
+                showEmblemBadge={false}
+              />
 
               <div className="min-w-0 pb-1 space-y-0.5">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <h2 className="font-display text-lg font-bold text-white truncate">
+                  <h2
+                    className={`font-display text-lg font-bold truncate ${
+                      isMonarchProfile
+                        ? 'bg-gradient-to-r from-[#fef9c3] via-[#fde047] to-[#f59e0b] bg-clip-text text-transparent'
+                        : isSentinelProfile
+                        ? 'bg-gradient-to-r from-[#e0f2fe] via-[#7dd3fc] to-[#38bdf8] bg-clip-text text-transparent'
+                        : 'text-white'
+                    }`}
+                  >
                     {displayName}
                   </h2>
                   <LevelTitlePill
@@ -875,7 +918,15 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
                   {usernameHandle && (
-                    <span className="font-mono text-[var(--rx-accent-text)] truncate">
+                    <span
+                      className={`font-mono truncate ${
+                        isMonarchProfile
+                          ? 'text-amber-300'
+                          : isSentinelProfile
+                          ? 'text-sky-300'
+                          : 'text-[var(--rx-accent-text)]'
+                      }`}
+                    >
                       @{usernameHandle}
                     </span>
                   )}
@@ -953,7 +1004,16 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             <div
               className="rounded-xl bg-[#0B0F1A]/90 p-3 space-y-2"
               style={{
-                border: `1px solid ${levelEmblemMeta.rimRgba}`,
+                border: isMonarchProfile
+                  ? '1px solid rgba(245, 158, 11, 0.42)'
+                  : isSentinelProfile
+                  ? '1px solid rgba(56, 189, 248, 0.42)'
+                  : `1px solid ${levelEmblemMeta.rimRgba}`,
+                boxShadow: isMonarchProfile
+                  ? '0 0 20px -8px rgba(245, 158, 11, 0.35)'
+                  : isSentinelProfile
+                  ? '0 0 18px -8px rgba(56, 189, 248, 0.3)'
+                  : undefined,
               }}
             >
               <div className="flex items-center justify-between gap-2.5 text-xs">

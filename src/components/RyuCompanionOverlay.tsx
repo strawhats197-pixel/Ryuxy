@@ -48,7 +48,6 @@ const HOLD_TO_DRAG_MS = 180;
 const SANCTUARY_LONG_PRESS_MS = 720;
 const MANUAL_STAY_MS = 6000;
 const RIGHT_PERCH_INSET_PX = 26;
-const TOP_RIGHT_PERCH_INSET_PX = 24;
 const LEFT_PERCH_INSET_PX = 14;
 
 const STAGE_TAP_CYCLE: Record<RyuEvolutionStage, readonly {pose: RyuSpritePose; quip: string}[]> = {
@@ -206,15 +205,6 @@ function computeCornerPositionPx(
     return {
       x: Math.min(bounds.maxX, Math.max(bounds.minX, LEFT_PERCH_INSET_PX)),
       y: Math.min(bounds.maxY, Math.max(bounds.minY, window.innerHeight - sizePx - bottomOffset)),
-    };
-  }
-  if (corner === 'top-right') {
-    return {
-      x: Math.min(
-        bounds.maxX,
-        Math.max(bounds.minX, window.innerWidth - sizePx - TOP_RIGHT_PERCH_INSET_PX)
-      ),
-      y: Math.min(bounds.maxY, Math.max(bounds.minY, 116)),
     };
   }
   return {
@@ -780,7 +770,9 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
       clearWarpTimers();
       stopPhysics();
       clearTimer(parachuteDelayTimerRef);
-      const nextCorner = targetCorner ?? pickNextRyuPerchCorner(cornerRef.current);
+      const rawNextCorner = targetCorner ?? pickNextRyuPerchCorner(cornerRef.current);
+      const nextCorner: RyuPerchCorner =
+        rawNextCorner === 'bottom-left' ? 'bottom-left' : 'bottom-right';
       const reduced = shouldReduceMotion();
 
       const applyDestination = () => {
@@ -1599,21 +1591,17 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
     ? 'calc(var(--nav-height, 72px) + 44px)'
     : '18px';
 
+  const clampedCorner: RyuPerchCorner =
+    perchCorner === 'bottom-left' ? 'bottom-left' : 'bottom-right';
+
   const cornerAnchorStyle: React.CSSProperties =
-    perchCorner === 'bottom-left'
+    clampedCorner === 'bottom-left'
       ? {
           width: sizePx,
           height: sizePx,
           left: `${LEFT_PERCH_INSET_PX}px`,
           bottom: anchoredBottomCss,
           transition: 'bottom 260ms cubic-bezier(0.22, 1, 0.36, 1)',
-        }
-      : perchCorner === 'top-right'
-      ? {
-          width: sizePx,
-          height: sizePx,
-          right: `${TOP_RIGHT_PERCH_INSET_PX}px`,
-          top: '116px',
         }
       : {
           width: sizePx,
@@ -1626,9 +1614,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
   const bubbleAlignClass =
     useTransformPosition
       ? 'left-1/2 -translate-x-1/2 -top-7'
-      : perchCorner === 'top-right'
-      ? 'right-0 -bottom-6'
-      : perchCorner === 'bottom-left'
+      : clampedCorner === 'bottom-left'
       ? 'left-0 -top-7'
       : 'right-0 -top-7';
 

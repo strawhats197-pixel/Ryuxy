@@ -204,12 +204,20 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
     }
   }, [tracked, optimisticAdded]);
 
+  const blurActiveSearchInput = () => {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLInputElement) {
+      document.activeElement.blur();
+    }
+  };
+
   const stopBubble = (e: React.SyntheticEvent) => {
+    blurActiveSearchInput();
     e.preventDefault();
     e.stopPropagation();
   };
 
   const handleQuickAdd = (e: React.MouseEvent | React.PointerEvent) => {
+    blurActiveSearchInput();
     e.preventDefault();
     e.stopPropagation();
     if (tracked || optimisticAdded) {
@@ -231,6 +239,7 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
   const groupedAudioPills = buildGroupedAudioPills(audioCounts);
 
   const handleSelectShelf = (e: React.MouseEvent, nextStatus: WatchStatus) => {
+    blurActiveSearchInput();
     e.preventDefault();
     e.stopPropagation();
     if (nextStatus === 'completed' && isReleasing) return;
@@ -239,6 +248,7 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
   };
 
   const handleRemoveFromShelf = (e: React.MouseEvent) => {
+    blurActiveSearchInput();
     e.preventDefault();
     e.stopPropagation();
     setStatusMenuOpen(false);
