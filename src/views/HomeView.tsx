@@ -1189,9 +1189,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       />
                     ) : null}
                     <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/85 via-black/30 to-transparent pointer-events-none" />
-                    <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-[11px] font-mono tabular-nums">
-                      <span className="text-white font-semibold drop-shadow-sm">Ep {slot.episode}</span>
-                      <span className="text-[var(--rx-secondary)] font-semibold drop-shadow-sm">
+                    <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center gap-1 text-[10.5px] sm:text-[11px] font-mono tabular-nums min-w-0">
+                      <span className="text-white font-semibold drop-shadow-sm shrink-0">
+                        Ep {slot.episode}
+                      </span>
+                      <span aria-hidden="true" className="text-white/55 shrink-0">
+                        ·
+                      </span>
+                      <span className="text-[var(--rx-secondary)] font-semibold drop-shadow-sm truncate">
                         {formatCountdown(slot.airingAt)}
                       </span>
                     </div>

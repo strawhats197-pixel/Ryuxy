@@ -1772,6 +1772,7 @@ const AppShell: React.FC = () => {
                 coatKey={navCoatKey}
                 energyWaveEnabled={Boolean(user) && energyWaveEnabled}
                 waveSize="sm"
+                waveQuality={waveQuality}
                 emblemBadgeSize="sm"
               />
               <div className="min-w-0">
@@ -1876,6 +1877,7 @@ const AppShell: React.FC = () => {
                 coatKey={navCoatKey}
                 energyWaveEnabled={Boolean(user) && energyWaveEnabled}
                 waveSize="sm"
+                waveQuality={waveQuality}
                 showEmblemBadge={false}
                 className="overflow-visible"
               />

@@ -512,13 +512,39 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       setErrorMsg('Display name cannot be empty.');
       return;
     }
+    let resolvedPhotoUrl = avatarDraft;
+    if (cropSource && cropImgRef.current && cropImgNat.w > 0 && cropImgNat.h > 0) {
+      try {
+        resolvedPhotoUrl = renderCroppedAvatarDataUrl(cropImgRef.current, cropPan, cropZoom);
+        setAvatarDraft(resolvedPhotoUrl);
+        setExternalUrlDraft('');
+        setShowUrlInput(false);
+        setCropSource(null);
+      } catch {
+        setErrorMsg(
+          'This external image blocks canvas cropping. Upload a photo from your device or paste a direct image URL.'
+        );
+        return;
+      }
+    } else if (showUrlInput) {
+      const trimmedExternalUrl = externalUrlDraft.trim();
+      if (
+        trimmedExternalUrl &&
+        isSafeExternalUrl(trimmedExternalUrl, false) &&
+        trimmedExternalUrl !== avatarDraft
+      ) {
+        resolvedPhotoUrl = trimmedExternalUrl;
+        setAvatarDraft(resolvedPhotoUrl);
+        setShowUrlInput(false);
+      }
+    }
     setSaving(true);
     setErrorMsg(null);
     try {
       await onSave({
         displayName: nameDraft.trim(),
         username: usernameDraft.trim(),
-        photoURL: avatarDraft,
+        photoURL: resolvedPhotoUrl,
         bannerUrl: bannerDraft.trim(),
         mood: moodDraft.trim(),
         favoriteCharacter: favCharDraft.trim(),

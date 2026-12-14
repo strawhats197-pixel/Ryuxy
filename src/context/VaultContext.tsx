@@ -138,11 +138,6 @@ import {
   normalizeWatchlistDedupeKey,
   normalizeXpTitleKey,
 } from '../services/part3Logic';
-import {
-  buildFirestoreWatchlistDocPayload,
-  mergeMigratedAppSettings,
-  mergeMigratedWatchlistEntries,
-} from '../services/accountMigration';
 import {setSyncedSpotifyClientId} from '../services/spotifyAuth';
 import {
   clearPendingWidgetIncrements,
@@ -558,15 +553,6 @@ interface VaultContextValue {
   revokeStaffRole: (uid: string) => Promise<void>;
   toggleBanUid: (uid: string, ban: boolean) => Promise<void>;
   adminDeleteUserAccount: (uid: string) => Promise<void>;
-  migrateAccountDataToCurrentUser: (
-    sourceUid: string,
-    options?: {copyProfileMedia?: boolean; deleteSourceAfterSuccess?: boolean}
-  ) => Promise<{
-    importedTitles: number;
-    importedManga: number;
-    totalXp: number;
-    deletedSource: boolean;
-  }>;
   adminUpdateMemberIdentity: (
     targetUid: string,
     patch: {displayName?: string; username?: string; forceTransferUsername?: boolean}
@@ -2558,6 +2544,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         // ignore Firebase Auth rejections (e.g. data: URLs)
       }
 
+      const isFirestoreTimestamp = (val: unknown): boolean =>
+        Boolean(
+          val &&
+            typeof val === 'object' &&
+            typeof (val as {toMillis?: unknown}).toMillis === 'function'
+        );
+
       const buildStrictlySanitizedUserPrivateDoc = (
         sourceExisting: Record<string, unknown> | null,
         basePayload: Record<string, unknown>,
@@ -2625,23 +2618,33 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         if (isNewDoc) {
           sanitized.createdAt = serverTimestamp();
         } else if (sourceExisting) {
-          // Preserve immutable / privileged fields verbatim when present on server
+          // Preserve immutable / privileged fields verbatim whenever present on the server document
+          // so non-Monarch accounts (e.g. Sentinels) never trigger affectedKeys() on privileged fields.
           if (
-            typeof sourceExisting.role === 'string' &&
-            ['owner', 'monarch', 'admin', 'sentinel', 'member'].includes(sourceExisting.role)
+            Object.prototype.hasOwnProperty.call(sourceExisting, 'role') &&
+            sourceExisting.role !== undefined
           ) {
             sanitized.role = sourceExisting.role;
           }
-          if (typeof sourceExisting.isOwner === 'boolean') {
+          if (
+            Object.prototype.hasOwnProperty.call(sourceExisting, 'isOwner') &&
+            sourceExisting.isOwner !== undefined
+          ) {
             sanitized.isOwner = sourceExisting.isOwner;
           }
-          if (typeof sourceExisting.isMonarch === 'boolean') {
+          if (
+            Object.prototype.hasOwnProperty.call(sourceExisting, 'isMonarch') &&
+            sourceExisting.isMonarch !== undefined
+          ) {
             sanitized.isMonarch = sourceExisting.isMonarch;
           }
-          if (typeof sourceExisting.isDeleted === 'boolean') {
+          if (
+            Object.prototype.hasOwnProperty.call(sourceExisting, 'isDeleted') &&
+            sourceExisting.isDeleted !== undefined
+          ) {
             sanitized.isDeleted = sourceExisting.isDeleted;
           }
-          if (sourceExisting.createdAt !== undefined && sourceExisting.createdAt !== null) {
+          if (isFirestoreTimestamp(sourceExisting.createdAt)) {
             sanitized.createdAt = sourceExisting.createdAt;
           }
           if (typeof sourceExisting.hasCompletedOnboarding === 'boolean') {
@@ -2814,6 +2817,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         if (existingUser?.phoneNumber !== undefined) {
           disallowedDeletions.phoneNumber = deleteField();
         }
+        if (
+          existingUserData &&
+          Object.prototype.hasOwnProperty.call(existingUserData, 'createdAt') &&
+          existingUserData.createdAt !== undefined &&
+          !isFirestoreTimestamp(existingUserData.createdAt)
+        ) {
+          disallowedDeletions.createdAt = deleteField();
+        }
         const cleanPayload = {
           ...filteredPayload,
           ...disallowedDeletions,
@@ -2822,11 +2833,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           await setDoc(userRef, cleanPayload, {merge: true});
         } catch (writeErr) {
           if (isPermissionDeniedError(writeErr)) {
-            // Legacy/oversized fields on users/{uid} can fail isValidUserPrivateProfile on merge.
-            // Rebuild a strictly sanitized full document preserving role/isOwner/isMonarch/isDeleted/createdAt/stats and overwrite cleanly.
-            const freshSnap =
-              existingUserSnap ??
-              (await getDocFromServer(userRef).catch(() => getDoc(userRef).catch(() => null)));
+            // Legacy/oversized fields or non-Timestamp createdAt on users/{uid} can fail isValidUserPrivateProfile on merge.
+            // Always fetch directly from server so privileged fields (role/isOwner/isMonarch/isDeleted) are preserved verbatim.
+            const freshSnap = await getDocFromServer(userRef).catch(
+              () => existingUserSnap ?? getDoc(userRef).catch(() => null)
+            );
             const freshExistingData = freshSnap?.exists()
               ? (freshSnap.data() as Record<string, unknown>)
               : existingUserData;
@@ -2841,8 +2852,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             throw writeErr;
           }
         }
+        setLocalAvatarUrl(nextPhoto || '');
         try {
           localStorage.removeItem(scopedStorageKey(LOCAL_PENDING_PROFILE_SYNC_KEY, user.uid));
+          const avatarKey = getUserAvatarStorageKey(activeAuthUid);
+          if (nextPhoto) {
+            localStorage.setItem(avatarKey, nextPhoto);
+          } else {
+            localStorage.removeItem(avatarKey);
+          }
         } catch {
           // ignore
         }
@@ -2896,7 +2914,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 ...fp,
                 displayName: nextDisplayName,
                 username: nextUsername,
-                ...(nextPhoto ? {avatar: nextPhoto, photoURL: nextPhoto} : {}),
+                avatar: nextPhoto || '',
+                photoURL: nextPhoto || '',
                 bannerUrl: nextBanner || '',
                 mood: nextMood || '',
                 favoriteCharacter: nextFavChar || '',
@@ -2914,97 +2933,269 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       // Sync public friendProfiles mirror cleanly (non-blocking on auxiliary errors)
       if (!deferredDueToQuotaOrOffline) {
-      try {
-        const friendRef = doc(db, 'friendProfiles', user.uid);
-        const friendSnap = await getDocFromServer(friendRef).catch((srvErr) => {
-          if (isPermissionDeniedError(srvErr)) throw srvErr;
-          return getDoc(friendRef);
-        });
-        const lvInfo = computeLifetimeLevel(xpStats.lifetimeXP);
-        const levelMeta = getLevelTitle(lvInfo.level);
-        const writableRole = await resolveFirestoreWritableRole(
-          user,
-          userRole,
-          resolvedUserDoc,
-          isSentinelVerifiedInDb
-        );
-        if (friendSnap.exists()) {
-          const baseUpdate: Record<string, unknown> = {
-            displayName: nextDisplayName,
-            username: nextUsername,
-            avatar: nextPhoto || '',
-            photoURL: nextPhoto || '',
-            bannerUrl: nextBanner || '',
-            mood: nextMood || '',
-            bio: nextMood || '',
-            favoriteCharacter: nextFavChar || '',
-            topFavorites: nextTopFavorites,
-            top3x3: nextTopFavorites,
-            featuredTop5Categories: nextFeaturedTop5Categories,
-            isListPublic: Boolean(isListPublicRef.current),
-            updatedAt: serverTimestamp(),
+        try {
+          const friendRef = doc(db, 'friendProfiles', user.uid);
+          const friendSnap = await getDocFromServer(friendRef).catch((srvErr) => {
+            if (isPermissionDeniedError(srvErr)) throw srvErr;
+            return getDoc(friendRef);
+          });
+          const lvInfo = computeLifetimeLevel(xpStats.lifetimeXP);
+          const levelMeta = getLevelTitle(lvInfo.level);
+          const writableRole = await resolveFirestoreWritableRole(
+            user,
+            userRole,
+            resolvedUserDoc,
+            isSentinelVerifiedInDb
+          );
+
+          const buildStrictlySanitizedFriendProfileDoc = (
+            sourceExisting: Record<string, unknown> | null
+          ): Record<string, unknown> => {
+            const clampNum = (raw: unknown, min: number, max: number): number | undefined => {
+              if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
+              return Math.min(max, Math.max(min, raw));
+            };
+            const cleanStr = (raw: unknown, maxLen: number): string | undefined => {
+              if (typeof raw !== 'string') return undefined;
+              return raw.slice(0, maxLen);
+            };
+            const sanitizedFriend: Record<string, unknown> = {
+              uid: user.uid,
+              displayName: nextDisplayName,
+              username: nextUsername,
+              avatar: nextPhoto || '',
+              photoURL: nextPhoto || '',
+              bannerUrl: nextBanner || '',
+              mood: nextMood || '',
+              bio: nextMood || '',
+              favoriteCharacter: nextFavChar || '',
+              topFavorites: nextTopFavorites,
+              top3x3: nextTopFavorites,
+              featuredTop5Categories: nextFeaturedTop5Categories,
+              episodesWatched: clampNum(sourceExisting?.episodesWatched, 0, 100000) ?? 0,
+              moviesWatched: clampNum(sourceExisting?.moviesWatched, 0, 10000) ?? 0,
+              completedCount: clampNum(sourceExisting?.completedCount, 0, 20000) ?? 0,
+              isListPublic: Boolean(isListPublicRef.current),
+              visibility: 'friends',
+              updatedAt: serverTimestamp(),
+            };
+
+            if (sourceExisting) {
+              if (
+                typeof sourceExisting.role === 'string' &&
+                ['owner', 'monarch', 'admin', 'sentinel', 'member'].includes(sourceExisting.role)
+              ) {
+                sanitizedFriend.role = sourceExisting.role;
+              }
+              const numSpecs: Array<[string, number, number]> = [
+                ['chaptersRead', 0, 200000],
+                ['animeXp', 0, 100000000],
+                ['mangaXp', 0, 100000000],
+                ['booksXp', 0, 100000000],
+                ['cinemaXp', 0, 100000000],
+                ['arenaXp', 0, 100000000],
+                ['episodesCount', 0, 100000],
+                ['chaptersCount', 0, 200000],
+                ['booksCount', 0, 20000],
+                ['cinemaCount', 0, 20000],
+                ['arenaWins', 0, 50000],
+                ['xp', 0, 100000000],
+                ['lifetimeXP', 0, 100000000],
+                ['seasonalXP', 0, 100000000],
+                ['level', 1, 10000],
+                ['streak', 0, 10000],
+                ['dailyStreak', 0, 10000],
+                ['referralCount', 0, 10000],
+                ['referralXpEarned', 0, 10000000],
+              ];
+              for (const [key, min, max] of numSpecs) {
+                const v = clampNum(sourceExisting[key], min, max);
+                if (v !== undefined) sanitizedFriend[key] = v;
+              }
+
+              const strSpecs: Array<[string, number]> = [
+                ['astralRank', 40],
+                ['activeSeasonKey', 24],
+                ['rankTitle', 80],
+                ['lastActiveDate', 16],
+                ['friendCode', 20],
+              ];
+              for (const [key, maxLen] of strSpecs) {
+                const v = cleanStr(sourceExisting[key], maxLen);
+                if (v !== undefined) sanitizedFriend[key] = v;
+              }
+
+              if (
+                sourceExisting.contentMix &&
+                typeof sourceExisting.contentMix === 'object' &&
+                !Array.isArray(sourceExisting.contentMix)
+              ) {
+                const rawMix = sourceExisting.contentMix as Record<string, unknown>;
+                const allowedMixKeys = [
+                  'animePct', 'mangaPct', 'cinemaPct', 'bookPct',
+                  'animeCount', 'mangaCount', 'cinemaCount', 'bookCount',
+                  'moviePct', 'seriesPct', 'kdramaPct', 'totalTracked',
+                ];
+                const cleanMix: Record<string, number> = {};
+                for (const mk of allowedMixKeys) {
+                  const v = clampNum(rawMix[mk], 0, 100000000);
+                  if (v !== undefined) cleanMix[mk] = v;
+                }
+                if (Object.keys(cleanMix).length > 0) sanitizedFriend.contentMix = cleanMix;
+              }
+
+              if (
+                sourceExisting.topGenres &&
+                typeof sourceExisting.topGenres === 'object' &&
+                !Array.isArray(sourceExisting.topGenres)
+              ) {
+                const rawGenres = sourceExisting.topGenres as Record<string, unknown>;
+                const cleanGenres: Record<string, Array<{name: string; count: number}>> = {};
+                for (const gk of ['anime', 'manga', 'cinema']) {
+                  if (!Array.isArray(rawGenres[gk])) continue;
+                  const items = (rawGenres[gk] as unknown[])
+                    .slice(0, 8)
+                    .map((g) => {
+                      if (!g || typeof g !== 'object') return null;
+                      const gr = g as Record<string, unknown>;
+                      const name = typeof gr.name === 'string' ? gr.name.trim().slice(0, 60) : '';
+                      const count = clampNum(gr.count, 0, 1000000);
+                      if (!name || count === undefined) return null;
+                      return {name, count};
+                    })
+                    .filter((x): x is {name: string; count: number} => x !== null);
+                  cleanGenres[gk] = items;
+                }
+                if (Object.keys(cleanGenres).length > 0) sanitizedFriend.topGenres = cleanGenres;
+              }
+
+              if (Array.isArray(sourceExisting.currentlyWatching)) {
+                const cleanWatching: Array<Record<string, unknown>> = [];
+                for (const cw of sourceExisting.currentlyWatching.slice(0, 5)) {
+                  if (!cw || typeof cw !== 'object') continue;
+                  const rec = cw as Record<string, unknown>;
+                  const anilistId = Number(rec.anilistId);
+                  const title = typeof rec.title === 'string' ? rec.title.trim().slice(0, 240) : '';
+                  if (!Number.isFinite(anilistId) || !title) continue;
+                  const entry: Record<string, unknown> = {anilistId, title};
+                  if (typeof rec.coverImage === 'string' && rec.coverImage.trim()) {
+                    entry.coverImage = rec.coverImage.trim().slice(0, 500);
+                  }
+                  if (typeof rec.mediaType === 'string' && rec.mediaType.trim()) {
+                    entry.mediaType = rec.mediaType.trim().slice(0, 20);
+                  }
+                  if (typeof rec.progressText === 'string' && rec.progressText.trim()) {
+                    entry.progressText = rec.progressText.trim().slice(0, 60);
+                  }
+                  cleanWatching.push(entry);
+                }
+                sanitizedFriend.currentlyWatching = cleanWatching;
+              }
+
+              if (Array.isArray(sourceExisting.pastSeasonTrophies)) {
+                const cleanTrophies: Array<{seasonKey: string; rankName: string; xp: number}> = [];
+                for (const tr of sourceExisting.pastSeasonTrophies.slice(0, 24)) {
+                  if (!tr || typeof tr !== 'object') continue;
+                  const rec = tr as Record<string, unknown>;
+                  const seasonKey = typeof rec.seasonKey === 'string' ? rec.seasonKey.trim().slice(0, 24) : '';
+                  const rankName = typeof rec.rankName === 'string' ? rec.rankName.trim().slice(0, 60) : '';
+                  const xpVal = clampNum(rec.xp, 0, 100000000);
+                  if (!seasonKey || !rankName || xpVal === undefined) continue;
+                  cleanTrophies.push({seasonKey, rankName, xp: xpVal});
+                }
+                sanitizedFriend.pastSeasonTrophies = cleanTrophies;
+              }
+            }
+
+            return sanitizedFriend;
           };
-          const includeRole = writableRole !== 'member' || userRole === 'member';
-          try {
-            await setDoc(
-              friendRef,
-              {
-                ...baseUpdate,
-                ...(includeRole ? {role: writableRole} : {}),
-              },
-              {merge: true}
-            );
-          } catch (updateErr) {
-            if (isPermissionDeniedError(updateErr) && includeRole) {
-              await setDoc(friendRef, baseUpdate, {merge: true}).catch(() => undefined);
+
+          if (friendSnap.exists()) {
+            const existingFriendData = friendSnap.data() as Record<string, unknown>;
+            const baseUpdate: Record<string, unknown> = {
+              displayName: nextDisplayName,
+              username: nextUsername,
+              avatar: nextPhoto || '',
+              photoURL: nextPhoto || '',
+              bannerUrl: nextBanner || '',
+              mood: nextMood || '',
+              bio: nextMood || '',
+              favoriteCharacter: nextFavChar || '',
+              topFavorites: nextTopFavorites,
+              top3x3: nextTopFavorites,
+              featuredTop5Categories: nextFeaturedTop5Categories,
+              isListPublic: Boolean(isListPublicRef.current),
+              updatedAt: serverTimestamp(),
+            };
+            const includeRole = writableRole !== 'member' || userRole === 'member';
+            try {
+              await setDoc(
+                friendRef,
+                {
+                  ...baseUpdate,
+                  ...(includeRole ? {role: writableRole} : {}),
+                },
+                {merge: true}
+              );
+            } catch (updateErr) {
+              if (isPermissionDeniedError(updateErr)) {
+                try {
+                  await setDoc(friendRef, baseUpdate, {merge: true});
+                } catch (baseErr) {
+                  if (isPermissionDeniedError(baseErr)) {
+                    const sanitizedFriendDoc = buildStrictlySanitizedFriendProfileDoc(existingFriendData);
+                    await setDoc(friendRef, sanitizedFriendDoc).catch(() => undefined);
+                  }
+                }
+              }
+            }
+          } else {
+            const baseCreate: Record<string, unknown> = {
+              uid: user.uid,
+              displayName: nextDisplayName,
+              username: nextUsername,
+              avatar: nextPhoto || '',
+              photoURL: nextPhoto || '',
+              bannerUrl: nextBanner || '',
+              mood: nextMood || '',
+              bio: nextMood || '',
+              favoriteCharacter: nextFavChar || '',
+              topFavorites: nextTopFavorites,
+              top3x3: nextTopFavorites,
+              featuredTop5Categories: nextFeaturedTop5Categories,
+              episodesWatched: 0,
+              chaptersRead: 0,
+              moviesWatched: 0,
+              completedCount: 0,
+              xp: xpStats.lifetimeXP,
+              lifetimeXP: xpStats.lifetimeXP,
+              level: lvInfo.level,
+              rankTitle: levelMeta.title,
+              streak: xpStats.dailyStreak,
+              dailyStreak: xpStats.dailyStreak,
+              ...(xpStats.lastActiveDate ? {lastActiveDate: xpStats.lastActiveDate} : {}),
+              isListPublic: Boolean(isListPublicRef.current),
+              visibility: 'friends',
+              updatedAt: serverTimestamp(),
+            };
+            const canWriteMember = writableRole === 'member' && userRole === 'member';
+            const initialRolePatch =
+              writableRole !== 'member'
+                ? {role: writableRole}
+                : canWriteMember
+                ? {role: 'member' as const}
+                : {};
+            try {
+              await setDoc(friendRef, {...baseCreate, ...initialRolePatch}, {merge: true});
+            } catch (createErr) {
+              if (isPermissionDeniedError(createErr) && 'role' in initialRolePatch) {
+                await setDoc(friendRef, baseCreate, {merge: true}).catch(() => undefined);
+              }
             }
           }
-        } else {
-          const baseCreate: Record<string, unknown> = {
-            uid: user.uid,
-            displayName: nextDisplayName,
-            username: nextUsername,
-            ...(nextPhoto ? {avatar: nextPhoto, photoURL: nextPhoto} : {}),
-            ...(nextBanner ? {bannerUrl: nextBanner} : {}),
-            mood: nextMood || '',
-            bio: nextMood || '',
-            favoriteCharacter: nextFavChar || '',
-            topFavorites: nextTopFavorites,
-            top3x3: nextTopFavorites,
-            featuredTop5Categories: nextFeaturedTop5Categories,
-            episodesWatched: 0,
-            chaptersRead: 0,
-            moviesWatched: 0,
-            completedCount: 0,
-            xp: xpStats.lifetimeXP,
-            lifetimeXP: xpStats.lifetimeXP,
-            level: lvInfo.level,
-            rankTitle: levelMeta.title,
-            streak: xpStats.dailyStreak,
-            dailyStreak: xpStats.dailyStreak,
-            ...(xpStats.lastActiveDate ? {lastActiveDate: xpStats.lastActiveDate} : {}),
-            isListPublic: Boolean(isListPublicRef.current),
-            visibility: 'friends',
-            updatedAt: serverTimestamp(),
-          };
-          const canWriteMember = writableRole === 'member' && userRole === 'member';
-          const initialRolePatch =
-            writableRole !== 'member'
-              ? {role: writableRole}
-              : canWriteMember
-              ? {role: 'member' as const}
-              : {};
-          try {
-            await setDoc(friendRef, {...baseCreate, ...initialRolePatch}, {merge: true});
-          } catch (createErr) {
-            if (isPermissionDeniedError(createErr) && 'role' in initialRolePatch) {
-              await setDoc(friendRef, baseCreate, {merge: true}).catch(() => undefined);
-            }
-          }
+        } catch {
+          // Non-fatal: private profile in users/{uid} already saved cleanly
         }
-      } catch {
-        // Non-fatal: private profile in users/{uid} already saved cleanly
-      }
       }
     },
     [
@@ -11879,284 +12070,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     syncFriendProfileStats,
   ]);
 
-  const migrateAccountDataToCurrentUser = useCallback(
-    async (
-      sourceUid: string,
-      options?: {copyProfileMedia?: boolean; deleteSourceAfterSuccess?: boolean}
-    ): Promise<{
-      importedTitles: number;
-      importedManga: number;
-      totalXp: number;
-      deletedSource: boolean;
-    }> => {
-      if (!user || !isOwner) {
-        throw new Error('Only the Monarch (Owner) can migrate and delete member accounts.');
-      }
-      const cleanSourceUid = sourceUid.trim();
-      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanSourceUid) || cleanSourceUid === user.uid) {
-        throw new Error('Select a valid non-owner source Firebase UID to migrate.');
-      }
-
-      const activeUid = user.uid;
-
-      // 1. Read source account data (watchlist, app settings, private user doc, public profile)
-      const [
-        sourceWatchlistSnap,
-        activeWatchlistSnap,
-        sourceSettingsSnap,
-        sourceUserSnap,
-        sourceFriendProfileSnap,
-        sourceLegacyFriendSnap,
-      ] = await Promise.all([
-        getDocs(collection(db, 'users', cleanSourceUid, 'watchlist')),
-        getDocs(collection(db, 'users', activeUid, 'watchlist')),
-        getDoc(doc(db, 'users', cleanSourceUid, 'settings', 'app')),
-        getDoc(doc(db, 'users', cleanSourceUid)),
-        getDoc(doc(db, 'friendProfiles', cleanSourceUid)),
-        getDoc(doc(db, 'friends', cleanSourceUid)).catch(() => null),
-      ]);
-
-      const sourceEntries: WatchlistEntry[] = [];
-      sourceWatchlistSnap.forEach((docSnap) => {
-        const raw = docSnap.data() as Partial<WatchlistEntry>;
-        const parsedId =
-          typeof raw?.anilistId === 'number' && Number.isFinite(raw.anilistId) && raw.anilistId > 0
-            ? raw.anilistId
-            : Number(docSnap.id);
-        if (!Number.isFinite(parsedId) || parsedId <= 0) return;
-        sourceEntries.push({
-          ...(raw as WatchlistEntry),
-          anilistId: Math.round(parsedId),
-        });
-      });
-
-      const activeEntriesFromDb: WatchlistEntry[] = [];
-      activeWatchlistSnap.forEach((docSnap) => {
-        const raw = docSnap.data() as Partial<WatchlistEntry>;
-        const parsedId =
-          typeof raw?.anilistId === 'number' && Number.isFinite(raw.anilistId) && raw.anilistId > 0
-            ? raw.anilistId
-            : Number(docSnap.id);
-        if (!Number.isFinite(parsedId) || parsedId <= 0) return;
-        activeEntriesFromDb.push({
-          ...(raw as WatchlistEntry),
-          anilistId: Math.round(parsedId),
-        });
-      });
-
-      // Reconcile any active DB entries with in-memory watchlistRef first, then merge sourceEntries on top
-      const preMergeActive = mergeMigratedWatchlistEntries({
-        targetUid: activeUid,
-        existingMap: watchlistRef.current,
-        sourceEntries: activeEntriesFromDb,
-      }).mergedMap;
-
-      // 2. Merge Watchlist & Manga progress (higher progress wins; sanitize strictly for Firestore rules)
-      const {mergedMap, entriesToWrite, importedTitles, importedManga} =
-        mergeMigratedWatchlistEntries({
-          targetUid: activeUid,
-          existingMap: preMergeActive,
-          sourceEntries,
-        });
-
-      for (let i = 0; i < entriesToWrite.length; i += 400) {
-        const chunk = entriesToWrite.slice(i, i + 400);
-        const batch = writeBatch(db);
-        for (const entry of chunk) {
-          const ref = doc(db, 'users', activeUid, 'watchlist', String(entry.anilistId));
-          batch.set(ref, buildFirestoreWatchlistDocPayload(entry, activeUid, serverTimestamp()));
-        }
-        await batch.commit();
-      }
-
-      // 3. Merge settings & streak metadata
-      const sourceSettingsRaw = sourceSettingsSnap.exists()
-        ? (sourceSettingsSnap.data() as Record<string, unknown>)
-        : null;
-      const sourceUserRaw = sourceUserSnap.exists()
-        ? (sourceUserSnap.data() as Record<string, unknown>)
-        : null;
-      const sourceFriendRaw = sourceFriendProfileSnap.exists()
-        ? (sourceFriendProfileSnap.data() as Record<string, unknown>)
-        : null;
-      const sourceLegacyFriendRaw =
-        sourceLegacyFriendSnap && sourceLegacyFriendSnap.exists()
-          ? (sourceLegacyFriendSnap.data() as Record<string, unknown>)
-          : null;
-
-      const currentStreak = Math.max(0, Math.round(xpStatsRef.current.dailyStreak || 0));
-      const srcStreak = Math.max(
-        0,
-        Math.round(
-          Number(
-            sourceFriendRaw?.dailyStreak ??
-              sourceFriendRaw?.streak ??
-              sourceUserRaw?.dailyStreak ??
-              sourceUserRaw?.streak ??
-              0
-          ) || 0
-        )
-      );
-      const mergedStreak = Math.min(10000, Math.max(currentStreak, srcStreak));
-      const mergedLastActiveDate =
-        xpStatsRef.current.lastActiveDate ||
-        (typeof sourceFriendRaw?.lastActiveDate === 'string' ? sourceFriendRaw.lastActiveDate : '') ||
-        (typeof sourceUserRaw?.lastActiveDate === 'string' ? sourceUserRaw.lastActiveDate : '') ||
-        '';
-
-      const mergedSettings = mergeMigratedAppSettings(userSettingsRef.current, sourceSettingsRaw);
-      let streakMilestoneFloor = Math.round(
-        mergedSettings.highestRewardedProgress?.['_streak_milestone_xp'] || 0
-      );
-      let streakSum = 0;
-      for (let d = 1; d <= mergedStreak; d += 1) {
-        streakSum += computeStreakMilestoneXp(d);
-      }
-      streakMilestoneFloor = Math.max(streakMilestoneFloor, streakSum);
-      mergedSettings.highestRewardedProgress = {
-        ...mergedSettings.highestRewardedProgress,
-        _streak_milestone_xp: streakMilestoneFloor,
-      };
-
-      const settingsRef = doc(db, 'users', activeUid, 'settings', 'app');
-      const settingsPayload: Record<string, unknown> = {
-        uid: activeUid,
-        extensionRepos: mergedSettings.extensionRepos.slice(0, 25),
-        installedExtPkgs: mergedSettings.installedExtPkgs.slice(0, 200),
-        optionalTmdbKey: mergedSettings.optionalTmdbKey.slice(0, 256),
-        optionalOmdbKey: mergedSettings.optionalOmdbKey.slice(0, 128),
-        xpLedger: mergedSettings.xpLedger,
-        triviaDaily: mergedSettings.triviaDaily,
-        monthlyActivity: mergedSettings.monthlyActivity || {},
-        hiddenStreamSites: mergedSettings.hiddenStreamSites.reduce<Record<string, boolean>>(
-          (acc, s) => {
-            acc[s] = true;
-            return acc;
-          },
-          {}
-        ),
-        preferredMusicApp: normalizePreferredMusicApp(mergedSettings.preferredMusicApp),
-        onboardingDone: Boolean(mergedSettings.onboardingDone),
-        awardedTitleKeys: toSafeArray<string>(mergedSettings.awardedTitleKeys).slice(0, 5000),
-        highestRewardedProgress: mergedSettings.highestRewardedProgress || {},
-        completedRewardedKeys: toSafeArray<string>(mergedSettings.completedRewardedKeys).slice(
-          0,
-          5000
-        ),
-        completionTimestamps: mergedSettings.completionTimestamps || {},
-        updatedAt: serverTimestamp(),
-      };
-      if (
-        typeof mergedSettings.lastCelebratedMilestoneLevel === 'number' &&
-        Number.isFinite(mergedSettings.lastCelebratedMilestoneLevel)
-      ) {
-        settingsPayload.lastCelebratedMilestoneLevel = Math.floor(
-          mergedSettings.lastCelebratedMilestoneLevel
-        );
-      }
-      if (
-        typeof mergedSettings.lastCelebratedNamedLevel === 'number' &&
-        Number.isFinite(mergedSettings.lastCelebratedNamedLevel)
-      ) {
-        settingsPayload.lastCelebratedNamedLevel = Math.floor(
-          mergedSettings.lastCelebratedNamedLevel
-        );
-      }
-      await setDoc(settingsRef, settingsPayload);
-
-      userSettingsRef.current = mergedSettings;
-      setUserSettings(mergedSettings);
-
-      // 4. Optional profile media copy (never touches Monarch displayName, @username, or role)
-      if (options?.copyProfileMedia) {
-        const copiedPhoto = sanitizeAvatarString(
-          (typeof sourceFriendRaw?.avatar === 'string' && sourceFriendRaw.avatar) ||
-            (typeof sourceFriendRaw?.photoURL === 'string' && sourceFriendRaw.photoURL) ||
-            (typeof sourceUserRaw?.avatar === 'string' && sourceUserRaw.avatar) ||
-            (typeof sourceUserRaw?.photoURL === 'string' && sourceUserRaw.photoURL) ||
-            (typeof sourceLegacyFriendRaw?.avatar === 'string' && sourceLegacyFriendRaw.avatar) ||
-            (typeof sourceLegacyFriendRaw?.photoURL === 'string' && sourceLegacyFriendRaw.photoURL) ||
-            ''
-        );
-        const copiedMood = String(
-          (typeof sourceFriendRaw?.mood === 'string' && sourceFriendRaw.mood) ||
-            (typeof sourceFriendRaw?.bio === 'string' && sourceFriendRaw.bio) ||
-            (typeof sourceUserRaw?.mood === 'string' && sourceUserRaw.mood) ||
-            (typeof sourceUserRaw?.bio === 'string' && sourceUserRaw.bio) ||
-            ''
-        )
-          .trim()
-          .slice(0, 240);
-
-        if (copiedPhoto || copiedMood) {
-          await updateUserProfile({
-            ...(copiedPhoto ? {photoURL: copiedPhoto} : {}),
-            ...(copiedMood ? {mood: copiedMood} : {}),
-          });
-          if (copiedPhoto) {
-            updatePreferences({customAvatarUrl: copiedPhoto});
-          }
-        }
-      }
-
-      // 5. Hydrate local watchlist, recalculate XP/Level/Chapters, & immediately sync friendProfiles/{activeUid}
-      watchlistRef.current = mergedMap;
-      setWatchlist(mergedMap);
-      setWatchlistLoaded(true);
-      persistWatchlistCache(mergedMap, activeUid);
-
-      const recalc = await recalculateXp();
-      await settingsWriteTailRef.current.catch(() => undefined);
-      const finalXpStats: XpStats = {
-        lifetimeXP: recalc.lifetimeXP,
-        dailyStreak: mergedStreak,
-        lastActiveDate: mergedLastActiveDate,
-      };
-      xpStatsRef.current = finalXpStats;
-      localXpStatsRef.current = finalXpStats;
-      setLocalXpStats(finalXpStats);
-
-      await syncFriendProfileStats(
-        user,
-        Object.values(mergedMap),
-        finalXpStats,
-        isListPublicRef.current
-      );
-
-      // 6. Only wipe duplicate source account after migration & Monarch sync succeeded cleanly
-      let deletedSource = false;
-      if (options?.deleteSourceAfterSuccess) {
-        await adminDeleteUserAccount(cleanSourceUid);
-        deletedSource = true;
-      }
-
-      void writeStaffLog(
-        deletedSource
-          ? 'Migrated account data to Monarch & deleted source'
-          : 'Migrated account data to Monarch',
-        cleanSourceUid,
-        `${importedTitles} titles (${importedManga} manga) · ${finalXpStats.lifetimeXP.toLocaleString()} XP`
-      );
-
-      return {
-        importedTitles,
-        importedManga,
-        totalXp: finalXpStats.lifetimeXP,
-        deletedSource,
-      };
-    },
-    [
-      user,
-      isOwner,
-      updateUserProfile,
-      updatePreferences,
-      recalculateXp,
-      syncFriendProfileStats,
-      adminDeleteUserAccount,
-      writeStaffLog,
-    ]
-  );
-
   const submitArenaScore = useCallback(
     async (input: {
       category: 'all' | 'ANIME' | 'MANGA' | 'CINEMA';
@@ -13252,7 +13165,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       revokeStaffRole,
       toggleBanUid,
       adminDeleteUserAccount,
-      migrateAccountDataToCurrentUser,
       adminUpdateMemberIdentity,
       refreshSocialDirectory,
       acquireScope,
@@ -13434,7 +13346,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       revokeStaffRole,
       toggleBanUid,
       adminDeleteUserAccount,
-      migrateAccountDataToCurrentUser,
       adminUpdateMemberIdentity,
       refreshSocialDirectory,
       acquireScope,
