@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/ryuxy_widget_bg"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="14dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -17,13 +17,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/ryuxy_widget_badge_bg"
+            android:letterSpacing="0.08"
             android:paddingStart="7dp"
-            android:paddingEnd="7dp"
             android:paddingTop="2dp"
+            android:paddingEnd="7dp"
             android:paddingBottom="2dp"
-            android:text="RYUXY RADAR"
-            android:textColor="#93C5FD"
-            android:textSize="10sp"
+            android:text="RADAR"
+            android:textColor="#E2E8F0"
+            android:textSize="9.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -36,7 +37,7 @@
             android:gravity="end"
             android:maxLines="1"
             android:text="Upcoming &amp; Sequels"
-            android:textColor="#94A3B8"
+            android:textColor="#64748B"
             android:textSize="10sp" />
 
         <TextView
@@ -44,13 +45,13 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:background="@drawable/ryuxy_widget_item_bg"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:background="@drawable/ryuxy_widget_badge_bg"
+            android:paddingStart="9dp"
             android:paddingTop="2dp"
+            android:paddingEnd="9dp"
             android:paddingBottom="2dp"
             android:text="↻"
-            android:textColor="#E2E8F0"
+            android:textColor="#CBD5E1"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -59,16 +60,16 @@
         android:id="@+id/radar_row_1"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="10dp"
         android:background="@drawable/ryuxy_widget_item_bg"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="6dp">
+        android:padding="8dp">
 
         <ImageView
             android:id="@+id/radar_poster_1"
-            android:layout_width="28dp"
-            android:layout_height="36dp"
+            android:layout_width="36dp"
+            android:layout_height="48dp"
             android:background="@drawable/ryuxy_widget_poster_bg"
             android:contentDescription="@string/ryuxy_widget_poster_desc"
             android:scaleType="centerCrop" />
@@ -76,7 +77,7 @@
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="10dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -87,19 +88,20 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="No upcoming alerts"
-                android:textColor="#F8FAFC"
-                android:textSize="12sp"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/radar_meta_1"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="Add airing anime to track countdowns"
                 android:textColor="#38BDF8"
-                android:textSize="10sp" />
+                android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
 
@@ -107,17 +109,17 @@
         android:id="@+id/radar_row_2"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="5dp"
+        android:layout_marginTop="8dp"
         android:background="@drawable/ryuxy_widget_item_bg"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="6dp"
+        android:padding="8dp"
         android:visibility="gone">
 
         <ImageView
             android:id="@+id/radar_poster_2"
-            android:layout_width="28dp"
-            android:layout_height="36dp"
+            android:layout_width="36dp"
+            android:layout_height="48dp"
             android:background="@drawable/ryuxy_widget_poster_bg"
             android:contentDescription="@string/ryuxy_widget_poster_desc"
             android:scaleType="centerCrop" />
@@ -125,7 +127,7 @@
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="10dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -135,18 +137,37 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#F8FAFC"
-                android:textSize="12sp"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/radar_meta_2"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="#38BDF8"
-                android:textSize="10sp" />
+                android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/radar_footer_spacer"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <TextView
+        android:id="@+id/radar_empty_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:text="Tap to view full airing schedule"
+        android:textColor="#475569"
+        android:textSize="10sp" />
 </LinearLayout>

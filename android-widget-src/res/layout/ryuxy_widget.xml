@@ -6,19 +6,19 @@
     android:background="@drawable/ryuxy_widget_bg"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="12dp">
+    android:padding="14dp">
 
     <ImageView
         android:id="@+id/widget_poster"
-        android:layout_width="64dp"
-        android:layout_height="92dp"
+        android:layout_width="74dp"
+        android:layout_height="106dp"
         android:background="@drawable/ryuxy_widget_poster_bg"
         android:contentDescription="@string/ryuxy_widget_poster_desc"
         android:scaleType="centerCrop" />
 
     <LinearLayout
         android:layout_width="0dp"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         android:layout_marginStart="12dp"
         android:layout_weight="1"
         android:orientation="vertical">
@@ -34,13 +34,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/ryuxy_widget_badge_bg"
+                android:letterSpacing="0.08"
                 android:paddingStart="7dp"
-                android:paddingEnd="7dp"
                 android:paddingTop="2dp"
+                android:paddingEnd="7dp"
                 android:paddingBottom="2dp"
                 android:text="@string/ryuxy_widget_brand"
-                android:textColor="#93C5FD"
-                android:textSize="10sp"
+                android:textColor="#94A3B8"
+                android:textSize="9sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -61,12 +62,13 @@
             android:id="@+id/widget_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
+            android:layout_marginTop="6dp"
             android:ellipsize="end"
-            android:maxLines="1"
+            android:lineSpacingExtra="1dp"
+            android:maxLines="2"
             android:text="Ryuxy Watchlist"
-            android:textColor="#F8FAFC"
-            android:textSize="14sp"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <TextView
@@ -77,24 +79,28 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="Ep 0"
-            android:textColor="#CBD5E1"
-            android:textSize="12sp" />
+            android:textColor="#94A3B8"
+            android:textSize="11.5sp" />
 
         <ProgressBar
             android:id="@+id/widget_progressbar"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="5dp"
-            android:layout_marginTop="6dp"
+            android:layout_height="4dp"
+            android:layout_marginTop="7dp"
             android:max="100"
             android:progress="0"
-            android:progressBackgroundTint="#26FFFFFF"
-            android:progressTint="#3B82F6" />
+            android:progressDrawable="@drawable/ryuxy_widget_progress" />
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="7dp"
+            android:layout_marginTop="6dp"
             android:gravity="end|center_vertical"
             android:orientation="horizontal">
 
@@ -103,14 +109,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
-                android:background="@drawable/ryuxy_widget_item_bg"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:paddingTop="4dp"
-                android:paddingBottom="4dp"
-                android:text="&lt;"
+                android:background="@drawable/ryuxy_widget_badge_bg"
+                android:paddingStart="11dp"
+                android:paddingTop="5dp"
+                android:paddingEnd="11dp"
+                android:paddingBottom="5dp"
+                android:text="‹"
                 android:textColor="#E2E8F0"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -118,14 +124,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="8dp"
-                android:background="@drawable/ryuxy_widget_item_bg"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:paddingTop="4dp"
-                android:paddingBottom="4dp"
-                android:text="&gt;"
+                android:background="@drawable/ryuxy_widget_badge_bg"
+                android:paddingStart="11dp"
+                android:paddingTop="5dp"
+                android:paddingEnd="11dp"
+                android:paddingBottom="5dp"
+                android:text="›"
                 android:textColor="#E2E8F0"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -133,12 +139,12 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/ryuxy_widget_cta_bg"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:paddingTop="5dp"
-                android:paddingBottom="5dp"
+                android:paddingStart="14dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="6dp"
                 android:text="+1 Ep"
-                android:textColor="#FFFFFF"
+                android:textColor="#05070B"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>

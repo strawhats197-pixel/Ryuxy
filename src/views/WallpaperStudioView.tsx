@@ -47,6 +47,7 @@ import {isSafeWallpaperImageSrc} from '../services/exploreHelpers';
 import {isSafeExternalUrl} from '../services/urlSafety';
 import {
   extractDominantHexFromImage,
+  getBackendApiBaseUrl,
   getThemeMeta,
   THEME_OPTIONS,
 } from '../services/appMeta';
@@ -165,8 +166,8 @@ function buildThemeStudioSvgDataUrl(opts: {
   glowHex: string;
   format: 'phone' | 'desktop';
 }): string {
-  const width = opts.format === 'desktop' ? 1600 : 900;
-  const height = opts.format === 'desktop' ? 900 : 1600;
+  const width = opts.format === 'desktop' ? 800 : 450;
+  const height = opts.format === 'desktop' ? 450 : 800;
   const cx = width / 2;
   const cy = height / 2;
   const r1 = Math.min(width, height) * 0.35;
@@ -176,31 +177,34 @@ function buildThemeStudioSvgDataUrl(opts: {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
   <defs>
     <radialGradient id="gBg" cx="50%" cy="46%" r="74%">
-      <stop offset="0%" stop-color="${opts.accentHex}" stop-opacity="0.34"/>
-      <stop offset="44%" stop-color="${opts.secondaryHex}" stop-opacity="0.14"/>
+      <stop offset="0%" stop-color="${opts.accentHex}" stop-opacity="0.36"/>
+      <stop offset="44%" stop-color="${opts.secondaryHex}" stop-opacity="0.16"/>
       <stop offset="100%" stop-color="${opts.bgHex}" stop-opacity="1"/>
+    </radialGradient>
+    <radialGradient id="gHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="${opts.glowHex}" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="${opts.accentHex}" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="${opts.bgHex}" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="gBlade" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="${opts.glowHex}" stop-opacity="0.95"/>
       <stop offset="50%" stop-color="${opts.accentHex}" stop-opacity="0.9"/>
       <stop offset="100%" stop-color="${opts.secondaryHex}" stop-opacity="0.85"/>
     </linearGradient>
-    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="16" result="b"/>
-      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
   </defs>
   <rect width="${width}" height="${height}" fill="${opts.bgHex}"/>
   <rect width="${width}" height="${height}" fill="url(#gBg)"/>
-  <g opacity="0.22" stroke="${opts.glowHex}" stroke-width="1.5" fill="none">
-    <circle cx="${cx}" cy="${cy}" r="${r1 * 1.18}" stroke-dasharray="10 14"/>
-    <circle cx="${cx}" cy="${cy}" r="${r1}" stroke-width="2"/>
-    <circle cx="${cx}" cy="${cy}" r="${r2}" stroke-dasharray="4 10"/>
+  <circle cx="${cx}" cy="${cy}" r="${r1 * 1.15}" fill="url(#gHalo)"/>
+  <g opacity="0.22" stroke="${opts.glowHex}" stroke-width="1" fill="none">
+    <circle cx="${cx}" cy="${cy}" r="${r1 * 1.18}" stroke-dasharray="6 8"/>
+    <circle cx="${cx}" cy="${cy}" r="${r1}" stroke-width="1.4"/>
+    <circle cx="${cx}" cy="${cy}" r="${r2}" stroke-dasharray="3 6"/>
     <circle cx="${cx}" cy="${cy}" r="${r3}"/>
   </g>
-  <g filter="url(#glow)">
-    <polygon points="${cx},${cy - r1 * 0.88} ${cx + r3 * 0.48},${cy - r3 * 0.48} ${cx + r1 * 0.88},${cy} ${cx + r3 * 0.48},${cy + r3 * 0.48} ${cx},${cy + r1 * 0.88} ${cx - r3 * 0.48},${cy + r3 * 0.48} ${cx - r1 * 0.88},${cy} ${cx - r3 * 0.48},${cy - r3 * 0.48}" fill="none" stroke="url(#gBlade)" stroke-width="4.5"/>
-    <circle cx="${cx}" cy="${cy}" r="${r3 * 0.55}" fill="${opts.bgHex}" stroke="${opts.glowHex}" stroke-width="3.5"/>
+  <g>
+    <polygon points="${cx},${cy - r1 * 0.88} ${cx + r3 * 0.48},${cy - r3 * 0.48} ${cx + r1 * 0.88},${cy} ${cx + r3 * 0.48},${cy + r3 * 0.48} ${cx},${cy + r1 * 0.88} ${cx - r3 * 0.48},${cy + r3 * 0.48} ${cx - r1 * 0.88},${cy} ${cx - r3 * 0.48},${cy - r3 * 0.48}" fill="none" stroke="${opts.glowHex}" stroke-opacity="0.28" stroke-width="7"/>
+    <polygon points="${cx},${cy - r1 * 0.88} ${cx + r3 * 0.48},${cy - r3 * 0.48} ${cx + r1 * 0.88},${cy} ${cx + r3 * 0.48},${cy + r3 * 0.48} ${cx},${cy + r1 * 0.88} ${cx - r3 * 0.48},${cy + r3 * 0.48} ${cx - r1 * 0.88},${cy} ${cx - r3 * 0.48},${cy - r3 * 0.48}" fill="none" stroke="url(#gBlade)" stroke-width="2.5"/>
+    <circle cx="${cx}" cy="${cy}" r="${r3 * 0.55}" fill="${opts.bgHex}" stroke="${opts.glowHex}" stroke-width="2"/>
     <circle cx="${cx}" cy="${cy}" r="${r3 * 0.18}" fill="${opts.glowHex}"/>
   </g>
 </svg>`;
@@ -798,19 +802,131 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   // Fetch real textless wallpapers (9:16 Phone & 16:9 Desktop) & 1:1 Character PFPs
   useEffect(() => {
     let active = true;
-    fetch('/api/wallpapers/feed')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json: {ok?: boolean; items?: CuratedFeedItem[]} | null) => {
-        if (!active || !json?.ok || !Array.isArray(json.items)) return;
-        const cleaned = json.items.filter(isCleanFeedItem);
-        setFeedItems(cleaned);
-        try {
-          localStorage.setItem(WALLPAPER_FEED_CACHE_KEY, JSON.stringify({items: cleaned}));
-        } catch {
-          // ignore storage quota errors
+
+    const fetchDirectWallhavenFallback = async (): Promise<CuratedFeedItem[]> => {
+      type WhRow = {
+        id?: string;
+        url?: string;
+        path?: string;
+        thumbs?: {large?: string; small?: string};
+        colors?: string[];
+      };
+      const specs: {
+        url: string;
+        format: WallpaperFormat;
+        mediaCategory: WallpaperMediaCategory;
+        sourceLabel: string;
+        titlePrefix: string;
+        subtitle: string;
+      }[] = [
+        {
+          url: 'https://wallhaven.cc/api/v1/search?categories=010&purity=100&sorting=toplist&topRange=1y&ratios=portrait',
+          format: 'phone',
+          mediaCategory: 'anime',
+          sourceLabel: 'Anime & Manga',
+          titlePrefix: 'Anime Portrait',
+          subtitle: '9:16 Textless Wallpaper',
+        },
+        {
+          url: 'https://wallhaven.cc/api/v1/search?categories=100&purity=100&sorting=toplist&topRange=1y&ratios=landscape',
+          format: 'desktop',
+          mediaCategory: 'aesthetic',
+          sourceLabel: 'Aesthetic Art',
+          titlePrefix: 'Aesthetic Horizon',
+          subtitle: '16:9 Textless Wallpaper',
+        },
+      ];
+
+      const batches = await Promise.all(
+        specs.map(async (spec) => {
+          try {
+            const resp = await fetch(spec.url, {
+              headers: {Accept: 'application/json'},
+              signal:
+                typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+                  ? AbortSignal.timeout(7000)
+                  : undefined,
+            });
+            if (!resp.ok) return [] as CuratedFeedItem[];
+            const json = (await resp.json()) as {data?: WhRow[]};
+            const rows = Array.isArray(json?.data) ? json.data : [];
+            const mapped: CuratedFeedItem[] = [];
+            for (let i = 0; i < rows.length; i += 1) {
+              const row = rows[i];
+              const imageUrl = String(row?.path || '').trim();
+              if (!imageUrl || !/^https:\/\//i.test(imageUrl)) continue;
+              const thumb = String(row?.thumbs?.large || row?.thumbs?.small || '').trim();
+              mapped.push({
+                id: `wh-direct-${spec.mediaCategory}-${spec.format}-${row.id || i}`,
+                title: `${spec.titlePrefix} ${i + 1}`,
+                subtitle: spec.subtitle,
+                sourceLabel: spec.sourceLabel,
+                format: spec.format,
+                mediaCategory: spec.mediaCategory,
+                imageUrl,
+                thumbnailUrl: /^https:\/\//i.test(thumb) ? thumb : undefined,
+                externalUrl: row?.url || (row?.id ? `https://wallhaven.cc/w/${row.id}` : undefined),
+                accentHex: Array.isArray(row?.colors) && row.colors[0] ? row.colors[0] : undefined,
+              });
+            }
+            return mapped;
+          } catch {
+            return [] as CuratedFeedItem[];
+          }
+        })
+      );
+
+      const interleaved: CuratedFeedItem[] = [];
+      const maxLen = Math.max(...batches.map((b) => b.length), 0);
+      for (let i = 0; i < maxLen; i += 1) {
+        for (const batch of batches) {
+          if (batch[i]) interleaved.push(batch[i]);
         }
-      })
-      .catch(() => undefined);
+      }
+      return interleaved;
+    };
+
+    const loadFeed = async () => {
+      const baseUrl = getBackendApiBaseUrl();
+      const feedUrl = baseUrl ? `${baseUrl}/api/wallpapers/feed` : '/api/wallpapers/feed';
+      let backendItems: CuratedFeedItem[] = [];
+      try {
+        const res = await fetch(feedUrl, {
+          signal:
+            typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+              ? AbortSignal.timeout(8000)
+              : undefined,
+        });
+        if (res.ok) {
+          const json = (await res.json()) as {ok?: boolean; items?: CuratedFeedItem[]} | null;
+          if (json?.ok && Array.isArray(json.items)) {
+            backendItems = json.items.filter(isCleanFeedItem);
+          }
+        }
+      } catch {
+        // Fallback to direct Wallhaven client queries below
+      }
+
+      let combined = backendItems;
+      if (combined.length < 12) {
+        const directItems = await fetchDirectWallhavenFallback();
+        if (directItems.length > 0) {
+          const seen = new Set(combined.map((it) => it.imageUrl));
+          const extra = directItems.filter((it) => !seen.has(it.imageUrl));
+          combined = [...combined, ...extra];
+        }
+      }
+
+      if (!active || combined.length === 0) return;
+      setFeedItems(combined);
+      try {
+        localStorage.setItem(WALLPAPER_FEED_CACHE_KEY, JSON.stringify({items: combined}));
+      } catch {
+        // ignore storage quota errors
+      }
+    };
+
+    void loadFeed();
     return () => {
       active = false;
     };
@@ -2067,10 +2183,11 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                         <article
                           key={item.id}
                           style={{
+                            contain: 'layout paint',
                             contentVisibility: 'auto',
                             containIntrinsicSize: '240px 320px',
                           }}
-                          className="relative rounded-2xl overflow-hidden bg-[#0D101B] border border-white/10 hover:border-[var(--rx-accent)]/60 transition-colors group rx-keep-white select-none"
+                          className="relative rounded-2xl overflow-hidden bg-[#0D101B] border border-white/10 hover:border-[var(--rx-accent)]/60 transition-colors rx-keep-white select-none"
                         >
                           <button
                             type="button"
@@ -2102,7 +2219,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                               onError={() =>
                                 setBrokenIds((prev) => ({...prev, [item.id]: true}))
                               }
-                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                              className="w-full h-full object-cover"
                             />
 
                             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />

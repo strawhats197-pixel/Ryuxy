@@ -694,7 +694,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   }, [query, watchlist, exploreMode, displayPrefs.hideSaved]);
 
   const visibleResults = useMemo(() => {
-    const merged = dedupeMediaPreserveLibrary([...instantLocalHits, ...results], watchlist);
+    const mergedInput = results.length > 0 ? [...results, ...instantLocalHits] : instantLocalHits;
+    const merged = dedupeMediaPreserveLibrary(mergedInput, watchlist);
     return merged.filter((m) => {
       if (displayPrefs.hideSaved && watchlist[m.id]) return false;
       if (hindiDubOnly) {

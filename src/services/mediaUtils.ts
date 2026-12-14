@@ -141,6 +141,26 @@ function mediaRichnessScore(m: AnimeMedia): number {
   return score;
 }
 
+function normalizeDedupeFormatBucket(format?: MediaFormat | string | null): string {
+  if (format === 'TV' || format === 'TV_SHORT' || format === 'ONA') return 'SERIES';
+  if (format === 'OVA' || format === 'SPECIAL') return 'SPECIAL';
+  if (format === 'MOVIE') return 'MOVIE';
+  return format || '';
+}
+
+function getDedupeTitleKeys(title?: AnimeMedia['title'] | null): string[] {
+  const keys = new Set<string>();
+  const english = title?.english ? normalizeDedupeTitleKey(title.english) : '';
+  const romaji = title?.romaji ? normalizeDedupeTitleKey(title.romaji) : '';
+  if (english) keys.add(english);
+  if (romaji) keys.add(romaji);
+  if (keys.size === 0 && title?.native) {
+    const native = normalizeDedupeTitleKey(title.native);
+    if (native) keys.add(native);
+  }
+  return Array.from(keys);
+}
+
 export function dedupeMediaPreserveLibrary(
   items: AnimeMedia[],
   watchlistMap?: Record<number, {anilistId: number}> | null
@@ -157,13 +177,29 @@ export function dedupeMediaPreserveLibrary(
       continue;
     }
 
-    const prefTitle = item.title?.english || item.title?.romaji || item.title?.native || '';
-    const normTitle = normalizeDedupeTitleKey(prefTitle);
+    const titleKeys = getDedupeTitleKeys(item.title);
+    const fmtBucket = normalizeDedupeFormatBucket(item.format);
     const countPart = item.episodes ?? item.chapters ?? 0;
-    const sigKey = normTitle ? `${normTitle}__${item.format || ''}__${countPart}` : '';
+    const isSeriesOrSpecial = fmtBucket === 'SERIES' || fmtBucket === 'SPECIAL';
 
-    if (sigKey && seenSignatures.has(sigKey)) {
-      const existingIdx = seenSignatures.get(sigKey)!;
+    const candidateKeys: string[] = [];
+    for (const normTitle of titleKeys) {
+      candidateKeys.push(`fmt:${normTitle}__${fmtBucket}`);
+      if (countPart > 0 && isSeriesOrSpecial) {
+        candidateKeys.push(`ep:${normTitle}__${countPart}`);
+      }
+    }
+
+    let existingIdx: number | undefined;
+    for (const key of candidateKeys) {
+      const hit = seenSignatures.get(key);
+      if (hit !== undefined) {
+        existingIdx = hit;
+        break;
+      }
+    }
+
+    if (existingIdx !== undefined) {
       const existing = out[existingIdx];
       const itemInLib = Boolean(watchlistMap && watchlistMap[item.id]);
       const existingInLib = Boolean(watchlistMap && watchlistMap[existing.id]);
@@ -172,8 +208,11 @@ export function dedupeMediaPreserveLibrary(
         (itemInLib === existingInLib && mediaRichnessScore(item) > mediaRichnessScore(existing));
       if (itemBetter) {
         out[existingIdx] = item;
-        seenIds.add(item.id);
-        if (typeof item.idMal === 'number' && item.idMal > 0) seenMalIds.add(item.idMal);
+      }
+      seenIds.add(item.id);
+      if (typeof item.idMal === 'number' && item.idMal > 0) seenMalIds.add(item.idMal);
+      for (const key of candidateKeys) {
+        seenSignatures.set(key, existingIdx);
       }
       continue;
     }
@@ -182,7 +221,9 @@ export function dedupeMediaPreserveLibrary(
     out.push(item);
     seenIds.add(item.id);
     if (typeof item.idMal === 'number' && item.idMal > 0) seenMalIds.add(item.idMal);
-    if (sigKey) seenSignatures.set(sigKey, nextIdx);
+    for (const key of candidateKeys) {
+      seenSignatures.set(key, nextIdx);
+    }
   }
 
   return out;

@@ -10,6 +10,11 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.util.LruCache;
@@ -156,6 +161,26 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
         return state;
     }
 
+    private static Bitmap roundBitmapCorners(Bitmap source, int radiusPx) {
+        if (source == null || source.isRecycled()) return null;
+        int width = source.getWidth();
+        int height = source.getHeight();
+        if (width <= 0 || height <= 0) return source;
+        try {
+            Bitmap output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(output);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setFilterBitmap(true);
+            paint.setShader(new BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+            RectF rect = new RectF(0f, 0f, width, height);
+            float r = Math.min(radiusPx, Math.min(width, height) / 2f);
+            canvas.drawRoundRect(rect, r, r, paint);
+            return output;
+        } catch (Throwable ignored) {
+            return source;
+        }
+    }
+
     private static void safeUpdateWidget(AppWidgetManager manager, int widgetId, RemoteViews views) {
         try {
             manager.updateAppWidget(widgetId, views);
@@ -278,8 +303,14 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
                     initial.meta2,
                     initial.hasSecond
             );
-            if (cached1 != null) views.setImageViewBitmap(R.id.radar_poster_1, cached1);
-            if (cached2 != null) views.setImageViewBitmap(R.id.radar_poster_2, cached2);
+            if (cached1 != null) {
+                Bitmap rounded1 = roundBitmapCorners(cached1, 18);
+                views.setImageViewBitmap(R.id.radar_poster_1, rounded1 != null ? rounded1 : cached1);
+            }
+            if (cached2 != null) {
+                Bitmap rounded2 = roundBitmapCorners(cached2, 18);
+                views.setImageViewBitmap(R.id.radar_poster_2, rounded2 != null ? rounded2 : cached2);
+            }
             safeUpdateWidget(manager, widgetId, views);
         }
 
@@ -444,8 +475,14 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
                     latest.meta2,
                     latest.hasSecond
             );
-            if (attach1) views.setImageViewBitmap(R.id.radar_poster_1, b1);
-            if (attach2) views.setImageViewBitmap(R.id.radar_poster_2, b2);
+            if (attach1) {
+                Bitmap rounded1 = roundBitmapCorners(b1, 18);
+                views.setImageViewBitmap(R.id.radar_poster_1, rounded1 != null ? rounded1 : b1);
+            }
+            if (attach2) {
+                Bitmap rounded2 = roundBitmapCorners(b2, 18);
+                views.setImageViewBitmap(R.id.radar_poster_2, rounded2 != null ? rounded2 : b2);
+            }
             safeUpdateWidget(latestManager, widgetId, views);
         }
     }
@@ -465,6 +502,8 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
         views.setTextViewText(R.id.radar_title_1, t1);
         views.setTextViewText(R.id.radar_meta_1, m1);
         views.setViewVisibility(R.id.radar_row_2, hasSecond ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.radar_footer_spacer, hasSecond ? View.GONE : View.VISIBLE);
+        views.setViewVisibility(R.id.radar_empty_hint, hasSecond ? View.GONE : View.VISIBLE);
         if (hasSecond) {
             views.setTextViewText(R.id.radar_title_2, t2);
             views.setTextViewText(R.id.radar_meta_2, m2);

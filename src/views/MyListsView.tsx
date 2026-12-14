@@ -697,10 +697,64 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     sortBy,
   ]);
 
+  const franchiseScopeEntries = useMemo(() => {
+    if (selectedCustomList) {
+      return filtered;
+    }
+    return scopedList.filter(
+      (item) => !selectedTag || (item.customTags ?? []).includes(selectedTag)
+    );
+  }, [selectedCustomList, filtered, scopedList, selectedTag]);
+
+  const allScopedFranchises = useMemo(
+    () => buildWatchlistFranchiseGroups(franchiseScopeEntries),
+    [franchiseScopeEntries]
+  );
+
+  const getFranchiseDerivedStatus = useCallback((group: {items: WatchlistEntry[]}): WatchStatus => {
+    if (group.items.some((it) => it.status === 'watching')) return 'watching';
+    if (group.items.length > 0 && group.items.every((it) => it.status === 'completed')) {
+      return 'completed';
+    }
+    if (group.items.some((it) => it.status === 'watch_later')) return 'watch_later';
+    return 'dropped';
+  }, []);
+
+  const franchiseStatusCounts = useMemo(() => {
+    const map: Record<WatchStatus, number> = {
+      watching: 0,
+      watch_later: 0,
+      completed: 0,
+      dropped: 0,
+    };
+    for (const group of allScopedFranchises) {
+      const derived = getFranchiseDerivedStatus(group);
+      map[derived] = (map[derived] ?? 0) + 1;
+    }
+    return map;
+  }, [allScopedFranchises, getFranchiseDerivedStatus]);
+
   const franchiseGroups = useMemo(() => {
-    const baseEntries = franchiseView ? scopedList : filtered;
-    return buildWatchlistFranchiseGroups(baseEntries);
-  }, [franchiseView, scopedList, filtered]);
+    if (!franchiseView) {
+      return buildWatchlistFranchiseGroups(filtered);
+    }
+    if (selectedCustomList) {
+      return allScopedFranchises;
+    }
+    return allScopedFranchises.filter((group) => getFranchiseDerivedStatus(group) === activeTab);
+  }, [
+    franchiseView,
+    filtered,
+    selectedCustomList,
+    allScopedFranchises,
+    getFranchiseDerivedStatus,
+    activeTab,
+  ]);
+
+  const totalGroupedEntries = useMemo(
+    () => franchiseGroups.reduce((sum, group) => sum + group.items.length, 0),
+    [franchiseGroups]
+  );
 
   const visibleFiltered = useMemo(
     () => filtered.slice(0, visibleLimit),
@@ -1054,7 +1108,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 <span>{label}</span>
                 {isSelected && (
                   <span className="font-mono text-[10px] text-zinc-300 tabular-nums leading-none">
-                    ({mediaTypeCounts[key]})
+                    ({franchiseView ? allScopedFranchises.length : mediaTypeCounts[key]})
                   </span>
                 )}
                 {isSelected && (
@@ -1110,7 +1164,18 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             }`}
           >
             <Layers className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">Franchise View</span>
+            {franchiseView ? (
+              <>
+                <span className="sm:hidden font-mono text-[11px] tabular-nums">
+                  {franchiseGroups.length}
+                </span>
+                <span className="hidden sm:inline tabular-nums">
+                  Franchises · {franchiseGroups.length}
+                </span>
+              </>
+            ) : (
+              <span className="hidden sm:inline">Franchise View</span>
+            )}
           </button>
 
           <button
@@ -1205,7 +1270,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 }`}
               >
                 <span>{tab.label}</span>
-                <span className="font-mono text-[10px] opacity-80">{counts[tab.value]}</span>
+                <span className="font-mono text-[10px] opacity-80 tabular-nums">
+                  {franchiseView ? franchiseStatusCounts[tab.value] : counts[tab.value]}
+                </span>
               </button>
             );
           })}
@@ -1317,6 +1384,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           </div>
         ) : (
           <>
+          <div className="px-1 pb-2 text-[11px] text-zinc-400 font-mono tabular-nums">
+            {franchiseGroups.length} Franchises · {totalGroupedEntries} Entries
+          </div>
           <div className="w-full max-w-full min-w-0 box-border grid grid-cols-1 md:grid-cols-2 md:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
             {visibleFranchiseGroups.map((group) => {
               const expanded = Boolean(expandedFranchises[group.key]);

@@ -1778,7 +1778,7 @@ export async function fetchFullFranchiseTree(
   }
 
   const cached = readFranchiseCache(rootAnime.id);
-  if (cached && cached.length > 0) {
+  if (cached && cached.length > 1) {
     return cached;
   }
 
@@ -1880,6 +1880,92 @@ export async function fetchFullFranchiseTree(
     absorbEdges(rootAnime.id, rootAnime.relations.edges);
   } else if (rootAnime.id < 40_000_000) {
     frontier.push(rootAnime.id);
+  } else if (!signal?.aborted) {
+    // Synthetic Jikan/MAL fallback ID: resolve the real AniList node first so Watch Order populates
+    const derivedMalId =
+      rootAnime.idMal ||
+      (rootAnime.id >= 40_000_000 && rootAnime.id < 45_000_000 ? rootAnime.id - 40_000_000 : null);
+    const searchTitle = getPreferredTitle(rootAnime.title).trim();
+    const resolveSelection = `
+      id
+      idMal
+      type
+      format
+      status
+      episodes
+      seasonYear
+      startDate { year month day }
+      nextAiringEpisode { episode }
+      title { romaji english native }
+      coverImage { large extraLarge }
+      relations {
+        edges {
+          relationType(version: 2)
+          node {
+            id
+            type
+            format
+            status
+            episodes
+            seasonYear
+            startDate { year month day }
+            nextAiringEpisode { episode }
+            title { romaji english native }
+            coverImage { large extraLarge }
+          }
+        }
+      }
+    `;
+    const resolveQuery = derivedMalId
+      ? `query ($idMal: Int) { Media(idMal: $idMal, type: ANIME) { ${resolveSelection} } }`
+      : searchTitle
+      ? `query ($search: String) { Media(search: $search, type: ANIME, isAdult: false) { ${resolveSelection} } }`
+      : '';
+
+    if (resolveQuery) {
+      try {
+        const resResp = await fetchAniListWithTimeout(
+          resolveAniListEndpoint(),
+          {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+            body: JSON.stringify({
+              query: resolveQuery,
+              variables: derivedMalId ? {idMal: derivedMalId} : {search: searchTitle},
+            }),
+          },
+          6000,
+          signal
+        );
+        if (resResp.ok) {
+          const resJson = (await resResp.json()) as {data?: {Media?: AnimeMedia | null}};
+          const realNode = resJson.data?.Media ?? null;
+          if (realNode?.id && realNode.id < 40_000_000) {
+            nodes.delete(rootAnime.id);
+            upsertNode(realNode.id, {
+              idMal: realNode.idMal ?? derivedMalId ?? null,
+              format: realNode.format,
+              status: realNode.status,
+              relationType: 'CURRENT',
+              title: realNode.title,
+              coverImage: realNode.coverImage,
+              seasonYear: realNode.seasonYear,
+              startDate: realNode.startDate,
+              episodes: resolveNodeEpisodes(realNode),
+              nextAiringEpisode: realNode.nextAiringEpisode,
+            });
+            if (realNode.relations?.edges?.length) {
+              expandedIds.add(realNode.id);
+              absorbEdges(realNode.id, realNode.relations.edges);
+            } else {
+              frontier.push(realNode.id);
+            }
+          }
+        }
+      } catch {
+        // Fall through to Jikan relations fallback below
+      }
+    }
   }
 
   const batchQuery = `
@@ -1963,16 +2049,19 @@ export async function fetchFullFranchiseTree(
   }
 
   // Fallback: Jikan MAL relations if AniList returned only the root node and we have idMal
-  if (nodes.size <= 1 && rootAnime.idMal && !signal?.aborted) {
+  const fallbackMalId =
+    rootAnime.idMal ||
+    (rootAnime.id >= 40_000_000 && rootAnime.id < 45_000_000 ? rootAnime.id - 40_000_000 : null);
+  if (nodes.size <= 1 && fallbackMalId && !signal?.aborted) {
     try {
       const jJson = await jikanFetchJson<{
         data?: {
           relation?: string;
           entry?: {mal_id?: number; type?: string; name?: string}[];
         }[];
-      }>(`/anime/${rootAnime.idMal}/relations`, {
+      }>(`/anime/${fallbackMalId}/relations`, {
         signal,
-        cacheKey: `relations_${rootAnime.idMal}`,
+        cacheKey: `relations_${fallbackMalId}`,
       });
       if (jJson) {
         const malTargets: {malId: number; relType: string}[] = [];

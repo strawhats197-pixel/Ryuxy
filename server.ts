@@ -11912,7 +11912,7 @@ async function startServer() {
         };
         const rows = Array.isArray(json.data) ? json.data : [];
         const candidates: CuratedStudioFeedItem[] = [];
-        for (let i = 0; i < rows.length && candidates.length < opts.limit + 4; i += 1) {
+        for (let i = 0; i < rows.length && candidates.length < opts.limit; i += 1) {
           const row = rows[i];
           const imageUrl = (row.path || '').trim();
           if (!isValidCharacterPortraitUrl(imageUrl)) continue;
@@ -11940,12 +11940,7 @@ async function startServer() {
           });
         }
 
-        const checks = await Promise.all(
-          candidates.map(async (item) =>
-            (await verifyReachableImageUrl(item.thumbnailUrl || item.imageUrl)) ? item : null
-          )
-        );
-        return checks.filter((it): it is CuratedStudioFeedItem => it !== null).slice(0, opts.limit);
+        return candidates.slice(0, opts.limit);
       } catch {
         return [];
       }
@@ -12079,7 +12074,7 @@ async function startServer() {
   }
 
   app.get('/api/wallpapers/feed', async (_req, res) => {
-    const cacheKey = 'v3-wallpapers-only';
+    const cacheKey = 'v4-wallpapers-only';
     const cached = wallpaperFeedCache.get(cacheKey);
     if (cached && cached.length > 0) {
       res.json({ok: true, items: cached});
@@ -12087,15 +12082,7 @@ async function startServer() {
     }
 
     try {
-      const [
-        animePhone,
-        animeDesktop,
-        cinemaPhone,
-        cinemaDesktop,
-        aestheticPhone,
-        aestheticDesktop,
-        characterPfps,
-      ] = await Promise.all([
+      const [animeBatch, cinemaBatch, aestheticBatch, characterPfps] = await Promise.all([
         fetchWallhavenWallpaperBatch({
           query: '',
           categories: '010',
@@ -12105,32 +12092,10 @@ async function startServer() {
           mediaCategory: 'anime',
           sourceLabel: 'Anime & Manga',
           label: 'Anime Portrait',
-          limit: 10,
-        }),
-        fetchWallhavenWallpaperBatch({
-          query: 'scenery',
-          categories: '010',
-          sorting: 'favorites',
-          ratios: 'landscape',
-          format: 'desktop',
-          mediaCategory: 'anime',
-          sourceLabel: 'Anime & Manga',
-          label: 'Anime Horizon',
-          limit: 10,
+          limit: 16,
         }),
         fetchWallhavenWallpaperBatch({
           query: 'sci-fi',
-          categories: '100',
-          sorting: 'toplist',
-          ratios: 'portrait',
-          format: 'phone',
-          mediaCategory: 'cinema',
-          sourceLabel: 'Cinema',
-          label: 'Cinema Portrait',
-          limit: 8,
-        }),
-        fetchWallhavenWallpaperBatch({
-          query: 'fantasy',
           categories: '100',
           sorting: 'toplist',
           ratios: 'landscape',
@@ -12138,10 +12103,10 @@ async function startServer() {
           mediaCategory: 'cinema',
           sourceLabel: 'Cinema',
           label: 'Cinema Horizon',
-          limit: 8,
+          limit: 16,
         }),
         fetchWallhavenWallpaperBatch({
-          query: 'cyberpunk',
+          query: 'minimalism',
           categories: '100',
           sorting: 'toplist',
           ratios: 'portrait',
@@ -12149,32 +12114,13 @@ async function startServer() {
           mediaCategory: 'aesthetic',
           sourceLabel: 'Aesthetic Art',
           label: 'Aesthetic Portrait',
-          limit: 8,
-        }),
-        fetchWallhavenWallpaperBatch({
-          query: 'minimalism',
-          categories: '100',
-          sorting: 'toplist',
-          ratios: 'landscape',
-          format: 'desktop',
-          mediaCategory: 'aesthetic',
-          sourceLabel: 'Aesthetic Art',
-          label: 'Aesthetic Horizon',
-          limit: 8,
+          limit: 16,
         }),
         fetchCharacterPortraitBatch(),
       ]);
 
       // Interleave categories & formats so initial window shows a balanced mix
-      const buckets = [
-        animePhone,
-        cinemaPhone,
-        aestheticPhone,
-        animeDesktop,
-        characterPfps,
-        cinemaDesktop,
-        aestheticDesktop,
-      ];
+      const buckets = [animeBatch, cinemaBatch, aestheticBatch, characterPfps];
       const maxLen = Math.max(...buckets.map((b) => b.length), 0);
       const mergedRaw: CuratedStudioFeedItem[] = [];
       for (let i = 0; i < maxLen; i += 1) {

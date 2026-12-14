@@ -2974,7 +2974,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             <ArrowLeft className="w-5 h-5" />
             <span>Back</span>
           </button>
-          <span className="font-display text-sm font-semibold text-[var(--rx-text)] truncate max-w-[50%]">
+          <span className="font-display text-[13px] sm:text-sm font-semibold text-[var(--rx-text)] flex-1 min-w-0 text-center line-clamp-2 leading-tight px-1">
             {displayTitle}
           </span>
           <div className="flex items-center gap-1.5 shrink-0">

@@ -275,6 +275,18 @@ export function getRenderBackendBaseUrl(): string {
   return resolveRenderBackendBaseUrl(import.meta.env?.VITE_API_BASE_URL);
 }
 
+export function getBackendApiBaseUrl(): string {
+  const isCapacitorNative =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as {Capacitor?: {isNativePlatform?: () => boolean}}).Capacitor?.isNativePlatform?.()
+    );
+  if (isCapacitorNative) {
+    return getRenderBackendBaseUrl().replace(/\/+$/, '');
+  }
+  return '';
+}
+
 export function getRenderApkProxyUrl(): string {
   return `${getRenderBackendBaseUrl()}/api/releases/latest-apk`;
 }

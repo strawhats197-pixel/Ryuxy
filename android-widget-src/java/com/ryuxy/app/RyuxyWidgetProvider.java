@@ -10,6 +10,11 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.util.LruCache;
@@ -298,6 +303,26 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         return state;
     }
 
+    private static Bitmap roundBitmapCorners(Bitmap source, int radiusPx) {
+        if (source == null || source.isRecycled()) return null;
+        int width = source.getWidth();
+        int height = source.getHeight();
+        if (width <= 0 || height <= 0) return source;
+        try {
+            Bitmap output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(output);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setFilterBitmap(true);
+            paint.setShader(new BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+            RectF rect = new RectF(0f, 0f, width, height);
+            float r = Math.min(radiusPx, Math.min(width, height) / 2f);
+            canvas.drawRoundRect(rect, r, r, paint);
+            return output;
+        } catch (Throwable ignored) {
+            return source;
+        }
+    }
+
     private static void safeUpdateWidget(AppWidgetManager manager, int widgetId, RemoteViews views) {
         try {
             manager.updateAppWidget(widgetId, views);
@@ -423,7 +448,8 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
                     initialState.mediaType
             );
             if (cachedPoster != null) {
-                views.setImageViewBitmap(R.id.widget_poster, cachedPoster);
+                Bitmap roundedPoster = roundBitmapCorners(cachedPoster, 24);
+                views.setImageViewBitmap(R.id.widget_poster, roundedPoster != null ? roundedPoster : cachedPoster);
                 views.setViewVisibility(R.id.widget_poster, View.VISIBLE);
             }
             safeUpdateWidget(manager, widgetId, views);
@@ -564,7 +590,8 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
                     latest.canCycle,
                     latest.mediaType
             );
-            views.setImageViewBitmap(R.id.widget_poster, bitmap);
+            Bitmap roundedBitmap = roundBitmapCorners(bitmap, 24);
+            views.setImageViewBitmap(R.id.widget_poster, roundedBitmap != null ? roundedBitmap : bitmap);
             views.setViewVisibility(R.id.widget_poster, View.VISIBLE);
             safeUpdateWidget(latestManager, widgetId, views);
         }

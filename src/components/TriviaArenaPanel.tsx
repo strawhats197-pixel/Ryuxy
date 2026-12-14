@@ -1040,12 +1040,21 @@ function hashSeed(input: string): number {
   return h >>> 0;
 }
 
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 function seededShuffle<T>(arr: T[], seed: number): T[] {
   const copy = [...arr];
-  let s = seed || 1;
+  const rng = mulberry32(seed || 1);
   for (let i = copy.length - 1; i > 0; i -= 1) {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    const j = s % (i + 1);
+    const j = Math.floor(rng() * (i + 1));
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
@@ -1069,7 +1078,8 @@ function matchesEntryToBank(entry: WatchlistEntry, tpl: BankQuestionTemplate): b
 
 function toTriviaQuestion(tpl: BankQuestionTemplate, index: number, fromVault: boolean, seed: number): TriviaQuestion {
   const indexed = tpl.options.map((text, idx) => ({text, isCorrect: idx === tpl.correctIndex}));
-  const shuffledOpts = seededShuffle(indexed, seed + index * 37);
+  const optionSeed = hashSeed(`${seed}:${tpl.id}:${index}:opts`);
+  const shuffledOpts = seededShuffle(indexed, optionSeed);
   const correctIndex = shuffledOpts.findIndex((o) => o.isCorrect);
   const xpReward = TIER_XP_MAP[tpl.tier];
 
@@ -1176,9 +1186,51 @@ function buildDailyQuestions(
     ordered.sort((a, b) => tierRank[a.tpl.tier] - tierRank[b.tpl.tier]);
   }
 
-  const questions = ordered.map((item, idx) =>
-    toTriviaQuestion(item.tpl, idx + 1, item.fromVault, baseSeed + idx * 19)
-  );
+  const slotCounts = [0, 0, 0, 0];
+  const questions: TriviaQuestion[] = [];
+
+  for (let idx = 0; idx < ordered.length; idx += 1) {
+    const item = ordered[idx];
+    let candidate = toTriviaQuestion(item.tpl, idx + 1, item.fromVault, baseSeed + idx * 19);
+
+    const violatesRules = (ansIdx: number) => {
+      if ((slotCounts[ansIdx] ?? 0) >= 4) return true;
+      if (
+        questions.length >= 2 &&
+        questions[questions.length - 1].correctIndex === ansIdx &&
+        questions[questions.length - 2].correctIndex === ansIdx
+      ) {
+        return true;
+      }
+      return false;
+    };
+
+    if (violatesRules(candidate.correctIndex)) {
+      const indexedOpts = item.tpl.options.map((text, optIdx) => ({
+        text,
+        isCorrect: optIdx === item.tpl.correctIndex,
+      }));
+      for (let attempt = 1; attempt <= 16; attempt += 1) {
+        const rebalanceSeed = hashSeed(`${baseSeed}:${item.tpl.id}:${idx}:rebalance:${attempt}`);
+        const reshuffled = seededShuffle(indexedOpts, rebalanceSeed);
+        const nextCorrect = Math.max(
+          0,
+          reshuffled.findIndex((o) => o.isCorrect)
+        );
+        if (!violatesRules(nextCorrect)) {
+          candidate = {
+            ...candidate,
+            options: reshuffled.map((o) => o.text),
+            correctIndex: nextCorrect,
+          };
+          break;
+        }
+      }
+    }
+
+    slotCounts[candidate.correctIndex] = (slotCounts[candidate.correctIndex] ?? 0) + 1;
+    questions.push(candidate);
+  }
 
   return {
     questions,
