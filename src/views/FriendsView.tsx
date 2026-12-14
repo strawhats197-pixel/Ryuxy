@@ -57,7 +57,7 @@ import {
 } from '../components/NavEnergyWave';
 import {SubmitLinkModal} from '../components/SubmitLinkModal';
 import {RyuxyLoader} from '../components/RyuxyLoader';
-import {useVault} from '../context/VaultContext';
+import {deriveFriendCode, useVault} from '../context/VaultContext';
 
 const TriviaArenaPanel = React.lazy(() =>
   import('../components/TriviaArenaPanel').then((m) => ({default: m.TriviaArenaPanel}))
@@ -261,7 +261,12 @@ function computeTasteMatch(
 }
 
 const RoleBadge: React.FC<{role?: StaffRole}> = ({role}) => (
-  <StaffRoleBadge role={role} size="xs" />
+  <StaffRoleBadge
+    role={role}
+    isOwnerFlag={role === 'owner' || role === 'monarch'}
+    isAdminFlag={role === 'admin' || role === 'sentinel'}
+    size="xs"
+  />
 );
 
 function toChatTimestampMs(ts: unknown): number {
@@ -1041,7 +1046,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     xpStats,
     activeAvatarUrl,
     currentUserProfile,
+    isOwner,
+    acquireScope,
   } = useVault();
+
+  useEffect(() => acquireScope('social'), [acquireScope]);
 
   const [section, setSection] = useState<FriendsSection>('friends');
   const [selectedFriend, setSelectedFriend] = useState<FriendProfile | null>(null);
@@ -1683,7 +1692,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       .filter((fp) => {
         if (!isActiveMemberProfile(fp)) return false;
         if (user && fp.uid === user.uid) return false;
-        const code = (fp.friendCode || `RYX-${fp.uid.slice(0, 4).toUpperCase()}`).toLowerCase();
+        const code = (fp.friendCode || deriveFriendCode(fp.uid)).toLowerCase();
         const uname = (fp.username || '').toLowerCase();
         const dname = (fp.displayName || '').toLowerCase();
         return code.includes(q) || uname.includes(q) || dname.includes(q);
@@ -1721,6 +1730,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             username: currentUserProfile.username || fp.username,
             photoURL: activeAvatarUrl || undefined,
             role: getEffectiveUserRole(user.uid, userRole, {
+              isOwner,
+              isAdmin,
               sentinelUids,
               staffSettings,
             }),
@@ -1816,6 +1827,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         username: currentUserProfile.username || undefined,
         photoURL: activeAvatarUrl || undefined,
         role: getEffectiveUserRole(user.uid, userRole, {
+          isOwner,
+          isAdmin,
           sentinelUids,
           staffSettings,
         }),
@@ -2019,7 +2032,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   }
 
   const handleCopyFriendCode = async () => {
-    const code = friendCode || (user ? `RYX-${user.uid.slice(0, 4).toUpperCase()}` : '');
+    const code = friendCode || (user ? deriveFriendCode(user.uid) : '');
     if (!code) return;
     try {
       await navigator.clipboard.writeText(code);
@@ -2037,7 +2050,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   };
 
   const handleShareFriendCode = async () => {
-    const code = friendCode || (user ? `RYX-${user.uid.slice(0, 4).toUpperCase()}` : '');
+    const code = friendCode || (user ? deriveFriendCode(user.uid) : '');
     if (!code) return;
     const text = `Add me on Ryuxy! Friend ID: ${code}`;
     try {
@@ -2060,7 +2073,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   };
 
   const handleShareReferralInvite = async () => {
-    const code = friendCode || (user ? `RYX-${user.uid.slice(0, 4).toUpperCase()}` : '');
+    const code = friendCode || (user ? deriveFriendCode(user.uid) : '');
     if (!code) return;
     const shareUrl = 'https://github.com/strawhats197-pixel/Ryuxy-Releases/releases/latest';
     const shareText = `Join me on Ryuxy to track anime, manga & movies! Use my referral code ${code} to claim +100 XP welcome bonus: ${shareUrl}`;
@@ -2141,7 +2154,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     setSection('chat');
   };
 
-  const myFriendCode = friendCode || `RYX-${user.uid.slice(0, 4).toUpperCase()}`;
+  const myFriendCode = friendCode || deriveFriendCode(user.uid);
 
   return (
     <div
@@ -2381,7 +2394,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400 tabular-nums">
                               <span className="font-mono">
-                                {fp.friendCode || `RYX-${fp.uid.slice(0, 4).toUpperCase()}`}
+                                {fp.friendCode || deriveFriendCode(fp.uid)}
                               </span>
                               {matchPct !== null && (
                                 <span className="text-rose-300 font-medium">
@@ -3331,7 +3344,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           </span>
                         </div>
 
-                        {/* Line 2: Compact inline metadata (+ level label only for staff who display RoleBadge on line 1) */}
+                        {/* Line 2: Compact inline metadata consistent across all #4+ rows */}
                         <div className="flex items-center justify-between gap-2 pl-[38px] text-[11px] text-slate-400 tabular-nums">
                           <div className="flex items-center gap-1.5 min-w-0 truncate">
                             <span>{formatEntryMetric(entry)}</span>
@@ -3353,11 +3366,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               </>
                             )}
                           </div>
-                          {(isMonarch || isSentinel) && (
-                            <span className="font-semibold shrink-0" style={{color: levelMeta.color}}>
-                              Lv.{entry.level} · {levelMeta.title}
-                            </span>
-                          )}
                         </div>
                       </button>
                     );

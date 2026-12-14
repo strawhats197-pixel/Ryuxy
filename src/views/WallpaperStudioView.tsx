@@ -633,6 +633,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     friendProfiles,
     myFriendUids,
     userRole,
+    acquireScope,
   } = useVault();
 
   const canDeleteAll = Boolean(
@@ -688,6 +689,8 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   const [toast, setToast] = useState<StudioToast | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => acquireScope('social'), [acquireScope]);
 
   useEffect(() => {
     return () => {

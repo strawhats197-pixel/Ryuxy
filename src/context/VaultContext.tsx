@@ -572,6 +572,12 @@ interface VaultContextValue {
     patch: {displayName?: string; username?: string; forceTransferUsername?: boolean}
   ) => Promise<{displayName: string; username: string}>;
   refreshSocialDirectory: (force?: boolean) => Promise<void>;
+  acquireScope: (scope: 'social' | 'admin' | 'lists') => () => void;
+  forceCleanSyncCloudProfile: () => Promise<{
+    lifetimeXP: number;
+    friendCode: string;
+    role: StaffRole;
+  }>;
   reportUserProfile: (
     target: {uid: string; displayName: string; mood?: string},
     reason: string
@@ -649,8 +655,11 @@ const LOCAL_FRIENDSHIPS_CACHE_KEY = 'ryuxy_friendships_v1';
 const LAST_UID_STORAGE_KEY = 'ryuxy_last_uid_v1';
 const LOCAL_VIRAL_MILESTONES_KEY = 'ryuxy_viral_milestones_v1';
 const LOCAL_DIRECT_LINKS_CACHE_KEY = 'ryuxy_direct_links_cache_v1';
+const LOCAL_DIRECT_LINKS_TS_KEY = 'ryuxy_direct_links_ts_v1';
+const LOCAL_CUSTOM_LISTS_CACHE_KEY = 'ryuxy_custom_lists_v1';
 const LOCAL_PENDING_PROFILE_SYNC_KEY = 'ryuxy_pending_profile_sync_v1';
 const SOCIAL_CACHE_TTL_MS = 5 * 60 * 1000;
+const DIRECT_LINKS_CACHE_TTL_MS = 30 * 60 * 1000;
 
 function safeReadLocalJson<T>(key: string, fallback: T): T {
   try {
@@ -674,6 +683,17 @@ function safeReadLocalString(key: string): string | null {
 function persistDirectLinksCache(list: DirectLink[]): void {
   try {
     localStorage.setItem(LOCAL_DIRECT_LINKS_CACHE_KEY, JSON.stringify(list.slice(0, 250)));
+    localStorage.setItem(LOCAL_DIRECT_LINKS_TS_KEY, String(Date.now()));
+  } catch {
+    // ignore storage limits
+  }
+}
+
+function persistCustomListsCache(list: CustomList[], uid?: string | null): void {
+  const key = scopedStorageKey(LOCAL_CUSTOM_LISTS_CACHE_KEY, uid);
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(list.slice(0, 80)));
   } catch {
     // ignore storage limits
   }
@@ -814,7 +834,7 @@ function applyMonthlyActivityDelta(
   return pruned;
 }
 
-function deriveFriendCode(uid?: string | null): string {
+export function deriveFriendCode(uid?: string | null): string {
   if (!uid) return 'RYX-0000';
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let hash = 2166136261;
@@ -1433,7 +1453,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const claimedSubIdsRef = useRef<Set<string>>(new Set());
   const notifiedReferralIdsRef = useRef<Set<string>>(new Set());
 
-  const [customLists, setCustomLists] = useState<CustomList[]>([]);
+  const [customLists, setCustomLists] = useState<CustomList[]>(() => {
+    if (!bootUid) return [];
+    const parsed = safeReadLocalJson<CustomList[] | null>(
+      scopedStorageKey(LOCAL_CUSTOM_LISTS_CACHE_KEY, bootUid),
+      null
+    );
+    return Array.isArray(parsed) ? parsed : [];
+  });
   const [sharedWatchlists, setSharedWatchlists] = useState<SharedWatchlist[]>([]);
   const [communityMessages, setCommunityMessages] = useState<CommunityMessage[]>([]);
   const [arenaScores, setArenaScores] = useState<ArenaHighScore[]>([]);
@@ -1530,7 +1557,47 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   userSettingsRef.current = userSettings;
   const lastWatchlistProfileSyncSigRef = useRef<string>('');
   const socialLastFetchedAtRef = useRef<number>(0);
+  const socialFullLastFetchedAtRef = useRef<number>(0);
+  const adminLastFetchedAtRef = useRef<number>(0);
+  const listsLastFetchedAtRef = useRef<number>(0);
   const socialRefreshInFlightRef = useRef<Promise<void> | null>(null);
+  const directLinksFetchInFlightRef = useRef<Promise<void> | null>(null);
+  const watchlistHydratedFromServerRef = useRef<boolean>(false);
+  const watchlistHydrationFailedRef = useRef<boolean>(false);
+  const systemRolesLoadedRef = useRef<boolean>(false);
+  const myAdminLoadedRef = useRef<boolean>(false);
+  systemRolesLoadedRef.current = systemRolesLoaded;
+  myAdminLoadedRef.current = myAdminLoaded;
+
+  const [socialScopeCount, setSocialScopeCount] = useState(0);
+  const [adminScopeCount, setAdminScopeCount] = useState(0);
+  const [listsScopeCount, setListsScopeCount] = useState(0);
+  const socialListenersActive = socialScopeCount > 0;
+  const adminListenersActive = adminScopeCount > 0;
+  const listsListenersActive = listsScopeCount > 0;
+  const socialListenersActiveRef = useRef<boolean>(false);
+  socialListenersActiveRef.current = socialListenersActive;
+  const adminListenersActiveRef = useRef<boolean>(false);
+  adminListenersActiveRef.current = adminListenersActive;
+  const listsListenersActiveRef = useRef<boolean>(false);
+  listsListenersActiveRef.current = listsListenersActive;
+
+  const acquireScope = useCallback((scope: 'social' | 'admin' | 'lists') => {
+    const setCounter =
+      scope === 'social'
+        ? setSocialScopeCount
+        : scope === 'admin'
+        ? setAdminScopeCount
+        : setListsScopeCount;
+    setCounter((c) => c + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      setCounter((c) => Math.max(0, c - 1));
+    };
+  }, []);
+
   const lastFriendSyncStartedAtRef = useRef<number>(0);
   const friendSyncTimerRef = useRef<number | null>(null);
   const pendingFriendSyncPromiseRef = useRef<Promise<void> | null>(null);
@@ -1651,16 +1718,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const primaryEmail = useMemo(() => resolvePrimaryEmail(user), [user, authRefreshTick]);
 
   const sentinelUids = useMemo(() => {
-    const fromRoles = toSafeArray<string>(systemRoles.sentinels).filter(Boolean);
-    if (fromRoles.length > 0) return Array.from(new Set(fromRoles)).slice(0, 2);
-    const fromStaffList = toSafeArray<string>(staffSettings.sentinelUids).filter(Boolean);
-    if (fromStaffList.length > 0) return Array.from(new Set(fromStaffList)).slice(0, 2);
-    const fromAdmins = adminRecords
-      .filter((r) => !r.role || r.role === 'admin' || r.role === 'sentinel')
-      .map((r) => r.uid)
-      .filter(Boolean);
-    if (fromAdmins.length > 0) return Array.from(new Set(fromAdmins)).slice(0, 2);
-    return staffSettings.sentinelUid ? [staffSettings.sentinelUid] : [];
+    const combined = [
+      ...toSafeArray<string>(systemRoles.sentinels),
+      ...toSafeArray<string>(staffSettings.sentinelUids),
+      ...(staffSettings.sentinelUid ? [staffSettings.sentinelUid] : []),
+      ...adminRecords
+        .filter((r) => !r.role || r.role === 'admin' || r.role === 'sentinel')
+        .map((r) => r.uid),
+    ].filter(Boolean);
+    return Array.from(new Set(combined)).slice(0, 2);
   }, [
     systemRoles.sentinels,
     staffSettings.sentinelUids,
@@ -2741,6 +2807,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         localStorage.removeItem(scopedStorageKey(LOCAL_ONBOARDING_KEY, wipeUid));
         localStorage.removeItem(scopedStorageKey(LOCAL_FRIEND_PROFILES_CACHE_KEY, wipeUid));
         localStorage.removeItem(scopedStorageKey(LOCAL_FRIENDSHIPS_CACHE_KEY, wipeUid));
+        localStorage.removeItem(scopedStorageKey(LOCAL_CUSTOM_LISTS_CACHE_KEY, wipeUid));
         localStorage.removeItem(scopedStorageKey(LOCAL_PENDING_PROFILE_SYNC_KEY, wipeUid));
         localStorage.removeItem(`ryuxy_last_celebrated_rank_${wipeUid}`);
         localStorage.removeItem(`ryuxy_last_celebrated_role_${wipeUid}`);
@@ -2757,9 +2824,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     }
     saveStoredCinemaKeys({tmdbKey: '', omdbKey: ''});
     watchlistRef.current = {};
+    watchlistHydratedFromServerRef.current = false;
+    watchlistHydrationFailedRef.current = false;
     lastWatchlistProfileSyncSigRef.current = '';
     socialLastFetchedAtRef.current = 0;
+    socialFullLastFetchedAtRef.current = 0;
+    adminLastFetchedAtRef.current = 0;
+    listsLastFetchedAtRef.current = 0;
     socialRefreshInFlightRef.current = null;
+    directLinksFetchInFlightRef.current = null;
     if (friendSyncTimerRef.current !== null) {
       window.clearTimeout(friendSyncTimerRef.current);
       friendSyncTimerRef.current = null;
@@ -3358,6 +3431,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           setFriendships(parsedFriendships);
         }
 
+        const parsedCustomLists = safeReadLocalJson<CustomList[] | null>(
+          scopedStorageKey(LOCAL_CUSTOM_LISTS_CACHE_KEY, uid),
+          null
+        );
+        if (Array.isArray(parsedCustomLists) && parsedCustomLists.length > 0) {
+          setCustomLists(parsedCustomLists);
+        }
+
         try {
           setPendingSyncCount(readOfflineQueue(uid).length);
         } catch {
@@ -3764,11 +3845,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     };
   }, [authReady, activeUid, registerAuthUnsub]);
 
-  // Staff-only collections (admins list + staff_logs)
+  // Staff-only collections (admins list + staff_logs) — lazy when Profile/Admin scope is active
   useEffect(() => {
     if (!authReady || !activeUid || !isStaff) {
       setAdminRecords([]);
       setStaffLogs([]);
+      return;
+    }
+    if (!adminListenersActive) {
       return;
     }
 
@@ -3801,7 +3885,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       unsubAdmins();
       unsubLogs();
     };
-  }, [authReady, activeUid, isStaff, registerAuthUnsub]);
+  }, [authReady, activeUid, isStaff, adminListenersActive, registerAuthUnsub]);
 
   const syncFriendProfileStats = useCallback(
     async (
@@ -3833,6 +3917,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           isSigningOutRef.current ||
           !auth.currentUser ||
           auth.currentUser.uid !== firebaseUser.uid
+        ) {
+          return;
+        }
+        if (
+          (watchlistHydrationFailedRef.current || !watchlistHydratedFromServerRef.current) &&
+          entries.length === 0 &&
+          !mergedOverrideXp &&
+          mergedOverrideIsListPublic === undefined
         ) {
           return;
         }
@@ -4005,6 +4097,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           'username',
           'avatar',
           'photoURL',
+          'bannerUrl',
           'mood',
           'bio',
           'favoriteCharacter',
@@ -4107,7 +4200,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             updatedAt: serverTimestamp(),
           };
 
-          const canWriteMemberCreate = writableRole === 'member' && roleNow === 'member';
+          const rolesHydrated = systemRolesLoadedRef.current && myAdminLoadedRef.current;
+          const canWriteMemberCreate =
+            writableRole === 'member' &&
+            roleNow === 'member' &&
+            rolesHydrated &&
+            !sentinelFromRef &&
+            !isOwnerAuthUser(firebaseUser, resolvedUserDoc);
           const writeMinimalAndEnrich = async () => {
             const minimalPayload = {
               uid: firebaseUser.uid,
@@ -4350,6 +4449,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 firebaseUser.photoURL ||
                 ''
             );
+            const preservedBanner = sanitizeBannerUrl(
+              typeof existingData.bannerUrl === 'string' ? existingData.bannerUrl : ''
+            );
             const preservedUsername =
               typeof existingData.username === 'string' &&
               /^[a-z0-9_]{3,24}$/.test(existingData.username)
@@ -4381,6 +4483,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               displayName: preservedName,
               ...(preservedUsername ? {username: preservedUsername} : {}),
               ...(preservedPhoto ? {avatar: preservedPhoto, photoURL: preservedPhoto} : {}),
+              ...(preservedBanner ? {bannerUrl: preservedBanner} : {}),
               ...(typeof existingData.mood === 'string' && existingData.mood
                 ? {mood: existingData.mood.slice(0, 240)}
                 : {}),
@@ -4503,7 +4606,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           } else {
             const existingRoleStr =
               typeof existingData.role === 'string' ? existingData.role : '';
-            const shouldWriteRole = writableRole !== 'member' || roleNow === 'member';
+            const rolesHydrated = systemRolesLoadedRef.current && myAdminLoadedRef.current;
+            const shouldWriteRole =
+              writableRole !== 'member' ||
+              (roleNow === 'member' &&
+                rolesHydrated &&
+                !sentinelFromRef &&
+                !isOwnerAuthUser(firebaseUser, resolvedUserDoc));
             const roleAlreadyMatches = shouldWriteRole
               ? existingData.role === writableRole
               : true;
@@ -4787,11 +4896,159 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const computeNextXpStatsRef = useRef(computeNextXpStats);
   computeNextXpStatsRef.current = computeNextXpStats;
 
+  const parseDirectLinksSnap = useCallback(
+    (snap: {forEach: (cb: (d: {id: string; data: () => unknown}) => void) => void}) => {
+      const list: DirectLink[] = [];
+      snap.forEach((docSnap) => {
+        const raw = docSnap.data() as Partial<DirectLink>;
+        list.push({
+          id: docSnap.id,
+          anilistId: Number(raw.anilistId) || 0,
+          animeTitle: raw.animeTitle || 'Untitled Anime',
+          ...(raw.coverImage ? {coverImage: raw.coverImage} : {}),
+          buttonLabel: raw.buttonLabel || 'Watch Link',
+          platformType: raw.platformType === 'website' ? 'website' : 'telegram',
+          ...(raw.mediaType === 'ANIME' ||
+          raw.mediaType === 'MANGA' ||
+          raw.mediaType === 'CINEMA' ||
+          raw.mediaType === 'BOOK'
+            ? {mediaType: raw.mediaType}
+            : {}),
+          languageCategory: normalizeLanguageCategory(raw.languageCategory),
+          audioTracks: deriveLinkAudioTracks(raw),
+          url: raw.url || '',
+          qualityTag: raw.qualityTag || '',
+          notes: raw.notes || '',
+          ...(typeof raw.exactSeasonOnly === 'boolean'
+            ? {exactSeasonOnly: raw.exactSeasonOnly}
+            : {}),
+          ...(typeof raw.targetAnilistId === 'number' && raw.targetAnilistId > 0
+            ? {targetAnilistId: raw.targetAnilistId}
+            : {}),
+          status: raw.status || 'approved',
+          visibility: 'friends',
+          createdBy: raw.createdBy,
+          updatedBy: raw.updatedBy,
+          createdAt: raw.createdAt,
+          updatedAt: raw.updatedAt,
+        });
+      });
+      list.sort(
+        (a, b) =>
+          (getTimestampMillis(b.updatedAt) || getTimestampMillis(b.createdAt)) -
+          (getTimestampMillis(a.updatedAt) || getTimestampMillis(a.createdAt))
+      );
+      return list;
+    },
+    []
+  );
+
+  const ensureDirectLinksLoaded = useCallback(
+    async (force = false) => {
+      if (!authReady || !activeUid || isSigningOutRef.current) return;
+      const cachedTs = Number(safeReadLocalString(LOCAL_DIRECT_LINKS_TS_KEY) || 0);
+      const cachedList = safeReadLocalJson<DirectLink[] | null>(LOCAL_DIRECT_LINKS_CACHE_KEY, null);
+      if (
+        !force &&
+        Array.isArray(cachedList) &&
+        cachedList.length > 0 &&
+        Number.isFinite(cachedTs) &&
+        cachedTs > 0 &&
+        Date.now() - cachedTs < DIRECT_LINKS_CACHE_TTL_MS
+      ) {
+        return;
+      }
+      if (directLinksFetchInFlightRef.current) {
+        await directLinksFetchInFlightRef.current;
+        return;
+      }
+      const run = (async () => {
+        setDirectLinksLoading(true);
+        try {
+          const snap = await getDocs(
+            isStaffRef.current
+              ? query(
+                  collection(db, 'direct_links'),
+                  where('visibility', '==', 'friends'),
+                  orderBy('updatedAt', 'desc'),
+                  limit(200)
+                )
+              : query(
+                  collection(db, 'direct_links'),
+                  where('visibility', '==', 'friends'),
+                  where('status', '==', 'approved'),
+                  orderBy('updatedAt', 'desc'),
+                  limit(200)
+                )
+          ).catch(() => null);
+          if (isSigningOutRef.current || auth.currentUser?.uid !== activeUid || !snap) return;
+          const list = parseDirectLinksSnap(snap);
+          setAllDirectLinks(list);
+          persistDirectLinksCache(list);
+        } finally {
+          setDirectLinksLoading(false);
+          directLinksFetchInFlightRef.current = null;
+        }
+      })();
+      directLinksFetchInFlightRef.current = run;
+      await run;
+    },
+    [authReady, activeUid, parseDirectLinksSnap]
+  );
+
+  const ensureDirectLinksLoadedRef = useRef(ensureDirectLinksLoaded);
+  ensureDirectLinksLoadedRef.current = ensureDirectLinksLoaded;
+
+  const ensureOwnCustomListsLoaded = useCallback(
+    async (force = false) => {
+      if (!authReady || !activeUid || isSigningOutRef.current) return;
+      if (!force && Date.now() - listsLastFetchedAtRef.current < SOCIAL_CACHE_TTL_MS) return;
+      listsLastFetchedAtRef.current = Date.now();
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db, 'custom_lists'),
+            where('uid', '==', activeUid),
+            orderBy('updatedAt', 'desc'),
+            limit(60)
+          )
+        );
+        if (isSigningOutRef.current || auth.currentUser?.uid !== activeUid) return;
+        const mine: CustomList[] = [];
+        snap.forEach((d) => mine.push({id: d.id, ...(d.data() as Omit<CustomList, 'id'>)}));
+        setCustomLists((prev) => {
+          const map = new Map<string, CustomList>();
+          prev.filter((l) => l.uid !== activeUid).forEach((l) => map.set(l.id, l));
+          mine.forEach((l) => map.set(l.id, l));
+          const merged = Array.from(map.values()).sort(
+            (a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt)
+          );
+          persistCustomListsCache(merged.filter((l) => l.uid === activeUid), activeUid);
+          return merged;
+        });
+      } catch {
+        // non-blocking fallback to cached lists
+      }
+    },
+    [authReady, activeUid]
+  );
+
   const refreshSocialDirectory = useCallback(
     async (force = false) => {
       if (!authReady || !activeUid || isSigningOutRef.current) return;
+      const needSocial = force || socialListenersActiveRef.current;
+      const needAdmin = adminListenersActiveRef.current;
+      if (!needSocial && !needAdmin) {
+        await ensureDirectLinksLoaded(force);
+        return;
+      }
       const now = Date.now();
-      if (!force && now - socialLastFetchedAtRef.current < SOCIAL_CACHE_TTL_MS) {
+      if (
+        !force &&
+        (needSocial
+          ? now - socialFullLastFetchedAtRef.current < SOCIAL_CACHE_TTL_MS
+          : now - adminLastFetchedAtRef.current < SOCIAL_CACHE_TTL_MS)
+      ) {
         return;
       }
       if (socialRefreshInFlightRef.current) {
@@ -4801,7 +5058,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       const run = (async () => {
         socialLastFetchedAtRef.current = Date.now();
-        setDirectLinksLoading(true);
+        if (needSocial) socialFullLastFetchedAtRef.current = Date.now();
+        if (needAdmin) adminLastFetchedAtRef.current = Date.now();
+        const cachedLinksTs = Number(safeReadLocalString(LOCAL_DIRECT_LINKS_TS_KEY) || 0);
+        const directLinksStale =
+          force ||
+          !Number.isFinite(cachedLinksTs) ||
+          cachedLinksTs <= 0 ||
+          Date.now() - cachedLinksTs >= DIRECT_LINKS_CACHE_TTL_MS;
+        if (directLinksStale) setDirectLinksLoading(true);
+
         const safeGet = async <T,>(
           fn: () => Promise<T>,
           fallback: T
@@ -4855,129 +5121,147 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 ),
               null
             ),
-            safeGet(
-              () =>
-                getDocs(
-                  query(
-                    collection(db, 'activity'),
-                    where('visibility', '==', 'friends'),
-                    orderBy('createdAt', 'desc'),
-                    limit(30)
-                  )
-                ),
-              null
-            ),
-            safeGet(
-              () =>
-                getDocs(
-                  query(
-                    collection(db, 'requests'),
-                    where('visibility', '==', 'friends'),
-                    orderBy('createdAt', 'desc'),
-                    limit(50)
-                  )
-                ),
-              null
-            ),
-            safeGet(
-              () =>
-                getDocs(
-                  query(
-                    collection(db, 'polls'),
-                    where('visibility', '==', 'friends'),
-                    orderBy('createdAt', 'desc'),
-                    limit(20)
-                  )
-                ),
-              null
-            ),
-            safeGet(
-              () =>
-                getDocs(
-                  query(
-                    collection(db, 'broken_link_reports'),
-                    where('visibility', '==', 'friends'),
-                    orderBy('createdAt', 'desc'),
-                    limit(50)
-                  )
-                ),
-              null
-            ),
-            safeGet(
-              () =>
-                getDocs(
-                  isStaffRef.current
-                    ? query(
-                        collection(db, 'profile_reports'),
+            needSocial
+              ? safeGet(
+                  () =>
+                    getDocs(
+                      query(
+                        collection(db, 'activity'),
+                        where('visibility', '==', 'friends'),
+                        orderBy('createdAt', 'desc'),
+                        limit(30)
+                      )
+                    ),
+                  null
+                )
+              : Promise.resolve(null),
+            needSocial
+              ? safeGet(
+                  () =>
+                    getDocs(
+                      query(
+                        collection(db, 'requests'),
                         where('visibility', '==', 'friends'),
                         orderBy('createdAt', 'desc'),
                         limit(50)
                       )
-                    : query(
-                        collection(db, 'profile_reports'),
-                        where('reporterUid', '==', activeUid),
+                    ),
+                  null
+                )
+              : Promise.resolve(null),
+            needSocial
+              ? safeGet(
+                  () =>
+                    getDocs(
+                      query(
+                        collection(db, 'polls'),
+                        where('visibility', '==', 'friends'),
+                        orderBy('createdAt', 'desc'),
+                        limit(20)
+                      )
+                    ),
+                  null
+                )
+              : Promise.resolve(null),
+            needSocial || isStaffRef.current
+              ? safeGet(
+                  () =>
+                    getDocs(
+                      query(
+                        collection(db, 'broken_link_reports'),
+                        where('visibility', '==', 'friends'),
                         orderBy('createdAt', 'desc'),
                         limit(50)
                       )
-                ),
-              null
-            ),
-            safeGet(
-              () =>
-                getDocs(
-                  isStaffRef.current
-                    ? query(
-                        collection(db, 'direct_links'),
+                    ),
+                  null
+                )
+              : Promise.resolve(null),
+            needSocial || isStaffRef.current
+              ? safeGet(
+                  () =>
+                    getDocs(
+                      isStaffRef.current
+                        ? query(
+                            collection(db, 'profile_reports'),
+                            where('visibility', '==', 'friends'),
+                            orderBy('createdAt', 'desc'),
+                            limit(50)
+                          )
+                        : query(
+                            collection(db, 'profile_reports'),
+                            where('reporterUid', '==', activeUid),
+                            orderBy('createdAt', 'desc'),
+                            limit(50)
+                          )
+                    ),
+                  null
+                )
+              : Promise.resolve(null),
+            directLinksStale
+              ? safeGet(
+                  () =>
+                    getDocs(
+                      isStaffRef.current
+                        ? query(
+                            collection(db, 'direct_links'),
+                            where('visibility', '==', 'friends'),
+                            orderBy('updatedAt', 'desc'),
+                            limit(200)
+                          )
+                        : query(
+                            collection(db, 'direct_links'),
+                            where('visibility', '==', 'friends'),
+                            where('status', '==', 'approved'),
+                            orderBy('updatedAt', 'desc'),
+                            limit(200)
+                          )
+                    ),
+                  null
+                )
+              : Promise.resolve(null),
+            needSocial || listsListenersActiveRef.current
+              ? safeGet(
+                  () =>
+                    getDocs(
+                      query(
+                        collection(db, 'custom_lists'),
+                        where('uid', '==', activeUid),
+                        orderBy('updatedAt', 'desc'),
+                        limit(60)
+                      )
+                    ),
+                  null
+                )
+              : Promise.resolve(null),
+            needSocial
+              ? safeGet(
+                  () =>
+                    getDocs(
+                      query(
+                        collection(db, 'custom_lists'),
                         where('visibility', '==', 'friends'),
                         orderBy('updatedAt', 'desc'),
-                        limit(200)
+                        limit(60)
                       )
-                    : query(
-                        collection(db, 'direct_links'),
+                    ),
+                  null
+                )
+              : Promise.resolve(null),
+            needSocial
+              ? safeGet(
+                  () =>
+                    getDocs(
+                      query(
+                        collection(db, 'shared_watchlists'),
                         where('visibility', '==', 'friends'),
-                        where('status', '==', 'approved'),
                         orderBy('updatedAt', 'desc'),
-                        limit(200)
+                        limit(40)
                       )
-                ),
-              null
-            ),
-            safeGet(
-              () =>
-                getDocs(
-                  query(
-                    collection(db, 'custom_lists'),
-                    where('uid', '==', activeUid),
-                    orderBy('updatedAt', 'desc'),
-                    limit(60)
-                  )
-                ),
-              null
-            ),
-            safeGet(
-              () =>
-                getDocs(
-                  query(
-                    collection(db, 'custom_lists'),
-                    where('visibility', '==', 'friends'),
-                    orderBy('updatedAt', 'desc'),
-                    limit(60)
-                  )
-                ),
-              null
-            ),
-            safeGet(
-              () =>
-                getDocs(
-                  query(
-                    collection(db, 'shared_watchlists'),
-                    where('visibility', '==', 'friends'),
-                    orderBy('updatedAt', 'desc'),
-                    limit(40)
-                  )
-                ),
-              null
-            ),
+                    ),
+                  null
+                )
+              : Promise.resolve(null),
             safeGet(
               () =>
                 getDocs(
@@ -5164,51 +5448,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           }
 
           if (directLinksSnap) {
-            const list: DirectLink[] = [];
-            directLinksSnap.forEach((docSnap) => {
-              const raw = docSnap.data() as Partial<DirectLink>;
-              list.push({
-                id: docSnap.id,
-                anilistId: Number(raw.anilistId) || 0,
-                animeTitle: raw.animeTitle || 'Untitled Anime',
-                ...(raw.coverImage ? {coverImage: raw.coverImage} : {}),
-                buttonLabel: raw.buttonLabel || 'Watch Link',
-                platformType: raw.platformType === 'website' ? 'website' : 'telegram',
-                ...(raw.mediaType === 'ANIME' ||
-                raw.mediaType === 'MANGA' ||
-                raw.mediaType === 'CINEMA' ||
-                raw.mediaType === 'BOOK'
-                  ? {mediaType: raw.mediaType}
-                  : {}),
-                languageCategory: normalizeLanguageCategory(raw.languageCategory),
-                audioTracks: deriveLinkAudioTracks(raw),
-                url: raw.url || '',
-                qualityTag: raw.qualityTag || '',
-                notes: raw.notes || '',
-                ...(typeof raw.exactSeasonOnly === 'boolean'
-                  ? {exactSeasonOnly: raw.exactSeasonOnly}
-                  : {}),
-                ...(typeof raw.targetAnilistId === 'number' && raw.targetAnilistId > 0
-                  ? {targetAnilistId: raw.targetAnilistId}
-                  : {}),
-                status: raw.status || 'approved',
-                visibility: 'friends',
-                createdBy: raw.createdBy,
-                updatedBy: raw.updatedBy,
-                createdAt: raw.createdAt,
-                updatedAt: raw.updatedAt,
-              });
-            });
-            list.sort(
-              (a, b) =>
-                (getTimestampMillis(b.updatedAt) || getTimestampMillis(b.createdAt)) -
-                (getTimestampMillis(a.updatedAt) || getTimestampMillis(a.createdAt))
-            );
+            const list = parseDirectLinksSnap(directLinksSnap);
             setAllDirectLinks(list);
             persistDirectLinksCache(list);
           }
 
           if (ownListsSnap || friendListsSnap) {
+            listsLastFetchedAtRef.current = Date.now();
             const map = new Map<string, CustomList>();
             friendListsSnap?.forEach((d) =>
               map.set(d.id, {id: d.id, ...(d.data() as Omit<CustomList, 'id'>)})
@@ -5220,6 +5466,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               (a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt)
             );
             setCustomLists(merged);
+            persistCustomListsCache(merged.filter((l) => l.uid === activeUid), activeUid);
           }
 
           if (sharedListsSnap) {
@@ -5242,18 +5489,24 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               scoreMap.set(d.id, {id: d.id, ...(d.data() as Omit<ArenaHighScore, 'id'>)});
             });
 
-            const todayKey = getTodayDateString();
-            const squadUids = Array.from(
-              new Set([activeUid, ...myFriendUidsRef.current].filter(Boolean))
-            ).slice(0, 40);
-            const todayDocs = await Promise.all(
-              squadUids.map((uid) =>
-                safeGet(() => getDoc(doc(db, 'arena_scores', `${todayKey}_${uid}`)), null)
+            if (needSocial) {
+              const todayKey = getTodayDateString();
+              const squadUids = Array.from(
+                new Set([activeUid, ...myFriendUidsRef.current].filter(Boolean))
               )
-            );
-            for (const d of todayDocs) {
-              if (d?.exists()) {
-                scoreMap.set(d.id, {id: d.id, ...(d.data() as Omit<ArenaHighScore, 'id'>)});
+                .filter((uid) => !scoreMap.has(`${todayKey}_${uid}`))
+                .slice(0, 25);
+              if (squadUids.length > 0) {
+                const todayDocs = await Promise.all(
+                  squadUids.map((uid) =>
+                    safeGet(() => getDoc(doc(db, 'arena_scores', `${todayKey}_${uid}`)), null)
+                  )
+                );
+                for (const d of todayDocs) {
+                  if (d?.exists()) {
+                    scoreMap.set(d.id, {id: d.id, ...(d.data() as Omit<ArenaHighScore, 'id'>)});
+                  }
+                }
               }
             }
 
@@ -5262,7 +5515,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             setArenaScores(list);
           }
         } finally {
-          setDirectLinksLoading(false);
+          if (directLinksStale) setDirectLinksLoading(false);
           socialRefreshInFlightRef.current = null;
         }
       })();
@@ -5270,11 +5523,447 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       socialRefreshInFlightRef.current = run;
       await run;
     },
-    [authReady, activeUid]
+    [authReady, activeUid, ensureDirectLinksLoaded, parseDirectLinksSnap]
   );
 
   const refreshSocialDirectoryRef = useRef(refreshSocialDirectory);
   refreshSocialDirectoryRef.current = refreshSocialDirectory;
+
+  const forceCleanSyncCloudProfile = useCallback(async (): Promise<{
+    lifetimeXP: number;
+    friendCode: string;
+    role: StaffRole;
+  }> => {
+    const activeUser = auth.currentUser ?? userRef.current;
+    if (!activeUser) {
+      throw new Error('Sign in with your active account to clean-sync your cloud profile.');
+    }
+    if (syncProfileContextRef.current.isBanned) {
+      throw new Error('This account is restricted from cloud profile sync.');
+    }
+
+    const entries = Object.values(watchlistRef.current);
+    const myArenaScores = arenaScoresRef.current.filter((s) => s.uid === activeUser.uid);
+    const xpNow = xpStatsRef.current;
+    const minEarnedXp = entries.length > 0 ? computeMinimumEarnedXpFromWatchlist(entries) : 0;
+    const exactLifetimeXp = Math.min(
+      100_000_000,
+      Math.max(0, Math.round(xpNow.lifetimeXP), minEarnedXp)
+    );
+    const exactStreak = Math.min(10_000, Math.max(0, Math.round(xpNow.dailyStreak || 0)));
+    const exactLastDate = xpNow.lastActiveDate ? String(xpNow.lastActiveDate).slice(0, 16) : '';
+    const lvInfo = computeLifetimeLevel(exactLifetimeXp);
+    const levelMeta = getLevelTitle(lvInfo.level);
+    const catStats = computeCategoryBreakdown(entries, myArenaScores);
+    const computedMix = computeContentMix(entries);
+    const computedTopGenres = computeTopGenresByMedium(entries);
+    const computedCode = deriveFriendCode(activeUser.uid);
+
+    let episodesWatched = 0;
+    let chaptersRead = 0;
+    let moviesWatched = 0;
+    let completedCount = 0;
+    for (const item of entries) {
+      const isBook = isBookMedia({id: item.anilistId, type: item.mediaType, format: item.format});
+      const isManga = !isBook && isMangaMedia({type: item.mediaType, format: item.format});
+      const epVal = Math.max(0, Number(item.episodesWatched) || 0);
+      if (!isBook) {
+        if (isManga) chaptersRead += epVal;
+        else if (item.format === 'MOVIE') {
+          if (item.status === 'completed' || epVal >= 1) moviesWatched += 1;
+        } else episodesWatched += epVal;
+      }
+      if (item.status === 'completed') completedCount += 1;
+    }
+
+    const {userRole: roleNow, userPrivateDoc: privNow, isSentinelVerifiedInDb: sentinelNow} =
+      syncProfileContextRef.current;
+    const userDocRef = doc(db, 'users', activeUser.uid);
+    const userSnap = await getDocFromServer(userDocRef)
+      .catch(() => getDoc(userDocRef))
+      .catch(() => null);
+    const resolvedUserData = (userSnap?.exists() ? userSnap.data() : privNow) as
+      | (typeof privNow & {email?: string; phoneNumber?: string; createdAt?: unknown})
+      | null
+      | undefined;
+
+    const writableRole = await resolveFirestoreWritableRole(
+      activeUser,
+      roleNow,
+      resolvedUserData,
+      sentinelNow
+    );
+
+    const safeEmail = resolvePrimaryEmail(activeUser);
+    const safeAuthName =
+      activeUser.displayName && !isSyntheticPhoneEmail(activeUser.displayName)
+        ? activeUser.displayName.trim()
+        : '';
+    const cleanName = (
+      currentUserProfile.displayName ||
+      resolvedUserData?.displayName ||
+      resolvedUserData?.name ||
+      safeAuthName ||
+      (safeEmail ? safeEmail.split('@')[0].trim() : '') ||
+      'Ryuxy Member'
+    )
+      .trim()
+      .slice(0, 80);
+    const cleanHandle = normalizeUsername(currentUserProfile.username || '');
+    const cleanPhoto = sanitizeAvatarString(currentUserProfile.photoURL || activeAvatarUrl || '');
+    const cleanBanner = sanitizeBannerUrl(currentUserProfile.bannerUrl || '');
+    const cleanMood = (currentUserProfile.mood || '').trim().slice(0, 240);
+    const cleanFavChar = (currentUserProfile.favoriteCharacter || '').trim().slice(0, 80);
+    const cleanTopFavs = toSafeArray<FavoriteSlot>(currentUserProfile.topFavorites)
+      .slice(0, 5)
+      .map((item) => ({
+        anilistId: Number(item.anilistId),
+        title: String(item.title || 'Untitled').slice(0, 160),
+        ...(item.coverImage ? {coverImage: String(item.coverImage).slice(0, 500)} : {}),
+        ...(item.mediaType ? {mediaType: item.mediaType} : {}),
+      }));
+    const cleanFeaturedTop5 = sanitizeFeaturedTop5Categories(
+      currentUserProfile.featuredTop5Categories
+    );
+    const isPublicNow = Boolean(isListPublicRef.current);
+
+    const sortedEntries = [...entries].sort(
+      (a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt)
+    );
+    const currentlyWatching: CurrentlyWatchingSummary[] = entries
+      .filter((e) => e.status === 'watching')
+      .sort((a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt))
+      .slice(0, 5)
+      .map((e) => {
+        const epNum = Math.max(0, Math.round(Number(e.episodesWatched) || 0));
+        const totNum =
+          typeof e.totalEpisodes === 'number' && Number.isFinite(e.totalEpisodes) && e.totalEpisodes > 0
+            ? Math.round(e.totalEpisodes)
+            : null;
+        return {
+          anilistId: Number(e.anilistId) || 1,
+          title: String(e.title || 'Untitled').trim().slice(0, 120) || 'Untitled',
+          ...(e.coverImage ? {coverImage: String(e.coverImage).slice(0, 500)} : {}),
+          ...(e.mediaType === 'ANIME' || e.mediaType === 'MANGA' || e.mediaType === 'CINEMA'
+            ? {mediaType: e.mediaType}
+            : {}),
+          progressText: isMangaMedia({type: e.mediaType, format: e.format})
+            ? `Ch ${epNum}${totNum ? ` / ${totNum}` : ''}`
+            : e.format === 'MOVIE'
+            ? 'Movie'
+            : `Ep ${epNum}${totNum ? ` / ${totNum}` : ''}`,
+        };
+      });
+    const watchlistSummary: UserWatchlistSummaryItem[] = isPublicNow
+      ? sortedEntries.slice(0, 30).map((e) => ({
+          anilistId: e.anilistId,
+          ...(e.tmdbId ? {tmdbId: e.tmdbId} : {}),
+          title: e.title.slice(0, 160),
+          ...(e.coverImage ? {coverImage: e.coverImage.slice(0, 500)} : {}),
+          format: e.format,
+          ...(e.mediaType ? {mediaType: e.mediaType} : {}),
+          ...(e.countryOfOrigin ? {countryOfOrigin: e.countryOfOrigin} : {}),
+          status: e.status,
+          episodesWatched: Math.max(0, Math.min(5000, Math.round(e.episodesWatched || 0))),
+          ...(e.totalEpisodes !== undefined && e.totalEpisodes !== null
+            ? {totalEpisodes: e.totalEpisodes}
+            : {}),
+          ...(typeof e.rating === 'number' && e.rating >= 1 && e.rating <= 10
+            ? {rating: Math.round(e.rating)}
+            : {}),
+          genres: toSafeArray<string>(e.genres).slice(0, 8),
+        }))
+      : [];
+
+    const rolesHydrated = systemRolesLoadedRef.current && myAdminLoadedRef.current;
+    const includeRole =
+      writableRole !== 'member' ||
+      (roleNow === 'member' &&
+        rolesHydrated &&
+        !sentinelNow &&
+        !isOwnerAuthUser(activeUser, resolvedUserData));
+
+    const friendRef = doc(db, 'friendProfiles', activeUser.uid);
+    const friendSnap = await getDocFromServer(friendRef)
+      .catch(() => getDoc(friendRef))
+      .catch(() => null);
+
+    const friendPayloadBase: Record<string, unknown> = {
+      uid: activeUser.uid,
+      displayName: cleanName,
+      username: cleanHandle,
+      avatar: cleanPhoto,
+      photoURL: cleanPhoto,
+      bannerUrl: cleanBanner,
+      mood: cleanMood,
+      bio: cleanMood,
+      favoriteCharacter: cleanFavChar,
+      topFavorites: cleanTopFavs,
+      top3x3: cleanTopFavs,
+      featuredTop5Categories: cleanFeaturedTop5,
+      episodesWatched: Math.min(100000, Math.max(0, Math.round(episodesWatched))),
+      chaptersRead: Math.min(200000, Math.max(0, Math.round(chaptersRead))),
+      moviesWatched: Math.min(10000, Math.max(0, Math.round(moviesWatched))),
+      completedCount: Math.min(20000, Math.max(0, Math.round(completedCount))),
+      animeXp: catStats.animeXp,
+      mangaXp: catStats.mangaXp,
+      booksXp: catStats.booksXp,
+      cinemaXp: catStats.cinemaXp,
+      arenaXp: catStats.arenaXp,
+      episodesCount: catStats.episodesCount,
+      chaptersCount: catStats.chaptersCount,
+      booksCount: catStats.booksCount,
+      cinemaCount: catStats.cinemaCount,
+      arenaWins: catStats.arenaWins,
+      xp: exactLifetimeXp,
+      lifetimeXP: exactLifetimeXp,
+      level: Math.max(1, Math.min(10000, Math.round(lvInfo.level))),
+      rankTitle: String(levelMeta.title || 'Newbie').slice(0, 40),
+      streak: exactStreak,
+      dailyStreak: exactStreak,
+      ...(exactLastDate ? {lastActiveDate: exactLastDate} : {}),
+      friendCode: computedCode,
+      contentMix: computedMix,
+      topGenres: computedTopGenres,
+      isListPublic: isPublicNow,
+      currentlyWatching,
+      visibility: 'friends',
+      updatedAt: serverTimestamp(),
+    };
+    const friendPayload = includeRole
+      ? {...friendPayloadBase, role: writableRole}
+      : friendPayloadBase;
+
+    const friendAllowedKeys = new Set([
+      'uid',
+      'displayName',
+      'username',
+      'avatar',
+      'photoURL',
+      'bannerUrl',
+      'mood',
+      'bio',
+      'favoriteCharacter',
+      'topFavorites',
+      'top3x3',
+      'featuredTop5Categories',
+      'role',
+      'episodesWatched',
+      'chaptersRead',
+      'moviesWatched',
+      'completedCount',
+      'animeXp',
+      'mangaXp',
+      'booksXp',
+      'cinemaXp',
+      'arenaXp',
+      'episodesCount',
+      'chaptersCount',
+      'booksCount',
+      'cinemaCount',
+      'arenaWins',
+      'astralRank',
+      'xp',
+      'lifetimeXP',
+      'seasonalXP',
+      'activeSeasonKey',
+      'level',
+      'rankTitle',
+      'streak',
+      'dailyStreak',
+      'lastActiveDate',
+      'friendCode',
+      'referralCount',
+      'referralXpEarned',
+      'contentMix',
+      'topGenres',
+      'isListPublic',
+      'currentlyWatching',
+      'pastSeasonTrophies',
+      'visibility',
+      'updatedAt',
+    ]);
+
+    const existingFriendData = friendSnap?.exists()
+      ? (friendSnap.data() as Record<string, unknown>)
+      : null;
+    const needsRecreate = Boolean(
+      existingFriendData &&
+        (existingFriendData.uid !== activeUser.uid ||
+          existingFriendData.visibility !== 'friends' ||
+          Object.keys(existingFriendData).some((k) => !friendAllowedKeys.has(k)))
+    );
+
+    if (needsRecreate) {
+      await deleteDoc(friendRef).catch(() => undefined);
+      await setDoc(friendRef, friendPayload).catch(async (err) => {
+        if (isPermissionDeniedError(err) && 'role' in friendPayload) {
+          await setDoc(friendRef, friendPayloadBase);
+        } else {
+          throw err;
+        }
+      });
+    } else {
+      await setDoc(friendRef, friendPayload, {merge: true}).catch(async (err) => {
+        if (isPermissionDeniedError(err) && 'role' in friendPayload) {
+          await setDoc(friendRef, friendPayloadBase, {merge: true});
+        } else {
+          throw err;
+        }
+      });
+    }
+
+    // Mirror clean state to users/{uid}
+    const rawUserSync: Record<string, unknown> = {
+      uid: activeUser.uid,
+      displayName: cleanName,
+      name: cleanName,
+      username: cleanHandle,
+      linkedProviders: getSanitizedLinkedProviders(activeUser),
+      avatar: cleanPhoto,
+      photoURL: cleanPhoto,
+      bannerUrl: cleanBanner,
+      mood: cleanMood,
+      bio: cleanMood,
+      favoriteCharacter: cleanFavChar,
+      topFavorites: cleanTopFavs,
+      top3x3: cleanTopFavs,
+      featuredTop5Categories: cleanFeaturedTop5,
+      isListPublic: isPublicNow,
+      episodesWatched: Math.min(100000, Math.max(0, Math.round(episodesWatched))),
+      chaptersRead: Math.min(200000, Math.max(0, Math.round(chaptersRead))),
+      moviesWatched: Math.min(10000, Math.max(0, Math.round(moviesWatched))),
+      completedCount: Math.min(20000, Math.max(0, Math.round(completedCount))),
+      animeXp: catStats.animeXp,
+      mangaXp: catStats.mangaXp,
+      booksXp: catStats.booksXp,
+      cinemaXp: catStats.cinemaXp,
+      arenaXp: catStats.arenaXp,
+      episodesCount: catStats.episodesCount,
+      chaptersCount: catStats.chaptersCount,
+      booksCount: catStats.booksCount,
+      cinemaCount: catStats.cinemaCount,
+      arenaWins: catStats.arenaWins,
+      xp: exactLifetimeXp,
+      lifetimeXP: exactLifetimeXp,
+      level: Math.max(1, Math.min(10000, Math.round(lvInfo.level))),
+      rankTitle: String(levelMeta.title || 'Newbie').slice(0, 40),
+      streak: exactStreak,
+      dailyStreak: exactStreak,
+      ...(exactLastDate ? {lastActiveDate: exactLastDate} : {}),
+      contentMix: computedMix,
+      topGenres: computedTopGenres,
+      watchlistItems: watchlistSummary,
+      updatedAt: serverTimestamp(),
+      ...(!resolvedUserData?.createdAt ? {createdAt: serverTimestamp()} : {}),
+    };
+    const filteredUserPayload = filterUserPrivateProfileFields(rawUserSync);
+    const disallowedDeletions: Record<string, unknown> = {};
+    for (const badKey of getDisallowedUserPrivateProfileKeys(resolvedUserData)) {
+      disallowedDeletions[badKey] = deleteField();
+    }
+    if (resolvedUserData?.email !== undefined) disallowedDeletions.email = deleteField();
+    if (resolvedUserData?.phoneNumber !== undefined) disallowedDeletions.phoneNumber = deleteField();
+
+    await setDoc(
+      userDocRef,
+      {
+        ...filteredUserPayload,
+        ...disallowedDeletions,
+      },
+      {merge: true}
+    ).catch(() => undefined);
+
+    const effectiveSyncedRole = getEffectiveUserRole(activeUser.uid, writableRole, {
+      isOwner: isOwnerAuthUser(activeUser, resolvedUserData),
+      sentinelUids,
+      staffSettings,
+    });
+
+    const syncedFp: FriendProfile = {
+      uid: activeUser.uid,
+      displayName: cleanName,
+      username: cleanHandle,
+      avatar: cleanPhoto || undefined,
+      photoURL: cleanPhoto || undefined,
+      bannerUrl: cleanBanner || undefined,
+      mood: cleanMood,
+      favoriteCharacter: cleanFavChar,
+      topFavorites: cleanTopFavs,
+      featuredTop5Categories: cleanFeaturedTop5,
+      role: effectiveSyncedRole,
+      episodesWatched: Math.round(episodesWatched),
+      chaptersRead: Math.round(chaptersRead),
+      moviesWatched: Math.round(moviesWatched),
+      completedCount: Math.round(completedCount),
+      animeXp: catStats.animeXp,
+      mangaXp: catStats.mangaXp,
+      booksXp: catStats.booksXp,
+      cinemaXp: catStats.cinemaXp,
+      arenaXp: catStats.arenaXp,
+      episodesCount: catStats.episodesCount,
+      chaptersCount: catStats.chaptersCount,
+      booksCount: catStats.booksCount,
+      cinemaCount: catStats.cinemaCount,
+      arenaWins: catStats.arenaWins,
+      xp: exactLifetimeXp,
+      lifetimeXP: exactLifetimeXp,
+      level: lvInfo.level,
+      rankTitle: levelMeta.title,
+      streak: exactStreak,
+      dailyStreak: exactStreak,
+      lastActiveDate: exactLastDate,
+      friendCode: computedCode,
+      contentMix: computedMix,
+      topGenres: computedTopGenres,
+      isListPublic: isPublicNow,
+      currentlyWatching,
+      visibility: 'friends',
+      updatedAt: Date.now(),
+    };
+
+    setFriendProfiles((prev) => {
+      const next = [syncedFp, ...prev.filter((p) => p.uid !== activeUser.uid)];
+      persistFriendProfilesCache(next, activeUser.uid);
+      return next;
+    });
+    setUserPrivateDoc((prev) => ({
+      ...(prev || {}),
+      displayName: cleanName,
+      name: cleanName,
+      username: cleanHandle,
+      avatar: cleanPhoto,
+      photoURL: cleanPhoto,
+      bannerUrl: cleanBanner,
+      mood: cleanMood,
+      favoriteCharacter: cleanFavChar,
+      topFavorites: cleanTopFavs,
+      featuredTop5Categories: cleanFeaturedTop5,
+      isListPublic: isPublicNow,
+    }));
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('ryuxy:profile-force-synced', {detail: {uid: activeUser.uid}})
+        );
+      } catch {
+        // ignore
+      }
+    }
+    showToast(`Cloud profile synced · ${computedCode}`, 'success');
+    return {
+      lifetimeXP: exactLifetimeXp,
+      friendCode: computedCode,
+      role: effectiveSyncedRole,
+    };
+  }, [
+    currentUserProfile,
+    activeAvatarUrl,
+    sentinelUids,
+    staffSettings,
+    showToast,
+  ]);
 
   // Authenticated Firestore subscriptions (keyed strictly on primitive activeUid so user/callback churn never tears down listeners)
   useEffect(() => {
@@ -5290,11 +5979,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     };
 
     const watchlistPath = `users/${activeUid}/watchlist`;
+    watchlistHydratedFromServerRef.current = false;
+    watchlistHydrationFailedRef.current = false;
     const unsubWatchlist = registerAuthUnsub(
       onSnapshot(
         collection(db, 'users', activeUid, 'watchlist'),
         (snapshot) => {
           if (isSigningOutRef.current || auth.currentUser?.uid !== activeUid) return;
+          watchlistHydrationFailedRef.current = false;
+          if (!snapshot.metadata.fromCache) {
+            watchlistHydratedFromServerRef.current = true;
+          }
           const now = Date.now();
           const nextMap: Record<number, WatchlistEntry> = {};
           snapshot.forEach((docSnap) => {
@@ -5388,6 +6083,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           }
         },
         (err) => {
+          watchlistHydrationFailedRef.current = true;
           setWatchlistLoaded(true);
           guardListenerError(err, OperationType.LIST, watchlistPath);
         }
@@ -5523,6 +6219,24 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       )
     );
 
+    void ensureDirectLinksLoadedRef.current(false);
+
+    return () => {
+      if (bootExtSyncTimerRef.current !== null) {
+        window.clearTimeout(bootExtSyncTimerRef.current);
+        bootExtSyncTimerRef.current = null;
+      }
+      unsubWatchlist();
+      unsubAppSettings();
+    };
+  }, [authReady, activeUid, registerAuthUnsub]);
+
+  // Lazy Friend Requests & Friendships listeners (only attached while Social scope is active)
+  useEffect(() => {
+    if (!authReady || !activeUid || !socialListenersActive) {
+      return;
+    }
+
     let incomingReqs: FriendRequestRecord[] = [];
     let outgoingReqs: FriendRequestRecord[] = [];
     const mergeReqs = () => {
@@ -5591,25 +6305,33 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       )
     );
 
-    void refreshSocialDirectoryRef.current(false);
-
     return () => {
-      if (bootExtSyncTimerRef.current !== null) {
-        window.clearTimeout(bootExtSyncTimerRef.current);
-        bootExtSyncTimerRef.current = null;
-      }
-      unsubWatchlist();
-      unsubAppSettings();
       unsubIncomingFriendReqs();
       unsubOutgoingFriendReqs();
       unsubFriendships();
     };
-  }, [authReady, activeUid, registerAuthUnsub]);
+  }, [authReady, activeUid, socialListenersActive, registerAuthUnsub]);
 
-  // Paginated Community Chat listener (50 at a time + Load older)
+  // Lazy directory & custom lists activation when entering Social, Admin, or Lists views
+  useEffect(() => {
+    if (!authReady || !activeUid) return;
+    if (socialListenersActive || adminListenersActive) {
+      void refreshSocialDirectoryRef.current(false);
+    }
+  }, [authReady, activeUid, socialListenersActive, adminListenersActive]);
+
+  useEffect(() => {
+    if (!authReady || !activeUid || !listsListenersActive) return;
+    void ensureOwnCustomListsLoaded(false);
+  }, [authReady, activeUid, listsListenersActive, ensureOwnCustomListsLoaded]);
+
+  // Paginated Community Chat listener (lazy while Social scope is active)
   useEffect(() => {
     if (!authReady || !activeUid) {
       setCommunityMessages([]);
+      return;
+    }
+    if (!socialListenersActive) {
       return;
     }
 
@@ -5636,7 +6358,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     );
 
     return () => unsubChat();
-  }, [authReady, activeUid, chatLimit, registerAuthUnsub]);
+  }, [authReady, activeUid, socialListenersActive, chatLimit, registerAuthUnsub]);
 
   // Keep localXpStats synchronized upward with Firestore myFriendDoc (e.g. +150 XP admin link award)
   useEffect(() => {
@@ -5720,7 +6442,23 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       try {
         const snap = await getDoc(doc(db, 'friendProfiles', activeUid));
         if (cancelled) return;
-        const serverData = snap.exists() ? (snap.data() as Partial<FriendProfile>) : null;
+        const serverData = snap.exists() ? (snap.data() as FriendProfile) : null;
+        if (serverData && serverData.deleted !== true && serverData.isDeleted !== true) {
+          setFriendProfiles((prev) => {
+            const next = [
+              {
+                ...serverData,
+                topFavorites: toSafeArray<FavoriteSlot>(serverData.topFavorites).slice(0, 5),
+                featuredTop5Categories: sanitizeFeaturedTop5Categories(
+                  serverData.featuredTop5Categories
+                ),
+              },
+              ...prev.filter((p) => p.uid !== activeUid),
+            ];
+            persistFriendProfilesCache(next, activeUid);
+            return next;
+          });
+        }
         const xpNow = syncProfileContextRef.current.xpStats;
         const base: XpStats = {
           lifetimeXP: Math.max(xpNow.lifetimeXP, serverData?.lifetimeXP ?? 0),
@@ -5749,10 +6487,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     };
   }, [authReady, activeUid, isBanned, isOnline]);
 
-  // Community link_submissions listener (all friends submissions for Monarch/Sentinel; own submissions for members)
+  // Community link_submissions listener (lazy while Social or Admin scope is active)
   useEffect(() => {
     if (!authReady || !activeUid) {
       setLinkSubmissions([]);
+      return;
+    }
+    if (!socialListenersActive && !adminListenersActive) {
       return;
     }
 
@@ -5803,13 +6544,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     );
 
     return () => unsub();
-  }, [authReady, activeUid, isAdmin, registerAuthUnsub]);
+  }, [authReady, activeUid, isAdmin, socialListenersActive, adminListenersActive, registerAuthUnsub]);
 
-  // Referral listeners (own redemption record + friends invited as referrer)
+  // Referral listeners (lazy while Social or Admin scope is active)
   useEffect(() => {
     if (!authReady || !activeUid) {
       setReferrals([]);
       setMyReferralRecord(null);
+      return;
+    }
+    if (!socialListenersActive && !adminListenersActive) {
       return;
     }
 
@@ -5869,7 +6613,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       unsubOwnReferral();
       unsubInvitedReferrals();
     };
-  }, [authReady, activeUid, registerAuthUnsub, showToast]);
+  }, [authReady, activeUid, socialListenersActive, adminListenersActive, registerAuthUnsub, showToast]);
 
   const directLinks = useMemo(() => {
     return allDirectLinks.filter((link) => !link.status || link.status === 'approved');
@@ -10413,7 +11157,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         updatedAt: serverTimestamp(),
       });
       const created: CustomList = {id, ...payload, updatedAt: Date.now()};
-      setCustomLists((prev) => [created, ...prev.filter((l) => l.id !== id)]);
+      setCustomLists((prev) => {
+        const next = [created, ...prev.filter((l) => l.id !== id)];
+        persistCustomListsCache(next.filter((l) => l.uid === user.uid), user.uid);
+        return next;
+      });
       return created;
     },
     [user, isBanned, requestSignIn, currentUserProfile.displayName]
@@ -10436,9 +11184,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         },
         {merge: true}
       );
-      setCustomLists((prev) =>
-        prev.map((l) => (l.id === listId ? {...l, anilistIds: nextIds, updatedAt: Date.now()} : l))
-      );
+      setCustomLists((prev) => {
+        const next = prev.map((l) =>
+          l.id === listId ? {...l, anilistIds: nextIds, updatedAt: Date.now()} : l
+        );
+        persistCustomListsCache(next.filter((l) => l.uid === user.uid), user.uid);
+        return next;
+      });
     },
     [user, isBanned, customLists]
   );
@@ -10447,7 +11199,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     async (listId: string) => {
       if (!user || isBanned) return;
       await deleteDoc(doc(db, 'custom_lists', listId));
-      setCustomLists((prev) => prev.filter((l) => l.id !== listId));
+      setCustomLists((prev) => {
+        const next = prev.filter((l) => l.id !== listId);
+        persistCustomListsCache(next.filter((l) => l.uid === user.uid), user.uid);
+        return next;
+      });
     },
     [user, isBanned]
   );
@@ -12193,6 +12949,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       migrateAccountDataToCurrentUser,
       adminUpdateMemberIdentity,
       refreshSocialDirectory,
+      acquireScope,
+      forceCleanSyncCloudProfile,
       reportUserProfile,
       moderateUserProfile,
       resolveProfileReport,
@@ -12373,6 +13131,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       migrateAccountDataToCurrentUser,
       adminUpdateMemberIdentity,
       refreshSocialDirectory,
+      acquireScope,
+      forceCleanSyncCloudProfile,
       reportUserProfile,
       moderateUserProfile,
       resolveProfileReport,

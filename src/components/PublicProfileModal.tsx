@@ -23,7 +23,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import {useVault} from '../context/VaultContext';
+import {deriveFriendCode, useVault} from '../context/VaultContext';
 import {db} from '../lib/firebase';
 import {getPreferredTitle, searchAnime} from '../services/anilist';
 import {
@@ -62,7 +62,11 @@ import {
 } from '../services/collectorEmblems';
 import {CollectorEmblem} from './CollectorEmblem';
 import {CollectorAvatarMedallion} from './CollectorAvatarMedallion';
-import {ContentMixDonut, DonutSourceEntry} from './ContentMixDonut';
+import {
+  computeTopGenresByMedium,
+  ContentMixDonut,
+  DonutSourceEntry,
+} from './ContentMixDonut';
 import {resolveUserWaveCoatKey} from './NavEnergyWave';
 
 const PUBLIC_USER_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -212,9 +216,21 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     preferences,
     activeAvatarUrl,
     currentUserProfile,
+    xpStats,
+    contentMix: liveContentMix,
+    friendCode: myFriendCode,
+    arenaScores,
+    userRole,
+    isOwner,
+    isAdmin,
+    isListPublic: myIsListPublic,
+    acquireScope,
   } = useVault();
 
+  const isSelf = Boolean(user && publicProfileUid && user.uid === publicProfileUid);
+
   const [busyAction, setBusyAction] = useState(false);
+  const [forceRefreshVersion, setForceRefreshVersion] = useState(0);
   const [copiedCode, setCopiedCode] = useState(false);
   const [shelfFilter, setShelfFilter] = useState<'all' | 'watching' | 'completed'>('all');
   const [userProfileDoc, setUserProfileDoc] = useState<PublicUserDoc | null>(null);
@@ -240,6 +256,20 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const friendActionReqIdRef = useRef(0);
   const copyTimerRef = useRef<number | null>(null);
   activeUidRef.current = publicProfileUid;
+
+  useEffect(
+    () => (publicProfileUid ? acquireScope('social') : undefined),
+    [publicProfileUid, acquireScope]
+  );
+
+  useEffect(() => {
+    const onForceSynced = () => {
+      publicUserDocCache.clear();
+      setForceRefreshVersion((v) => v + 1);
+    };
+    window.addEventListener('ryuxy:profile-force-synced', onForceSynced);
+    return () => window.removeEventListener('ryuxy:profile-force-synced', onForceSynced);
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -297,7 +327,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     return () => {
       cancelled = true;
     };
-  }, [publicProfileUid]);
+  }, [publicProfileUid, forceRefreshVersion]);
 
   useEffect(() => {
     if (!recommendOpen) return;
@@ -334,13 +364,35 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   );
 
   const isListPublic = useMemo(() => {
+    if (isSelf) return myIsListPublic;
     if (typeof userProfileDoc?.isListPublic === 'boolean') return userProfileDoc.isListPublic;
     if (typeof profile?.isListPublic === 'boolean') return profile.isListPublic;
     return true;
-  }, [userProfileDoc?.isListPublic, profile?.isListPublic]);
+  }, [isSelf, myIsListPublic, userProfileDoc?.isListPublic, profile?.isListPublic]);
 
   const userEntries = useMemo(() => {
     if (!publicProfileUid || !isListPublic) return [];
+    if (isSelf) {
+      const selfDisplayName =
+        currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
+      return watchlistArray.map((item) => ({
+        uid: publicProfileUid,
+        userName: selfDisplayName,
+        anilistId: item.anilistId,
+        tmdbId: item.tmdbId ?? null,
+        title: item.title,
+        coverImage: item.coverImage,
+        format: item.format,
+        mediaType: item.mediaType,
+        countryOfOrigin: item.countryOfOrigin,
+        status: item.status,
+        episodesWatched: item.episodesWatched,
+        rating: item.rating ?? null,
+        mustWatch: item.mustWatch ?? false,
+        genres: Array.isArray(item.genres) ? item.genres : [],
+        visibility: 'friends' as const,
+      }));
+    }
     const byId = new Map<number, GroupWatchlistEntry>();
     const displayName =
       userProfileDoc?.displayName || profile?.displayName || 'Ryuxy Member';
@@ -388,7 +440,11 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     return Array.from(byId.values());
   }, [
     publicProfileUid,
+    isSelf,
     isListPublic,
+    watchlistArray,
+    currentUserProfile.displayName,
+    user?.displayName,
     userProfileDoc?.displayName,
     userProfileDoc?.watchlistItems,
     profile?.displayName,
@@ -406,6 +462,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   }, [publicProfileUid, user?.uid, isListPublic, watchlist, userEntries]);
 
   const contentMix = useMemo<ContentMix>(() => {
+    if (isSelf) return liveContentMix;
     const derived = isListPublic && userEntries.length > 0 ? deriveContentMixFromGroup(userEntries) : null;
     const stored =
       userProfileDoc?.contentMix && userProfileDoc.contentMix.totalTracked > 0
@@ -433,11 +490,14 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
       cinemaCount: 0,
       totalTracked: 0,
     };
-  }, [userProfileDoc?.contentMix, profile?.contentMix, isListPublic, userEntries]);
+  }, [isSelf, liveContentMix, userProfileDoc?.contentMix, profile?.contentMix, isListPublic, userEntries]);
 
   const mergedTopGenres = useMemo(
-    () => userProfileDoc?.topGenres ?? profile?.topGenres,
-    [userProfileDoc?.topGenres, profile?.topGenres]
+    () =>
+      isSelf
+        ? computeTopGenresByMedium(watchlistArray)
+        : userProfileDoc?.topGenres ?? profile?.topGenres,
+    [isSelf, watchlistArray, userProfileDoc?.topGenres, profile?.topGenres]
   );
 
   const donutEntries = useMemo<DonutSourceEntry[] | undefined>(() => {
@@ -496,7 +556,71 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
       list.push(item);
       byUid.set(item.uid, list);
     }
+    const selfUid = user?.uid ?? null;
+    const buildLiveSelfParticipant = (base?: FriendProfile) => {
+      if (!selfUid) return null;
+      const myArenaScores = arenaScores.filter((s) => s.uid === selfUid);
+      const liveSelf = computeCategoryBreakdown(watchlistArray, myArenaScores);
+      const myCompletedCount = watchlistArray.filter((item) => item.status === 'completed').length;
+      const selfEff = computeEffectiveXp({
+        lifetimeXP: xpStats.lifetimeXP,
+        episodesCount: liveSelf.episodesCount,
+        chaptersCount: liveSelf.chaptersCount,
+        booksCount: liveSelf.booksCount,
+        cinemaCount: liveSelf.cinemaCount,
+        completedCount: myCompletedCount,
+        animeXp: liveSelf.animeXp,
+        mangaXp: liveSelf.mangaXp,
+        booksXp: liveSelf.booksXp,
+        cinemaXp: liveSelf.cinemaXp,
+        arenaXp: liveSelf.arenaXp,
+      });
+      return {
+        ...(base ?? {
+          uid: selfUid,
+          displayName: currentUserProfile.displayName || user?.displayName || 'Ryuxy Member',
+          episodesWatched: liveSelf.episodesCount,
+          chaptersRead: liveSelf.chaptersCount,
+          moviesWatched: liveSelf.cinemaCount,
+          completedCount: myCompletedCount,
+          visibility: 'friends' as const,
+        }),
+        uid: selfUid,
+        displayName:
+          currentUserProfile.displayName ||
+          user?.displayName ||
+          base?.displayName ||
+          'Ryuxy Member',
+        username: currentUserProfile.username || base?.username,
+        role: getEffectiveUserRole(selfUid, userRole, {
+          isOwner,
+          isAdmin,
+          sentinelUids,
+          staffSettings,
+        }),
+        lifetimeXP: selfEff.lifetimeXp,
+        episodesCount: liveSelf.episodesCount,
+        chaptersCount: liveSelf.chaptersCount,
+        booksCount: liveSelf.booksCount,
+        cinemaCount: liveSelf.cinemaCount,
+        completedCount: myCompletedCount,
+        animeXp: liveSelf.animeXp,
+        mangaXp: liveSelf.mangaXp,
+        booksXp: liveSelf.booksXp,
+        cinemaXp: liveSelf.cinemaXp,
+        arenaXp: liveSelf.arenaXp,
+        arenaWins: liveSelf.arenaWins,
+        episodesWatched: liveSelf.episodesCount,
+        chaptersRead: liveSelf.chaptersCount,
+        moviesWatched: liveSelf.cinemaCount,
+        featuredTop5Categories: currentUserProfile.featuredTop5Categories,
+      };
+    };
+
     const participants = friendProfiles.map((fp) => {
+      if (isSelf && selfUid && fp.uid === selfUid) {
+        return buildLiveSelfParticipant(fp)!;
+      }
       const fpGroup = byUid.get(fp.uid) ?? [];
       const docMatch = fp.uid === publicProfileUid ? userProfileDoc : null;
       const watchlistItems =
@@ -535,8 +659,31 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         watchlistItems,
       };
     });
+    if (isSelf && selfUid && !participants.some((p) => p.uid === selfUid)) {
+      const liveSelfParticipant = buildLiveSelfParticipant();
+      if (liveSelfParticipant) participants.push(liveSelfParticipant);
+    }
     return computeGlobalTop5Badges(participants, publicProfileUid);
-  }, [friendProfiles, groupWatchlist, publicProfileUid, userProfileDoc, sentinelUids, staffSettings]);
+  }, [
+    friendProfiles,
+    groupWatchlist,
+    publicProfileUid,
+    userProfileDoc,
+    sentinelUids,
+    staffSettings,
+    isSelf,
+    user?.uid,
+    user?.displayName,
+    watchlistArray,
+    arenaScores,
+    xpStats.lifetimeXP,
+    currentUserProfile.displayName,
+    currentUserProfile.username,
+    currentUserProfile.featuredTop5Categories,
+    userRole,
+    isOwner,
+    isAdmin,
+  ]);
 
   const displayedPublicTop5Badges = useMemo(() => {
     const preferred =
@@ -594,14 +741,16 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
       : null;
   }
 
-  const isSelf = user?.uid === publicProfileUid;
   const isFriend = myFriendUids.includes(publicProfileUid);
   const incomingReq = incomingFriendRequests.find((r) => r.fromUid === publicProfileUid) ?? null;
   const outgoingReq = outgoingFriendRequests.find((r) => r.toUid === publicProfileUid) ?? null;
 
+  const myArenaScores = isSelf && user ? arenaScores.filter((s) => s.uid === user.uid) : [];
+  const liveSelfBreakdown = isSelf ? computeCategoryBreakdown(watchlistArray, myArenaScores) : null;
+
   const mergedEntriesForStats = userEntries.length > 0 ? userEntries : userGroupRawEntries;
   const entriesBreakdown =
-    mergedEntriesForStats.length > 0
+    !isSelf && mergedEntriesForStats.length > 0
       ? computeCategoryBreakdown(
           mergedEntriesForStats.map((w) => ({
             mediaType: (w.mediaType as WatchlistEntry['mediaType']) || 'ANIME',
@@ -612,66 +761,97 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         )
       : null;
 
-  const episodesCount = Math.max(
-    userProfileDoc?.episodesWatched ?? 0,
-    userProfileDoc?.episodesCount ?? 0,
-    profile?.episodesWatched ?? 0,
-    profile?.episodesCount ?? 0,
-    entriesBreakdown?.episodesCount ?? 0
-  );
-  const chaptersCount = Math.max(
-    userProfileDoc?.chaptersRead ?? 0,
-    userProfileDoc?.chaptersCount ?? 0,
-    profile?.chaptersRead ?? 0,
-    profile?.chaptersCount ?? 0,
-    entriesBreakdown?.chaptersCount ?? 0
-  );
-  const moviesCount = Math.max(
-    userProfileDoc?.moviesWatched ?? 0,
-    userProfileDoc?.cinemaCount ?? 0,
-    profile?.moviesWatched ?? 0,
-    profile?.cinemaCount ?? 0,
-    entriesBreakdown?.cinemaCount ?? 0
-  );
-  const booksCount = Math.max(
-    profile?.booksCount ?? 0,
-    entriesBreakdown?.booksCount ?? 0
-  );
-  const completedCount = Math.max(
-    userProfileDoc?.completedCount ?? 0,
-    profile?.completedCount ?? 0,
-    mergedEntriesForStats.filter((w) => w.status === 'completed').length
-  );
+  const episodesCount =
+    isSelf && liveSelfBreakdown
+      ? liveSelfBreakdown.episodesCount
+      : Math.max(
+          userProfileDoc?.episodesWatched ?? 0,
+          userProfileDoc?.episodesCount ?? 0,
+          profile?.episodesWatched ?? 0,
+          profile?.episodesCount ?? 0,
+          entriesBreakdown?.episodesCount ?? 0
+        );
+  const chaptersCount =
+    isSelf && liveSelfBreakdown
+      ? liveSelfBreakdown.chaptersCount
+      : Math.max(
+          userProfileDoc?.chaptersRead ?? 0,
+          userProfileDoc?.chaptersCount ?? 0,
+          profile?.chaptersRead ?? 0,
+          profile?.chaptersCount ?? 0,
+          entriesBreakdown?.chaptersCount ?? 0
+        );
+  const moviesCount =
+    isSelf && liveSelfBreakdown
+      ? liveSelfBreakdown.cinemaCount
+      : Math.max(
+          userProfileDoc?.moviesWatched ?? 0,
+          userProfileDoc?.cinemaCount ?? 0,
+          profile?.moviesWatched ?? 0,
+          profile?.cinemaCount ?? 0,
+          entriesBreakdown?.cinemaCount ?? 0
+        );
+  const booksCount =
+    isSelf && liveSelfBreakdown
+      ? liveSelfBreakdown.booksCount
+      : Math.max(profile?.booksCount ?? 0, entriesBreakdown?.booksCount ?? 0);
+  const completedCount = isSelf
+    ? watchlistArray.filter((w) => w.status === 'completed').length
+    : Math.max(
+        userProfileDoc?.completedCount ?? 0,
+        profile?.completedCount ?? 0,
+        mergedEntriesForStats.filter((w) => w.status === 'completed').length
+      );
 
-  const xpInput = {
-    lifetimeXP: Math.max(
-      userProfileDoc?.lifetimeXP ?? 0,
-      userProfileDoc?.xp ?? 0,
-      profile?.lifetimeXP ?? 0,
-      profile?.xp ?? 0
-    ),
-    episodesWatched: episodesCount,
-    chaptersRead: chaptersCount,
-    moviesWatched: moviesCount,
-    booksCount,
-    completedCount,
-    animeXp: Math.max(profile?.animeXp ?? 0, entriesBreakdown?.animeXp ?? 0),
-    mangaXp: Math.max(profile?.mangaXp ?? 0, entriesBreakdown?.mangaXp ?? 0),
-    booksXp: Math.max(profile?.booksXp ?? 0, entriesBreakdown?.booksXp ?? 0),
-    cinemaXp: Math.max(profile?.cinemaXp ?? 0, entriesBreakdown?.cinemaXp ?? 0),
-    arenaXp: Math.max(userProfileDoc?.arenaXp ?? 0, profile?.arenaXp ?? 0),
-  };
+  const xpInput =
+    isSelf && liveSelfBreakdown
+      ? {
+          lifetimeXP: xpStats.lifetimeXP,
+          episodesWatched: episodesCount,
+          chaptersRead: chaptersCount,
+          moviesWatched: moviesCount,
+          booksCount,
+          completedCount,
+          animeXp: liveSelfBreakdown.animeXp,
+          mangaXp: liveSelfBreakdown.mangaXp,
+          booksXp: liveSelfBreakdown.booksXp,
+          cinemaXp: liveSelfBreakdown.cinemaXp,
+          arenaXp: liveSelfBreakdown.arenaXp,
+        }
+      : {
+          lifetimeXP: Math.max(
+            userProfileDoc?.lifetimeXP ?? 0,
+            userProfileDoc?.xp ?? 0,
+            profile?.lifetimeXP ?? 0,
+            profile?.xp ?? 0
+          ),
+          episodesWatched: episodesCount,
+          chaptersRead: chaptersCount,
+          moviesWatched: moviesCount,
+          booksCount,
+          completedCount,
+          animeXp: Math.max(profile?.animeXp ?? 0, entriesBreakdown?.animeXp ?? 0),
+          mangaXp: Math.max(profile?.mangaXp ?? 0, entriesBreakdown?.mangaXp ?? 0),
+          booksXp: Math.max(profile?.booksXp ?? 0, entriesBreakdown?.booksXp ?? 0),
+          cinemaXp: Math.max(profile?.cinemaXp ?? 0, entriesBreakdown?.cinemaXp ?? 0),
+          arenaXp: Math.max(userProfileDoc?.arenaXp ?? 0, profile?.arenaXp ?? 0),
+        };
   const effectiveXp = computeEffectiveXp(xpInput);
   const lifetimeInfo = computeLifetimeLevel(effectiveXp.lifetimeXp);
   const levelNumber = lifetimeInfo.level;
   const levelTitleMeta = getLevelTitle(levelNumber);
-  const streakCount =
-    userProfileDoc?.streak ??
-    userProfileDoc?.dailyStreak ??
-    profile?.streak ??
-    profile?.dailyStreak ??
-    0;
-  const topFavs = Array.isArray(profile?.topFavorites) && profile!.topFavorites.length > 0
+  const streakCount = isSelf
+    ? xpStats.dailyStreak
+    : userProfileDoc?.streak ??
+      userProfileDoc?.dailyStreak ??
+      profile?.streak ??
+      profile?.dailyStreak ??
+      0;
+  const topFavs = isSelf
+    ? Array.isArray(currentUserProfile.topFavorites)
+      ? currentUserProfile.topFavorites.slice(0, 5)
+      : []
+    : Array.isArray(profile?.topFavorites) && profile!.topFavorites.length > 0
     ? profile!.topFavorites.slice(0, 5)
     : Array.isArray(userProfileDoc?.topFavorites)
     ? userProfileDoc!.topFavorites.slice(0, 5)
@@ -680,13 +860,15 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     : [];
 
   const displayName =
-    (isSelf ? currentUserProfile.displayName : '') ||
+    (isSelf ? currentUserProfile.displayName || user?.displayName : '') ||
     userProfileDoc?.displayName ||
     userProfileDoc?.name ||
     profile?.displayName ||
     userEntries[0]?.userName ||
     'Ryuxy Member';
-  const usernameHandle = profile?.username || userProfileDoc?.username;
+  const usernameHandle = isSelf
+    ? currentUserProfile.username || undefined
+    : profile?.username || userProfileDoc?.username;
   const avatarPhoto =
     resolveSafeMemberAvatar(
       publicProfileUid,
@@ -694,21 +876,29 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
       user?.uid,
       activeAvatarUrl
     ) || undefined;
-  const bioMood = profile?.mood || profile?.bio || userProfileDoc?.mood || userProfileDoc?.bio || '';
-  const favCharacter =
-    profile?.favoriteCharacter || userProfileDoc?.favoriteCharacter || '';
-  const resolvedRole = profile?.role || userProfileDoc?.role;
+  const bioMood = isSelf
+    ? currentUserProfile.mood || ''
+    : profile?.mood || profile?.bio || userProfileDoc?.mood || userProfileDoc?.bio || '';
+  const favCharacter = isSelf
+    ? currentUserProfile.favoriteCharacter || ''
+    : profile?.favoriteCharacter || userProfileDoc?.favoriteCharacter || '';
+  const resolvedRole = isSelf ? userRole : profile?.role || userProfileDoc?.role;
   const effectiveRole = getEffectiveUserRole(publicProfileUid, resolvedRole, {
-    isOwner:
-      userProfileDoc?.isOwner === true ||
-      Boolean((profile as {isOwner?: boolean} | null)?.isOwner),
+    isOwner: isSelf
+      ? isOwner
+      : userProfileDoc?.isOwner === true ||
+        Boolean((profile as {isOwner?: boolean} | null)?.isOwner),
+    isAdmin: isSelf
+      ? isAdmin
+      : resolvedRole === 'admin' || resolvedRole === 'sentinel',
     sentinelUids,
     staffSettings,
   });
   const isMonarchProfile = effectiveRole === 'monarch';
   const isSentinelProfile = effectiveRole === 'sentinel';
   const friendCodeLabel =
-    profile?.friendCode || `RYX-${publicProfileUid.slice(0, 4).toUpperCase()}`;
+    (isSelf ? myFriendCode : profile?.friendCode || userProfileDoc?.friendCode) ||
+    deriveFriendCode(publicProfileUid);
 
   const friendTarget: FriendProfile | null =
     profile ||
@@ -819,7 +1009,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         <div className="relative">
           <div className="relative h-28 sm:h-32 overflow-hidden rounded-t-2xl bg-[#060911]">
             {(() => {
-              const rawBanner = profile?.bannerUrl || userProfileDoc?.bannerUrl;
+              const rawBanner = isSelf
+                ? currentUserProfile.bannerUrl
+                : profile?.bannerUrl || userProfileDoc?.bannerUrl;
               return isSafeExternalUrl(rawBanner, false) ? (
                 <img
                   src={rawBanner}

@@ -498,7 +498,10 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     mergeWatchlistDuplicates,
     showToast,
     requestSignIn,
+    acquireScope,
   } = useVault();
+
+  useEffect(() => acquireScope('lists'), [acquireScope]);
 
   const [activeTab, setActiveTab] = useState<WatchStatus>('watching');
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');

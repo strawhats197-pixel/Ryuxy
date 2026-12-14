@@ -516,6 +516,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     addDirectLink,
     updateDirectLink,
     deleteDirectLink,
+    acquireScope,
   } = useVault();
 
   const mountedRef = useRef(true);
@@ -530,6 +531,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const requestCloseTimerRef = useRef<number | null>(null);
   const shareCopiedTimerRef = useRef<number | null>(null);
   const deleteConfirmTimerRef = useRef<number | null>(null);
+
+  useEffect(() => (animeId !== null ? acquireScope('lists') : undefined), [animeId, acquireScope]);
 
   useEffect(() => {
     mountedRef.current = true;

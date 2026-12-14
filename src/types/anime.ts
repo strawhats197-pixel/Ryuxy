@@ -482,6 +482,7 @@ export interface PublicUserDoc {
   displayName: string;
   name?: string;
   username?: string;
+  friendCode?: string;
   avatar?: string;
   photoURL?: string;
   bannerUrl?: string;
