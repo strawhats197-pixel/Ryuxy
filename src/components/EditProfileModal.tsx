@@ -6,6 +6,7 @@ import {
   Camera,
   Check,
   Crop,
+  Film,
   Globe,
   Image as ImageIcon,
   Link2,
@@ -17,6 +18,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Tv,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -29,11 +31,14 @@ import {
 } from '../services/part2Logic';
 import {
   DEFAULT_PROFILE_BANNER_PRESET,
-  getLevelBannerPresetId,
+  fetchCuratedAnimeBanners,
+  fetchCuratedCinemaBanners,
   getProfileBannerPreset,
   isPresetBannerUrl,
   PROFILE_BANNER_PRESETS,
-  type ProfileBannerCategory,
+  searchAnimeWidescreenBanners,
+  searchCinemaWidescreenBanners,
+  type WidescreenBannerItem,
 } from '../services/profileBanners';
 import {isSafeExternalUrl} from '../services/urlSafety';
 import {AnimeMedia, FavoriteSlot} from '../types/anime';
@@ -147,12 +152,10 @@ function renderCroppedAvatarDataUrl(
 export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   open,
   initialProfile,
-  bannerSuggestionTitles,
   earnedTop5Badges = [],
   initialFocusSection = null,
   isListPublic,
   savingPrivacy = false,
-  lifetimeLevel = 1,
   isMonarch = false,
   isSentinel = false,
   onToggleListPublic,
@@ -165,18 +168,26 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const [usernameDraft, setUsernameDraft] = useState(initialProfile.username);
   const [avatarDraft, setAvatarDraft] = useState(initialProfile.photoURL);
   const [bannerDraft, setBannerDraft] = useState(initialProfile.bannerUrl || '');
+  const [selectedBannerLabel, setSelectedBannerLabel] = useState<string>('');
   const [bannerUrlInput, setBannerUrlInput] = useState(
     initialProfile.bannerUrl && !isPresetBannerUrl(initialProfile.bannerUrl)
       ? initialProfile.bannerUrl
       : ''
   );
-  const [bannerCategoryTab, setBannerCategoryTab] = useState<'all' | ProfileBannerCategory>('all');
   const [showBannerUrlInput, setShowBannerUrlInput] = useState(false);
-  const [bannerSearch, setBannerSearch] = useState('');
-  const [bannerOptions, setBannerOptions] = useState<
-    {id: number; title: string; bannerUrl: string}[]
-  >([]);
-  const [loadingBanners, setLoadingBanners] = useState(false);
+
+  // Dedicated Banner Studio modal state
+  const [bannerStudioOpen, setBannerStudioOpen] = useState(false);
+  const [bannerStudioTab, setBannerStudioTab] = useState<'anime' | 'cinema' | 'luxury'>('anime');
+  const [animeBannerQuery, setAnimeBannerQuery] = useState('');
+  const [cinemaBannerQuery, setCinemaBannerQuery] = useState('');
+  const [curatedAnimeBanners, setCuratedAnimeBanners] = useState<WidescreenBannerItem[]>([]);
+  const [animeSearchBanners, setAnimeSearchBanners] = useState<WidescreenBannerItem[]>([]);
+  const [loadingAnimeBanners, setLoadingAnimeBanners] = useState(false);
+  const [curatedCinemaBanners, setCuratedCinemaBanners] = useState<WidescreenBannerItem[]>([]);
+  const [cinemaSearchBanners, setCinemaSearchBanners] = useState<WidescreenBannerItem[]>([]);
+  const [loadingCinemaBanners, setLoadingCinemaBanners] = useState(false);
+
   const [moodDraft, setMoodDraft] = useState(initialProfile.mood);
   const [favCharDraft, setFavCharDraft] = useState(initialProfile.favoriteCharacter);
   const [topFavsDraft, setTopFavsDraft] = useState<FavoriteSlot[]>(
@@ -247,14 +258,19 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       setUsernameDraft(initialProfile.username);
       setAvatarDraft(initialProfile.photoURL);
       setBannerDraft(initialProfile.bannerUrl || '');
+      setSelectedBannerLabel('');
       setBannerUrlInput(
         initialProfile.bannerUrl && !isPresetBannerUrl(initialProfile.bannerUrl)
           ? initialProfile.bannerUrl
           : ''
       );
-      setBannerCategoryTab('all');
       setShowBannerUrlInput(false);
-      setBannerSearch('');
+      setBannerStudioOpen(false);
+      setBannerStudioTab('anime');
+      setAnimeBannerQuery('');
+      setCinemaBannerQuery('');
+      setAnimeSearchBanners([]);
+      setCinemaSearchBanners([]);
       setMoodDraft(initialProfile.mood);
       setFavCharDraft(initialProfile.favoriteCharacter);
       setTopFavsDraft(
@@ -299,18 +315,6 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       }
     }
   }, [open, initialProfile, earnedTop5Badges, initialFocusSection]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) {
-        if (cropSource) setCropSource(null);
-        else onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, saving, cropSource, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -364,64 +368,115 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     };
   }, [open, favSearch]);
 
+  // Load curated & searched Anime widescreen banners only while Banner Studio Anime tab is active
   useEffect(() => {
-    if (!open) return;
-    const query = bannerSearch.trim();
+    if (!open || !bannerStudioOpen || bannerStudioTab !== 'anime') return;
+    const query = animeBannerQuery.trim();
+    const ctrl = new AbortController();
     let cancelled = false;
-    setLoadingBanners(true);
-    const seedQueries =
-      query.length >= 2
-        ? [query]
-        : (bannerSuggestionTitles || []).filter(Boolean).slice(0, 3);
-    const timer = setTimeout(() => {
-      const calls =
-        seedQueries.length > 0
-          ? seedQueries.map((s) =>
-              searchAnime({
-                search: s,
-                perPage: query.length >= 2 ? 8 : 3,
-                sort: 'POPULARITY_DESC',
-              }).catch(() => [] as AnimeMedia[])
-            )
-          : [
-              searchAnime({
-                perPage: 10,
-                sort: 'TRENDING_DESC',
-              }).catch(() => [] as AnimeMedia[]),
-            ];
-      void Promise.all(calls)
-        .then((lists) => {
-          if (cancelled) return;
-          const seen = new Set<string>();
-          const resolved: {id: number; title: string; bannerUrl: string}[] = [];
-          lists.flat().forEach((m) => {
-            if (!m?.bannerImage || seen.has(m.bannerImage)) return;
-            seen.add(m.bannerImage);
-            resolved.push({
-              id: m.id,
-              title: getPreferredTitle(m.title),
-              bannerUrl: m.bannerImage,
-            });
+
+    if (query.length >= 2) {
+      setLoadingAnimeBanners(true);
+      const timer = window.setTimeout(() => {
+        void searchAnimeWidescreenBanners(query, ctrl.signal)
+          .then((items) => {
+            if (!cancelled) setAnimeSearchBanners(items);
+          })
+          .catch(() => {
+            if (!cancelled) setAnimeSearchBanners([]);
+          })
+          .finally(() => {
+            if (!cancelled) setLoadingAnimeBanners(false);
           });
-          setBannerOptions(resolved.slice(0, 8));
-        })
-        .finally(() => {
-          if (!cancelled) setLoadingBanners(false);
-        });
-    }, query.length >= 2 ? 280 : 60);
+      }, 260);
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timer);
+        ctrl.abort();
+      };
+    }
+
+    setAnimeSearchBanners([]);
+    if (curatedAnimeBanners.length > 0) {
+      setLoadingAnimeBanners(false);
+      return;
+    }
+    setLoadingAnimeBanners(true);
+    void fetchCuratedAnimeBanners(ctrl.signal)
+      .then((items) => {
+        if (!cancelled) setCuratedAnimeBanners(items);
+      })
+      .catch(() => {
+        // keep empty gracefully
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAnimeBanners(false);
+      });
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      ctrl.abort();
     };
-  }, [open, bannerSearch, bannerSuggestionTitles]);
+  }, [open, bannerStudioOpen, bannerStudioTab, animeBannerQuery, curatedAnimeBanners.length]);
 
+  // Load curated & searched Cinema widescreen backdrops only while Banner Studio Cinema tab is active
+  useEffect(() => {
+    if (!open || !bannerStudioOpen || bannerStudioTab !== 'cinema') return;
+    const query = cinemaBannerQuery.trim();
+    const ctrl = new AbortController();
+    let cancelled = false;
+
+    if (query.length >= 2) {
+      setLoadingCinemaBanners(true);
+      const timer = window.setTimeout(() => {
+        void searchCinemaWidescreenBanners(query, ctrl.signal)
+          .then((items) => {
+            if (!cancelled) setCinemaSearchBanners(items);
+          })
+          .catch(() => {
+            if (!cancelled) setCinemaSearchBanners([]);
+          })
+          .finally(() => {
+            if (!cancelled) setLoadingCinemaBanners(false);
+          });
+      }, 280);
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timer);
+        ctrl.abort();
+      };
+    }
+
+    setCinemaSearchBanners([]);
+    if (curatedCinemaBanners.length > 0) {
+      setLoadingCinemaBanners(false);
+      return;
+    }
+    setLoadingCinemaBanners(true);
+    void fetchCuratedCinemaBanners(ctrl.signal)
+      .then((items) => {
+        if (!cancelled) setCuratedCinemaBanners(items);
+      })
+      .catch(() => {
+        // keep empty gracefully
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCinemaBanners(false);
+      });
+    return () => {
+      cancelled = true;
+      ctrl.abort();
+    };
+  }, [open, bannerStudioOpen, bannerStudioTab, cinemaBannerQuery, curatedCinemaBanners.length]);
+
+  // Unified body scroll lock + Escape key handling (Banner Studio -> Cropper -> Edit Profile)
   useEffect(() => {
     if (!open || typeof document === 'undefined') return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !saving) {
-        if (cropSource) setCropSource(null);
+        if (bannerStudioOpen) setBannerStudioOpen(false);
+        else if (cropSource) setCropSource(null);
         else onClose();
       }
     };
@@ -430,7 +485,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, saving, cropSource, onClose]);
+  }, [open, saving, bannerStudioOpen, cropSource, onClose]);
 
   if (!open) return null;
 
@@ -494,6 +549,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     const trimmed = bannerUrlInput.trim();
     if (!trimmed) {
       setBannerDraft('');
+      setSelectedBannerLabel('');
       setShowBannerUrlInput(false);
       return;
     }
@@ -503,7 +559,16 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     }
     setErrorMsg(null);
     setBannerDraft(trimmed.slice(0, 500));
+    setSelectedBannerLabel('Custom Cover');
     setShowBannerUrlInput(false);
+  };
+
+  const handleSelectStudioBanner = (nextUrl: string, label: string, isExternal: boolean) => {
+    setBannerDraft(nextUrl);
+    setSelectedBannerLabel(label);
+    setBannerUrlInput(isExternal ? nextUrl : '');
+    setShowBannerUrlInput(false);
+    setBannerStudioOpen(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -852,76 +917,46 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                 )}
               </div>
 
-              {/* Profile Cover Banner Studio */}
+              {/* Compact Profile Cover Banner Preview + Studio Trigger */}
               {(() => {
                 const activePreset = getProfileBannerPreset(bannerDraft);
                 const isCustomExternalBanner =
                   Boolean(bannerDraft) && !activePreset && isSafeExternalUrl(bannerDraft, false);
                 const resolvedPreviewPreset = activePreset ?? DEFAULT_PROFILE_BANNER_PRESET;
-                const currentLevelBannerId = getLevelBannerPresetId(lifetimeLevel);
-                const hasRoleBanners = isMonarch || isSentinel;
-                const visiblePresets = PROFILE_BANNER_PRESETS.filter((preset) => {
-                  if (preset.category === 'role') {
-                    if (preset.roleRequirement === 'monarch' && !isMonarch) return false;
-                    if (preset.roleRequirement === 'sentinel' && !isSentinel) return false;
-                  }
-                  if (bannerCategoryTab === 'all') return true;
-                  return preset.category === bannerCategoryTab;
-                });
-
-                const bannerTabs: {id: 'all' | ProfileBannerCategory; label: string}[] = [
-                  {id: 'all', label: 'All'},
-                  {id: 'level', label: 'Levels'},
-                  ...(hasRoleBanners ? [{id: 'role' as const, label: 'Role'}] : []),
-                  {id: 'gradient', label: 'Luxury'},
-                  {id: 'anime', label: 'Anime Aura'},
-                ];
+                const isNonDefaultBanner =
+                  Boolean(bannerDraft) &&
+                  bannerDraft.toLowerCase() !== DEFAULT_PROFILE_BANNER_PRESET.key.toLowerCase();
+                const previewTitle = isCustomExternalBanner
+                  ? selectedBannerLabel || 'Custom Cover Banner'
+                  : resolvedPreviewPreset.name;
 
                 return (
                   <div className="pt-5 border-t border-white/[0.06] space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
+                      <div className="min-w-0">
                         <div className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
                           <ImageIcon className="w-3.5 h-3.5 text-amber-300" />
-                          <span>Profile Banner Studio</span>
+                          <span>Cover Banner</span>
                         </div>
                         <p className="text-[11px] text-slate-400">
-                          Choose a curated widescreen atmospheric banner or paste a custom URL.
+                          Widescreen anime scenes, cinema backdrops, or luxury auras.
                         </p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setShowBannerUrlInput((v) => !v)}
-                          className="min-h-[34px] px-2.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Link2 className="w-3 h-3" />
-                          <span>Paste URL</span>
-                        </button>
-                        {bannerDraft && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setBannerDraft('');
-                              setBannerUrlInput('');
-                            }}
-                            className="min-h-[34px] px-2.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-400/30 text-[11px] font-semibold text-rose-200 inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <RotateCcw className="w-3 h-3" />
-                            <span>Default</span>
-                          </button>
-                        )}
                       </div>
                     </div>
 
-                    {/* Live Widescreen Cover Preview */}
-                    <div className="relative h-24 rounded-xl overflow-hidden border border-white/12 bg-[#060911]">
+                    {/* Sleek Wide Live Preview Strip */}
+                    <button
+                      type="button"
+                      onClick={() => setBannerStudioOpen(true)}
+                      aria-label="Open Banner Studio"
+                      className="group relative block w-full aspect-[16/6] min-h-[96px] max-h-[124px] rounded-xl overflow-hidden border border-white/12 hover:border-white/28 bg-[#060911] text-left transition cursor-pointer"
+                    >
                       {isCustomExternalBanner ? (
                         <img
                           src={bannerDraft}
-                          alt="Cover banner preview"
+                          alt={previewTitle}
                           referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover object-center"
+                          className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.02]"
                         />
                       ) : (
                         <>
@@ -938,181 +973,73 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                           )}
                         </>
                       )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#090d16]/85 via-transparent to-black/20 pointer-events-none" />
-                      <span className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-md bg-black/60 border border-white/15 text-[10px] font-mono text-slate-200 inline-flex items-center gap-1.5 backdrop-blur-sm">
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{
-                            backgroundColor: isCustomExternalBanner
-                              ? '#F59E0B'
-                              : resolvedPreviewPreset.accentHex,
-                          }}
-                        />
-                        <span>
-                          {isCustomExternalBanner
-                            ? 'Custom Cover Active'
-                            : resolvedPreviewPreset.name}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent pointer-events-none" />
+                      <div className="absolute inset-x-0 bottom-0 px-3 py-2 flex items-end justify-between gap-2 pointer-events-none">
+                        <span className="text-xs font-semibold text-white truncate drop-shadow-sm">
+                          {previewTitle}
                         </span>
-                      </span>
-                    </div>
+                        <span className="text-[10px] font-medium text-slate-300/90 shrink-0 group-hover:text-white transition-colors">
+                          Tap to customize
+                        </span>
+                      </div>
+                    </button>
 
-                    {/* Category Filter Pills */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                      {bannerTabs.map((tab) => {
-                        const active = bannerCategoryTab === tab.id;
-                        return (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => setBannerCategoryTab(tab.id)}
-                            className={`min-h-[30px] px-3 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                              active
-                                ? 'bg-white/[0.14] text-white border border-white/20'
-                                : 'bg-white/[0.04] text-slate-400 hover:text-slate-200 border border-white/[0.06]'
-                            }`}
-                          >
-                            {tab.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Curated Widescreen Atmospheric Banner Swatch Grid */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {visiblePresets.map((preset) => {
-                        const isSelected =
-                          bannerDraft.toLowerCase() === preset.key.toLowerCase() ||
-                          (!bannerDraft && preset.id === DEFAULT_PROFILE_BANNER_PRESET.id);
-                        const isCurrentLevelBanner =
-                          preset.category === 'level' && preset.id === currentLevelBannerId;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => {
-                              setBannerDraft(preset.key);
-                              setBannerUrlInput('');
-                            }}
-                            title={`${preset.name} — ${preset.subtitle}`}
-                            className={`group relative h-14 rounded-xl overflow-hidden text-left transition cursor-pointer border ${
-                              isSelected
-                                ? 'border-amber-300 ring-1 ring-amber-400/50'
-                                : 'border-white/10 hover:border-white/30'
-                            }`}
-                          >
-                            <div
-                              className="absolute inset-0"
-                              style={{background: preset.backgroundCss}}
-                            />
-                            {preset.overlayCss && (
-                              <div
-                                aria-hidden="true"
-                                className="absolute inset-0 pointer-events-none"
-                                style={{background: preset.overlayCss}}
-                              />
-                            )}
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-                            <div className="relative h-full p-2 flex flex-col justify-between">
-                              <div className="flex items-center justify-between gap-1">
-                                <span
-                                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                                  style={{backgroundColor: preset.accentHex}}
-                                />
-                                {isSelected ? (
-                                  <span className="w-4 h-4 rounded-full bg-amber-400/90 text-slate-950 flex items-center justify-center shrink-0">
-                                    <Check className="w-2.5 h-2.5 stroke-[3]" />
-                                  </span>
-                                ) : isCurrentLevelBanner ? (
-                                  <span className="px-1.5 py-0.5 rounded bg-black/55 border border-white/15 text-[8.5px] font-mono font-semibold text-slate-200 leading-none">
-                                    YOUR LV.
-                                  </span>
-                                ) : preset.minLevel ? (
-                                  <span className="text-[8.5px] font-mono text-slate-300/80 leading-none">
-                                    Lv.{preset.minLevel}
-                                  </span>
-                                ) : null}
-                              </div>
-                              <div className="text-[10.5px] font-semibold text-white leading-tight truncate drop-shadow-sm">
-                                {preset.name}
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
+                    {/* Compact Action Buttons */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setBannerStudioOpen(true)}
+                        className="rx-pill-cta min-h-[38px] px-4 rounded-full text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Change Banner</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowBannerUrlInput((v) => !v)}
+                        className={`min-h-[38px] px-3.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                          showBannerUrlInput
+                            ? 'bg-white/15 border-white/25 text-white'
+                            : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/12 text-slate-200'
+                        }`}
+                      >
+                        <Link2 className="w-3.5 h-3.5 text-slate-300" />
+                        <span>Paste URL</span>
+                      </button>
+                      {isNonDefaultBanner && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBannerDraft('');
+                            setSelectedBannerLabel('');
+                            setBannerUrlInput('');
+                          }}
+                          className="min-h-[38px] px-3.5 rounded-full bg-rose-500/12 hover:bg-rose-500/22 border border-rose-400/30 text-xs font-semibold text-rose-200 inline-flex items-center gap-1.5 transition cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Reset</span>
+                        </button>
+                      )}
                     </div>
 
                     {showBannerUrlInput && (
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 pt-1">
                         <input
                           type="url"
                           value={bannerUrlInput}
                           onChange={(e) => setBannerUrlInput(e.target.value)}
-                          placeholder="https://example.com/banner.jpg"
-                          className="flex-1 min-h-[36px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                          placeholder="https://example.com/widescreen-banner.jpg"
+                          className="flex-1 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
                         />
                         <button
                           type="button"
                           onClick={handleApplyBannerUrl}
-                          className="min-h-[36px] px-3 rounded-xl bg-white/12 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
+                          className="min-h-[38px] px-3.5 rounded-xl bg-white/12 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
                         >
                           Apply
                         </button>
                       </div>
                     )}
-
-                    {/* Optional Anime Artwork Search */}
-                    <div className="space-y-2 pt-1">
-                      <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          value={bannerSearch}
-                          onChange={(e) => setBannerSearch(e.target.value)}
-                          placeholder="Or search custom anime banners..."
-                          className="w-full min-h-[36px] rounded-xl bg-[var(--rx-surface)] border border-white/10 pl-8 pr-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                        />
-                      </div>
-                      {bannerSearch.trim().length >= 2 && loadingBanners && bannerOptions.length === 0 ? (
-                        <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                          <span>Searching anime cover banners...</span>
-                        </div>
-                      ) : bannerSearch.trim().length >= 2 && bannerOptions.length > 0 ? (
-                        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                          {bannerOptions.map((opt) => {
-                            const selected = bannerDraft === opt.bannerUrl;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() => {
-                                  setBannerDraft(opt.bannerUrl);
-                                  setBannerUrlInput(opt.bannerUrl);
-                                }}
-                                title={opt.title}
-                                className={`relative shrink-0 w-32 h-14 rounded-lg overflow-hidden border transition cursor-pointer ${
-                                  selected
-                                    ? 'border-amber-300 ring-2 ring-amber-400/50'
-                                    : 'border-white/12 hover:border-white/35'
-                                }`}
-                              >
-                                <img
-                                  src={opt.bannerUrl}
-                                  alt={opt.title}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover"
-                                />
-                                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-1.5 py-0.5">
-                                  <div className="text-[9px] font-semibold text-white truncate">
-                                    {opt.title}
-                                  </div>
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      ) : null}
-                    </div>
                   </div>
                 );
               })()}
@@ -1400,6 +1327,374 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             </div>
           </div>
         </form>
+      )}
+
+      {/* Dedicated Banner Studio Modal / Bottom Sheet */}
+      {bannerStudioOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Banner Studio"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setBannerStudioOpen(false);
+          }}
+          className="fixed inset-0 z-[115] bg-black/78 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <div className="w-full sm:max-w-2xl max-h-[88dvh] sm:max-h-[82dvh] rounded-t-3xl sm:rounded-2xl bg-[#080c16] border-t sm:border border-white/12 shadow-[0_24px_70px_-14px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden">
+            {/* Mobile Drag Handle */}
+            <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+              <div className="w-10 h-1 rounded-full bg-white/20" />
+            </div>
+
+            {/* Sticky Modal Header + 3 Clean Tabs + Contextual Search */}
+            <div className="sticky top-0 z-20 shrink-0 bg-[#080c16]/98 border-b border-white/[0.08] px-4 sm:px-5 pt-2 sm:pt-4 pb-3 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="font-display text-base font-bold text-white truncate">
+                    Banner Studio
+                  </h3>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    Pick a widescreen cover banner for your profile
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBannerStudioOpen(false)}
+                  aria-label="Close Banner Studio"
+                  className="min-w-[40px] min-h-[40px] rounded-full bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-slate-200 hover:text-white flex items-center justify-center shrink-0 transition cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* 3 Clean Category Tabs */}
+              <div
+                role="tablist"
+                aria-label="Banner categories"
+                className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-white/[0.04] border border-white/[0.07]"
+              >
+                {(
+                  [
+                    {id: 'anime', label: 'Anime', icon: Tv},
+                    {id: 'cinema', label: 'Cinema', icon: Film},
+                    {id: 'luxury', label: 'Luxury & Aura', icon: Sparkles},
+                  ] as const
+                ).map((tab) => {
+                  const Icon = tab.icon;
+                  const active = bannerStudioTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setBannerStudioTab(tab.id)}
+                      className={`min-h-[38px] px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                        active
+                          ? 'bg-white/[0.14] text-white shadow-sm border border-white/15'
+                          : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Contextual Live Search Bar (Anime / Cinema) */}
+              {bannerStudioTab === 'anime' && (
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={animeBannerQuery}
+                    onChange={(e) => setAnimeBannerQuery(e.target.value)}
+                    placeholder="Search any anime banner..."
+                    className="w-full min-h-[40px] rounded-xl bg-[#0d1322] border border-white/12 pl-9 pr-9 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                  />
+                  {animeBannerQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setAnimeBannerQuery('')}
+                      aria-label="Clear anime search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {bannerStudioTab === 'cinema' && (
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={cinemaBannerQuery}
+                    onChange={(e) => setCinemaBannerQuery(e.target.value)}
+                    placeholder="Search movie or series banners..."
+                    className="w-full min-h-[40px] rounded-xl bg-[#0d1322] border border-white/12 pl-9 pr-9 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                  />
+                  {cinemaBannerQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setCinemaBannerQuery('')}
+                      aria-label="Clear cinema search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Scrollable Gallery Body */}
+            <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 pb-[max(env(safe-area-inset-bottom,0px),1.25rem)]">
+              {/* TAB 1: ANIME */}
+              {bannerStudioTab === 'anime' && (() => {
+                const isSearching = animeBannerQuery.trim().length >= 2;
+                const items = isSearching ? animeSearchBanners : curatedAnimeBanners;
+                return (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span className="font-semibold uppercase tracking-wider text-slate-300">
+                        {isSearching ? 'Widescreen Anime Results' : 'Featured Anime Banners'}
+                      </span>
+                      {loadingAnimeBanners && (
+                        <span className="inline-flex items-center gap-1.5 text-slate-400">
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <span>Loading...</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {loadingAnimeBanners && items.length === 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {Array.from({length: 6}).map((_, i) => (
+                          <div
+                            key={i}
+                            className="aspect-[16/6] rounded-xl bg-white/[0.05] border border-white/[0.06] animate-pulse"
+                          />
+                        ))}
+                      </div>
+                    ) : items.length === 0 ? (
+                      <div className="py-10 text-center space-y-1.5">
+                        <p className="text-xs font-medium text-slate-300">
+                          {isSearching
+                            ? `No official widescreen anime banners found for "${animeBannerQuery.trim()}".`
+                            : 'Could not load featured anime banners right now.'}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Try another title — only official widescreen banners are shown.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {items.map((item) => {
+                          const isSelected = bannerDraft === item.bannerUrl;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() =>
+                                handleSelectStudioBanner(item.bannerUrl, item.title, true)
+                              }
+                              className={`group relative aspect-[16/6] w-full rounded-xl overflow-hidden bg-[#060911] text-left transition cursor-pointer border ${
+                                isSelected
+                                  ? 'border-amber-300 ring-2 ring-amber-400/45'
+                                  : 'border-white/10 hover:border-white/30'
+                              }`}
+                            >
+                              <img
+                                src={item.bannerUrl}
+                                alt={item.title}
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
+                              />
+                              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+                              {isSelected && (
+                                <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center shadow">
+                                  <Check className="w-3 h-3 stroke-[3]" />
+                                </span>
+                              )}
+                              <div className="absolute inset-x-0 bottom-0 px-3 py-2 flex items-end justify-between gap-2">
+                                <span className="text-xs font-semibold text-white truncate drop-shadow-sm">
+                                  {item.title}
+                                </span>
+                                {item.subtitle && (
+                                  <span className="text-[10px] font-mono text-slate-300/85 shrink-0">
+                                    {item.subtitle}
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* TAB 2: CINEMA */}
+              {bannerStudioTab === 'cinema' && (() => {
+                const isSearching = cinemaBannerQuery.trim().length >= 2;
+                const items = isSearching ? cinemaSearchBanners : curatedCinemaBanners;
+                return (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span className="font-semibold uppercase tracking-wider text-slate-300">
+                        {isSearching ? 'Widescreen Cinema Results' : 'Featured Cinema Backdrops'}
+                      </span>
+                      {loadingCinemaBanners && (
+                        <span className="inline-flex items-center gap-1.5 text-slate-400">
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <span>Loading...</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {loadingCinemaBanners && items.length === 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {Array.from({length: 6}).map((_, i) => (
+                          <div
+                            key={i}
+                            className="aspect-[16/6] rounded-xl bg-white/[0.05] border border-white/[0.06] animate-pulse"
+                          />
+                        ))}
+                      </div>
+                    ) : items.length === 0 ? (
+                      <div className="py-10 text-center space-y-1.5">
+                        <p className="text-xs font-medium text-slate-300">
+                          {isSearching
+                            ? `No widescreen cinema backdrops found for "${cinemaBannerQuery.trim()}".`
+                            : 'Could not load featured cinema backdrops right now.'}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Try another movie or series — vertical posters are automatically excluded.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {items.map((item) => {
+                          const isSelected = bannerDraft === item.bannerUrl;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() =>
+                                handleSelectStudioBanner(item.bannerUrl, item.title, true)
+                              }
+                              className={`group relative aspect-[16/6] w-full rounded-xl overflow-hidden bg-[#060911] text-left transition cursor-pointer border ${
+                                isSelected
+                                  ? 'border-amber-300 ring-2 ring-amber-400/45'
+                                  : 'border-white/10 hover:border-white/30'
+                              }`}
+                            >
+                              <img
+                                src={item.bannerUrl}
+                                alt={item.title}
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
+                              />
+                              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+                              {isSelected && (
+                                <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center shadow">
+                                  <Check className="w-3 h-3 stroke-[3]" />
+                                </span>
+                              )}
+                              <div className="absolute inset-x-0 bottom-0 px-3 py-2 flex items-end justify-between gap-2">
+                                <span className="text-xs font-semibold text-white truncate drop-shadow-sm">
+                                  {item.title}
+                                </span>
+                                {item.subtitle && (
+                                  <span className="text-[10px] font-mono text-slate-300/85 shrink-0">
+                                    {item.subtitle}
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* TAB 3: LUXURY & AURA */}
+              {bannerStudioTab === 'luxury' && (() => {
+                const visiblePresets = PROFILE_BANNER_PRESETS.filter((preset) => {
+                  if (preset.roleRequirement === 'monarch' && !isMonarch) return false;
+                  if (preset.roleRequirement === 'sentinel' && !isSentinel) return false;
+                  return true;
+                });
+
+                return (
+                  <div className="space-y-3">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                      Signature Atmospheric Auras
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {visiblePresets.map((preset) => {
+                        const isSelected =
+                          bannerDraft.toLowerCase() === preset.key.toLowerCase() ||
+                          (!bannerDraft && preset.id === DEFAULT_PROFILE_BANNER_PRESET.id);
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() =>
+                              handleSelectStudioBanner(preset.key, preset.name, false)
+                            }
+                            title={preset.subtitle}
+                            className={`group relative aspect-[16/6] w-full rounded-xl overflow-hidden bg-[#060911] text-left transition cursor-pointer border ${
+                              isSelected
+                                ? 'border-amber-300 ring-2 ring-amber-400/45'
+                                : 'border-white/10 hover:border-white/30'
+                            }`}
+                          >
+                            <div
+                              className="absolute inset-0"
+                              style={{background: preset.backgroundCss}}
+                            />
+                            {preset.overlayCss && (
+                              <div
+                                aria-hidden="true"
+                                className="absolute inset-0 pointer-events-none"
+                                style={{background: preset.overlayCss}}
+                              />
+                            )}
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+                            {isSelected && (
+                              <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center shadow">
+                                <Check className="w-3 h-3 stroke-[3]" />
+                              </span>
+                            )}
+                            <div className="absolute inset-x-0 bottom-0 px-3 py-2 flex items-end justify-between gap-2">
+                              <span className="text-xs font-semibold text-white truncate drop-shadow-sm">
+                                {preset.name}
+                              </span>
+                              {preset.roleRequirement && (
+                                <span className="text-[9.5px] font-mono uppercase tracking-wider text-amber-200/90 shrink-0">
+                                  {preset.roleRequirement}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
       )}
     </div>,
     document.body

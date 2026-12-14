@@ -27,6 +27,7 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -2427,6 +2428,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       } | null;
       let resolvedUserDoc: {role?: string; isOwner?: boolean} | null = existingUser ?? userPrivateDoc;
 
+      const withStepTag = (err: unknown, step: string): Error => {
+        const baseMsg = formatAuthErrorMessage(
+          err,
+          'Could not save profile changes. Please try again.'
+        );
+        if (baseMsg.includes('[step:')) {
+          return new Error(baseMsg);
+        }
+        return new Error(`${baseMsg} [step: ${step}]`);
+      };
+
       const oldUsername = normalizeUsername(
         existingUser?.username || currentUserProfile.username || ''
       );
@@ -2500,8 +2512,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           });
         } catch (txErr) {
           if (isPermissionDeniedError(txErr)) {
-            await claimNewHandleOnly();
-            await releaseOldHandleBestEffort();
+            try {
+              await claimNewHandleOnly();
+              await releaseOldHandleBestEffort();
+            } catch (claimErr) {
+              if (isPermissionDeniedError(claimErr)) {
+                throw withStepTag(claimErr, 'usernames');
+              }
+              throw claimErr;
+            }
           } else {
             throw txErr;
           }
@@ -2784,6 +2803,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       // Primary profile write: always merge cleanly into users/{uid} with zero undefined fields
       let deferredDueToQuotaOrOffline = false;
+      let failedUsersStep = 'users/merge';
       try {
         const cleanRawPayload: Record<string, unknown> = {
           uid: user.uid,
@@ -2830,11 +2850,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           ...disallowedDeletions,
         };
         try {
+          failedUsersStep = 'users/merge';
           await setDoc(userRef, cleanPayload, {merge: true});
         } catch (writeErr) {
-          if (isPermissionDeniedError(writeErr)) {
-            // Legacy/oversized fields or non-Timestamp createdAt on users/{uid} can fail isValidUserPrivateProfile on merge.
-            // Always fetch directly from server so privileged fields (role/isOwner/isMonarch/isDeleted) are preserved verbatim.
+          if (!isPermissionDeniedError(writeErr)) {
+            throw writeErr;
+          }
+          // Fallback 2: rebuild a strictly sanitized full document preserving server privileged fields
+          try {
+            failedUsersStep = 'users/sanitized';
             const freshSnap = await getDocFromServer(userRef).catch(
               () => existingUserSnap ?? getDoc(userRef).catch(() => null)
             );
@@ -2848,8 +2872,47 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               isNewDoc
             );
             await setDoc(userRef, strictlySanitizedDoc);
-          } else {
-            throw writeErr;
+          } catch (sanitizedErr) {
+            if (!isPermissionDeniedError(sanitizedErr)) {
+              throw sanitizedErr;
+            }
+            // Fallback 3: ultra-minimal updateDoc with only core editable fields that have values
+            try {
+              failedUsersStep = 'users/minimal';
+              const minimalPatch: Record<string, unknown> = {
+                displayName: nextDisplayName,
+                name: nextDisplayName,
+                updatedAt: serverTimestamp(),
+              };
+              if (nextUsername) minimalPatch.username = nextUsername;
+              if (nextPhoto) {
+                minimalPatch.avatar = nextPhoto;
+                minimalPatch.photoURL = nextPhoto;
+              }
+              if (nextBanner) minimalPatch.bannerUrl = nextBanner;
+              if (nextMood) {
+                minimalPatch.mood = nextMood;
+                minimalPatch.bio = nextMood;
+              }
+              if (nextFavChar) minimalPatch.favoriteCharacter = nextFavChar;
+              await updateDoc(userRef, minimalPatch);
+            } catch (minimalErr) {
+              if (!isPermissionDeniedError(minimalErr)) {
+                throw minimalErr;
+              }
+              // Fallback 4: final core-text-only updateDoc (excluding bannerUrl/avatar/photoURL) so identity still saves
+              failedUsersStep = 'users/core-text';
+              const coreTextPatch: Record<string, unknown> = {
+                displayName: nextDisplayName,
+                name: nextDisplayName,
+                username: nextUsername,
+                mood: nextMood,
+                bio: nextMood,
+                favoriteCharacter: nextFavChar,
+                updatedAt: serverTimestamp(),
+              };
+              await updateDoc(userRef, coreTextPatch);
+            }
           }
         }
         setLocalAvatarUrl(nextPhoto || '');
@@ -2885,6 +2948,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           } catch {
             // ignore storage errors
           }
+        } else if (isPermissionDeniedError(err)) {
+          throw withStepTag(err, failedUsersStep);
         } else {
           throw new Error(formatAuthErrorMessage(err, 'Could not save profile changes. Please try again.'));
         }
