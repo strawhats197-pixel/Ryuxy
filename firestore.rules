@@ -1153,9 +1153,9 @@ service cloud.firestore {
         );
       allow delete: if isValidId(userId) && ((request.auth != null && request.auth.uid == userId && isNotBanned()) || isMonarch());
 
-      // /users/{userId}/watchlist/{anilistId} - Owner tracking & Monarch cleanup
+      // /users/{userId}/watchlist/{anilistId} - Owner tracking & Monarch migration/cleanup
       match /watchlist/{anilistId} {
-        allow get: if isValidId(userId) && isValidId(anilistId) && isOwner(userId);
+        allow get: if isValidId(userId) && isValidId(anilistId) && (isOwner(userId) || isMonarch());
         allow list: if isOwner(userId) || isMonarch();
         allow create: if isValidId(userId) && isValidId(anilistId) && isOwner(userId)
           && isValidWatchlistEntry(incoming(), userId)
@@ -1169,10 +1169,16 @@ service cloud.firestore {
         allow delete: if isValidId(userId) && isValidId(anilistId) && (isOwner(userId) || isMonarch());
       }
 
-      // /users/{userId}/settings/{settingId} - Owner-only per-user app configuration
+      // /users/{userId}/settings/{settingId} - Owner per-user app configuration & Monarch migration
       match /settings/{settingId} {
-        allow get: if isValidId(userId) && isValidId(settingId) && request.auth != null && request.auth.uid == userId && isSignedInNonAnon();
-        allow list: if isMonarch() || (request.auth != null && request.auth.uid == userId && isSignedInNonAnon() && resource.data.uid == request.auth.uid);
+        allow get: if isValidId(userId) && isValidId(settingId) && (
+          isOwner(userId) ||
+          isMonarch() ||
+          (request.auth != null && request.auth.uid == userId && isSignedInNonAnon())
+        );
+        allow list: if isOwner(userId) || isMonarch() || (
+          request.auth != null && request.auth.uid == userId && isSignedInNonAnon() && resource.data.uid == request.auth.uid
+        );
         allow create: if isValidId(userId) && settingId == 'app' && request.auth != null && request.auth.uid == userId && isSignedInNonAnon()
           && isValidUserAppSettings(incoming(), userId)
           && incoming().updatedAt == request.time;
@@ -1254,8 +1260,8 @@ service cloud.firestore {
         && (
           (isOwner(userId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatar', 'photoURL', 'bannerUrl', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'featuredTop5Categories', 'role', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'animeXp', 'mangaXp', 'booksXp', 'cinemaXp', 'arenaXp', 'episodesCount', 'chaptersCount', 'booksCount', 'cinemaCount', 'arenaWins', 'astralRank', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'friendCode', 'referralCount', 'referralXpEarned', 'contentMix', 'topGenres', 'isListPublic', 'currentlyWatching', 'pastSeasonTrophies', 'updatedAt'])
-            && (!('lifetimeXP' in incoming()) || incoming().lifetimeXP <= (('lifetimeXP' in existing() && existing().lifetimeXP is number ? existing().lifetimeXP : 0) + 50000))
-            && (!('seasonalXP' in incoming()) || incoming().seasonalXP <= (('seasonalXP' in existing() && existing().seasonalXP is number ? existing().seasonalXP : 0) + 50000))
+            && (isMonarch() || !('lifetimeXP' in incoming()) || incoming().lifetimeXP <= (('lifetimeXP' in existing() && existing().lifetimeXP is number ? existing().lifetimeXP : 0) + 50000))
+            && (isMonarch() || !('seasonalXP' in incoming()) || incoming().seasonalXP <= (('seasonalXP' in existing() && existing().seasonalXP is number ? existing().seasonalXP : 0) + 50000))
             && (
               !incoming().diff(existing()).affectedKeys().hasAny(['role']) ||
               incoming().role == 'member' ||

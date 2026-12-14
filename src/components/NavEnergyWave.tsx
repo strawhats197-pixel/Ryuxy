@@ -49,12 +49,12 @@ const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
   sentinel: buildWavePaletteFromEmblem('sentinel'),
   monarch: {
     ...buildWavePaletteFromEmblem('monarch'),
-    c0: '#fef08a',
+    c0: '#fde047',
     c1: '#f59e0b',
     c2: '#f43f5e',
-    c3: '#be123c',
-    c4: '#fef08a',
-    glow: 'rgba(245, 158, 11, 0.48)',
+    c3: '#e11d48',
+    c4: '#fde047',
+    glow: 'rgba(244, 63, 94, 0.14)',
   },
   default: DEFAULT_TITANIUM_WAVE,
 };
@@ -513,7 +513,6 @@ export const PentagonActiveMedallion: React.FC<{
   const palette = resolveNavWavePalette(coatKey);
   const evolution = getWaveEvolutionProfile(coatKey);
   const strandRefs = useRef<(SVGPathElement | null)[]>([null, null]);
-  const glowWideRefs = useRef<(SVGPathElement | null)[]>([null, null]);
   const glowMidRefs = useRef<(SVGPathElement | null)[]>([null, null]);
   const particleRefs = useRef<(SVGElement | null)[]>([null, null, null, null]);
   const pulseRingRef = useRef<SVGPathElement | null>(null);
@@ -554,7 +553,6 @@ export const PentagonActiveMedallion: React.FC<{
     if (shouldPauseWaveMotion()) {
       initialStrands.forEach((d, idx) => {
         strandRefs.current[idx]?.setAttribute('d', d);
-        glowWideRefs.current[idx]?.setAttribute('d', d);
         glowMidRefs.current[idx]?.setAttribute('d', d);
       });
       return;
@@ -584,7 +582,6 @@ export const PentagonActiveMedallion: React.FC<{
             i === 0 ? 0.2 : 1.05
           );
           strandRefs.current[i]?.setAttribute('d', nextD);
-          glowWideRefs.current[i]?.setAttribute('d', nextD);
           glowMidRefs.current[i]?.setAttribute('d', nextD);
         }
 
@@ -687,14 +684,14 @@ export const PentagonActiveMedallion: React.FC<{
           </radialGradient>
         </defs>
 
-        {/* Lightweight static ambient under-glow (replaces expensive per-frame SVG drop-shadow) */}
+        {/* Tight static ambient rim accent */}
         {enabled && (
           <path
             d={rigidPath}
             fill="none"
             stroke={palette.c1}
-            strokeWidth="5.4"
-            strokeOpacity="0.2"
+            strokeWidth="2.4"
+            strokeOpacity="0.14"
             strokeLinejoin="round"
           />
         )}
@@ -759,22 +756,10 @@ export const PentagonActiveMedallion: React.FC<{
           </g>
         )}
 
-        {/* Tier-scaled active wave strands with stacked lightweight SVG glow under-strokes */}
+        {/* Tier-scaled crisp active wave strands with tight subtle under-stroke */}
         {enabled &&
           initialStrands.map((d, idx) => (
             <React.Fragment key={idx}>
-              <path
-                ref={(el) => {
-                  glowWideRefs.current[idx] = el;
-                }}
-                d={d}
-                fill="none"
-                stroke={strandColors[idx % strandColors.length]}
-                strokeWidth={6.5}
-                strokeOpacity={0.16}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
               <path
                 ref={(el) => {
                   glowMidRefs.current[idx] = el;
@@ -782,8 +767,8 @@ export const PentagonActiveMedallion: React.FC<{
                 d={d}
                 fill="none"
                 stroke={strandColors[idx % strandColors.length]}
-                strokeWidth={3.4}
-                strokeOpacity={0.36}
+                strokeWidth={2.4}
+                strokeOpacity={0.18}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -794,7 +779,7 @@ export const PentagonActiveMedallion: React.FC<{
                 d={d}
                 fill="none"
                 stroke={strandColors[idx % strandColors.length]}
-                strokeWidth={evolution.strokeWidth}
+                strokeWidth={Math.min(1.65, Math.max(1.35, evolution.strokeWidth * 1.45))}
                 strokeOpacity={STRAND_SPECS[idx].opacity}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -843,7 +828,7 @@ export const PentagonActiveMedallion: React.FC<{
                 r={evolution.accentMotif === 'sparks' ? '1.25' : '1.15'}
                 fill={
                   evolution.accentMotif === 'crown_crest' && idx % 2 === 1
-                    ? '#fb7185'
+                    ? '#f43f5e'
                     : idx % 2 === 0
                     ? palette.c0
                     : palette.c1
@@ -864,7 +849,6 @@ export const NavPerimeterEnergyWave: React.FC<{
   const uid = useId().replace(/:/g, '');
   const hostRef = useRef<HTMLDivElement | null>(null);
   const strandRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
-  const glowWideRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
   const glowMidRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
   const particleRefs = useRef<(SVGElement | null)[]>([null, null, null, null, null, null]);
   const pulsePathRef = useRef<SVGPathElement | null>(null);
@@ -926,7 +910,6 @@ export const NavPerimeterEnergyWave: React.FC<{
     if (shouldPauseWaveMotion()) {
       initialStrands.forEach((d, idx) => {
         strandRefs.current[idx]?.setAttribute('d', d);
-        glowWideRefs.current[idx]?.setAttribute('d', d);
         glowMidRefs.current[idx]?.setAttribute('d', d);
       });
       return;
@@ -960,7 +943,6 @@ export const NavPerimeterEnergyWave: React.FC<{
             NAV_WAVE_TOP_PAD
           );
           strandRefs.current[i]?.setAttribute('d', nextD);
-          glowWideRefs.current[i]?.setAttribute('d', nextD);
           glowMidRefs.current[i]?.setAttribute('d', nextD);
         }
 
@@ -1086,14 +1068,14 @@ export const NavPerimeterEnergyWave: React.FC<{
           ))}
         </defs>
 
-        {/* Lightweight static neon under-glow stroke */}
+        {/* Tight subtle rim under-stroke */}
         {enabled && (
           <path
             d={stadiumPath}
             fill="none"
             stroke={palette.c1}
-            strokeWidth="4.6"
-            strokeOpacity="0.18"
+            strokeWidth="2.4"
+            strokeOpacity="0.12"
           />
         )}
 
@@ -1148,21 +1130,10 @@ export const NavPerimeterEnergyWave: React.FC<{
           </g>
         )}
 
-        {/* Tier-scaled top edge filaments with stacked lightweight SVG glow under-strokes */}
+        {/* Crisp core top edge filaments with one tight subtle under-stroke */}
         {enabled &&
           initialStrands.map((d, idx) => (
             <React.Fragment key={idx}>
-              <path
-                ref={(el) => {
-                  glowWideRefs.current[idx] = el;
-                }}
-                d={d}
-                fill="none"
-                stroke={`url(#${strandGradIds[idx]})`}
-                strokeWidth={6.5}
-                strokeOpacity={0.16}
-                strokeLinecap="round"
-              />
               <path
                 ref={(el) => {
                   glowMidRefs.current[idx] = el;
@@ -1170,8 +1141,8 @@ export const NavPerimeterEnergyWave: React.FC<{
                 d={d}
                 fill="none"
                 stroke={`url(#${strandGradIds[idx]})`}
-                strokeWidth={3.4}
-                strokeOpacity={0.36}
+                strokeWidth={2.8}
+                strokeOpacity={0.18}
                 strokeLinecap="round"
               />
               <path
@@ -1181,7 +1152,7 @@ export const NavPerimeterEnergyWave: React.FC<{
                 d={d}
                 fill="none"
                 stroke={`url(#${strandGradIds[idx]})`}
-                strokeWidth={evolution.strokeWidth}
+                strokeWidth={Math.min(1.8, Math.max(1.4, evolution.strokeWidth * 1.65))}
                 strokeOpacity={STRAND_SPECS[idx].opacity}
                 strokeLinecap="round"
               />
@@ -1229,7 +1200,7 @@ export const NavPerimeterEnergyWave: React.FC<{
                 r={evolution.accentMotif === 'sparks' ? '1.4' : '1.3'}
                 fill={
                   evolution.accentMotif === 'crown_crest' && idx % 2 === 1
-                    ? '#fb7185'
+                    ? '#f43f5e'
                     : idx % 2 === 0
                     ? palette.c0
                     : palette.c1
@@ -1298,7 +1269,6 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
   const palette = resolveNavWavePalette(coatKey);
   const evolution = getWaveEvolutionProfile(coatKey);
   const strandRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
-  const glowWideRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
   const glowMidRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
   const particleRefs = useRef<(SVGElement | null)[]>([null, null, null, null]);
   const pulseCircleRef = useRef<SVGCircleElement | null>(null);
@@ -1338,7 +1308,6 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
     if (shouldPauseWaveMotion()) {
       initialStrands.forEach((d, idx) => {
         strandRefs.current[idx]?.setAttribute('d', d);
-        glowWideRefs.current[idx]?.setAttribute('d', d);
         glowMidRefs.current[idx]?.setAttribute('d', d);
       });
       return;
@@ -1370,7 +1339,6 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
             spec.basePhase + frames60 * speed
           );
           strandRefs.current[i]?.setAttribute('d', nextD);
-          glowWideRefs.current[i]?.setAttribute('d', nextD);
           glowMidRefs.current[i]?.setAttribute('d', nextD);
         }
 
@@ -1480,19 +1448,7 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
             </linearGradient>
           </defs>
 
-          {/* Static low-opacity neon rim halo right at 50.0 */}
-          {enabled && (
-            <circle
-              cx={cx}
-              cy={cy}
-              r={ringRadius + 0.65}
-              fill="none"
-              stroke={palette.c1}
-              strokeWidth="3.6"
-              vectorEffect="non-scaling-stroke"
-              strokeOpacity="0.22"
-            />
-          )}
+          {/* Subtle razor-tight rim pulse omitted in favor of crisp metallic ring */}
 
           {/* Soft exterior halo pulse (Wanderer jade & Sentinel sapphire) */}
           {enabled && evolution.innerPulse && (
@@ -1554,22 +1510,10 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
             </g>
           )}
 
-          {/* Tier-scaled thin electric wave strands with stacked lightweight SVG glow under-strokes */}
+          {/* Crisp core filaments with razor-tight 2.0/0.12 subtle under-stroke */}
           {enabled &&
             initialStrands.map((d, idx) => (
               <React.Fragment key={idx}>
-                <path
-                  ref={(el) => {
-                    glowWideRefs.current[idx] = el;
-                  }}
-                  d={d}
-                  fill="none"
-                  stroke={strandColors[idx % strandColors.length]}
-                  strokeWidth={6.5}
-                  vectorEffect="non-scaling-stroke"
-                  strokeOpacity={0.16}
-                  strokeLinecap="round"
-                />
                 <path
                   ref={(el) => {
                     glowMidRefs.current[idx] = el;
@@ -1577,9 +1521,9 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                   d={d}
                   fill="none"
                   stroke={strandColors[idx % strandColors.length]}
-                  strokeWidth={3.4}
+                  strokeWidth={2.0}
                   vectorEffect="non-scaling-stroke"
-                  strokeOpacity={0.36}
+                  strokeOpacity={0.12}
                   strokeLinecap="round"
                 />
                 <path
@@ -1589,7 +1533,7 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                   d={d}
                   fill="none"
                   stroke={strandColors[idx % strandColors.length]}
-                  strokeWidth={isSmall ? Math.max(1.0, evolution.strokeWidth) : evolution.strokeWidth * 1.1}
+                  strokeWidth={isSmall ? 1.25 : 1.45}
                   vectorEffect="non-scaling-stroke"
                   strokeOpacity={AVATAR_STRAND_SPECS[idx].opacity}
                   strokeLinecap="round"
@@ -1638,7 +1582,7 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                   r="1.4"
                   fill={
                     evolution.accentMotif === 'crown_crest' && idx % 2 === 1
-                      ? '#fb7185'
+                      ? '#f43f5e'
                       : idx % 2 === 0
                       ? palette.c0
                       : palette.c1

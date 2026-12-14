@@ -1941,7 +1941,7 @@ const AppShell: React.FC = () => {
           style={{
             boxShadow:
               energyWaveEnabled && navCoatKey === 'monarch'
-                ? '0 14px 30px -6px rgba(0, 0, 0, 0.88), 0 0 22px -4px rgba(245, 158, 11, 0.44), 0 0 34px -8px rgba(244, 63, 94, 0.36)'
+                ? '0 10px 22px -8px rgba(0, 0, 0, 0.85), 0 0 10px rgba(244, 63, 94, 0.14)'
                 : energyWaveEnabled
                 ? '0 14px 26px -6px rgba(0, 0, 0, 0.85)'
                 : '0 12px 22px -6px rgba(0, 0, 0, 0.78)',

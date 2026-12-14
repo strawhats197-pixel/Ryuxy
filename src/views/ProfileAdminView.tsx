@@ -220,6 +220,7 @@ import {
   DirectLink,
   DirectLinkInput,
   FavoriteSlot,
+  FriendProfile,
   MediaType,
   SearchSiteTemplate,
   ViralMilestoneItem,
@@ -434,6 +435,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     revokeStaffRole,
     toggleBanUid,
     adminDeleteUserAccount,
+    migrateAccountDataToCurrentUser,
+    showToast,
     moderateUserProfile,
     resolveProfileReport,
     pinHeroSpotlight,
@@ -690,6 +693,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [deleteUserUidDraft, setDeleteUserUidDraft] = useState('');
   const [confirmDeleteUserUid, setConfirmDeleteUserUid] = useState<string | null>(null);
   const [deletingTargetUser, setDeletingTargetUser] = useState(false);
+  const [migrateTargetMember, setMigrateTargetMember] = useState<FriendProfile | null>(null);
+  const [migrateCopyMedia, setMigrateCopyMedia] = useState(false);
+  const [migratingSourceAccount, setMigratingSourceAccount] = useState(false);
   const [staffActionMsg, setStaffActionMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [adminToast, setAdminToast] = useState<{ok: boolean; text: string} | null>(null);
   const [profileModSearch, setProfileModSearch] = useState('');
@@ -1977,6 +1983,40 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   };
 
+  const handleExecuteMonarchMigration = async (deleteSourceAfterSuccess: boolean) => {
+    if (!isOwner || !migrateTargetMember || migratingSourceAccount) return;
+    const target = migrateTargetMember;
+    setMigratingSourceAccount(true);
+    setStaffActionMsg(null);
+    try {
+      const res = await migrateAccountDataToCurrentUser(target.uid, {
+        copyProfileMedia: migrateCopyMedia,
+        deleteSourceAfterSuccess,
+      });
+      const sourceLabel = target.username
+        ? `@${target.username}`
+        : target.displayName || target.uid;
+      const summary = res.deletedSource
+        ? `Migrated ${res.importedTitles} titles (${res.importedManga} manga) · ${res.totalXp.toLocaleString()} XP total — deleted ${sourceLabel}.`
+        : `Migrated ${res.importedTitles} titles (${res.importedManga} manga) · ${res.totalXp.toLocaleString()} XP total (kept ${sourceLabel}).`;
+      setMigrateTargetMember(null);
+      setMigrateCopyMedia(false);
+      setStaffActionMsg({ok: true, text: summary});
+      setAdminToast({ok: true, text: summary});
+      showToast(summary, 'success');
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Migration failed — source account was NOT deleted.';
+      setStaffActionMsg({ok: false, text: msg});
+      setAdminToast({ok: false, text: msg});
+      showToast(msg, 'error');
+    } finally {
+      setMigratingSourceAccount(false);
+    }
+  };
+
   const handleModerateProfile = async (
     targetUid: string,
     options: {resetName?: boolean; clearBio?: boolean; reportId?: string}
@@ -2103,6 +2143,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     ranksGuideOpen ||
     editingProfile ||
     Boolean(activeConsoleDrawer) ||
+    Boolean(migrateTargetMember) ||
     deleteModalOpen ||
     linkModalOpen ||
     importerOpen ||
@@ -2158,16 +2199,19 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [anyOverlayOpen]);
 
   useEffect(() => {
-    if (!appIconModalOpen && !helpModalOpen) return;
+    if (!appIconModalOpen && !helpModalOpen && !migrateTargetMember) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (appIconModalOpen) setAppIconModalOpen(false);
         if (helpModalOpen) setHelpModalOpen(false);
+        if (migrateTargetMember && !migratingSourceAccount) {
+          setMigrateTargetMember(null);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [appIconModalOpen, helpModalOpen]);
+  }, [appIconModalOpen, helpModalOpen, migrateTargetMember, migratingSourceAccount]);
 
   const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
 
@@ -6668,6 +6712,20 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                       UID: {matchedDeleteMember.uid}
                                     </div>
                                     </div>
+                                    {matchedDeleteMember.uid !== user?.uid && (
+                                      <button
+                                        type="button"
+                                        disabled={migratingSourceAccount}
+                                        onClick={() => {
+                                          setMigrateCopyMedia(false);
+                                          setMigrateTargetMember(matchedDeleteMember);
+                                        }}
+                                        className="min-h-[30px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[11px] font-semibold text-amber-100 shrink-0 inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                                      >
+                                        <Crown className="w-3 h-3 text-amber-300" />
+                                        <span>Migrate to Me</span>
+                                      </button>
+                                    )}
                                   </div>
                                 );
                               })()}
@@ -6814,7 +6872,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               return (
                                 <div
                                   key={`mod-member-${member.uid}`}
-                                  className="rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/75 border border-white/8 px-2.5 py-2 flex items-center justify-between gap-2 min-w-0"
+                                  className="rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/75 border border-white/8 px-2.5 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 min-w-0"
                                 >
                                   <div className="flex items-center gap-2 min-w-0 flex-1">
                                     {safeMemberPhoto ? (
@@ -6853,7 +6911,21 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                       </div>
                                     </div>
                                   </div>
-                                  <div className="flex items-center gap-1 shrink-0">
+                                  <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
+                                    {isOwner && member.uid !== user?.uid && (
+                                      <button
+                                        type="button"
+                                        disabled={isBusy || migratingSourceAccount}
+                                        onClick={() => {
+                                          setMigrateCopyMedia(false);
+                                          setMigrateTargetMember(member);
+                                        }}
+                                        className="min-h-[28px] px-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[10px] font-semibold text-amber-100 disabled:opacity-50 whitespace-nowrap inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Crown className="w-3 h-3 text-amber-300" />
+                                        <span>Migrate to Me</span>
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       disabled={isBusy}
@@ -8633,6 +8705,164 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       </p>
                     )}
                 </section>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {isOwner &&
+        migrateTargetMember &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="monarch-migrate-title"
+            className="fixed inset-0 z-[115] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-md p-0 sm:p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !migratingSourceAccount) {
+                setMigrateTargetMember(null);
+              }
+            }}
+          >
+            <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[var(--rx-surface)] border border-white/12 shadow-[0_24px_80px_-12px_rgba(0,0,0,0.85)] overflow-hidden">
+              <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-white/[0.08]">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-2xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
+                    <Crown className="w-4 h-4 text-amber-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3
+                      id="monarch-migrate-title"
+                      className="text-sm font-bold text-white truncate"
+                    >
+                      Migrate Account Data to Monarch
+                    </h3>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      1-tap merge of Watchlist, Manga, Extensions &amp; XP
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={migratingSourceAccount}
+                  onClick={() => setMigrateTargetMember(null)}
+                  className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-slate-300 disabled:opacity-50"
+                  aria-label="Close migration modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="rounded-2xl bg-[var(--rx-bg)]/85 border border-white/10 p-3.5 flex items-center gap-3">
+                  {(() => {
+                    const srcPhoto = resolveSafeMemberAvatar(
+                      migrateTargetMember.uid,
+                      migrateTargetMember.photoURL || migrateTargetMember.avatar,
+                      user?.uid,
+                      activeAvatarUrl
+                    );
+                    return srcPhoto ? (
+                      <img
+                        src={srcPhoto}
+                        alt={migrateTargetMember.displayName}
+                        referrerPolicy="no-referrer"
+                        className="w-10 h-10 rounded-full object-cover border border-white/15 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-full bg-amber-500/20 text-amber-200 font-bold text-sm flex items-center justify-center shrink-0">
+                        {(migrateTargetMember.displayName || 'R').charAt(0).toUpperCase()}
+                      </div>
+                    );
+                  })()}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-xs font-bold text-white truncate">
+                        {migrateTargetMember.displayName}
+                      </span>
+                      {migrateTargetMember.username && (
+                        <span className="text-[11px] font-mono text-amber-300 truncate shrink-0">
+                          @{migrateTargetMember.username}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] font-mono text-slate-400 truncate">
+                      Source UID: {migrateTargetMember.uid}
+                    </div>
+                    <div className="mt-1 text-[11px] text-slate-300 tabular-nums">
+                      {(migrateTargetMember.lifetimeXP ?? migrateTargetMember.xp ?? 0).toLocaleString()} XP ·{' '}
+                      {migrateTargetMember.episodesWatched || 0} ep ·{' '}
+                      {migrateTargetMember.chaptersRead || 0} ch
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-amber-500/8 border border-amber-400/20 px-3.5 py-2.5 text-[11px] text-slate-200 space-y-1">
+                  <p>
+                    All Anime, Manga chapters, Cinema, Books, Suwayomi repos/extensions, monthly activity, and XP progress will merge into{' '}
+                    <span className="font-semibold text-white">
+                      {currentUserProfile.displayName}
+                    </span>{' '}
+                    (preserving your Monarch role, handle, and higher progress).
+                  </p>
+                  <p className="text-amber-200/90">
+                    The source account is deleted <strong>only after</strong> merged data and Monarch stats finish syncing with zero errors.
+                  </p>
+                </div>
+
+                <label className="flex items-start gap-2.5 rounded-2xl bg-white/[0.03] border border-white/[0.08] px-3.5 py-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={migrateCopyMedia}
+                    disabled={migratingSourceAccount}
+                    onChange={(e) => setMigrateCopyMedia(e.target.checked)}
+                    className="mt-0.5 rounded border-white/25 bg-black/40 accent-[var(--rx-accent)]"
+                  />
+                  <span className="text-xs text-slate-200 leading-relaxed">
+                    Also copy source profile photo &amp; bio to my Monarch profile
+                  </span>
+                </label>
+
+                <div className="flex flex-col gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={migratingSourceAccount}
+                    onClick={() => void handleExecuteMonarchMigration(true)}
+                    className="w-full min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:from-rose-500 hover:to-amber-500 text-xs font-bold text-white inline-flex items-center justify-center gap-2 shadow-lg disabled:opacity-60 cursor-pointer"
+                  >
+                    {migratingSourceAccount ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-4 h-4" />
+                    )}
+                    <span>
+                      {migratingSourceAccount
+                        ? 'Migrating & Syncing...'
+                        : 'Migrate & Delete Source Account'}
+                    </span>
+                  </button>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={migratingSourceAccount}
+                      onClick={() => void handleExecuteMonarchMigration(false)}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/12 text-xs font-semibold text-slate-100 disabled:opacity-50 cursor-pointer"
+                    >
+                      Migrate Only (Keep Source)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={migratingSourceAccount}
+                      onClick={() => setMigrateTargetMember(null)}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-transparent hover:bg-white/[0.06] border border-white/10 text-xs font-semibold text-slate-300 disabled:opacity-50 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>,

@@ -138,6 +138,11 @@ import {
   normalizeWatchlistDedupeKey,
   normalizeXpTitleKey,
 } from '../services/part3Logic';
+import {
+  buildFirestoreWatchlistDocPayload,
+  mergeMigratedAppSettings,
+  mergeMigratedWatchlistEntries,
+} from '../services/accountMigration';
 import {setSyncedSpotifyClientId} from '../services/spotifyAuth';
 import {
   clearPendingWidgetIncrements,
@@ -553,6 +558,15 @@ interface VaultContextValue {
   revokeStaffRole: (uid: string) => Promise<void>;
   toggleBanUid: (uid: string, ban: boolean) => Promise<void>;
   adminDeleteUserAccount: (uid: string) => Promise<void>;
+  migrateAccountDataToCurrentUser: (
+    sourceUid: string,
+    options?: {copyProfileMedia?: boolean; deleteSourceAfterSuccess?: boolean}
+  ) => Promise<{
+    importedTitles: number;
+    importedManga: number;
+    totalXp: number;
+    deletedSource: boolean;
+  }>;
   adminUpdateMemberIdentity: (
     targetUid: string,
     patch: {displayName?: string; username?: string; forceTransferUsername?: boolean}
@@ -10809,6 +10823,284 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     syncFriendProfileStats,
   ]);
 
+  const migrateAccountDataToCurrentUser = useCallback(
+    async (
+      sourceUid: string,
+      options?: {copyProfileMedia?: boolean; deleteSourceAfterSuccess?: boolean}
+    ): Promise<{
+      importedTitles: number;
+      importedManga: number;
+      totalXp: number;
+      deletedSource: boolean;
+    }> => {
+      if (!user || !isOwner) {
+        throw new Error('Only the Monarch (Owner) can migrate and delete member accounts.');
+      }
+      const cleanSourceUid = sourceUid.trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanSourceUid) || cleanSourceUid === user.uid) {
+        throw new Error('Select a valid non-owner source Firebase UID to migrate.');
+      }
+
+      const activeUid = user.uid;
+
+      // 1. Read source account data (watchlist, app settings, private user doc, public profile)
+      const [
+        sourceWatchlistSnap,
+        activeWatchlistSnap,
+        sourceSettingsSnap,
+        sourceUserSnap,
+        sourceFriendProfileSnap,
+        sourceLegacyFriendSnap,
+      ] = await Promise.all([
+        getDocs(collection(db, 'users', cleanSourceUid, 'watchlist')),
+        getDocs(collection(db, 'users', activeUid, 'watchlist')),
+        getDoc(doc(db, 'users', cleanSourceUid, 'settings', 'app')),
+        getDoc(doc(db, 'users', cleanSourceUid)),
+        getDoc(doc(db, 'friendProfiles', cleanSourceUid)),
+        getDoc(doc(db, 'friends', cleanSourceUid)).catch(() => null),
+      ]);
+
+      const sourceEntries: WatchlistEntry[] = [];
+      sourceWatchlistSnap.forEach((docSnap) => {
+        const raw = docSnap.data() as Partial<WatchlistEntry>;
+        const parsedId =
+          typeof raw?.anilistId === 'number' && Number.isFinite(raw.anilistId) && raw.anilistId > 0
+            ? raw.anilistId
+            : Number(docSnap.id);
+        if (!Number.isFinite(parsedId) || parsedId <= 0) return;
+        sourceEntries.push({
+          ...(raw as WatchlistEntry),
+          anilistId: Math.round(parsedId),
+        });
+      });
+
+      const activeEntriesFromDb: WatchlistEntry[] = [];
+      activeWatchlistSnap.forEach((docSnap) => {
+        const raw = docSnap.data() as Partial<WatchlistEntry>;
+        const parsedId =
+          typeof raw?.anilistId === 'number' && Number.isFinite(raw.anilistId) && raw.anilistId > 0
+            ? raw.anilistId
+            : Number(docSnap.id);
+        if (!Number.isFinite(parsedId) || parsedId <= 0) return;
+        activeEntriesFromDb.push({
+          ...(raw as WatchlistEntry),
+          anilistId: Math.round(parsedId),
+        });
+      });
+
+      // Reconcile any active DB entries with in-memory watchlistRef first, then merge sourceEntries on top
+      const preMergeActive = mergeMigratedWatchlistEntries({
+        targetUid: activeUid,
+        existingMap: watchlistRef.current,
+        sourceEntries: activeEntriesFromDb,
+      }).mergedMap;
+
+      // 2. Merge Watchlist & Manga progress (higher progress wins; sanitize strictly for Firestore rules)
+      const {mergedMap, entriesToWrite, importedTitles, importedManga} =
+        mergeMigratedWatchlistEntries({
+          targetUid: activeUid,
+          existingMap: preMergeActive,
+          sourceEntries,
+        });
+
+      for (let i = 0; i < entriesToWrite.length; i += 400) {
+        const chunk = entriesToWrite.slice(i, i + 400);
+        const batch = writeBatch(db);
+        for (const entry of chunk) {
+          const ref = doc(db, 'users', activeUid, 'watchlist', String(entry.anilistId));
+          batch.set(ref, buildFirestoreWatchlistDocPayload(entry, activeUid, serverTimestamp()));
+        }
+        await batch.commit();
+      }
+
+      // 3. Merge settings & streak metadata
+      const sourceSettingsRaw = sourceSettingsSnap.exists()
+        ? (sourceSettingsSnap.data() as Record<string, unknown>)
+        : null;
+      const sourceUserRaw = sourceUserSnap.exists()
+        ? (sourceUserSnap.data() as Record<string, unknown>)
+        : null;
+      const sourceFriendRaw = sourceFriendProfileSnap.exists()
+        ? (sourceFriendProfileSnap.data() as Record<string, unknown>)
+        : null;
+      const sourceLegacyFriendRaw =
+        sourceLegacyFriendSnap && sourceLegacyFriendSnap.exists()
+          ? (sourceLegacyFriendSnap.data() as Record<string, unknown>)
+          : null;
+
+      const currentStreak = Math.max(0, Math.round(xpStatsRef.current.dailyStreak || 0));
+      const srcStreak = Math.max(
+        0,
+        Math.round(
+          Number(
+            sourceFriendRaw?.dailyStreak ??
+              sourceFriendRaw?.streak ??
+              sourceUserRaw?.dailyStreak ??
+              sourceUserRaw?.streak ??
+              0
+          ) || 0
+        )
+      );
+      const mergedStreak = Math.min(10000, Math.max(currentStreak, srcStreak));
+      const mergedLastActiveDate =
+        xpStatsRef.current.lastActiveDate ||
+        (typeof sourceFriendRaw?.lastActiveDate === 'string' ? sourceFriendRaw.lastActiveDate : '') ||
+        (typeof sourceUserRaw?.lastActiveDate === 'string' ? sourceUserRaw.lastActiveDate : '') ||
+        '';
+
+      const mergedSettings = mergeMigratedAppSettings(userSettingsRef.current, sourceSettingsRaw);
+      let streakMilestoneFloor = Math.round(
+        mergedSettings.highestRewardedProgress?.['_streak_milestone_xp'] || 0
+      );
+      let streakSum = 0;
+      for (let d = 1; d <= mergedStreak; d += 1) {
+        streakSum += computeStreakMilestoneXp(d);
+      }
+      streakMilestoneFloor = Math.max(streakMilestoneFloor, streakSum);
+      mergedSettings.highestRewardedProgress = {
+        ...mergedSettings.highestRewardedProgress,
+        _streak_milestone_xp: streakMilestoneFloor,
+      };
+
+      const settingsRef = doc(db, 'users', activeUid, 'settings', 'app');
+      const settingsPayload: Record<string, unknown> = {
+        uid: activeUid,
+        extensionRepos: mergedSettings.extensionRepos.slice(0, 25),
+        installedExtPkgs: mergedSettings.installedExtPkgs.slice(0, 200),
+        optionalTmdbKey: mergedSettings.optionalTmdbKey.slice(0, 256),
+        optionalOmdbKey: mergedSettings.optionalOmdbKey.slice(0, 128),
+        xpLedger: mergedSettings.xpLedger,
+        triviaDaily: mergedSettings.triviaDaily,
+        monthlyActivity: mergedSettings.monthlyActivity || {},
+        hiddenStreamSites: mergedSettings.hiddenStreamSites.reduce<Record<string, boolean>>(
+          (acc, s) => {
+            acc[s] = true;
+            return acc;
+          },
+          {}
+        ),
+        preferredMusicApp: normalizePreferredMusicApp(mergedSettings.preferredMusicApp),
+        onboardingDone: Boolean(mergedSettings.onboardingDone),
+        awardedTitleKeys: toSafeArray<string>(mergedSettings.awardedTitleKeys).slice(0, 5000),
+        highestRewardedProgress: mergedSettings.highestRewardedProgress || {},
+        completedRewardedKeys: toSafeArray<string>(mergedSettings.completedRewardedKeys).slice(
+          0,
+          5000
+        ),
+        completionTimestamps: mergedSettings.completionTimestamps || {},
+        updatedAt: serverTimestamp(),
+      };
+      if (
+        typeof mergedSettings.lastCelebratedMilestoneLevel === 'number' &&
+        Number.isFinite(mergedSettings.lastCelebratedMilestoneLevel)
+      ) {
+        settingsPayload.lastCelebratedMilestoneLevel = Math.floor(
+          mergedSettings.lastCelebratedMilestoneLevel
+        );
+      }
+      if (
+        typeof mergedSettings.lastCelebratedNamedLevel === 'number' &&
+        Number.isFinite(mergedSettings.lastCelebratedNamedLevel)
+      ) {
+        settingsPayload.lastCelebratedNamedLevel = Math.floor(
+          mergedSettings.lastCelebratedNamedLevel
+        );
+      }
+      await setDoc(settingsRef, settingsPayload);
+
+      userSettingsRef.current = mergedSettings;
+      setUserSettings(mergedSettings);
+
+      // 4. Optional profile media copy (never touches Monarch displayName, @username, or role)
+      if (options?.copyProfileMedia) {
+        const copiedPhoto = sanitizeAvatarString(
+          (typeof sourceFriendRaw?.avatar === 'string' && sourceFriendRaw.avatar) ||
+            (typeof sourceFriendRaw?.photoURL === 'string' && sourceFriendRaw.photoURL) ||
+            (typeof sourceUserRaw?.avatar === 'string' && sourceUserRaw.avatar) ||
+            (typeof sourceUserRaw?.photoURL === 'string' && sourceUserRaw.photoURL) ||
+            (typeof sourceLegacyFriendRaw?.avatar === 'string' && sourceLegacyFriendRaw.avatar) ||
+            (typeof sourceLegacyFriendRaw?.photoURL === 'string' && sourceLegacyFriendRaw.photoURL) ||
+            ''
+        );
+        const copiedMood = String(
+          (typeof sourceFriendRaw?.mood === 'string' && sourceFriendRaw.mood) ||
+            (typeof sourceFriendRaw?.bio === 'string' && sourceFriendRaw.bio) ||
+            (typeof sourceUserRaw?.mood === 'string' && sourceUserRaw.mood) ||
+            (typeof sourceUserRaw?.bio === 'string' && sourceUserRaw.bio) ||
+            ''
+        )
+          .trim()
+          .slice(0, 240);
+
+        if (copiedPhoto || copiedMood) {
+          await updateUserProfile({
+            ...(copiedPhoto ? {photoURL: copiedPhoto} : {}),
+            ...(copiedMood ? {mood: copiedMood} : {}),
+          });
+          if (copiedPhoto) {
+            updatePreferences({customAvatarUrl: copiedPhoto});
+          }
+        }
+      }
+
+      // 5. Hydrate local watchlist, recalculate XP/Level/Chapters, & immediately sync friendProfiles/{activeUid}
+      watchlistRef.current = mergedMap;
+      setWatchlist(mergedMap);
+      setWatchlistLoaded(true);
+      persistWatchlistCache(mergedMap, activeUid);
+
+      const recalc = await recalculateXp();
+      await settingsWriteTailRef.current.catch(() => undefined);
+      const finalXpStats: XpStats = {
+        lifetimeXP: recalc.lifetimeXP,
+        dailyStreak: mergedStreak,
+        lastActiveDate: mergedLastActiveDate,
+      };
+      xpStatsRef.current = finalXpStats;
+      localXpStatsRef.current = finalXpStats;
+      setLocalXpStats(finalXpStats);
+
+      await syncFriendProfileStats(
+        user,
+        Object.values(mergedMap),
+        finalXpStats,
+        isListPublicRef.current
+      );
+
+      // 6. Only wipe duplicate source account after migration & Monarch sync succeeded cleanly
+      let deletedSource = false;
+      if (options?.deleteSourceAfterSuccess) {
+        await adminDeleteUserAccount(cleanSourceUid);
+        deletedSource = true;
+      }
+
+      void writeStaffLog(
+        deletedSource
+          ? 'Migrated account data to Monarch & deleted source'
+          : 'Migrated account data to Monarch',
+        cleanSourceUid,
+        `${importedTitles} titles (${importedManga} manga) · ${finalXpStats.lifetimeXP.toLocaleString()} XP`
+      );
+
+      return {
+        importedTitles,
+        importedManga,
+        totalXp: finalXpStats.lifetimeXP,
+        deletedSource,
+      };
+    },
+    [
+      user,
+      isOwner,
+      updateUserProfile,
+      updatePreferences,
+      recalculateXp,
+      syncFriendProfileStats,
+      adminDeleteUserAccount,
+      writeStaffLog,
+    ]
+  );
+
   const submitArenaScore = useCallback(
     async (input: {
       category: 'all' | 'ANIME' | 'MANGA' | 'CINEMA';
@@ -11898,6 +12190,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       revokeStaffRole,
       toggleBanUid,
       adminDeleteUserAccount,
+      migrateAccountDataToCurrentUser,
       adminUpdateMemberIdentity,
       refreshSocialDirectory,
       reportUserProfile,
@@ -12077,6 +12370,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       revokeStaffRole,
       toggleBanUid,
       adminDeleteUserAccount,
+      migrateAccountDataToCurrentUser,
       adminUpdateMemberIdentity,
       refreshSocialDirectory,
       reportUserProfile,
