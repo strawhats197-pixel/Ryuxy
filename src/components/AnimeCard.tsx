@@ -329,9 +329,9 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
             onSelect(anime);
           }
         }}
-        className="rx-glass-card rx-cv-row group cursor-pointer text-left w-full rounded-2xl p-3 flex items-center gap-3.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] transition-all hover:-translate-y-0.5 hover:border-[var(--rx-accent)]/60"
+        className="rx-glass-card rx-cv-row group cursor-pointer text-left w-full rounded-2xl p-3 flex items-center gap-3.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] hover:border-[var(--rx-accent)]/60"
       >
-        <div className="relative w-20 sm:w-24 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]">
+        <div className="relative w-20 sm:w-24 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)] ring-1 ring-inset ring-white/[0.08]">
           <MediaPosterImage
             src={coverUrl}
             alt={title}
@@ -542,9 +542,9 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
           onSelect(anime);
         }
       }}
-      className="rx-cv-card group cursor-pointer text-left w-full flex flex-col focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-2xl transition-transform duration-200 hover:-translate-y-0.5 active:scale-[0.98]"
+      className="rx-cv-card group cursor-pointer text-left w-full flex flex-col focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-2xl transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
     >
-      <div className="rx-glass-card relative w-full aspect-[2/3] rounded-2xl overflow-hidden group-hover:border-[var(--rx-accent)]/60 transition-colors">
+      <div className="rx-glass-card relative w-full aspect-[2/3] rounded-2xl overflow-hidden ring-1 ring-inset ring-white/[0.08] group-hover:border-[var(--rx-accent)]/60 transition-colors">
         <MediaPosterImage
           src={coverUrl}
           alt={title}

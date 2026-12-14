@@ -280,56 +280,14 @@ export function groupConsecutiveChatMessages(
   });
 }
 
-export type StudioUnifiedFilter =
-  | 'all'
-  | 'wallpapers'
-  | 'pfp'
-  | 'phone'
-  | 'desktop'
-  | 'crests';
-
-export interface StudioFilterableItem {
-  id: string;
-  title: string;
-  subtitle: string;
-  sourceLabel: string;
-  source: 'community' | 'auto' | 'studio';
-  collection: 'community' | 'vault' | 'anime' | 'crests';
-  format: 'pfp' | 'phone' | 'desktop';
-  uploaderName?: string;
-}
-
-export function filterStudioGalleryItems<T extends StudioFilterableItem>(
-  items: T[],
-  opts: {
-    communityOnly: boolean;
-    filter: StudioUnifiedFilter;
-    searchQuery: string;
-  }
-): T[] {
-  const q = opts.searchQuery.trim().toLowerCase();
-  return items.filter((item) => {
-    if (opts.communityOnly && item.source !== 'community') return false;
-    if (opts.filter === 'wallpapers') {
-      if (item.format !== 'phone' && item.format !== 'desktop') return false;
-    } else if (opts.filter === 'pfp' || opts.filter === 'phone' || opts.filter === 'desktop') {
-      if (item.format !== opts.filter) return false;
-    } else if (opts.filter === 'crests') {
-      if (item.collection !== 'crests') return false;
-    }
-
-    if (
-      q &&
-      !item.title.toLowerCase().includes(q) &&
-      !item.subtitle.toLowerCase().includes(q) &&
-      !item.sourceLabel.toLowerCase().includes(q) &&
-      !(item.uploaderName || '').toLowerCase().includes(q)
-    ) {
-      return false;
-    }
-    return true;
-  });
-}
+export {
+  filterStudioGalleryItems,
+  inferWallpaperMediaCategory,
+  type StudioFilterableItem,
+  type StudioUnifiedFilter,
+  type WallpaperMediaCategory,
+  type WallpaperMediaCategoryFilter,
+} from './wallpapersFeed';
 
 export function buildMediaDeepLinkUrl(origin: string, mediaId: string): string {
   const cleanOrigin = (origin || 'https://ryuxy.app').replace(/\/+$/, '');

@@ -1676,7 +1676,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   };
 
   return (
-    <div className="w-full max-w-full min-w-0 box-border space-y-2.5 pb-28 lg:pb-8">
+    <div className="w-full max-w-full min-w-0 box-border space-y-2.5 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8">
       {/* Hidden inputs for Books import & per-card attach */}
       <input
         ref={bookImportInputRef}
@@ -1730,7 +1730,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             {mainSection === 'library' && (
               <span
                 aria-hidden="true"
-                className="absolute inset-x-0 bottom-0 h-[2px] bg-[#f43f5e] rounded-full"
+                className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--rx-accent)] rounded-full"
               />
             )}
           </button>
@@ -1749,7 +1749,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             {mainSection === 'explore' && (
               <span
                 aria-hidden="true"
-                className="absolute inset-x-0 bottom-0 h-[2px] bg-[#f43f5e] rounded-full"
+                className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--rx-accent)] rounded-full"
               />
             )}
           </button>
@@ -1768,7 +1768,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             {mainSection === 'books' && (
               <span
                 aria-hidden="true"
-                className="absolute inset-x-0 bottom-0 h-[2px] bg-[#f43f5e] rounded-full"
+                className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--rx-accent)] rounded-full"
               />
             )}
           </button>

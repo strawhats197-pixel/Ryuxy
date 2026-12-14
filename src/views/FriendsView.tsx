@@ -2148,7 +2148,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       className={
         section === 'chat'
           ? 'w-full max-w-full min-w-0 box-border space-y-1.5 pb-0 -mb-24 lg:mb-0'
-          : 'w-full max-w-full min-w-0 box-border space-y-6 pb-28 lg:pb-8'
+          : 'w-full max-w-full min-w-0 box-border space-y-6 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8'
       }
     >
       {/* Sleek borderless horizontal underline sub-tabs with right-edge scroll fade */}
@@ -2221,19 +2221,19 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               >
                 <Icon
                   className={`w-3.5 h-3.5 shrink-0 ${
-                    active ? 'text-[#f43f5e]' : 'opacity-75'
+                    active ? 'text-[var(--rx-accent-bright)]' : 'opacity-75'
                   }`}
                 />
                 <span>{tab.label}</span>
                 {tab.badgeCount > 0 && (
-                  <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#f43f5e] text-white text-[10px] font-bold leading-none tabular-nums">
+                  <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[var(--rx-accent)] text-white text-[10px] font-bold leading-none tabular-nums">
                     {tab.badgeCount}
                   </span>
                 )}
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[#f43f5e] rounded-full"
+                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--rx-accent)] rounded-full"
                   />
                 )}
               </button>
@@ -2254,7 +2254,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 value={friendSearch}
                 onChange={(e) => setFriendSearch(e.target.value)}
                 placeholder="Find by RYX-XXXX, @handle, or name…"
-                className="w-full min-h-[44px] rounded-xl bg-white/[0.04] focus:bg-white/[0.065] pl-10 pr-9 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[#f43f5e]/45 transition-colors"
+                className="w-full min-h-[44px] rounded-xl bg-white/[0.04] focus:bg-white/[0.065] pl-10 pr-9 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[var(--rx-accent)]/45 transition-colors"
               />
               {friendSearch.length > 0 && (
                 <button
@@ -2296,7 +2296,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 type="button"
                 onClick={() => void handleShareFriendCode()}
                 aria-label="Share Friend ID"
-                className="min-h-[34px] px-3.5 rounded-lg bg-[#f43f5e] hover:bg-rose-500 active:scale-[0.98] text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer"
+                className="rx-pill-cta min-h-[34px] px-3.5 rounded-lg active:scale-[0.98] text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span>Share</span>
@@ -2418,7 +2418,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                 setFriendBusyUid(null);
                               }
                             }}
-                            className="min-h-[34px] px-3 rounded-lg bg-[#f43f5e] hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer"
+                            className="rx-pill-cta min-h-[34px] px-3 rounded-lg text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer"
                           >
                             <Check className="w-3.5 h-3.5" />
                             <span>Accept</span>
@@ -2450,7 +2450,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                 setFriendBusyUid(null);
                               }
                             }}
-                            className="min-h-[34px] px-3 rounded-lg bg-[#f43f5e] hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer"
+                            className="rx-pill-cta min-h-[34px] px-3 rounded-lg text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer"
                           >
                             <UserPlus className="w-3.5 h-3.5" />
                             <span>Add Friend</span>
@@ -2522,7 +2522,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                             setFriendBusyUid(null);
                           }
                         }}
-                        className="min-h-[34px] px-3 rounded-lg bg-[#f43f5e] hover:bg-rose-500 text-xs font-semibold text-white disabled:opacity-50 transition-colors cursor-pointer"
+                        className="rx-pill-cta min-h-[34px] px-3 rounded-lg text-xs font-semibold text-white disabled:opacity-50 transition-all cursor-pointer"
                       >
                         Accept
                       </button>
@@ -2819,7 +2819,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 className="w-full min-h-[48px] py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
               >
                 <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <Gift className="w-4 h-4 text-[#f43f5e] shrink-0" />
+                  <Gift className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
                   <span className="text-sm font-medium text-white truncate">Invite Friends</span>
                   <span className="text-zinc-600">·</span>
                   <span className="text-xs font-semibold text-emerald-400 tabular-nums shrink-0">
@@ -2865,7 +2865,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                       <button
                         type="button"
                         onClick={() => void handleShareReferralInvite()}
-                        className="min-h-[38px] px-3.5 rounded-lg bg-[#f43f5e] hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="rx-pill-cta min-h-[38px] px-3.5 rounded-lg text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-all cursor-pointer"
                       >
                         <Share2 className="w-3.5 h-3.5" />
                         <span>Share Invite</span>
@@ -2949,12 +2949,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           onChange={(e) => setReferralCodeDraft(e.target.value.toUpperCase())}
                           placeholder="Enter friend code (e.g., RYX-4A92)"
                           maxLength={16}
-                          className="flex-1 min-h-[40px] rounded-lg bg-white/[0.05] px-3 text-xs font-mono text-white uppercase tracking-wider placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[#f43f5e]/45"
+                          className="flex-1 min-h-[40px] rounded-lg bg-white/[0.05] px-3 text-xs font-mono text-white uppercase tracking-wider placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[var(--rx-accent)]/45"
                         />
                         <button
                           type="submit"
                           disabled={applyingReferral || !referralCodeDraft.trim()}
-                          className="min-h-[40px] px-4 rounded-lg bg-[#f43f5e] hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0 transition-colors cursor-pointer"
+                          className="rx-pill-cta min-h-[40px] px-4 rounded-lg text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0 transition-all cursor-pointer"
                         >
                           {applyingReferral ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />

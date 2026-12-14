@@ -1887,7 +1887,7 @@ const AppShell: React.FC = () => {
       <main
         ref={mainContainerRef}
         className={`relative z-10 flex-1 w-full max-w-full min-w-0 lg:max-w-7xl box-border overflow-x-clip mx-auto px-3 sm:px-6 lg:px-8 pt-3 lg:pt-7 lg:pb-8 ${
-          isKeyboardOpen ? 'pb-8' : 'pb-28'
+          isKeyboardOpen ? 'pb-8' : 'pb-[calc(7rem+env(safe-area-inset-bottom,0px))]'
         }`}
       >
         {activeTab === 'anime' && (

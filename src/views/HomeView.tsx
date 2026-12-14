@@ -138,7 +138,7 @@ const PulseEditorialCard = memo<PulseEditorialCardProps>(({
       : 'text-amber-300';
 
   return (
-    <article className="w-[264px] shrink-0 snap-start rounded-2xl overflow-hidden bg-[#0D101B] flex flex-col group transition-transform duration-200 hover:-translate-y-0.5">
+    <article className="w-[264px] shrink-0 snap-start rounded-2xl overflow-hidden bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] flex flex-col group transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]">
       <div className="relative h-[138px] w-full overflow-hidden bg-[#06080f] shrink-0">
         <div
           className="absolute inset-0"
@@ -723,7 +723,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const dailyQuote = ANIME_QUOTES[getDailyAnimeQuoteIndex(quoteOffset)];
 
   return (
-    <div className="w-full max-w-full min-w-0 box-border space-y-4 pb-28 lg:pb-8">
+    <div className="w-full max-w-full min-w-0 box-border space-y-4 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8">
       {/* Unified Smart Priority Top Banner (1. App Update → 2. Monarch/Sentinel Broadcast → 3. Daily Anime Quote) */}
       {showUpdateBanner ? (
         <section
@@ -1025,12 +1025,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             type="button"
             onClick={onOpenWallpapers}
-            className="w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-[#0B0E18] hover:bg-[#101524] border border-white/12 hover:border-[var(--rx-accent)]/50 px-3.5 py-3 flex items-center justify-between gap-3 transition-colors text-left group"
+            className="w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-[#0B0E18] hover:bg-[#101524] border border-white/12 hover:border-[var(--rx-accent)]/50 px-3.5 py-3 flex items-center justify-between gap-3 transition-all duration-150 active:scale-[0.98] text-left group"
           >
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
               {/* Overlapping 9:16 Wallpaper + 1:1 PFP Thumbnails */}
               <div className="relative w-14 h-12 shrink-0">
-                <div className="absolute left-0 top-0 w-8 h-12 rounded-lg overflow-hidden border border-slate-300/45 bg-[#121624] -rotate-3">
+                <div className="absolute left-0 top-0 w-8 h-12 rounded-lg overflow-hidden ring-1 ring-inset ring-white/[0.08] border border-slate-300/45 bg-[#121624] -rotate-3">
                   <img
                     src={previewPrimary}
                     alt=""
@@ -1175,9 +1175,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <button
                   key={slot.id}
                   onClick={() => onSelectAnime(m)}
-                  className="w-36 sm:w-44 shrink-0 text-left group transition-transform duration-200 hover:-translate-y-0.5"
+                  className="w-36 sm:w-44 shrink-0 text-left group transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
                 >
-                  <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-surface)]">
+                  <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08]">
                     {cover ? (
                       <img
                         src={cover}
@@ -1188,10 +1188,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       />
                     ) : null}
-                    <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 via-black/45 to-transparent" />
+                    <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/85 via-black/30 to-transparent pointer-events-none" />
                     <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-[11px] font-mono tabular-nums">
-                      <span className="text-white font-semibold">Ep {slot.episode}</span>
-                      <span className="text-[var(--rx-secondary)] font-semibold">
+                      <span className="text-white font-semibold drop-shadow-sm">Ep {slot.episode}</span>
+                      <span className="text-[var(--rx-secondary)] font-semibold drop-shadow-sm">
                         {formatCountdown(slot.airingAt)}
                       </span>
                     </div>
@@ -1322,7 +1322,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={`wk-${slot.id}`}
                   type="button"
                   onClick={() => onSelectAnime(slot.media)}
-                  className="py-3 flex items-center gap-3.5 text-left hover:bg-white/[0.025] transition-colors"
+                  className="py-3 flex items-center gap-3.5 text-left hover:bg-white/[0.025] active:scale-[0.98] transition-all duration-150"
                 >
                   {(slot.media.coverImage?.large || slot.media.coverImage?.extraLarge) && (
                     <img
@@ -1331,14 +1331,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       loading="lazy"
                       decoding="async"
                       referrerPolicy="no-referrer"
-                      className="w-11 h-[60px] rounded-lg object-cover shrink-0 bg-[var(--rx-surface)]"
+                      className="w-11 h-[60px] rounded-lg object-cover shrink-0 bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08]"
                     />
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="text-xs sm:text-[13px] font-semibold text-[var(--rx-text)] truncate">
                       {getPreferredTitle(slot.media.title)}
                     </div>
-                    <div className="text-[11px] font-mono text-[var(--rx-accent-text)] mt-0.5 truncate">
+                    <div className="text-[11px] font-mono tabular-nums text-[var(--rx-accent-text)] mt-0.5 truncate">
                       Ep {slot.episode} · {localTime} ·{' '}
                       {hasAired ? 'Aired' : formatCountdown(slot.airingAt)}
                     </div>
@@ -1488,7 +1488,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectAnime(anime)}
-                    className="relative aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] overflow-hidden group text-left"
+                    className="relative aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08] overflow-hidden group text-left active:scale-[0.98] transition-transform duration-150"
                   >
                     {coverSrc && (
                       <img
@@ -1500,8 +1500,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
                     )}
-                    <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/90 via-black/55 to-transparent" />
-                    <span className="absolute bottom-2 left-2 right-2 px-2 py-0.5 rounded-md bg-black/80 border border-white/15 text-[10px] font-mono text-slate-200 truncate">
+                    <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/85 via-black/30 to-transparent pointer-events-none" />
+                    <span className="absolute bottom-2 left-2 right-2 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[10px] font-mono tabular-nums text-slate-100 truncate">
                       {dateStr}
                     </span>
                   </button>

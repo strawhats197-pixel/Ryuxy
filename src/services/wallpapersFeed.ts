@@ -69,6 +69,161 @@ export function isBlockedWallpaperItem(
   return blockedUrls.has(url);
 }
 
+export type WallpaperMediaCategory = 'anime' | 'cinema' | 'manga' | 'aesthetic';
+export type WallpaperMediaCategoryFilter = 'all' | WallpaperMediaCategory;
+
+export type StudioUnifiedFilter =
+  | 'all'
+  | 'wallpapers'
+  | 'pfp'
+  | 'phone'
+  | 'desktop'
+  | 'crests';
+
+export interface StudioFilterableItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  sourceLabel: string;
+  source: 'community' | 'auto' | 'studio';
+  collection: 'community' | 'vault' | 'anime' | 'cinema' | 'manga' | 'aesthetic' | 'crests';
+  format: 'pfp' | 'phone' | 'desktop';
+  mediaCategory?: WallpaperMediaCategory;
+  externalUrl?: string;
+  uploaderName?: string;
+}
+
+export function normalizeWallpaperMediaCategory(
+  raw: unknown
+): WallpaperMediaCategory | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const clean = raw.trim().toLowerCase();
+  if (clean === 'anime' || clean === 'cinema' || clean === 'manga' || clean === 'aesthetic') {
+    return clean;
+  }
+  return undefined;
+}
+
+export function inferWallpaperMediaCategory(
+  item: Partial<StudioFilterableItem>
+): WallpaperMediaCategory {
+  const explicit = normalizeWallpaperMediaCategory(item.mediaCategory);
+  if (explicit) return explicit;
+
+  const id = String(item.id || '').toLowerCase();
+  const ext = String(item.externalUrl || '').toLowerCase();
+  const srcLabel = String(item.sourceLabel || '').toLowerCase();
+  const title = String(item.title || '').toLowerCase();
+  const sub = String(item.subtitle || '').toLowerCase();
+  const combined = `${srcLabel} ${title} ${sub}`;
+
+  if (
+    item.collection === 'cinema' ||
+    id.startsWith('tmdb-') ||
+    id.startsWith('cinema-') ||
+    ext.includes('themoviedb.org') ||
+    ext.includes('imdb.com') ||
+    srcLabel.includes('cinema') ||
+    srcLabel.includes('tmdb')
+  ) {
+    return 'cinema';
+  }
+
+  if (
+    item.collection === 'manga' ||
+    id.startsWith('manga-') ||
+    id.startsWith('al-manga-') ||
+    id.startsWith('md-') ||
+    ext.includes('anilist.co/manga') ||
+    ext.includes('mangadex.org') ||
+    /\b(manga|manhwa|manhua|webtoon|monochrome panel|manga panel)\b/i.test(combined)
+  ) {
+    return 'manga';
+  }
+
+  if (
+    id.startsWith('al-banner-') ||
+    id.startsWith('char-anilist-') ||
+    id.startsWith('char-mal-') ||
+    ext.includes('anilist.co/anime') ||
+    ext.includes('anilist.co/character') ||
+    ext.includes('myanimelist.net') ||
+    srcLabel === 'character pfp'
+  ) {
+    return 'anime';
+  }
+
+  if (
+    item.collection === 'aesthetic' ||
+    item.collection === 'vault' ||
+    item.collection === 'crests' ||
+    item.source === 'studio' ||
+    id.startsWith('studio-') ||
+    id.startsWith('wh-') ||
+    id.startsWith('sb-') ||
+    srcLabel === '4k amoled' ||
+    srcLabel === 'aesthetic art'
+  ) {
+    return 'aesthetic';
+  }
+
+  if (/\b(cinema|movie|film|tv series|live[- ]?action|k-?drama|imdb|tmdb)\b/i.test(combined)) {
+    return 'cinema';
+  }
+
+  if (/\b(manga|manhwa|manhua|webtoon|panel|chapter|comic)\b/i.test(combined)) {
+    return 'manga';
+  }
+
+  if (
+    /\b(scenery|night sky|starlight|sky|sunset|horizon|abstract|sigil|amoled|aesthetic|minimal|obsidian|nebula|cosmos|landscape)\b/i.test(
+      combined
+    )
+  ) {
+    return 'aesthetic';
+  }
+
+  return 'anime';
+}
+
+export function filterStudioGalleryItems<T extends StudioFilterableItem>(
+  items: T[],
+  opts: {
+    communityOnly: boolean;
+    filter: StudioUnifiedFilter;
+    mediaCategory?: WallpaperMediaCategoryFilter;
+    searchQuery: string;
+  }
+): T[] {
+  const q = opts.searchQuery.trim().toLowerCase();
+  const activeCategory = opts.mediaCategory ?? 'all';
+  return items.filter((item) => {
+    if (opts.communityOnly && item.source !== 'community') return false;
+    if (activeCategory !== 'all' && inferWallpaperMediaCategory(item) !== activeCategory) {
+      return false;
+    }
+    if (opts.filter === 'wallpapers') {
+      if (item.format !== 'phone' && item.format !== 'desktop') return false;
+    } else if (opts.filter === 'pfp' || opts.filter === 'phone' || opts.filter === 'desktop') {
+      if (item.format !== opts.filter) return false;
+    } else if (opts.filter === 'crests') {
+      if (item.collection !== 'crests') return false;
+    }
+
+    if (
+      q &&
+      !item.title.toLowerCase().includes(q) &&
+      !item.subtitle.toLowerCase().includes(q) &&
+      !item.sourceLabel.toLowerCase().includes(q) &&
+      !(item.uploaderName || '').toLowerCase().includes(q) &&
+      !inferWallpaperMediaCategory(item).includes(q)
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
 export function normalizeStudioSourceLabel(rawSource?: string | null): string {
   const trimmed = String(rawSource || '').trim();
   if (!trimmed) return 'Aesthetic Art';
@@ -81,6 +236,12 @@ export function normalizeStudioSourceLabel(rawSource?: string | null): string {
   }
   if (lower.includes('character') || lower.includes('pfp') || lower.includes('crest')) {
     return 'Character PFP';
+  }
+  if (lower.includes('cinema') || lower.includes('tmdb')) {
+    return 'TMDB Cinema';
+  }
+  if (lower.includes('manga') || lower.includes('manhwa')) {
+    return 'Manga Art';
   }
   if (lower.includes('monarch') || lower.includes('sentinel')) {
     return 'Monarch Curated';

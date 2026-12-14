@@ -1482,7 +1482,7 @@ export const TriviaArenaPanel: React.FC = () => {
                   {active && (
                     <span
                       aria-hidden="true"
-                      className="absolute inset-x-0 bottom-0 h-[2px] bg-[#f43f5e] rounded-full"
+                      className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--rx-accent)] rounded-full"
                     />
                   )}
                 </button>

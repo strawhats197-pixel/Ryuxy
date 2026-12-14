@@ -11,6 +11,7 @@ import {
   BellRing,
   BookOpen,
   BookOpenCheck,
+  Bug,
   Camera,
   Check,
   CheckCircle2,
@@ -139,6 +140,7 @@ import {getCurrentAndNextSeason, getPreferredTitle, isMangaMedia, searchAnime} f
 import {
   AdminServerHealth,
   AI_PROVIDER_CONFIGS,
+  APP_VERSION,
   BUILD_DATE,
   computeEffectiveXp,
   computeLifetimeLevel,
@@ -148,6 +150,8 @@ import {
   FONT_OPTIONS,
   getLevelTitle,
   getNextLevelMilestoneTitle,
+  getThemeMeta,
+  GITHUB_RELEASE_REPO,
   isNativeAndroidUpdaterAvailable,
   LOCAL_DEVICE_MODE_MESSAGE,
   normalizeDisplayScale,
@@ -234,6 +238,29 @@ type ConsoleDrawer =
   | 'milestones'
   | 'spotify';
 const TEMPLATE_QUALITY_PRESETS = ['1080p', '720p', '4K', 'HD', 'HEVC'];
+
+const HELP_TROUBLESHOOTING_FAQS: ReadonlyArray<{question: string; answer: string}> = [
+  {
+    question: 'Watchlist or XP not syncing across devices',
+    answer:
+      'Confirm you are signed into the exact same Google, Email, or Phone + PIN account under Account → Sign-In Methods. If you added titles while in Guest Mode or notice stale XP totals, open Updates & Backup and tap Recalculate XP or export/import a JSON backup.',
+  },
+  {
+    question: 'Broken anime stream or manga reader link',
+    answer:
+      'In Media Details → Watch & Stream Launcher, switch between Sub, English Dub, or Hindi Dub providers—or report any dead direct link with the flag icon so staff can replace it. For manga, open Extensions to enable an alternate source.',
+  },
+  {
+    question: 'Changing the Android launcher icon',
+    answer:
+      'Dynamic launcher icons work in the installed Android app under Themes & Playback → App Icon Studio. Choose Default or an unlocked Seasonal Edition crest, tap Equip Icon, and wait a few seconds for your device launcher to refresh.',
+  },
+  {
+    question: 'Switching or managing Google accounts',
+    answer:
+      'Go to Account → Sign-In Methods to link Email or Phone + PIN alongside Google, or scroll to Session and tap Sign Out to log in with a different Google account. Download a Backup (.json) first if you want a local copy of your vault.',
+  },
+];
 
 interface ProfileAdminViewProps {
   onSelectMedia?: (media: AnimeMedia) => void;
@@ -430,6 +457,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [guideCategory, setGuideCategory] = useState<AppGuideCategoryId>('all');
   const [guideQuery, setGuideQuery] = useState('');
   const [fullGuideOpen, setFullGuideOpen] = useState(false);
+  const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [helpFaqOpenIndex, setHelpFaqOpenIndex] = useState<number | null>(null);
+  const [helpIssueCategory, setHelpIssueCategory] = useState<'bug' | 'stream' | 'feature'>('bug');
+  const [helpIssueText, setHelpIssueText] = useState('');
+  const [helpFeedbackNotice, setHelpFeedbackNotice] = useState<{ok: boolean; text: string} | null>(
+    null
+  );
+  const [copiedDiagnostics, setCopiedDiagnostics] = useState(false);
   const [signInMethodsExpanded, setSignInMethodsExpanded] = useState(false);
   const [securitySectionExpanded, setSecuritySectionExpanded] = useState(false);
 
@@ -680,6 +715,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const announceTimerRef = useRef<number | null>(null);
   const confirmDeleteTimerRef = useRef<number | null>(null);
   const spotifyCopyTimerRef = useRef<number | null>(null);
+  const helpDiagTimerRef = useRef<number | null>(null);
+  const helpFeedbackTimerRef = useRef<number | null>(null);
   const exportRevokeCleanupsRef = useRef<Array<{timer: number; revoke: () => void}>>([]);
 
   useEffect(() => {
@@ -691,6 +728,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       if (announceTimerRef.current !== null) window.clearTimeout(announceTimerRef.current);
       if (confirmDeleteTimerRef.current !== null) window.clearTimeout(confirmDeleteTimerRef.current);
       if (spotifyCopyTimerRef.current !== null) window.clearTimeout(spotifyCopyTimerRef.current);
+      if (helpDiagTimerRef.current !== null) window.clearTimeout(helpDiagTimerRef.current);
+      if (helpFeedbackTimerRef.current !== null) window.clearTimeout(helpFeedbackTimerRef.current);
       for (const entry of exportRevokeCleanupsRef.current) {
         window.clearTimeout(entry.timer);
         entry.revoke();
@@ -2060,6 +2099,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const anyOverlayOpen =
     appIconModalOpen ||
     fullGuideOpen ||
+    helpModalOpen ||
     ranksGuideOpen ||
     editingProfile ||
     Boolean(activeConsoleDrawer) ||
@@ -2118,13 +2158,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [anyOverlayOpen]);
 
   useEffect(() => {
-    if (!appIconModalOpen) return;
+    if (!appIconModalOpen && !helpModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAppIconModalOpen(false);
+      if (e.key === 'Escape') {
+        if (appIconModalOpen) setAppIconModalOpen(false);
+        if (helpModalOpen) setHelpModalOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [appIconModalOpen]);
+  }, [appIconModalOpen, helpModalOpen]);
 
   const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
 
@@ -2242,7 +2285,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   return (
     <div
       ref={sectionContainerRef}
-      className="rx-profile-enter w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-4 sm:space-y-5 px-0.5 pb-12"
+      className="rx-profile-enter w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-4 sm:space-y-5 px-0.5 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-10"
     >
       {/* Profile Header with Top-Left Back Button & Sleek Borderless Underline Tabs */}
       <div className="flex items-center gap-2 w-full max-w-full min-w-0 box-border border-b border-white/[0.07]">
@@ -2284,17 +2327,17 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               >
                 <Icon
                   className={`w-3.5 h-3.5 shrink-0 ${
-                    active ? 'text-[#f43f5e]' : 'opacity-75'
+                    active ? 'text-[var(--rx-accent-bright)]' : 'opacity-75'
                   }`}
                 />
                 <span>{tab.label}</span>
                 {tab.badge && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#f43f5e] shrink-0" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent)] shrink-0" />
                 )}
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[#f43f5e] rounded-full"
+                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--rx-accent)] rounded-full"
                   />
                 )}
               </button>
@@ -2746,9 +2789,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setWrappedPeriod('monthly')}
-                    className={`h-full px-3 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`h-full px-3 rounded-lg transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer ${
                       wrappedPeriod === 'monthly'
-                        ? 'bg-rose-600 text-white shadow-sm'
+                        ? 'rx-pill-cta text-white shadow-sm'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
@@ -2757,9 +2800,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setWrappedPeriod('yearly')}
-                    className={`h-full px-3 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`h-full px-3 rounded-lg transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer ${
                       wrappedPeriod === 'yearly'
-                        ? 'bg-rose-600 text-white shadow-sm'
+                        ? 'rx-pill-cta text-white shadow-sm'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
@@ -2768,9 +2811,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setWrappedPeriod('all_time')}
-                    className={`h-full px-3 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`h-full px-3 rounded-lg transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer ${
                       wrappedPeriod === 'all_time'
-                        ? 'bg-rose-600 text-white shadow-sm'
+                        ? 'rx-pill-cta text-white shadow-sm'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
@@ -2906,7 +2949,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={() => setFullGuideOpen(true)}
+                  onClick={() => {
+                    setHelpFeedbackNotice(null);
+                    setHelpModalOpen(true);
+                  }}
                   className="bg-white/[0.03] hover:bg-white/[0.06] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-colors cursor-pointer min-w-0 text-left"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -3564,7 +3610,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     App Theme, Mode &amp; Typography
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Switch Default Dark, AMOLED Black, or Light mode, 7 anime presets, or custom accents
+                    Switch Default Dark, AMOLED Black, or Light mode, 8 luxury presets, or custom accents
                   </p>
                 </div>
               </div>
@@ -3609,50 +3655,105 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {THEME_OPTIONS.map((t) => {
                 const active = preferences.theme === t.id;
                 const isObsidian = t.id === 'obsidian-noir';
+                const hasLightFillAccent =
+                  t.id === 'obsidian-noir' || t.id === 'gear_5_dawn' || t.id === 'sun_breathing';
+                const tileVars = {
+                  '--tile-bg': t.bgHex,
+                  '--tile-surface': t.surfaceHex,
+                  '--tile-accent': t.accentHex,
+                  '--tile-secondary': t.secondaryHex,
+                } as React.CSSProperties;
+
                 return (
                   <button
                     key={t.id}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => updatePreferences({theme: t.id})}
-                    className={`rounded-2xl p-3 text-left border transition-all flex items-center justify-between gap-2 ${
-                      active
-                        ? 'bg-[var(--rx-bg)] border-[var(--rx-accent)] ring-1 ring-[var(--rx-accent)]'
-                        : isObsidian
-                        ? 'bg-black/80 border-slate-500/35 hover:border-slate-300/60'
-                        : 'bg-[var(--rx-bg)]/60 border-white/8 hover:border-white/25'
+                    style={tileVars}
+                    className={`rx-theme-tile rx-keep-white rounded-2xl px-3.5 py-3 text-left flex items-center justify-between gap-3 cursor-pointer ${
+                      active ? 'rx-theme-tile-active' : ''
                     }`}
                   >
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="text-xs sm:text-sm font-semibold text-white flex items-center gap-1">
-                        <span className="truncate">{t.name}</span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-display text-[13px] sm:text-sm font-bold text-white whitespace-nowrap">
+                          {t.name}
+                        </span>
                         {isObsidian && (
-                          <span className="px-1 py-0.2 rounded bg-white/10 text-[8.5px] font-mono uppercase tracking-wider text-slate-200 shrink-0">
-                            OLED
-                          </span>
-                        )}
-                        {active && (
-                          <Check className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                          <>
+                            <span aria-hidden="true" className="text-[11px] text-[#94a3b8]">
+                              ·
+                            </span>
+                            <span className="text-[10px] font-mono font-semibold uppercase tracking-[0.12em] text-[#e6d7b9] shrink-0">
+                              OLED
+                            </span>
+                          </>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-400 truncate">{t.subtitle}</div>
+                      <div className="text-[11px] leading-snug text-[#cbd5e1]/80 whitespace-nowrap overflow-hidden text-ellipsis">
+                        {t.subtitle}
+                      </div>
                     </div>
-                    <div className="flex items-center -space-x-1.5 shrink-0">
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {/* Mini Surface + Jewel Pill/Bar Swatch Preview */}
+                      <div
+                        aria-hidden="true"
+                        className="w-12 h-8 rounded-lg p-1.5 flex flex-col justify-between border"
+                        style={{
+                          backgroundColor: t.surfaceHex,
+                          borderColor: `${t.accentHex}38`,
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className="h-1.5 w-5 rounded-full"
+                            style={{
+                              background: `linear-gradient(90deg, ${t.accentHex}, ${t.secondaryHex})`,
+                            }}
+                          />
+                          <span
+                            className="w-1.5 h-1.5 rounded-full"
+                            style={{backgroundColor: t.secondaryHex}}
+                          />
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <span className="h-1 flex-1 rounded-full bg-white/15" />
+                          <span
+                            className="h-1 w-2.5 rounded-full"
+                            style={{backgroundColor: t.accentHex}}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Crisp Jewel-Tinted Active Indicator */}
                       <span
-                        className="w-4 h-4 sm:w-5 sm:h-5 rounded-full border border-white/20"
-                        style={{backgroundColor: t.swatchHexes?.[0] ?? t.bgHex}}
-                      />
-                      <span
-                        className="w-4 h-4 sm:w-5 sm:h-5 rounded-full border border-white/20"
-                        style={{backgroundColor: t.swatchHexes?.[1] ?? t.accentHex}}
-                      />
-                      <span
-                        className="w-4 h-4 sm:w-5 sm:h-5 rounded-full border border-white/20"
-                        style={{backgroundColor: t.swatchHexes?.[2] ?? t.secondaryHex}}
-                      />
+                        className={`w-5 h-5 rounded-full flex items-center justify-center transition-all shrink-0 ${
+                          active
+                            ? 'scale-100 opacity-100'
+                            : 'scale-90 opacity-40 border border-white/20 bg-white/[0.03]'
+                        }`}
+                        style={
+                          active
+                            ? {
+                                backgroundColor: t.accentHex,
+                                color:
+                                  t.id === 'gear_5_dawn'
+                                    ? '#0f172a'
+                                    : hasLightFillAccent
+                                    ? '#090a0f'
+                                    : '#ffffff',
+                              }
+                            : undefined
+                        }
+                      >
+                        {active && <Check className="w-3 h-3 stroke-[2.75]" />}
+                      </span>
                     </div>
                   </button>
                 );
@@ -8185,6 +8286,353 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     })}
                   </div>
                 )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {helpModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[106] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setHelpModalOpen(false);
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Help and Support"
+              className="w-full sm:max-w-xl max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[var(--rx-surface)] text-[var(--rx-text)] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.88)] overflow-hidden"
+            >
+              <div
+                aria-hidden="true"
+                className="sm:hidden w-10 h-1 rounded-full bg-white/15 mx-auto mt-2.5 shrink-0"
+              />
+
+              <header className="px-5 pt-4 pb-3.5 border-b border-slate-200 dark:border-white/[0.06] flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-9 h-9 rounded-xl bg-amber-500/12 flex items-center justify-center shrink-0">
+                    <HelpCircle className="w-4.5 h-4.5 text-amber-600 dark:text-amber-300" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="font-display text-base font-bold text-slate-900 dark:text-white truncate">
+                      Help &amp; Support
+                    </h2>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      Quick troubleshooting, bug reports &amp; diagnostics
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHelpModalOpen(false)}
+                  aria-label="Close Help and Support"
+                  className="min-h-[40px] min-w-[40px] rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.06] dark:hover:bg-white/[0.12] text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </header>
+
+              <div className="flex-1 overflow-y-auto px-5 py-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-6">
+                {/* 1. Quick Troubleshooting (4 expandable FAQs) */}
+                <section className="space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                    Quick Troubleshooting
+                  </div>
+                  <div className="divide-y divide-slate-200/80 dark:divide-white/[0.06] rounded-2xl bg-[var(--rx-bg)]">
+                    {HELP_TROUBLESHOOTING_FAQS.map((faq, idx) => {
+                      const isOpen = helpFaqOpenIndex === idx;
+                      return (
+                        <div key={faq.question}>
+                          <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            onClick={() =>
+                              setHelpFaqOpenIndex((cur) => (cur === idx ? null : idx))
+                            }
+                            className="w-full min-h-[46px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-100/70 dark:hover:bg-white/[0.03] transition-colors cursor-pointer"
+                          >
+                            <span className="text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-white leading-snug">
+                              {faq.question}
+                            </span>
+                            <ChevronDown
+                              className={`w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0 transition-transform duration-200 ${
+                                isOpen ? 'rotate-180 text-[var(--rx-accent-bright)]' : ''
+                              }`}
+                            />
+                          </button>
+                          {isOpen && (
+                            <div className="px-4 pb-3.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                              {faq.answer}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {/* 2. Send Feedback / Report a Bug */}
+                <section className="pt-5 border-t border-slate-200 dark:border-white/[0.06] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
+                      <Bug className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                      <span>Send Feedback / Report a Bug</span>
+                    </div>
+                    <div className="flex items-center gap-1 bg-[var(--rx-bg)] p-0.5 rounded-lg border border-slate-200/80 dark:border-white/[0.06]">
+                      {(
+                        [
+                          {id: 'bug', label: 'Bug'},
+                          {id: 'stream', label: 'Stream / Link'},
+                          {id: 'feature', label: 'Idea'},
+                        ] as const
+                      ).map((cat) => (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => setHelpIssueCategory(cat.id)}
+                          className={`min-h-[28px] px-2.5 rounded-md text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                            helpIssueCategory === cat.id
+                              ? 'bg-[var(--rx-surface)] text-slate-900 dark:text-white shadow-xs'
+                              : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                          }`}
+                        >
+                          {cat.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const themeLabel = getThemeMeta(preferences.theme).name;
+                      const platformLabel = isNativeAndroid
+                        ? `Android (${Capacitor.getPlatform()})`
+                        : 'Web / PWA';
+                      const versionLabel = installedVersion || APP_VERSION;
+                      const categoryLabel =
+                        helpIssueCategory === 'bug'
+                          ? 'Bug Report'
+                          : helpIssueCategory === 'stream'
+                          ? 'Stream / Link Issue'
+                          : 'Feature Idea';
+                      const description =
+                        helpIssueText.trim() || 'No extra details entered.';
+                      const reportBody = [
+                        `[${categoryLabel}]`,
+                        description,
+                        '',
+                        `Diagnostics: ${versionLabel} (${BUILD_DATE}) · ${themeLabel} (${preferences.bgMode}) · ${platformLabel}`,
+                      ].join('\n');
+                      let copied = false;
+                      try {
+                        if (navigator.clipboard?.writeText) {
+                          await navigator.clipboard.writeText(reportBody);
+                          copied = true;
+                        }
+                      } catch {
+                        copied = false;
+                      }
+                      const supportTarget =
+                        (communityLinks.telegram && isSafeExternalUrl(communityLinks.telegram)
+                          ? communityLinks.telegram
+                          : '') ||
+                        (communityLinks.discord && isSafeExternalUrl(communityLinks.discord)
+                          ? communityLinks.discord
+                          : '') ||
+                        `https://github.com/${GITHUB_RELEASE_REPO}/issues/new?title=${encodeURIComponent(
+                          `[${categoryLabel}] ${description.slice(0, 72)}`
+                        )}&body=${encodeURIComponent(reportBody)}`;
+                      setHelpFeedbackNotice({
+                        ok: true,
+                        text: copied
+                          ? 'Report & diagnostics copied — opening support channel.'
+                          : 'Opening support channel with your diagnostics.',
+                      });
+                      if (helpFeedbackTimerRef.current !== null) {
+                        window.clearTimeout(helpFeedbackTimerRef.current);
+                      }
+                      helpFeedbackTimerRef.current = window.setTimeout(
+                        () => setHelpFeedbackNotice(null),
+                        4000
+                      );
+                      void openExternalReaderUrl(supportTarget);
+                    }}
+                    className="space-y-2.5"
+                  >
+                    <textarea
+                      rows={3}
+                      value={helpIssueText}
+                      onChange={(e) => setHelpIssueText(e.target.value)}
+                      placeholder="Describe what happened, the title or screen involved, or what you'd like improved..."
+                      className="w-full rounded-2xl bg-[var(--rx-bg)] px-3.5 py-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-white/10 focus:outline-none focus:border-[var(--rx-accent)] resize-none"
+                    />
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="submit"
+                        className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Send Report</span>
+                      </button>
+
+                      {communityLinks.telegram && isSafeExternalUrl(communityLinks.telegram) && (
+                        <button
+                          type="button"
+                          onClick={() => void openExternalReaderUrl(communityLinks.telegram)}
+                          className="min-h-[42px] px-3.5 rounded-xl bg-sky-500/12 hover:bg-sky-500/20 text-xs font-semibold text-sky-700 dark:text-sky-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Send className="w-3.5 h-3.5 text-sky-600 dark:text-sky-300" />
+                          <span>Telegram</span>
+                          <ExternalLink className="w-3 h-3 opacity-70" />
+                        </button>
+                      )}
+
+                      {communityLinks.discord && isSafeExternalUrl(communityLinks.discord) && (
+                        <button
+                          type="button"
+                          onClick={() => void openExternalReaderUrl(communityLinks.discord)}
+                          className="min-h-[42px] px-3.5 rounded-xl bg-indigo-500/12 hover:bg-indigo-500/20 text-xs font-semibold text-indigo-700 dark:text-indigo-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300" />
+                          <span>Discord</span>
+                          <ExternalLink className="w-3 h-3 opacity-70" />
+                        </button>
+                      )}
+                    </div>
+
+                    {helpFeedbackNotice && (
+                      <p className="text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{helpFeedbackNotice.text}</span>
+                      </p>
+                    )}
+                  </form>
+                </section>
+
+                {/* 3. Diagnostics & Updates */}
+                <section className="pt-5 border-t border-slate-200 dark:border-white/[0.06] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                        Diagnostics &amp; Updates
+                      </div>
+                      <div className="mt-1 text-xs text-slate-600 dark:text-slate-200 font-mono tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="font-semibold text-slate-900 dark:text-white">
+                          {installedVersion || APP_VERSION}
+                        </span>
+                        <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">
+                          ·
+                        </span>
+                        <span>{getThemeMeta(preferences.theme).name}</span>
+                        <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">
+                          ·
+                        </span>
+                        <span>{isNativeAndroid ? 'Android APK' : 'Web / PWA'}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const diagText = [
+                          `Ryuxy Version: ${installedVersion || APP_VERSION} (Build ${BUILD_DATE})`,
+                          `Theme: ${getThemeMeta(preferences.theme).name} (${preferences.theme} / ${preferences.bgMode})`,
+                          `Platform: ${isNativeAndroid ? 'Android Native APK' : 'Web / PWA'}`,
+                          `Service Worker: ${swActive ? 'Active' : 'Inactive'}`,
+                          `Signed In: ${user ? 'Yes' : 'Guest'}`,
+                        ].join('\n');
+                        try {
+                          if (navigator.clipboard?.writeText) {
+                            await navigator.clipboard.writeText(diagText);
+                            setCopiedDiagnostics(true);
+                            if (helpDiagTimerRef.current !== null) {
+                              window.clearTimeout(helpDiagTimerRef.current);
+                            }
+                            helpDiagTimerRef.current = window.setTimeout(
+                              () => setCopiedDiagnostics(false),
+                              2200
+                            );
+                          }
+                        } catch {
+                          // ignore clipboard failures
+                        }
+                      }}
+                      className="min-h-[42px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.06] dark:hover:bg-white/[0.12] text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      {copiedDiagnostics ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <span className="text-emerald-700 dark:text-emerald-300">
+                            Copied Diagnostics
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300" />
+                          <span>Copy Diagnostics</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={checkingUpdates}
+                      onClick={() => void checkForUpdates()}
+                      className="min-h-[42px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.06] dark:hover:bg-white/[0.12] text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 text-[var(--rx-accent-bright)] ${
+                          checkingUpdates ? 'animate-spin' : ''
+                        }`}
+                      />
+                      <span>
+                        {checkingUpdates ? 'Checking...' : 'Check for Updates'}
+                      </span>
+                    </button>
+
+                    {hasUpdate && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHelpModalOpen(false);
+                          openUpdateModal();
+                        }}
+                        className="rx-pill-cta min-h-[42px] px-3.5 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Update Available</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {!checkingUpdates &&
+                    (updateCheckError || swStatusMessage || latestRelease) && (
+                      <p
+                        className={`text-[11px] ${
+                          updateCheckError
+                            ? 'text-rose-600 dark:text-rose-300'
+                            : hasUpdate
+                            ? 'text-amber-700 dark:text-amber-300'
+                            : 'text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        {updateCheckError
+                          ? updateCheckError
+                          : hasUpdate && latestRelease?.tagName
+                          ? `New version ${latestRelease.tagName} is ready.`
+                          : swStatusMessage ||
+                            `Up to date on ${installedVersion || APP_VERSION}.`}
+                      </p>
+                    )}
+                </section>
               </div>
             </div>
           </div>,

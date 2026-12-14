@@ -3074,7 +3074,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           <div>
             {/* Poster Row */}
             <div className="flex items-end justify-between gap-3">
-              <div className="aspect-[2/3] w-[108px] sm:w-[124px] shrink-0 rounded-xl overflow-hidden bg-[var(--rx-surface)] border border-white/15 shadow-2xl">
+              <div className="aspect-[2/3] w-[108px] sm:w-[124px] shrink-0 rounded-xl overflow-hidden bg-[var(--rx-surface)] border border-white/15 ring-1 ring-inset ring-white/[0.08] shadow-2xl">
                 <MediaPosterImage
                   src={coverSrc}
                   alt={displayTitle}
@@ -5402,13 +5402,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             onClick={() => {
                               if (!isCurrent) onNavigateAnime(part.id);
                             }}
-                            className={`w-36 shrink-0 text-left group rounded-xl overflow-hidden transition-all ${
+                            className={`w-36 shrink-0 text-left group rounded-xl overflow-hidden transition-all duration-150 active:scale-[0.98] ${
                               isCurrent
                                 ? 'ring-2 ring-[var(--rx-accent)] bg-[var(--rx-accent-soft)]/25'
                                 : 'bg-white/[0.04] hover:bg-white/[0.08]'
                             }`}
                           >
-                            <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
+                            <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] ring-1 ring-inset ring-white/[0.08] overflow-hidden">
                               {partCover ? (
                                 <img
                                   src={partCover}
@@ -5463,9 +5463,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             key={item.id}
                             type="button"
                             onClick={() => onNavigateAnime(item.id)}
-                            className="w-36 shrink-0 text-left group rounded-xl bg-white/[0.04] hover:bg-white/[0.08] overflow-hidden transition-colors"
+                            className="w-36 shrink-0 text-left group rounded-xl bg-white/[0.04] hover:bg-white/[0.08] overflow-hidden transition-all duration-150 active:scale-[0.98]"
                           >
-                            <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
+                            <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] ring-1 ring-inset ring-white/[0.08] overflow-hidden">
                               {relCover ? (
                                 <img
                                   src={relCover}
@@ -5842,9 +5842,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     <button
                       key={`${edge.relationType}-${edge.node.id}`}
                       onClick={() => onNavigateAnime(edge.node.id)}
-                      className="w-36 shrink-0 text-left group"
+                      className="w-36 shrink-0 text-left group transition-transform duration-150 active:scale-[0.98]"
                     >
-                      <div className="aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] overflow-hidden">
+                      <div className="aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08] overflow-hidden">
                         {relCover ? (
                           <img
                             src={relCover}
@@ -5905,11 +5905,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     onClick={() => {
                       if (!sp.isCurrent) onNavigateAnime(sp.id);
                     }}
-                    className="w-36 shrink-0 text-left group"
+                    className="w-36 shrink-0 text-left group transition-transform duration-150 active:scale-[0.98]"
                   >
                     <div
                       className={`relative aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] overflow-hidden transition-all ${
-                        sp.isCurrent ? 'ring-2 ring-rose-500/80' : ''
+                        sp.isCurrent
+                          ? 'ring-2 ring-[var(--rx-accent)]'
+                          : 'ring-1 ring-inset ring-white/[0.08]'
                       }`}
                     >
                       {sp.coverImage ? (
@@ -5927,7 +5929,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         </div>
                       )}
                       {sp.isCurrent && (
-                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-rose-500 text-white text-[10px] font-bold uppercase tracking-wider shadow">
+                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-[var(--rx-accent)] text-white text-[10px] font-bold uppercase tracking-wider shadow">
                           Current
                         </span>
                       )}
@@ -6470,7 +6472,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           >
                             {String(idx + 1).padStart(2, '0')}
                           </div>
-                          <div className="w-10 aspect-[2/3] rounded-lg overflow-hidden bg-white/5 shrink-0 border border-white/10">
+                          <div className="w-10 aspect-[2/3] rounded-lg overflow-hidden bg-white/5 shrink-0 border border-white/10 ring-1 ring-inset ring-white/[0.08]">
                             <MediaPosterImage
                               src={part.coverImage?.extraLarge || part.coverImage?.large}
                               alt={partTitle}
@@ -6510,7 +6512,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         <div className="w-7 h-7 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)]">
                           {String(cs.seasonNumber).padStart(2, '0')}
                         </div>
-                        <div className="w-10 aspect-[2/3] rounded-lg overflow-hidden bg-white/5 shrink-0 border border-white/10">
+                        <div className="w-10 aspect-[2/3] rounded-lg overflow-hidden bg-white/5 shrink-0 border border-white/10 ring-1 ring-inset ring-white/[0.08]">
                           <MediaPosterImage
                             src={cs.posterPath || coverSrc}
                             alt={cs.name}
@@ -6566,7 +6568,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         >
                           {String(idx + 1).padStart(2, '0')}
                         </div>
-                        <div className="w-10 aspect-[2/3] rounded-lg overflow-hidden bg-white/5 shrink-0 border border-white/10">
+                        <div className="w-10 aspect-[2/3] rounded-lg overflow-hidden bg-white/5 shrink-0 border border-white/10 ring-1 ring-inset ring-white/[0.08]">
                           <MediaPosterImage
                             src={item.coverImage}
                             alt={item.label}
@@ -6679,13 +6681,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             setSpotlightCredit(null);
                             onNavigateAnime(work.id);
                           }}
-                          className={`rounded-2xl border overflow-hidden text-left transition ${
+                          className={`rounded-2xl border overflow-hidden text-left transition-all duration-150 active:scale-[0.98] ${
                             savedEntry
                               ? 'bg-emerald-500/10 border-emerald-400/50 ring-1 ring-emerald-400/35'
                               : 'bg-[var(--rx-surface)]/80 border-white/10 hover:border-[var(--rx-accent)]/60'
                           }`}
                         >
-                          <div className="relative aspect-[2/3] w-full bg-[var(--rx-bg)]">
+                          <div className="relative aspect-[2/3] w-full bg-[var(--rx-bg)] ring-1 ring-inset ring-white/[0.08]">
                             <MediaPosterImage
                               src={work.coverImage?.extraLarge || work.coverImage?.large}
                               alt={workTitle}

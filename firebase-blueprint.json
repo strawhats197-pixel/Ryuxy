@@ -1575,6 +1575,10 @@
           "type": "string",
           "enum": ["pfp", "phone", "desktop"]
         },
+        "mediaCategory": {
+          "type": "string",
+          "enum": ["anime", "cinema", "manga", "aesthetic"]
+        },
         "imageUrl": {
           "type": "string",
           "minLength": 12,

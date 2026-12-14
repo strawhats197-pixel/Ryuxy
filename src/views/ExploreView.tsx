@@ -751,7 +751,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   }, [discoverOpen]);
 
   return (
-    <div className="w-full max-w-full min-w-0 box-border space-y-2.5 pb-28 lg:pb-8">
+    <div className="w-full max-w-full min-w-0 box-border space-y-2.5 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8">
       {/* Sticky Top Mode Switcher: Anime | Cinema + Customize (flush opaque surface, zero bleed-through) */}
       <div className="sticky top-[calc(3rem+max(env(safe-area-inset-top,2.25rem),2.25rem))] lg:top-0 z-30 -mx-3 px-3 sm:-mx-6 sm:px-6 -mt-3 pt-1.5 pb-1.5 max-w-[100vw] min-w-0 box-border bg-[var(--rx-bg)] border-b border-[var(--rx-border)] shadow-sm flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1 max-w-full min-w-0">
@@ -1652,7 +1652,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 </div>
               ) : dicePick ? (
                 <div className="rounded-2xl bg-[var(--rx-bg)] border border-[var(--rx-border)] p-3.5 flex gap-3.5">
-                  <div className="w-24 aspect-[2/3] rounded-xl overflow-hidden bg-white/5 shrink-0 border border-white/10">
+                  <div className="w-24 aspect-[2/3] rounded-xl overflow-hidden bg-white/5 shrink-0 border border-white/10 ring-1 ring-inset ring-white/[0.08]">
                     {(dicePick.coverImage?.extraLarge || dicePick.coverImage?.large) && (
                       <img
                         src={dicePick.coverImage?.extraLarge || dicePick.coverImage?.large || ''}
@@ -1674,16 +1674,16 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                           : dicePick.format || 'Anime'}
                       </span>
                       {dicePick.episodes ? (
-                        <span className="text-[11px] font-mono text-[var(--rx-text-muted)]">
+                        <span className="text-[11px] font-mono tabular-nums text-[var(--rx-text-muted)]">
                           {dicePick.episodes} eps
                         </span>
                       ) : dicePick.chapters ? (
-                        <span className="text-[11px] font-mono text-[var(--rx-text-muted)]">
+                        <span className="text-[11px] font-mono tabular-nums text-[var(--rx-text-muted)]">
                           {dicePick.chapters} ch
                         </span>
                       ) : null}
                       {diceResolvedRating ? (
-                        <span className="text-[11px] font-semibold font-mono text-amber-300">
+                        <span className="text-[11px] font-semibold font-mono tabular-nums text-amber-300">
                           ★ {diceResolvedRating.rating.toFixed(1)}
                           {diceResolvedRating.source === 'imdb'
                             ? ' IMDb'

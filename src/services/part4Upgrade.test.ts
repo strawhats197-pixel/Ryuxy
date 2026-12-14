@@ -7,6 +7,7 @@ import {
   dedupeUpcomingMedia,
   filterStudioGalleryItems,
   groupConsecutiveChatMessages,
+  inferWallpaperMediaCategory,
   normalizeCinemaBackdropAndCredits,
   parseMediaDeepLinkParam,
   shouldHandleHorizontalSwipe,
@@ -134,10 +135,23 @@ test('groupConsecutiveChatMessages groups consecutive same-sender messages clean
   assert.equal(grouped[3].showDateDivider, true);
 });
 
-test('Obsidian Noir theme replaces legacy sakura id cleanly', () => {
+test('Obsidian Noir theme replaces legacy sakura id cleanly and all 8 themes expose 5-token palettes', () => {
   assert.equal(normalizeThemeId('sakura'), 'obsidian-noir');
   assert.equal(normalizeThemeId('obsidian-noir'), 'obsidian-noir');
   assert.ok(THEME_OPTIONS.some((t) => t.id === 'obsidian-noir' && t.name === 'Obsidian Noir'));
+  assert.equal(THEME_OPTIONS.length, 8);
+  for (const theme of THEME_OPTIONS) {
+    assert.ok(theme.modePalettes?.slate?.borderHex, `${theme.id} missing slate borderHex`);
+    assert.ok(theme.modePalettes?.slate?.headerGlow, `${theme.id} missing slate headerGlow`);
+    assert.ok(theme.modePalettes?.amoled?.bgHex === '#000000', `${theme.id} amoled bg must be #000000`);
+    assert.ok(theme.modePalettes?.light?.headerGlow, `${theme.id} missing light headerGlow`);
+  }
+  const byId = Object.fromEntries(THEME_OPTIONS.map((t) => [t.id, t]));
+  assert.equal(byId.sun_breathing.bgHex, '#0D0805');
+  assert.equal(byId.gear_5_dawn.accentHex, '#F8FAFC');
+  assert.equal(byId.sukuna_shrine.accentHex, '#DC2626');
+  assert.equal(byId.sukuna_shrine.secondaryHex, '#D97706');
+  assert.equal(byId['obsidian-noir'].accentHex, '#E6D7B9');
 });
 
 test('filterStudioGalleryItems filters by communityOnly, unified filter strip, and search query', () => {
@@ -151,6 +165,89 @@ test('filterStudioGalleryItems filters by communityOnly, unified filter strip, a
   assert.equal(filterStudioGalleryItems(sample, {communityOnly: false, filter: 'wallpapers', searchQuery: ''}).length, 2);
   assert.equal(filterStudioGalleryItems(sample, {communityOnly: false, filter: 'crests', searchQuery: ''}).length, 2);
   assert.equal(filterStudioGalleryItems(sample, {communityOnly: false, filter: 'pfp', searchQuery: 'monarch'}).length, 1);
+});
+
+test('inferWallpaperMediaCategory and filterStudioGalleryItems categorize and filter anime, cinema, manga, and aesthetic items', () => {
+  const gallery = [
+    {
+      id: 'al-banner-101',
+      title: 'Frieren',
+      subtitle: '16:9 Scene · Fantasy',
+      sourceLabel: 'Aesthetic Art',
+      source: 'auto' as const,
+      collection: 'anime' as const,
+      format: 'desktop' as const,
+      externalUrl: 'https://anilist.co/anime/154587',
+    },
+    {
+      id: 'tmdb-desktop-100001',
+      title: 'Dune: Part Two',
+      subtitle: '16:9 Cinema Backdrop · 2024 · Sci-Fi',
+      sourceLabel: 'TMDB Cinema',
+      source: 'auto' as const,
+      collection: 'cinema' as const,
+      format: 'desktop' as const,
+      mediaCategory: 'cinema' as const,
+      externalUrl: 'https://www.themoviedb.org/movie/693134',
+    },
+    {
+      id: 'manga-phone-30001',
+      title: 'Vagabond',
+      subtitle: '9:16 Manga · Action',
+      sourceLabel: 'Manga Art',
+      source: 'auto' as const,
+      collection: 'manga' as const,
+      format: 'phone' as const,
+      externalUrl: 'https://anilist.co/manga/30656',
+    },
+    {
+      id: 'studio-phone-obsidian-noir',
+      title: 'Obsidian Noir Sigil',
+      subtitle: 'Midnight Monochrome · 9:16 AMOLED',
+      sourceLabel: '4K AMOLED',
+      source: 'studio' as const,
+      collection: 'vault' as const,
+      format: 'phone' as const,
+    },
+    {
+      id: 'community-cw_1',
+      title: 'Blade Runner Rain',
+      subtitle: 'Neon cinema still',
+      sourceLabel: '@Apex',
+      source: 'community' as const,
+      collection: 'community' as const,
+      format: 'desktop' as const,
+      mediaCategory: 'cinema' as const,
+      uploaderName: 'Apex',
+    },
+  ];
+
+  assert.equal(inferWallpaperMediaCategory(gallery[0]), 'anime');
+  assert.equal(inferWallpaperMediaCategory(gallery[1]), 'cinema');
+  assert.equal(inferWallpaperMediaCategory(gallery[2]), 'manga');
+  assert.equal(inferWallpaperMediaCategory(gallery[3]), 'aesthetic');
+  assert.equal(inferWallpaperMediaCategory(gallery[4]), 'cinema');
+
+  assert.equal(
+    filterStudioGalleryItems(gallery, {communityOnly: false, filter: 'all', mediaCategory: 'all', searchQuery: ''}).length,
+    5
+  );
+  assert.equal(
+    filterStudioGalleryItems(gallery, {communityOnly: false, filter: 'all', mediaCategory: 'cinema', searchQuery: ''}).length,
+    2
+  );
+  assert.equal(
+    filterStudioGalleryItems(gallery, {communityOnly: true, filter: 'desktop', mediaCategory: 'cinema', searchQuery: ''}).length,
+    1
+  );
+  assert.equal(
+    filterStudioGalleryItems(gallery, {communityOnly: false, filter: 'phone', mediaCategory: 'manga', searchQuery: ''}).length,
+    1
+  );
+  assert.equal(
+    filterStudioGalleryItems(gallery, {communityOnly: false, filter: 'all', mediaCategory: 'aesthetic', searchQuery: ''}).length,
+    1
+  );
 });
 
 test('deep link helpers build and parse ?media= parameters safely', () => {

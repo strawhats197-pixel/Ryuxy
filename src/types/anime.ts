@@ -934,6 +934,7 @@ export interface ArenaHighScore {
 
 export type WallpaperFormat = 'pfp' | 'phone' | 'desktop';
 export type WallpaperAspectRatio = '1:1' | '9:16' | '16:9';
+export type WallpaperMediaCategory = 'anime' | 'cinema' | 'manga' | 'aesthetic';
 
 export interface WallpaperArtworkOption {
   label: string;
@@ -971,6 +972,7 @@ export interface CommunityWallpaperUpload {
   title: string;
   subtitle?: string;
   format: WallpaperFormat;
+  mediaCategory?: WallpaperMediaCategory;
   imageUrl: string;
   status: CommunityWallpaperStatus;
   reviewedBy?: string;
@@ -991,6 +993,7 @@ export interface SharedMediaRecord {
   title: string;
   subtitle?: string;
   format: WallpaperFormat;
+  mediaCategory?: WallpaperMediaCategory;
   imageUrl: string;
   sourceLabel?: string;
   uploaderName?: string;

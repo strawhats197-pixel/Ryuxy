@@ -160,7 +160,7 @@ export const ShareCardPreviewModal: React.FC<ShareCardPreviewModalProps> = ({
             type="button"
             disabled={sharing || downloading}
             onClick={() => void handleShare()}
-            className="rx-keep-white min-h-11 px-3 rounded-2xl bg-[#e11d48] hover:bg-[#be123c] active:scale-[0.98] border border-rose-400/35 shadow-[0_10px_24px_-8px_rgba(225,29,72,0.55),inset_0_1px_0_rgba(255,255,255,0.22)] text-xs font-bold text-white flex items-center justify-center gap-2 transition disabled:opacity-60"
+            className="rx-pill-cta min-h-11 px-3 rounded-2xl text-xs font-bold text-white flex items-center justify-center gap-2 transition-all disabled:opacity-60"
           >
             {sharing ? (
               <Loader2 className="w-4 h-4 animate-spin" />

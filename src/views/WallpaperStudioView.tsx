@@ -43,32 +43,37 @@ import {
 import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
 import {useVault} from '../context/VaultContext';
 import {db, formatFirestoreErrorMessage, isOwnerAuthUser} from '../lib/firebase';
+import {searchManga} from '../services/anilist';
 import {isSafeWallpaperImageSrc} from '../services/exploreHelpers';
+import {fetchTrendingCinema, searchCinema} from '../services/tmdb';
 import {isSafeExternalUrl} from '../services/urlSafety';
 import {
   extractDominantHexFromImage,
   getThemeMeta,
   THEME_OPTIONS,
 } from '../services/appMeta';
-import {
-  buildMediaDeepLinkUrl,
-  filterStudioGalleryItems,
-  StudioUnifiedFilter,
-} from '../services/part4Logic';
+import {buildMediaDeepLinkUrl} from '../services/part4Logic';
 import {saveCardBlobToDevice} from '../services/shareCard';
 import {
+  filterStudioGalleryItems,
+  inferWallpaperMediaCategory,
   isBlockedWallpaperItem,
   normalizeStudioSourceLabel,
   normalizeWallpaperBlockId,
+  normalizeWallpaperMediaCategory,
   normalizeWallpaperUrlKey,
+  StudioUnifiedFilter,
+  WallpaperMediaCategoryFilter,
 } from '../services/wallpapersFeed';
 import {
+  AnimeMedia,
   CommunityWallpaperRole,
   CommunityWallpaperStatus,
   CommunityWallpaperUpload,
   FriendProfile,
   SharedMediaRecord,
   WallpaperFormat,
+  WallpaperMediaCategory,
 } from '../types/anime';
 
 export type WallpaperStudioTab = 'gallery' | 'shared' | 'finder';
@@ -88,8 +93,9 @@ interface StudioGalleryItem {
   subtitle: string;
   sourceLabel: string;
   source: GalleryItemSource;
-  collection: 'community' | 'vault' | 'anime' | 'crests';
+  collection: 'community' | 'vault' | 'anime' | 'cinema' | 'manga' | 'aesthetic' | 'crests';
   format: WallpaperFormat;
+  mediaCategory?: WallpaperMediaCategory;
   imageUrl: string;
   externalUrl?: string;
   accentHex?: string;
@@ -104,8 +110,9 @@ interface CuratedFeedItem {
   id: string;
   title: string;
   subtitle: string;
-  sourceLabel: 'Aesthetic Art' | 'Character PFP';
+  sourceLabel: string;
   format: WallpaperFormat;
+  mediaCategory?: WallpaperMediaCategory;
   imageUrl: string;
   externalUrl?: string;
   accentHex?: string;
@@ -119,6 +126,27 @@ interface StudioToast {
   actionLabel?: string;
   onAction?: () => void;
 }
+
+const MEDIA_CATEGORY_CHIPS: {
+  value: WallpaperMediaCategoryFilter;
+  label: string;
+}[] = [
+  {value: 'all', label: 'All'},
+  {value: 'anime', label: 'Anime'},
+  {value: 'cinema', label: 'Cinema'},
+  {value: 'manga', label: 'Manga'},
+  {value: 'aesthetic', label: 'Aesthetic'},
+];
+
+const UPLOAD_CATEGORY_OPTIONS: {
+  value: WallpaperMediaCategory;
+  label: string;
+}[] = [
+  {value: 'anime', label: 'Anime'},
+  {value: 'cinema', label: 'Cinema'},
+  {value: 'manga', label: 'Manga'},
+  {value: 'aesthetic', label: 'Aesthetic'},
+];
 
 const UNIFIED_FILTER_CHIPS: {
   value: StudioUnifiedFilter;
@@ -183,6 +211,8 @@ function buildThemeStudioSvgDataUrl(opts: {
 }
 
 const WALLPAPER_FEED_CACHE_KEY = 'ryuxy_wallpaper_feed_v2';
+const CINEMA_FEED_CACHE_KEY = 'ryuxy_cinema_wallpapers_v1';
+const MANGA_FEED_CACHE_KEY = 'ryuxy_manga_wallpapers_v1';
 
 function isCleanFeedItem(entry: CuratedFeedItem | null | undefined): entry is CuratedFeedItem {
   if (!entry) return false;
@@ -194,17 +224,181 @@ function isCleanFeedItem(entry: CuratedFeedItem | null | undefined): entry is Cu
   return true;
 }
 
-function readCachedWallpaperFeedSync(): CuratedFeedItem[] {
+function readCachedWallpaperFeedSync(storageKey = WALLPAPER_FEED_CACHE_KEY): CuratedFeedItem[] {
   if (typeof localStorage === 'undefined') return [];
   try {
     localStorage.removeItem('ryuxy_wallpaper_feed_v1');
-    const raw = localStorage.getItem(WALLPAPER_FEED_CACHE_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as {items?: CuratedFeedItem[]};
     return Array.isArray(parsed?.items) ? parsed.items.filter(isCleanFeedItem) : [];
   } catch {
     return [];
   }
+}
+
+function upgradeTmdbPosterRes(url: string | null | undefined): string {
+  const clean = String(url || '').trim();
+  if (!clean) return '';
+  if (/^https:\/\/image\.tmdb\.org\/t\/p\/w(?:342|500)\//i.test(clean)) {
+    return clean.replace(/\/t\/p\/w(?:342|500)\//i, '/t/p/w780/');
+  }
+  return clean;
+}
+
+function upgradeTmdbBackdropRes(url: string | null | undefined): string {
+  const clean = String(url || '').trim();
+  if (!clean) return '';
+  if (/^https:\/\/image\.tmdb\.org\/t\/p\/w(?:500|780)\//i.test(clean)) {
+    return clean.replace(/\/t\/p\/w(?:500|780)\//i, '/t/p/w1280/');
+  }
+  return clean;
+}
+
+function buildCinemaWallpaperItems(mediaList: AnimeMedia[]): CuratedFeedItem[] {
+  const desktops: CuratedFeedItem[] = [];
+  const phones: CuratedFeedItem[] = [];
+  const seenUrls = new Set<string>();
+  const seenMediaIds = new Set<number>();
+
+  for (const media of mediaList) {
+    if (!media || seenMediaIds.has(media.id)) continue;
+    seenMediaIds.add(media.id);
+    const title = (media.title?.english || media.title?.romaji || '').trim();
+    if (!title || /#[A-Z0-9]{3,}/i.test(title)) continue;
+
+    const genreText = Array.isArray(media.genres) && media.genres.length > 0 ? media.genres[0] : '';
+    const yearText = media.seasonYear ? String(media.seasonYear) : '';
+    const metaSuffix = [yearText, genreText].filter(Boolean).join(' · ');
+    const kindPath = media.cinemaKind === 'tv' || media.format === 'TV' ? 'tv' : 'movie';
+    const externalUrl = media.tmdbId
+      ? `https://www.themoviedb.org/${kindPath}/${media.tmdbId}`
+      : undefined;
+
+    const backdropUrl = upgradeTmdbBackdropRes(media.bannerImage);
+    if (
+      backdropUrl &&
+      isSafeWallpaperImageSrc(backdropUrl) &&
+      !seenUrls.has(backdropUrl) &&
+      desktops.length < 16
+    ) {
+      seenUrls.add(backdropUrl);
+      desktops.push({
+        id: `tmdb-desktop-${media.id}`,
+        title,
+        subtitle: `16:9 Cinema Backdrop${metaSuffix ? ` · ${metaSuffix}` : ''}`,
+        sourceLabel: 'TMDB Cinema',
+        format: 'desktop',
+        mediaCategory: 'cinema',
+        imageUrl: backdropUrl,
+        externalUrl,
+        accentHex: media.coverImage?.color || undefined,
+      });
+    }
+
+    const posterUrl = upgradeTmdbPosterRes(
+      media.coverImage?.extraLarge || media.coverImage?.large
+    );
+    if (
+      posterUrl &&
+      posterUrl !== backdropUrl &&
+      isSafeWallpaperImageSrc(posterUrl) &&
+      !seenUrls.has(posterUrl) &&
+      phones.length < 16
+    ) {
+      seenUrls.add(posterUrl);
+      phones.push({
+        id: `tmdb-phone-${media.id}`,
+        title,
+        subtitle: `9:16 Cinema Poster${metaSuffix ? ` · ${metaSuffix}` : ''}`,
+        sourceLabel: 'TMDB Cinema',
+        format: 'phone',
+        mediaCategory: 'cinema',
+        imageUrl: posterUrl,
+        externalUrl,
+        accentHex: media.coverImage?.color || undefined,
+      });
+    }
+  }
+
+  const interleaved: CuratedFeedItem[] = [];
+  const maxLen = Math.max(desktops.length, phones.length);
+  for (let i = 0; i < maxLen; i += 1) {
+    if (desktops[i]) interleaved.push(desktops[i]);
+    if (phones[i]) interleaved.push(phones[i]);
+  }
+  return interleaved;
+}
+
+function buildMangaWallpaperItems(mediaList: AnimeMedia[]): CuratedFeedItem[] {
+  const desktops: CuratedFeedItem[] = [];
+  const phones: CuratedFeedItem[] = [];
+  const seenUrls = new Set<string>();
+  const seenMediaIds = new Set<number>();
+
+  for (const media of mediaList) {
+    if (!media || seenMediaIds.has(media.id)) continue;
+    seenMediaIds.add(media.id);
+    const title = (media.title?.english || media.title?.romaji || '').trim();
+    if (!title || /#[A-Z0-9]{3,}/i.test(title)) continue;
+
+    const genreText = Array.isArray(media.genres) && media.genres.length > 0 ? media.genres[0] : '';
+    const metaSuffix = [media.format === 'ONE_SHOT' ? 'Manga' : media.countryOfOrigin === 'KR' ? 'Manhwa' : 'Manga', genreText]
+      .filter(Boolean)
+      .join(' · ');
+    const externalUrl = `https://anilist.co/manga/${media.id}`;
+
+    const bannerUrl = (media.bannerImage || '').trim();
+    if (
+      bannerUrl &&
+      isSafeWallpaperImageSrc(bannerUrl) &&
+      !seenUrls.has(bannerUrl) &&
+      desktops.length < 10
+    ) {
+      seenUrls.add(bannerUrl);
+      desktops.push({
+        id: `manga-desktop-${media.id}`,
+        title,
+        subtitle: `16:9 ${metaSuffix}`,
+        sourceLabel: 'Manga Art',
+        format: 'desktop',
+        mediaCategory: 'manga',
+        imageUrl: bannerUrl,
+        externalUrl,
+        accentHex: media.coverImage?.color || undefined,
+      });
+    }
+
+    const coverUrl = (media.coverImage?.extraLarge || media.coverImage?.large || '').trim();
+    if (
+      coverUrl &&
+      coverUrl !== bannerUrl &&
+      isSafeWallpaperImageSrc(coverUrl) &&
+      !seenUrls.has(coverUrl) &&
+      phones.length < 12
+    ) {
+      seenUrls.add(coverUrl);
+      phones.push({
+        id: `manga-phone-${media.id}`,
+        title,
+        subtitle: `9:16 ${metaSuffix}`,
+        sourceLabel: 'Manga Art',
+        format: 'phone',
+        mediaCategory: 'manga',
+        imageUrl: coverUrl,
+        externalUrl,
+        accentHex: media.coverImage?.color || undefined,
+      });
+    }
+  }
+
+  const interleaved: CuratedFeedItem[] = [];
+  const maxLen = Math.max(desktops.length, phones.length);
+  for (let i = 0; i < maxLen; i += 1) {
+    if (desktops[i]) interleaved.push(desktops[i]);
+    if (phones[i]) interleaved.push(phones[i]);
+  }
+  return interleaved;
 }
 
 function sanitizeFilename(raw: string): string {
@@ -273,6 +467,7 @@ function mapDocToCommunityUpload(
   const rawStatus = typeof data.status === 'string' ? data.status : 'approved';
   const status: CommunityWallpaperStatus =
     rawStatus === 'pending' || rawStatus === 'rejected' ? rawStatus : 'approved';
+  const mediaCategory = normalizeWallpaperMediaCategory(data.mediaCategory);
 
   if (!imageUrl || !isSafeWallpaperImageSrc(imageUrl) || !title || !uid) return null;
 
@@ -284,6 +479,7 @@ function mapDocToCommunityUpload(
     title,
     subtitle: typeof data.subtitle === 'string' ? data.subtitle.trim() : undefined,
     format,
+    mediaCategory,
     imageUrl,
     status,
     reviewedBy: typeof data.reviewedBy === 'string' ? data.reviewedBy : undefined,
@@ -451,11 +647,18 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   );
 
   const [studioTab, setStudioTab] = useState<WallpaperStudioTab>(initialTab);
+  const [mediaCategoryFilter, setMediaCategoryFilter] = useState<WallpaperMediaCategoryFilter>('all');
   const [unifiedFilter, setUnifiedFilter] = useState<StudioUnifiedFilter>('all');
   const [communityOnly, setCommunityOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [feedItems, setFeedItems] = useState<CuratedFeedItem[]>(() =>
-    readCachedWallpaperFeedSync()
+    readCachedWallpaperFeedSync(WALLPAPER_FEED_CACHE_KEY)
+  );
+  const [cinemaFeedItems, setCinemaFeedItems] = useState<CuratedFeedItem[]>(() =>
+    readCachedWallpaperFeedSync(CINEMA_FEED_CACHE_KEY)
+  );
+  const [mangaFeedItems, setMangaFeedItems] = useState<CuratedFeedItem[]>(() =>
+    readCachedWallpaperFeedSync(MANGA_FEED_CACHE_KEY)
   );
   const [communityUploads, setCommunityUploads] = useState<CommunityWallpaperUpload[]>([]);
   const [pendingUploads, setPendingUploads] = useState<CommunityWallpaperUpload[]>([]);
@@ -504,6 +707,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadSubtitle, setUploadSubtitle] = useState('');
   const [uploadFormat, setUploadFormat] = useState<WallpaperFormat>('phone');
+  const [uploadCategory, setUploadCategory] = useState<WallpaperMediaCategory>('anime');
   const [uploadImageUrl, setUploadImageUrl] = useState('');
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [compressingUpload, setCompressingUpload] = useState(false);
@@ -783,6 +987,60 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     };
   }, []);
 
+  // Fetch clean high-res Cinema backdrops & posters from TMDB + curated Manga artwork
+  useEffect(() => {
+    let active = true;
+    const ctrl = new AbortController();
+
+    void Promise.allSettled([
+      fetchTrendingCinema('all', 1, ctrl.signal),
+      searchCinema({kind: 'movie', sort: 'top_rated', page: 1, signal: ctrl.signal}),
+      searchCinema({kind: 'tv', sort: 'top_rated', page: 1, signal: ctrl.signal}),
+    ]).then(([trendingRes, moviesRes, tvRes]) => {
+      if (!active) return;
+      const combinedCinema: AnimeMedia[] = [];
+      if (trendingRes.status === 'fulfilled' && Array.isArray(trendingRes.value?.items)) {
+        combinedCinema.push(...trendingRes.value.items);
+      }
+      if (moviesRes.status === 'fulfilled' && Array.isArray(moviesRes.value?.items)) {
+        combinedCinema.push(...moviesRes.value.items);
+      }
+      if (tvRes.status === 'fulfilled' && Array.isArray(tvRes.value?.items)) {
+        combinedCinema.push(...tvRes.value.items);
+      }
+      if (combinedCinema.length === 0) return;
+      const built = buildCinemaWallpaperItems(combinedCinema).filter(isCleanFeedItem);
+      if (built.length > 0) {
+        setCinemaFeedItems(built);
+        try {
+          localStorage.setItem(CINEMA_FEED_CACHE_KEY, JSON.stringify({items: built}));
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+    });
+
+    void searchManga({sort: 'POPULARITY_DESC', page: 1, perPage: 16, signal: ctrl.signal})
+      .then((mangaList) => {
+        if (!active || !Array.isArray(mangaList) || mangaList.length === 0) return;
+        const builtManga = buildMangaWallpaperItems(mangaList).filter(isCleanFeedItem);
+        if (builtManga.length > 0) {
+          setMangaFeedItems(builtManga);
+          try {
+            localStorage.setItem(MANGA_FEED_CACHE_KEY, JSON.stringify({items: builtManga}));
+          } catch {
+            // ignore storage quota errors
+          }
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+      ctrl.abort();
+    };
+  }, []);
+
   const blockedIdSet = useMemo(
     () => new Set([...firestoreBlockedIds, ...optimisticBlockedIds]),
     [firestoreBlockedIds, optimisticBlockedIds]
@@ -805,6 +1063,17 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
           : upload.uploaderRole === 'sentinel'
             ? 'Sentinel Drop'
             : `@${upload.uploaderName}`;
+      const inferredCategory = inferWallpaperMediaCategory({
+        id: `community-${upload.id}`,
+        title: upload.title,
+        subtitle: upload.subtitle || '',
+        sourceLabel: roleLabel,
+        source: 'community',
+        collection: 'community',
+        format: upload.format,
+        mediaCategory: upload.mediaCategory,
+        uploaderName: upload.uploaderName,
+      });
       items.push({
         id: `community-${upload.id}`,
         docId: upload.id,
@@ -817,6 +1086,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         source: 'community',
         collection: 'community',
         format: upload.format,
+        mediaCategory: inferredCategory,
         imageUrl: upload.imageUrl,
         uploaderName: upload.uploaderName,
         uploaderRole: upload.uploaderRole,
@@ -824,21 +1094,48 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
       });
     }
 
-    // 1. Curated Clean Aesthetic Backdrops (9:16 / 16:9) & Square Character PFPs (1:1)
-    for (const entry of feedItems) {
+    // 1. Interleave Curated Anime/Aesthetic Feed, TMDB Cinema Backdrops/Posters, and Manga Artwork
+    const mergedFeedEntries: CuratedFeedItem[] = [];
+    const maxFeedCount = Math.max(feedItems.length, cinemaFeedItems.length, mangaFeedItems.length);
+    for (let i = 0; i < maxFeedCount; i += 1) {
+      if (feedItems[i]) mergedFeedEntries.push(feedItems[i]);
+      if (cinemaFeedItems[i]) mergedFeedEntries.push(cinemaFeedItems[i]);
+      if (mangaFeedItems[i]) mergedFeedEntries.push(mangaFeedItems[i]);
+    }
+
+    for (const entry of mergedFeedEntries) {
       const url = (entry.imageUrl || '').trim();
       if (!url || url.includes('/crests/') || /#[A-Z0-9]{3,}/i.test(entry.title) || seenUrls.has(url)) {
         continue;
       }
       seenUrls.add(url);
+      const inferredCategory = inferWallpaperMediaCategory({
+        id: entry.id,
+        title: entry.title,
+        subtitle: entry.subtitle,
+        sourceLabel: entry.sourceLabel,
+        source: 'auto',
+        collection: 'anime',
+        format: entry.format,
+        mediaCategory: entry.mediaCategory,
+        externalUrl: entry.externalUrl,
+      });
       items.push({
         id: entry.id,
         title: entry.title,
         subtitle: entry.subtitle,
         sourceLabel: normalizeStudioSourceLabel(entry.sourceLabel),
         source: 'auto',
-        collection: 'anime',
+        collection:
+          inferredCategory === 'cinema'
+            ? 'cinema'
+            : inferredCategory === 'manga'
+            ? 'manga'
+            : inferredCategory === 'aesthetic'
+            ? 'aesthetic'
+            : 'anime',
         format: entry.format,
+        mediaCategory: inferredCategory,
         imageUrl: url,
         externalUrl: entry.externalUrl,
         accentHex: entry.accentHex,
@@ -855,6 +1152,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         source: 'studio',
         collection: 'vault',
         format: 'phone',
+        mediaCategory: 'aesthetic',
         imageUrl: buildThemeStudioSvgDataUrl({
           bgHex: theme.bgHex,
           accentHex: theme.accentHex,
@@ -874,6 +1172,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         source: 'studio',
         collection: 'vault',
         format: 'desktop',
+        mediaCategory: 'aesthetic',
         imageUrl: buildThemeStudioSvgDataUrl({
           bgHex: theme.bgHex,
           accentHex: theme.accentHex,
@@ -892,16 +1191,17 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         !item.imageUrl.includes('/crests/') &&
         !isBlockedWallpaperItem(item, blockedIdSet, blockedUrlSet)
     );
-  }, [communityUploads, feedItems, blockedIdSet, blockedUrlSet]);
+  }, [communityUploads, feedItems, cinemaFeedItems, mangaFeedItems, blockedIdSet, blockedUrlSet]);
 
   const filteredItems = useMemo(
     () =>
       filterStudioGalleryItems(studioItems, {
         communityOnly,
         filter: unifiedFilter,
+        mediaCategory: mediaCategoryFilter,
         searchQuery,
       }),
-    [studioItems, communityOnly, unifiedFilter, searchQuery]
+    [studioItems, communityOnly, unifiedFilter, mediaCategoryFilter, searchQuery]
   );
 
   const visibleItems = useMemo(
@@ -982,6 +1282,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
             source: 'community',
             collection: 'community',
             format: parsed.format,
+            mediaCategory: parsed.mediaCategory,
             imageUrl: parsed.imageUrl,
             uploaderName: parsed.uploaderName,
             uploaderRole: parsed.uploaderRole,
@@ -1014,6 +1315,9 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     setUploadError(null);
     if (unifiedFilter === 'pfp' || unifiedFilter === 'phone' || unifiedFilter === 'desktop') {
       setUploadFormat(unifiedFilter);
+    }
+    if (mediaCategoryFilter !== 'all') {
+      setUploadCategory(mediaCategoryFilter);
     }
     setUploadOpen(true);
   };
@@ -1085,6 +1389,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         uploaderRole,
         title: cleanTitle,
         format: uploadFormat,
+        mediaCategory: uploadCategory,
         imageUrl: cleanImg,
         status: isStaff ? 'approved' : 'pending',
         createdAt: serverTimestamp(),
@@ -1097,7 +1402,35 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         payload.reviewedBy = user.uid;
       }
 
-      await setDoc(doc(db, 'community_wallpapers', docId), payload);
+      try {
+        await setDoc(doc(db, 'community_wallpapers', docId), payload);
+      } catch (writeErr) {
+        const errCode =
+          typeof writeErr === 'object' && writeErr !== null && 'code' in writeErr
+            ? String((writeErr as {code?: unknown}).code || '')
+            : '';
+        if (errCode !== 'permission-denied') {
+          throw writeErr;
+        }
+        // Fallback if live Firestore rules haven't deployed mediaCategory yet
+        const fallbackPayload = {...payload};
+        delete fallbackPayload.mediaCategory;
+        if (uploadCategory !== 'anime') {
+          const categoryTag =
+            uploadCategory === 'cinema'
+              ? 'Cinema'
+              : uploadCategory === 'manga'
+              ? 'Manga'
+              : 'Aesthetic';
+          const baseSub = typeof fallbackPayload.subtitle === 'string' ? fallbackPayload.subtitle : '';
+          if (!new RegExp(`\\b${categoryTag}\\b`, 'i').test(`${cleanTitle} ${baseSub}`)) {
+            fallbackPayload.subtitle = (
+              baseSub ? `${categoryTag} · ${baseSub}` : `${categoryTag} · ${getAspectLabel(uploadFormat)}`
+            ).slice(0, 200);
+          }
+        }
+        await setDoc(doc(db, 'community_wallpapers', docId), fallbackPayload);
+      }
 
       setUploadTitle('');
       setUploadSubtitle('');
@@ -1606,10 +1939,10 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <ImageIcon className={`w-4 h-4 shrink-0 ${studioTab === 'gallery' ? 'text-[#f43f5e]' : ''}`} />
+              <ImageIcon className={`w-4 h-4 shrink-0 ${studioTab === 'gallery' ? 'text-[var(--rx-accent-bright)]' : ''}`} />
               <span>Gallery</span>
               {studioTab === 'gallery' && (
-                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[#f43f5e]" />
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[var(--rx-accent)]" />
               )}
             </button>
             <button
@@ -1623,15 +1956,15 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Inbox className={`w-4 h-4 shrink-0 ${studioTab === 'shared' ? 'text-[#f43f5e]' : ''}`} />
+              <Inbox className={`w-4 h-4 shrink-0 ${studioTab === 'shared' ? 'text-[var(--rx-accent-bright)]' : ''}`} />
               <span>Shared</span>
               {sharedWithMe.length > 0 && (
-                <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-mono leading-none">
+                <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-mono tabular-nums leading-none">
                   {sharedWithMe.length}
                 </span>
               )}
               {studioTab === 'shared' && (
-                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[#f43f5e]" />
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[var(--rx-accent)]" />
               )}
             </button>
             <button
@@ -1645,10 +1978,10 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Sparkles className={`w-4 h-4 shrink-0 ${studioTab === 'finder' ? 'text-[#f43f5e]' : ''}`} />
+              <Sparkles className={`w-4 h-4 shrink-0 ${studioTab === 'finder' ? 'text-[var(--rx-accent-bright)]' : ''}`} />
               <span>Finder</span>
               {studioTab === 'finder' && (
-                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[#f43f5e]" />
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[var(--rx-accent)]" />
               )}
             </button>
           </div>
@@ -1663,7 +1996,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-3.5 sm:py-5">
           {studioTab === 'gallery' ? (
             <div className="space-y-3.5">
-              {/* Compact Search + Single-Row Horizontal Filter Strip */}
+              {/* Compact Search + Category Pills + Format Filter Strip */}
               <div className="space-y-2">
                 <div className="relative flex-1">
                   <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1671,7 +2004,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filter anime, aesthetic, or uploader..."
+                    placeholder="Filter anime, cinema, aesthetic, or uploader..."
                     className="w-full min-h-[42px] rounded-xl bg-[#0D101B] border border-white/10 pl-10 pr-9 text-xs sm:text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
                   />
                   {searchQuery && (
@@ -1686,11 +2019,38 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   )}
                 </div>
 
-                {/* Single-Row Horizontal Scrollable Strip */}
+                {/* Borderless-Feel Horizontal Media Category Pills */}
+                <div
+                  role="tablist"
+                  aria-label="Media category filter"
+                  className="flex overflow-x-auto no-scrollbar items-center gap-1.5 pt-0.5 pb-2 border-b border-white/[0.06]"
+                >
+                  {MEDIA_CATEGORY_CHIPS.map((cat) => {
+                    const active = mediaCategoryFilter === cat.value;
+                    return (
+                      <button
+                        key={cat.value}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setMediaCategoryFilter(cat.value)}
+                        className={`min-h-[34px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-[0.98] whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'rx-pill-cta text-white'
+                            : 'bg-[#0D101B]/80 text-[var(--rx-text-muted)] hover:bg-[#14192b] hover:text-white'
+                        }`}
+                      >
+                        <span>{cat.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Single-Row Horizontal Scrollable Format Strip */}
                 <div
                   role="toolbar"
                   aria-label="Gallery filters"
-                  className="flex overflow-x-auto no-scrollbar gap-2 py-1 items-center"
+                  className="flex overflow-x-auto no-scrollbar gap-2 py-0.5 items-center"
                 >
                   <button
                     type="button"
@@ -1838,12 +2198,13 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                           <Plus className="w-4 h-4" />
                           <span>+ Upload</span>
                         </button>
-                        {(searchQuery || unifiedFilter !== 'all') && (
+                        {(searchQuery || unifiedFilter !== 'all' || mediaCategoryFilter !== 'all') && (
                           <button
                             type="button"
                             onClick={() => {
                               setSearchQuery('');
                               setUnifiedFilter('all');
+                              setMediaCategoryFilter('all');
                             }}
                             className="min-h-[44px] px-4 rounded-xl bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)]"
                           >
@@ -1876,6 +2237,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                           onClick={() => {
                             setSearchQuery('');
                             setUnifiedFilter('all');
+                            setMediaCategoryFilter('all');
                             setCommunityOnly(false);
                           }}
                           className="min-h-[44px] px-4 rounded-xl bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)]"
@@ -2276,6 +2638,32 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                       >
                         <Icon className="w-3.5 h-3.5 shrink-0" />
                         <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Media Category selector */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-200">
+                  Category
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {UPLOAD_CATEGORY_OPTIONS.map((opt) => {
+                    const active = uploadCategory === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setUploadCategory(opt.value)}
+                        className={`min-h-[36px] px-2 rounded-xl text-xs font-semibold transition-all active:scale-[0.98] border ${
+                          active
+                            ? 'rx-pill-cta border-transparent text-white'
+                            : 'bg-[#070911] border-white/12 text-slate-300 hover:text-white hover:border-white/25'
+                        }`}
+                      >
+                        {opt.label}
                       </button>
                     );
                   })}
