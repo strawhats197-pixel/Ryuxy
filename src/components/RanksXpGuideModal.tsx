@@ -283,6 +283,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
     sentinelUids,
     staffSettings,
     lifetimeLevel: lifetime.level,
+    waveStyle: preferences.navWaveStyle === 'level' ? 'level' : 'role',
   });
 
   const displayName = user

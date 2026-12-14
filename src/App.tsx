@@ -923,6 +923,8 @@ const AppShell: React.FC = () => {
     [isMonarchAccount, isAdmin, userRole, user?.uid, sentinelUids]
   );
   const energyWaveEnabled = preferences.navCoatEnabled !== false;
+  const waveQuality = preferences.navWaveQuality === 'ultra' ? 'ultra' : 'balanced';
+  const waveStyle = preferences.navWaveStyle === 'level' ? 'level' : 'role';
   const activeCoatKey = useMemo(
     () =>
       resolveUserWaveCoatKey({
@@ -933,6 +935,7 @@ const AppShell: React.FC = () => {
         sentinelUids,
         staffSettings,
         lifetimeLevel: ryuLevel,
+        waveStyle,
       }),
     [
       user?.uid,
@@ -942,6 +945,7 @@ const AppShell: React.FC = () => {
       sentinelUids,
       staffSettings,
       ryuLevel,
+      waveStyle,
     ]
   );
   const navCoatKey: LuxuryFrameKey | null = energyWaveEnabled ? activeCoatKey : null;
@@ -1953,6 +1957,7 @@ const AppShell: React.FC = () => {
           <NavPerimeterEnergyWave
             coatKey={navCoatKey}
             enabled={energyWaveEnabled}
+            quality={waveQuality}
           />
 
           {/* Single shared GPU spring-gliding 58x58 rotated pentagon indicator with elastic scale pop */}
@@ -1969,6 +1974,7 @@ const AppShell: React.FC = () => {
                   <PentagonActiveMedallion
                     coatKey={navCoatKey}
                     enabled={energyWaveEnabled}
+                    quality={waveQuality}
                   />
                 </div>
               </div>

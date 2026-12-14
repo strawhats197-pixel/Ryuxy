@@ -1929,14 +1929,14 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
           <div
             role="tablist"
             aria-label="Wallpaper Studio Modes"
-            className="flex items-center gap-6 overflow-x-auto no-scrollbar"
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar"
           >
             <button
               type="button"
               role="tab"
               aria-selected={studioTab === 'gallery'}
               onClick={() => setStudioTab('gallery')}
-              className={`relative min-h-[40px] px-1 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 studioTab === 'gallery'
                   ? 'text-white'
                   : 'text-slate-400 hover:text-slate-200'
@@ -1953,7 +1953,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
               role="tab"
               aria-selected={studioTab === 'shared'}
               onClick={() => setStudioTab('shared')}
-              className={`relative min-h-[40px] px-1 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 studioTab === 'shared'
                   ? 'text-white'
                   : 'text-slate-400 hover:text-slate-200'
@@ -1975,7 +1975,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
               role="tab"
               aria-selected={studioTab === 'finder'}
               onClick={() => setStudioTab('finder')}
-              className={`relative min-h-[40px] px-1 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 studioTab === 'finder'
                   ? 'text-white'
                   : 'text-slate-400 hover:text-slate-200'

@@ -105,6 +105,8 @@ export function detectStaffAuraEligibility(params: {
   return {isMonarch, isSentinel, effectiveRole};
 }
 
+export type WaveQuality = 'balanced' | 'ultra';
+
 export function resolveUserWaveCoatKey(params: {
   uid?: string | null;
   role?: StaffRole;
@@ -113,7 +115,11 @@ export function resolveUserWaveCoatKey(params: {
   sentinelUids?: string[];
   staffSettings?: Partial<StaffSettings> | null;
   lifetimeLevel?: number | null;
+  waveStyle?: 'role' | 'level';
 }): LuxuryFrameKey {
+  if (params.waveStyle === 'level') {
+    return getLuxuryFrameKey('member', false, false, params.lifetimeLevel);
+  }
   const {effectiveRole, isMonarch, isSentinel} = detectStaffAuraEligibility(params);
   return getLuxuryFrameKey(effectiveRole, isMonarch, isSentinel, params.lifetimeLevel);
 }
@@ -122,7 +128,38 @@ const NAV_BAR_HEIGHT = 54;
 const NAV_BAR_CORNER_R = 27;
 const NAV_WAVE_TOP_PAD = 12;
 const NAV_WAVE_SIDE_PAD = 0;
-const WAVE_FRAME_INTERVAL_MS = 33; // ~30fps budget for smooth 60fps Android WebView compositing
+const WAVE_FRAME_INTERVAL_BALANCED_MS = 33; // ~30fps battery-friendly Android WebView budget
+
+function readDocumentWaveQuality(): WaveQuality {
+  if (typeof document === 'undefined') return 'balanced';
+  return document.documentElement.dataset.waveQuality === 'ultra' ? 'ultra' : 'balanced';
+}
+
+function useResolvedWaveQuality(propQuality?: WaveQuality): WaveQuality {
+  const [docQuality, setDocQuality] = useState<WaveQuality>(() =>
+    propQuality ?? readDocumentWaveQuality()
+  );
+
+  useEffect(() => {
+    if (propQuality !== undefined) {
+      setDocQuality(propQuality);
+      return;
+    }
+    if (typeof document === 'undefined') return;
+    setDocQuality(readDocumentWaveQuality());
+    if (typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(() => {
+      setDocQuality(readDocumentWaveQuality());
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-wave-quality'],
+    });
+    return () => observer.disconnect();
+  }, [propQuality]);
+
+  return propQuality ?? docQuality;
+}
 
 /**
  * Up to 3 crisp, well-spaced harmonic wave filaments scaled per tier evolution:
@@ -233,12 +270,12 @@ function buildTopSineWavePath(
   cycles: number,
   radialBias = 0,
   offsetX = NAV_WAVE_SIDE_PAD,
-  offsetY = NAV_WAVE_TOP_PAD
+  offsetY = NAV_WAVE_TOP_PAD,
+  steps = 52
 ): string {
   const w = Math.max(120, width);
   const h = Math.max(40, height);
   const r = Math.min(cornerR, Math.min(w, h) / 2);
-  const steps = 52;
   const parts: string[] = [];
 
   for (let i = 0; i <= steps; i += 1) {
@@ -259,7 +296,8 @@ function buildPentagonWaveSamples(
   cx: number,
   cy: number,
   radius: number,
-  cornerRadius: number
+  cornerRadius: number,
+  subSteps = 5
 ): WaveBaseSample[] {
   const bottomVertexDeg = 96;
   const vertices: {x: number; y: number}[] = [];
@@ -272,9 +310,9 @@ function buildPentagonWaveSamples(
   }
 
   const rawPoints: {x: number; y: number}[] = [];
-  // 5 sides * (5 corner + 5 edge) = 50 crisp samples per pentagon
-  const edgeSubSteps = 5;
-  const cornerSubSteps = 5;
+  // 5 sides * (subSteps corner + subSteps edge) = 50 (balanced) or 100 (ultra) samples
+  const edgeSubSteps = subSteps;
+  const cornerSubSteps = subSteps;
 
   for (let i = 0; i < 5; i += 1) {
     const prev = vertices[(i + 4) % 5];
@@ -399,9 +437,9 @@ function buildNonNegativeAvatarWavePath(
   baseOffset: number,
   amp: number,
   freq: number,
-  phase: number
+  phase: number,
+  controlCount = 48
 ): string {
-  const controlCount = 48;
   const pts: {x: number; y: number}[] = [];
   for (let i = 0; i < controlCount; i += 1) {
     const u = i / controlCount;
@@ -508,8 +546,12 @@ function star4Path(cx: number, cy: number, outerR: number, innerR = outerR * 0.3
 export const PentagonActiveMedallion: React.FC<{
   coatKey: LuxuryFrameKey | null;
   enabled: boolean;
-}> = ({coatKey, enabled}) => {
+  quality?: WaveQuality;
+}> = ({coatKey, enabled, quality}) => {
   const uid = useId().replace(/:/g, '');
+  const resolvedQuality = useResolvedWaveQuality(quality);
+  const isUltra = resolvedQuality === 'ultra';
+  const frameIntervalMs = isUltra ? 0 : WAVE_FRAME_INTERVAL_BALANCED_MS;
   const palette = resolveNavWavePalette(coatKey);
   const evolution = getWaveEvolutionProfile(coatKey);
   const strandRefs = useRef<(SVGPathElement | null)[]>([null, null]);
@@ -520,8 +562,8 @@ export const PentagonActiveMedallion: React.FC<{
   const tabStrandCount = Math.min(2, evolution.tabStrands ?? evolution.strands);
 
   const pentagonSamples = useMemo(
-    () => buildPentagonWaveSamples(29, 29, 23.4, 5.0),
-    []
+    () => buildPentagonWaveSamples(29, 29, 23.4, 5.0, isUltra ? 10 : 5),
+    [isUltra]
   );
 
   const rigidPath = useMemo(
@@ -567,7 +609,7 @@ export const PentagonActiveMedallion: React.FC<{
         rafId = 0;
         return;
       }
-      if (now - lastDrawTs >= WAVE_FRAME_INTERVAL_MS) {
+      if (frameIntervalMs === 0 || now - lastDrawTs >= frameIntervalMs) {
         lastDrawTs = now;
         const frames60 = (now - startTs) / 16.6667;
         for (let i = 0; i < tabStrandCount; i += 1) {
@@ -653,6 +695,7 @@ export const PentagonActiveMedallion: React.FC<{
     evolution.accentMotif,
     sparkleCount,
     isStarSparkle,
+    frameIntervalMs,
   ]);
 
   return (
@@ -662,6 +705,11 @@ export const PentagonActiveMedallion: React.FC<{
         viewBox="0 0 58 58"
         fill="none"
         className="w-full h-full overflow-visible"
+        style={
+          isUltra && enabled
+            ? {filter: `drop-shadow(0 0 6px ${palette.c1}88)`}
+            : undefined
+        }
       >
         <defs>
           <linearGradient id={`rx-pent-rim-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -767,8 +815,8 @@ export const PentagonActiveMedallion: React.FC<{
                 d={d}
                 fill="none"
                 stroke={strandColors[idx % strandColors.length]}
-                strokeWidth={2.4}
-                strokeOpacity={0.18}
+                strokeWidth={isUltra ? 3.8 : 2.4}
+                strokeOpacity={isUltra ? 0.3 : 0.18}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -845,8 +893,13 @@ export const PentagonActiveMedallion: React.FC<{
 export const NavPerimeterEnergyWave: React.FC<{
   coatKey: LuxuryFrameKey | null;
   enabled: boolean;
-}> = ({coatKey, enabled}) => {
+  quality?: WaveQuality;
+}> = ({coatKey, enabled, quality}) => {
   const uid = useId().replace(/:/g, '');
+  const resolvedQuality = useResolvedWaveQuality(quality);
+  const isUltra = resolvedQuality === 'ultra';
+  const topWaveSteps = isUltra ? 108 : 52;
+  const frameIntervalMs = isUltra ? 0 : WAVE_FRAME_INTERVAL_BALANCED_MS;
   const hostRef = useRef<HTMLDivElement | null>(null);
   const strandRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
   const glowMidRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
@@ -899,10 +952,11 @@ export const NavPerimeterEnergyWave: React.FC<{
           spec.freq,
           idx === 0 ? 0.15 : spec.radialBias,
           0,
-          NAV_WAVE_TOP_PAD
+          NAV_WAVE_TOP_PAD,
+          topWaveSteps
         )
       ),
-    [size.width, size.height, effectiveCornerR, evolution.strands]
+    [size.width, size.height, effectiveCornerR, evolution.strands, topWaveSteps]
   );
 
   useEffect(() => {
@@ -924,7 +978,7 @@ export const NavPerimeterEnergyWave: React.FC<{
         rafId = 0;
         return;
       }
-      if (now - lastDrawTs >= WAVE_FRAME_INTERVAL_MS) {
+      if (frameIntervalMs === 0 || now - lastDrawTs >= frameIntervalMs) {
         lastDrawTs = now;
         const frames60 = (now - startTs) / 16.6667;
         for (let i = 0; i < evolution.strands; i += 1) {
@@ -940,7 +994,8 @@ export const NavPerimeterEnergyWave: React.FC<{
             spec.freq,
             i === 0 ? 0.15 : spec.radialBias,
             0,
-            NAV_WAVE_TOP_PAD
+            NAV_WAVE_TOP_PAD,
+            topWaveSteps
           );
           strandRefs.current[i]?.setAttribute('d', nextD);
           glowMidRefs.current[i]?.setAttribute('d', nextD);
@@ -1019,6 +1074,8 @@ export const NavPerimeterEnergyWave: React.FC<{
     evolution.accentMotif,
     sparkleCount,
     isStarSparkle,
+    topWaveSteps,
+    frameIntervalMs,
   ]);
 
   const strandGradIds = [
@@ -1041,14 +1098,17 @@ export const NavPerimeterEnergyWave: React.FC<{
         {enabled && <div className="rx-nav-glint" />}
       </div>
 
-      {/* Luminous Metallic Rim + Tier-Evolved Electric Strands (zero live SVG filter blur) */}
+      {/* Luminous Metallic Rim + Tier-Evolved Electric Strands */}
       <svg
         key={coatKey || 'default'}
         viewBox={`0 0 ${svgW} ${svgH}`}
         fill="none"
         preserveAspectRatio="none"
         className="absolute -top-[12px] left-0 w-full overflow-visible"
-        style={{height: `${svgH}px`}}
+        style={{
+          height: `${svgH}px`,
+          ...(isUltra && enabled ? {filter: `drop-shadow(0 0 6px ${palette.c1}88)`} : {}),
+        }}
       >
         <defs>
           <linearGradient id={`rx-pill-rim-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -1141,8 +1201,8 @@ export const NavPerimeterEnergyWave: React.FC<{
                 d={d}
                 fill="none"
                 stroke={`url(#${strandGradIds[idx]})`}
-                strokeWidth={2.8}
-                strokeOpacity={0.18}
+                strokeWidth={isUltra ? 4.2 : 2.8}
+                strokeOpacity={isUltra ? 0.32 : 0.18}
                 strokeLinecap="round"
               />
               <path
@@ -1250,6 +1310,7 @@ export interface AvatarEnergyWaveFrameProps {
   coatKey: LuxuryFrameKey | null;
   enabled: boolean;
   size?: 'sm' | 'lg';
+  quality?: WaveQuality;
   showEmblemBadge?: boolean;
   emblemBadgeSize?: AvatarEmblemBadgeSize;
   className?: string;
@@ -1260,12 +1321,17 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
   coatKey,
   enabled,
   size = 'lg',
+  quality,
   showEmblemBadge = false,
   emblemBadgeSize,
   className = '',
   children,
 }) => {
   const uid = useId().replace(/:/g, '');
+  const resolvedQuality = useResolvedWaveQuality(quality);
+  const isUltra = resolvedQuality === 'ultra';
+  const avatarControlCount = isUltra ? 96 : 48;
+  const frameIntervalMs = isUltra ? 0 : WAVE_FRAME_INTERVAL_BALANCED_MS;
   const palette = resolveNavWavePalette(coatKey);
   const evolution = getWaveEvolutionProfile(coatKey);
   const strandRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
@@ -1295,10 +1361,11 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
           spec.baseOffset,
           spec.amp * ampScale,
           spec.freq,
-          spec.basePhase
+          spec.basePhase,
+          avatarControlCount
         )
       ),
-    [ampScale, evolution.strands]
+    [ampScale, evolution.strands, avatarControlCount]
   );
 
   const strandColors = resolveStrandColors(palette, evolution.auroraShift);
@@ -1322,7 +1389,7 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
         rafId = 0;
         return;
       }
-      if (now - lastDrawTs >= WAVE_FRAME_INTERVAL_MS) {
+      if (frameIntervalMs === 0 || now - lastDrawTs >= frameIntervalMs) {
         lastDrawTs = now;
         const frames60 = (now - startTs) / 16.6667;
         for (let i = 0; i < evolution.strands; i += 1) {
@@ -1336,7 +1403,8 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
             spec.baseOffset,
             amp,
             spec.freq,
-            spec.basePhase + frames60 * speed
+            spec.basePhase + frames60 * speed,
+            avatarControlCount
           );
           strandRefs.current[i]?.setAttribute('d', nextD);
           glowMidRefs.current[i]?.setAttribute('d', nextD);
@@ -1419,6 +1487,8 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
     evolution.accentMotif,
     sparkleCount,
     isStarSparkle,
+    avatarControlCount,
+    frameIntervalMs,
   ]);
 
   return (
@@ -1439,6 +1509,11 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
           viewBox="-16 -16 132 132"
           fill="none"
           className="w-full h-full overflow-visible"
+          style={
+            isUltra && enabled
+              ? {filter: `drop-shadow(0 0 6px ${palette.c1}88)`}
+              : undefined
+          }
         >
           <defs>
             <linearGradient id={`rx-av-rim-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -1521,9 +1596,9 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                   d={d}
                   fill="none"
                   stroke={strandColors[idx % strandColors.length]}
-                  strokeWidth={2.0}
+                  strokeWidth={isUltra ? 3.2 : 2.0}
                   vectorEffect="non-scaling-stroke"
-                  strokeOpacity={0.12}
+                  strokeOpacity={isUltra ? 0.28 : 0.12}
                   strokeLinecap="round"
                 />
                 <path

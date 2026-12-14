@@ -1710,17 +1710,17 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       >
         <div
           role="tablist"
-          className="rx-tab-scroll-fade flex items-center gap-5 sm:gap-6 min-w-0 flex-1 overflow-x-auto no-scrollbar pr-4"
+          className="rx-tab-scroll-fade flex items-center gap-1 sm:gap-2 min-w-0 flex-1 overflow-x-auto no-scrollbar pr-4"
         >
           <button
             type="button"
             role="tab"
             aria-selected={mainSection === 'library'}
             onClick={() => setMainSection('library')}
-            className={`relative min-h-[42px] py-2.5 text-xs sm:text-sm flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
               mainSection === 'library'
-                ? 'text-white font-semibold'
-                : 'text-zinc-400 hover:text-zinc-200 font-medium'
+                ? 'text-white'
+                : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
             <span>My Manga</span>
@@ -1739,10 +1739,10 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             role="tab"
             aria-selected={mainSection === 'explore'}
             onClick={() => setMainSection('explore')}
-            className={`relative min-h-[42px] py-2.5 text-xs sm:text-sm flex items-center shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold flex items-center shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
               mainSection === 'explore'
-                ? 'text-white font-semibold'
-                : 'text-zinc-400 hover:text-zinc-200 font-medium'
+                ? 'text-white'
+                : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
             <span>Explore</span>
@@ -1758,10 +1758,10 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             role="tab"
             aria-selected={mainSection === 'books'}
             onClick={() => setMainSection('books')}
-            className={`relative min-h-[42px] py-2.5 text-xs sm:text-sm flex items-center shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold flex items-center shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
               mainSection === 'books'
-                ? 'text-white font-semibold'
-                : 'text-zinc-400 hover:text-zinc-200 font-medium'
+                ? 'text-white'
+                : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
             <span>Books</span>

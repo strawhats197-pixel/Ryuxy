@@ -891,6 +891,8 @@ export interface UserPreferences {
   airingAlertsEnabled?: boolean;
   appCoatEnabled?: boolean;
   navCoatEnabled?: boolean;
+  navWaveStyle?: 'role' | 'level';
+  navWaveQuality?: 'balanced' | 'ultra';
   androidAppIcon?: AndroidAppIconVariant;
   ryuCompanionEnabled?: boolean;
   ryuCompanionName?: string;

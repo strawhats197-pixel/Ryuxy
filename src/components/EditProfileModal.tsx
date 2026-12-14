@@ -27,6 +27,14 @@ import {
   resolveDisplayedTop5Badges,
   VALID_TOP5_BADGE_CATEGORIES,
 } from '../services/part2Logic';
+import {
+  DEFAULT_PROFILE_BANNER_PRESET,
+  getLevelBannerPresetId,
+  getProfileBannerPreset,
+  isPresetBannerUrl,
+  PROFILE_BANNER_PRESETS,
+  type ProfileBannerCategory,
+} from '../services/profileBanners';
 import {isSafeExternalUrl} from '../services/urlSafety';
 import {AnimeMedia, FavoriteSlot} from '../types/anime';
 
@@ -49,6 +57,9 @@ interface EditProfileModalProps {
   initialFocusSection?: 'hallOfFame' | 'badges' | null;
   isListPublic?: boolean;
   savingPrivacy?: boolean;
+  lifetimeLevel?: number;
+  isMonarch?: boolean;
+  isSentinel?: boolean;
   onToggleListPublic?: () => void;
   onClose: () => void;
   onSave: (payload: EditProfilePayload) => Promise<void>;
@@ -141,6 +152,9 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   initialFocusSection = null,
   isListPublic,
   savingPrivacy = false,
+  lifetimeLevel = 1,
+  isMonarch = false,
+  isSentinel = false,
   onToggleListPublic,
   onClose,
   onSave,
@@ -151,7 +165,12 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const [usernameDraft, setUsernameDraft] = useState(initialProfile.username);
   const [avatarDraft, setAvatarDraft] = useState(initialProfile.photoURL);
   const [bannerDraft, setBannerDraft] = useState(initialProfile.bannerUrl || '');
-  const [bannerUrlInput, setBannerUrlInput] = useState(initialProfile.bannerUrl || '');
+  const [bannerUrlInput, setBannerUrlInput] = useState(
+    initialProfile.bannerUrl && !isPresetBannerUrl(initialProfile.bannerUrl)
+      ? initialProfile.bannerUrl
+      : ''
+  );
+  const [bannerCategoryTab, setBannerCategoryTab] = useState<'all' | ProfileBannerCategory>('all');
   const [showBannerUrlInput, setShowBannerUrlInput] = useState(false);
   const [bannerSearch, setBannerSearch] = useState('');
   const [bannerOptions, setBannerOptions] = useState<
@@ -228,7 +247,12 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       setUsernameDraft(initialProfile.username);
       setAvatarDraft(initialProfile.photoURL);
       setBannerDraft(initialProfile.bannerUrl || '');
-      setBannerUrlInput(initialProfile.bannerUrl || '');
+      setBannerUrlInput(
+        initialProfile.bannerUrl && !isPresetBannerUrl(initialProfile.bannerUrl)
+          ? initialProfile.bannerUrl
+          : ''
+      );
+      setBannerCategoryTab('all');
       setShowBannerUrlInput(false);
       setBannerSearch('');
       setMoodDraft(initialProfile.mood);
@@ -803,139 +827,269 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
               </div>
 
               {/* Profile Cover Banner Studio */}
-              <div className="pt-5 border-t border-white/[0.06] space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                      <ImageIcon className="w-3.5 h-3.5 text-amber-300" />
-                      <span>Profile Cover Banner</span>
-                    </div>
-                    <p className="text-[11px] text-slate-400">
-                      Pick a widescreen anime banner or paste a custom image URL (defaults to crimson-gold aurora).
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setShowBannerUrlInput((v) => !v)}
-                      className="min-h-[34px] px-2.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1"
-                    >
-                      <Link2 className="w-3 h-3" />
-                      <span>Paste URL</span>
-                    </button>
-                    {bannerDraft && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBannerDraft('');
-                          setBannerUrlInput('');
-                        }}
-                        className="min-h-[34px] px-2.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-400/30 text-[11px] font-semibold text-rose-200 inline-flex items-center gap-1"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        <span>Default Aurora</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
+              {(() => {
+                const activePreset = getProfileBannerPreset(bannerDraft);
+                const isCustomExternalBanner =
+                  Boolean(bannerDraft) && !activePreset && isSafeExternalUrl(bannerDraft, false);
+                const resolvedPreviewPreset = activePreset ?? DEFAULT_PROFILE_BANNER_PRESET;
+                const currentLevelBannerId = getLevelBannerPresetId(lifetimeLevel);
+                const hasRoleBanners = isMonarch || isSentinel;
+                const visiblePresets = PROFILE_BANNER_PRESETS.filter((preset) => {
+                  if (preset.category === 'role') {
+                    if (preset.roleRequirement === 'monarch' && !isMonarch) return false;
+                    if (preset.roleRequirement === 'sentinel' && !isSentinel) return false;
+                  }
+                  if (bannerCategoryTab === 'all') return true;
+                  return preset.category === bannerCategoryTab;
+                });
 
-                {/* Live Cover Preview */}
-                <div className="relative h-20 rounded-xl overflow-hidden border border-white/12 bg-[#060911]">
-                  {bannerDraft ? (
-                    <img
-                      src={bannerDraft}
-                      alt="Cover banner preview"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover object-center"
-                    />
-                  ) : (
-                    <div
-                      className="w-full h-full"
-                      style={{
-                        background:
-                          'radial-gradient(ellipse 90% 100% at 80% 15%, rgba(251,191,36,0.34) 0%, transparent 62%), radial-gradient(ellipse 75% 95% at 18% 28%, rgba(225,29,72,0.28) 0%, transparent 60%)',
-                      }}
-                    />
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#090d16]/85 via-transparent to-black/25 pointer-events-none" />
-                  <span className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-md bg-black/60 border border-white/15 text-[10px] font-mono text-slate-200 inline-flex items-center gap-1">
-                    <Sparkles className="w-2.5 h-2.5 text-amber-300" />
-                    <span>{bannerDraft ? 'Custom Cover Active' : 'Crimson-Gold Obsidian Aurora'}</span>
-                  </span>
-                </div>
+                const bannerTabs: {id: 'all' | ProfileBannerCategory; label: string}[] = [
+                  {id: 'all', label: 'All'},
+                  {id: 'level', label: 'Levels'},
+                  ...(hasRoleBanners ? [{id: 'role' as const, label: 'Role'}] : []),
+                  {id: 'gradient', label: 'Luxury'},
+                  {id: 'anime', label: 'Anime Aura'},
+                ];
 
-                {showBannerUrlInput && (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="url"
-                      value={bannerUrlInput}
-                      onChange={(e) => setBannerUrlInput(e.target.value)}
-                      placeholder="https://example.com/anime-banner.jpg"
-                      className="flex-1 min-h-[36px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleApplyBannerUrl}
-                      className="min-h-[36px] px-3 rounded-xl bg-white/12 hover:bg-white/20 text-xs font-semibold text-white"
-                    >
-                      Apply
-                    </button>
-                  </div>
-                )}
-
-                <div className="space-y-2">
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={bannerSearch}
-                      onChange={(e) => setBannerSearch(e.target.value)}
-                      placeholder="Search anime artwork banners (e.g. Solo Leveling, Demon Slayer)..."
-                      className="w-full min-h-[36px] rounded-xl bg-[var(--rx-surface)] border border-white/12 pl-8 pr-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
-                  </div>
-                  {loadingBanners && bannerOptions.length === 0 ? (
-                    <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                      <span>Loading anime cover banners...</span>
-                    </div>
-                  ) : bannerOptions.length > 0 ? (
-                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                      {bannerOptions.map((opt) => {
-                        const selected = bannerDraft === opt.bannerUrl;
-                        return (
+                return (
+                  <div className="pt-5 border-t border-white/[0.06] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                          <ImageIcon className="w-3.5 h-3.5 text-amber-300" />
+                          <span>Profile Banner Studio</span>
+                        </div>
+                        <p className="text-[11px] text-slate-400">
+                          Choose a curated widescreen atmospheric banner or paste a custom URL.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setShowBannerUrlInput((v) => !v)}
+                          className="min-h-[34px] px-2.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Link2 className="w-3 h-3" />
+                          <span>Paste URL</span>
+                        </button>
+                        {bannerDraft && (
                           <button
-                            key={opt.id}
                             type="button"
                             onClick={() => {
-                              setBannerDraft(opt.bannerUrl);
-                              setBannerUrlInput(opt.bannerUrl);
+                              setBannerDraft('');
+                              setBannerUrlInput('');
                             }}
-                            title={opt.title}
-                            className={`relative shrink-0 w-32 h-14 rounded-lg overflow-hidden border transition ${
-                              selected
-                                ? 'border-amber-300 ring-2 ring-amber-400/50'
-                                : 'border-white/12 hover:border-white/35'
+                            className="min-h-[34px] px-2.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-400/30 text-[11px] font-semibold text-rose-200 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Default</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Live Widescreen Cover Preview */}
+                    <div className="relative h-24 rounded-xl overflow-hidden border border-white/12 bg-[#060911]">
+                      {isCustomExternalBanner ? (
+                        <img
+                          src={bannerDraft}
+                          alt="Cover banner preview"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover object-center"
+                        />
+                      ) : (
+                        <>
+                          <div
+                            className="w-full h-full"
+                            style={{background: resolvedPreviewPreset.backgroundCss}}
+                          />
+                          {resolvedPreviewPreset.overlayCss && (
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0"
+                              style={{background: resolvedPreviewPreset.overlayCss}}
+                            />
+                          )}
+                        </>
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#090d16]/85 via-transparent to-black/20 pointer-events-none" />
+                      <span className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-md bg-black/60 border border-white/15 text-[10px] font-mono text-slate-200 inline-flex items-center gap-1.5 backdrop-blur-sm">
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: isCustomExternalBanner
+                              ? '#F59E0B'
+                              : resolvedPreviewPreset.accentHex,
+                          }}
+                        />
+                        <span>
+                          {isCustomExternalBanner
+                            ? 'Custom Cover Active'
+                            : resolvedPreviewPreset.name}
+                        </span>
+                      </span>
+                    </div>
+
+                    {/* Category Filter Pills */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                      {bannerTabs.map((tab) => {
+                        const active = bannerCategoryTab === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setBannerCategoryTab(tab.id)}
+                            className={`min-h-[30px] px-3 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                              active
+                                ? 'bg-white/[0.14] text-white border border-white/20'
+                                : 'bg-white/[0.04] text-slate-400 hover:text-slate-200 border border-white/[0.06]'
                             }`}
                           >
-                            <img
-                              src={opt.bannerUrl}
-                              alt={opt.title}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
+                            {tab.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Curated Widescreen Atmospheric Banner Swatch Grid */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {visiblePresets.map((preset) => {
+                        const isSelected =
+                          bannerDraft.toLowerCase() === preset.key.toLowerCase() ||
+                          (!bannerDraft && preset.id === DEFAULT_PROFILE_BANNER_PRESET.id);
+                        const isCurrentLevelBanner =
+                          preset.category === 'level' && preset.id === currentLevelBannerId;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              setBannerDraft(preset.key);
+                              setBannerUrlInput('');
+                            }}
+                            title={`${preset.name} — ${preset.subtitle}`}
+                            className={`group relative h-14 rounded-xl overflow-hidden text-left transition cursor-pointer border ${
+                              isSelected
+                                ? 'border-amber-300 ring-1 ring-amber-400/50'
+                                : 'border-white/10 hover:border-white/30'
+                            }`}
+                          >
+                            <div
+                              className="absolute inset-0"
+                              style={{background: preset.backgroundCss}}
                             />
-                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-1.5 py-0.5">
-                              <div className="text-[9px] font-semibold text-white truncate">
-                                {opt.title}
+                            {preset.overlayCss && (
+                              <div
+                                aria-hidden="true"
+                                className="absolute inset-0 pointer-events-none"
+                                style={{background: preset.overlayCss}}
+                              />
+                            )}
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+                            <div className="relative h-full p-2 flex flex-col justify-between">
+                              <div className="flex items-center justify-between gap-1">
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                                  style={{backgroundColor: preset.accentHex}}
+                                />
+                                {isSelected ? (
+                                  <span className="w-4 h-4 rounded-full bg-amber-400/90 text-slate-950 flex items-center justify-center shrink-0">
+                                    <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                  </span>
+                                ) : isCurrentLevelBanner ? (
+                                  <span className="px-1.5 py-0.5 rounded bg-black/55 border border-white/15 text-[8.5px] font-mono font-semibold text-slate-200 leading-none">
+                                    YOUR LV.
+                                  </span>
+                                ) : preset.minLevel ? (
+                                  <span className="text-[8.5px] font-mono text-slate-300/80 leading-none">
+                                    Lv.{preset.minLevel}
+                                  </span>
+                                ) : null}
+                              </div>
+                              <div className="text-[10.5px] font-semibold text-white leading-tight truncate drop-shadow-sm">
+                                {preset.name}
                               </div>
                             </div>
                           </button>
                         );
                       })}
                     </div>
-                  ) : null}
-                </div>
-              </div>
+
+                    {showBannerUrlInput && (
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="url"
+                          value={bannerUrlInput}
+                          onChange={(e) => setBannerUrlInput(e.target.value)}
+                          placeholder="https://example.com/banner.jpg"
+                          className="flex-1 min-h-[36px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleApplyBannerUrl}
+                          className="min-h-[36px] px-3 rounded-xl bg-white/12 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
+                        >
+                          Apply
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Optional Anime Artwork Search */}
+                    <div className="space-y-2 pt-1">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={bannerSearch}
+                          onChange={(e) => setBannerSearch(e.target.value)}
+                          placeholder="Or search custom anime banners..."
+                          className="w-full min-h-[36px] rounded-xl bg-[var(--rx-surface)] border border-white/10 pl-8 pr-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                        />
+                      </div>
+                      {bannerSearch.trim().length >= 2 && loadingBanners && bannerOptions.length === 0 ? (
+                        <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <span>Searching anime cover banners...</span>
+                        </div>
+                      ) : bannerSearch.trim().length >= 2 && bannerOptions.length > 0 ? (
+                        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                          {bannerOptions.map((opt) => {
+                            const selected = bannerDraft === opt.bannerUrl;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  setBannerDraft(opt.bannerUrl);
+                                  setBannerUrlInput(opt.bannerUrl);
+                                }}
+                                title={opt.title}
+                                className={`relative shrink-0 w-32 h-14 rounded-lg overflow-hidden border transition cursor-pointer ${
+                                  selected
+                                    ? 'border-amber-300 ring-2 ring-amber-400/50'
+                                    : 'border-white/12 hover:border-white/35'
+                                }`}
+                              >
+                                <img
+                                  src={opt.bannerUrl}
+                                  alt={opt.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-1.5 py-0.5">
+                                  <div className="text-[9px] font-semibold text-white truncate">
+                                    {opt.title}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Identity Fields */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

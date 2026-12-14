@@ -2169,7 +2169,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         <div
           role="tablist"
           aria-label="Friends sections"
-          className="rx-tab-scroll-fade flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar pr-8"
+          className="rx-tab-scroll-fade flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar pr-8"
         >
           {(
             [
@@ -2226,10 +2226,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setSection(tab.key)}
-                className={`relative min-h-[42px] py-2.5 text-xs sm:text-sm flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'text-white font-semibold'
-                    : 'text-zinc-400 hover:text-zinc-200 font-medium'
+                    ? 'text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 <Icon
@@ -3010,7 +3010,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
       {/* Multi-Scope Squad & Global Vault Leaderboard */}
       {section === 'leaderboard' && (
-        <div className="w-full max-w-full min-w-0 pt-[env(safe-area-inset-top)] space-y-4">
+        <div className="w-full max-w-full min-w-0 space-y-4">
           <div className="pb-4 border-b border-white/[0.06] space-y-3">
             <div className="space-y-3">
               <div>
@@ -3180,6 +3180,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                 sentinelUids,
                                 staffSettings,
                                 lifetimeLevel: entry.level,
+                                waveStyle:
+                                  entry.uid === user.uid && preferences?.navWaveStyle === 'level'
+                                    ? 'level'
+                                    : 'role',
                               })}
                               enabled={preferences?.navCoatEnabled !== false}
                               size="lg"
@@ -3298,6 +3302,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                 sentinelUids,
                                 staffSettings,
                                 lifetimeLevel: entry.level,
+                                waveStyle:
+                                  isCurrentUser && preferences?.navWaveStyle === 'level'
+                                    ? 'level'
+                                    : 'role',
                               })}
                               enabled={preferences?.navCoatEnabled !== false}
                               size="sm"
@@ -4244,6 +4252,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   role: resolvedRole,
                   sentinelUids,
                   staffSettings,
+                  lifetimeLevel: resolvedLevel,
+                  waveStyle:
+                    isOwn && preferences?.navWaveStyle === 'level'
+                      ? 'level'
+                      : 'role',
                 });
                 const rankTint = isMonarchMsg
                   ? '#FDE68A'

@@ -100,6 +100,10 @@ import {
   getCollectorEmblemForLevel,
   getLevelEmblemKeyForLevel,
 } from '../services/collectorEmblems';
+import {
+  DEFAULT_PROFILE_BANNER_PRESET,
+  getProfileBannerPreset,
+} from '../services/profileBanners';
 const EditProfileModal = React.lazy(() =>
   import('../components/EditProfileModal').then((m) => ({default: m.EditProfileModal}))
 );
@@ -1005,6 +1009,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     [user?.uid, userRole, isMonarchAccount, isAdmin, sentinelUids, staffSettings]
   );
   const energyWaveEnabled = preferences.navCoatEnabled !== false;
+  const activeWaveStyle = preferences.navWaveStyle === 'level' ? 'level' : 'role';
+  const activeWaveQuality = preferences.navWaveQuality === 'ultra' ? 'ultra' : 'balanced';
   const profileWaveCoatKey = useMemo(
     () =>
       energyWaveEnabled
@@ -1016,6 +1022,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             sentinelUids,
             staffSettings,
             lifetimeLevel: lifetimeInfo.level,
+            waveStyle: activeWaveStyle,
           })
         : null,
     [
@@ -1027,6 +1034,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       sentinelUids,
       staffSettings,
       lifetimeInfo.level,
+      activeWaveStyle,
     ]
   );
 
@@ -2356,7 +2364,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         <div
           role="tablist"
           aria-label="Profile sections"
-          className="rx-tab-scroll-fade flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar flex-1 min-w-0 pl-1 pr-8"
+          className="rx-tab-scroll-fade flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0 pl-1 pr-8"
         >
           {sectionTabs.map((tab) => {
             const Icon = tab.icon;
@@ -2368,10 +2376,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setSection(tab.key)}
-                className={`relative min-h-[44px] py-2.5 text-xs sm:text-sm flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'text-white font-semibold'
-                    : 'text-zinc-400 hover:text-zinc-200 font-medium'
+                    ? 'text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 <Icon
@@ -2397,10 +2405,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
       {/* SECTION 1: ACCOUNT, LIFETIME LEVELS, ACCOUNT LINKING & GUIDE */}
       {section === 'account' && (
-        <div className="-mt-4 sm:-mt-5 w-full max-w-full min-w-0 overflow-x-clip box-border space-y-5">
+        <div className="-mt-4 sm:-mt-5 w-full max-w-full min-w-0 box-border space-y-5">
           {/* Full-Bleed Edge-to-Edge Cover Hero + Overlapping Identity + Borderless Level Strip */}
           {(() => {
-            const hasBanner = Boolean(currentUserProfile.bannerUrl);
+            const rawBanner = (currentUserProfile.bannerUrl || '').trim();
+            const activeBannerPreset = getProfileBannerPreset(rawBanner);
+            const hasExternalBanner = Boolean(rawBanner) && !activeBannerPreset && /^https?:\/\//i.test(rawBanner);
+            const resolvedBannerPreset = activeBannerPreset ?? DEFAULT_PROFILE_BANNER_PRESET;
             const isSentinelProfile =
               !isMonarchAccount &&
               (userRole === 'admin' || userRole === 'sentinel' || isAdmin);
@@ -2424,34 +2435,42 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             return (
               <section
                 data-testid="profile-collector-pass"
-                className="relative w-full max-w-full min-w-0 box-border space-y-5"
+                className="relative w-full max-w-full min-w-0 box-border space-y-5 overflow-visible"
               >
                 {/* Full-Bleed Edge-to-Edge Cover Banner fading cleanly into page canvas */}
-                <div>
+                <div className="overflow-visible">
                   <div className="rx-keep-white relative -mx-3 sm:-mx-6 lg:-mx-8 h-44 sm:h-52 overflow-hidden bg-[#06080f]">
-                    {hasBanner && currentUserProfile.bannerUrl ? (
+                    {hasExternalBanner ? (
                       <img
-                        src={currentUserProfile.bannerUrl}
+                        src={rawBanner}
                         alt=""
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover object-center opacity-80"
                       />
                     ) : (
+                      <>
+                        <div
+                          className="w-full h-full"
+                          style={{background: resolvedBannerPreset.backgroundCss}}
+                        />
+                        {resolvedBannerPreset.overlayCss && (
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0"
+                            style={{background: resolvedBannerPreset.overlayCss}}
+                          />
+                        )}
+                      </>
+                    )}
+                    {!activeBannerPreset && !hasExternalBanner && (
                       <div
-                        className="w-full h-full"
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0"
                         style={{
-                          background:
-                            'radial-gradient(ellipse 92% 105% at 78% 15%, rgba(251,191,36,0.34) 0%, transparent 62%), radial-gradient(ellipse 75% 95% at 18% 28%, rgba(225,29,72,0.32) 0%, transparent 60%), #090c14',
+                          background: `radial-gradient(ellipse 80% 65% at 24% 0%, ${barAccent}22 0%, transparent 70%)`,
                         }}
                       />
                     )}
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0"
-                      style={{
-                        background: `radial-gradient(ellipse 80% 65% at 24% 0%, ${barAccent}24 0%, transparent 70%)`,
-                      }}
-                    />
                     <div
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-0"
@@ -2490,17 +2509,17 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Overlapping Collector Medallion + Identity Header */}
+                  {/* Overlapping Collector Medallion + Centered 3-Line Identity Header */}
                   <div
                     data-testid="profile-identity-card"
-                    className="relative z-10 -mt-10 sm:-mt-12 w-full max-w-full min-w-0 box-border"
+                    className="relative z-10 -mt-10 sm:-mt-12 w-full max-w-full min-w-0 box-border overflow-visible"
                   >
-                    <div className="flex items-end gap-3.5 min-w-0">
-                      <div className="p-0.5 shrink-0 overflow-visible">
+                    <div className="flex items-center gap-3.5 min-w-0 overflow-visible">
+                      <div className="pl-3 shrink-0 overflow-visible">
                         <CollectorAvatarMedallion
                           avatarUrl={user ? activeAvatarUrl : null}
                           displayName={displayName}
-                          sizeClass="w-[72px] h-[72px] sm:w-20 sm:h-20"
+                          sizeClass="w-[74px] h-[74px] sm:w-20 sm:h-20"
                           role={userRole}
                           isOwner={user ? isMonarchAccount : false}
                           isAdmin={user ? isAdmin : false}
@@ -2514,7 +2533,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         />
                       </div>
 
-                      <div className="min-w-0 flex-1 space-y-1 pb-0.5">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        {/* Line 1: Display Name + Role Pill + @handle */}
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
                           <h2 className="font-display text-lg sm:text-xl font-bold text-white truncate max-w-full leading-tight">
                             {user ? displayName : 'Guest Mode'}
@@ -2534,8 +2554,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           )}
                         </div>
 
-                        {/* One Quiet Metadata Line: RYX-XXXX · Streak · Compact Top-5 Rank Badge */}
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-slate-300/90 min-w-0">
+                        {/* Line 2: RYX-XXXX · Streak */}
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-300/90 min-w-0">
                           {user && friendCode && (
                             <button
                               type="button"
@@ -2560,48 +2580,45 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             <Flame className="w-3 h-3 text-orange-400 shrink-0" />
                             <span>{xpStats.dailyStreak}d streak</span>
                           </span>
-                          {(myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length > 0) && (
-                            <>
-                              <span aria-hidden="true" className="text-slate-600 select-none">
-                                ·
-                              </span>
-                              <div className="inline-flex flex-wrap items-center gap-1 min-w-0">
-                                {myDisplayedTop5Badges.map((badge) => (
-                                  <button
-                                    key={badge.category}
-                                    type="button"
-                                    onClick={() => {
-                                      setEditProfileFocus('badges');
-                                      setEditingProfile(true);
-                                    }}
-                                    aria-label={`Edit displayed badges (${badge.label})`}
-                                    className="inline-flex rounded-full transition-opacity hover:opacity-90 active:scale-95 cursor-pointer"
-                                  >
-                                    <Top5GlobalBadgePill
-                                      rank={badge.rank}
-                                      label={badge.label}
-                                      size="xs"
-                                    />
-                                  </button>
-                                ))}
-                                {myGlobalTop5Badges.length > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditProfileFocus('badges');
-                                      setEditingProfile(true);
-                                    }}
-                                    aria-label="Choose displayed badges"
-                                    title="Choose displayed badges"
-                                    className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-slate-300 hover:text-white transition-colors shrink-0 cursor-pointer"
-                                  >
-                                    <Plus className="w-3 h-3" />
-                                  </button>
-                                )}
-                              </div>
-                            </>
-                          )}
                         </div>
+
+                        {/* Line 3: Rank Badges */}
+                        {(myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length > 0) && (
+                          <div className="flex flex-wrap items-center gap-1 min-w-0 pt-0.5">
+                            {myDisplayedTop5Badges.map((badge) => (
+                              <button
+                                key={badge.category}
+                                type="button"
+                                onClick={() => {
+                                  setEditProfileFocus('badges');
+                                  setEditingProfile(true);
+                                }}
+                                aria-label={`Edit displayed badges (${badge.label})`}
+                                className="inline-flex rounded-full transition-opacity hover:opacity-90 active:scale-95 cursor-pointer"
+                              >
+                                <Top5GlobalBadgePill
+                                  rank={badge.rank}
+                                  label={badge.label}
+                                  size="xs"
+                                />
+                              </button>
+                            ))}
+                            {myGlobalTop5Badges.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditProfileFocus('badges');
+                                  setEditingProfile(true);
+                                }}
+                                aria-label="Choose displayed badges"
+                                title="Choose displayed badges"
+                                className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-slate-300 hover:text-white transition-colors shrink-0 cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -2615,20 +2632,25 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </div>
                 </div>
 
-                {/* Borderless Integrated Level Strip directly on the Open Dark Canvas */}
+                {/* Dynamically Tinted Level & XP Card matching Current Named Level Glow */}
                 <div
                   data-testid="profile-rank-card"
-                  className="w-full max-w-full min-w-0 box-border pt-1 space-y-2.5"
+                  className="relative w-full max-w-full min-w-0 box-border rounded-2xl p-4 space-y-3 overflow-visible"
+                  style={{
+                    background: `radial-gradient(ellipse 85% 115% at 14% 18%, ${levelEmblemMeta.surfaceTintRgba} 0%, rgba(11, 15, 26, 0.88) 72%)`,
+                    border: `1px solid ${levelEmblemMeta.rimRgba}`,
+                    boxShadow: `0 14px 34px -20px ${levelEmblemMeta.glowRgba}`,
+                  }}
                 >
                   <button
                     type="button"
                     onClick={() => setRanksGuideOpen(true)}
                     aria-label={`Level ${lifetimeInfo.level} ${levelTitleMeta.title}. Open Levels & XP Guide`}
-                    className="group w-full max-w-full min-w-0 overflow-visible box-border text-left space-y-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
+                    className="group w-full max-w-full min-w-0 overflow-visible box-border text-left space-y-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 rounded-xl"
                   >
                     <div className="flex items-center justify-between gap-2.5 w-full max-w-full min-w-0 overflow-visible box-border">
                       <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-visible">
-                        <div className="relative shrink-0 flex items-center justify-center p-1.5 ml-0.5 overflow-visible">
+                        <div className="relative shrink-0 flex items-center justify-center p-1 overflow-visible">
                           <CollectorEmblem
                             emblemKey={levelEmblemKey}
                             sizePx={46}
@@ -2673,7 +2695,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         style={{
                           width: `${progressPct}%`,
                           background: barGradient,
-                          boxShadow: `0 0 10px ${barAccent}88`,
+                          boxShadow: `0 0 12px ${levelEmblemMeta.glowRgba}`,
                         }}
                       />
                       <span
@@ -2699,15 +2721,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </div>
                   </button>
 
-                  {/* Two Quiet Inline Links */}
+                  {/* 2 Balanced Footer Pill Buttons */}
                   <div
                     data-testid="collector-pass-footer"
-                    className="w-full max-w-full min-w-0 overflow-hidden box-border flex items-center justify-between gap-4 pt-1"
+                    className="w-full max-w-full min-w-0 box-border grid grid-cols-2 gap-2.5 pt-0.5"
                   >
                     <button
                       type="button"
                       onClick={() => setRanksGuideOpen(true)}
-                      className="min-w-0 py-1 text-xs font-medium text-slate-300 hover:text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-w-0 py-2.5 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-xs font-semibold text-slate-100 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Award className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                       <span className="truncate">Levels &amp; XP Guide</span>
@@ -2716,7 +2738,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       type="button"
                       disabled={sharingRankCard}
                       onClick={() => void handleShareRankCard()}
-                      className="min-w-0 py-1 text-xs font-medium text-slate-300 hover:text-white inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors cursor-pointer"
+                      className="min-w-0 py-2.5 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-xs font-semibold text-slate-100 inline-flex items-center justify-center gap-1.5 disabled:opacity-60 transition-colors cursor-pointer"
                     >
                       {sharingRankCard ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
@@ -2923,24 +2945,24 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             );
           })()}
 
-          <div className="pt-3 border-t border-white/[0.06] space-y-4">
+          <div className="pt-3 border-t border-white/[0.06] space-y-2">
             <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 px-1">
               App &amp; Community
             </div>
 
-            <div className="space-y-3">
+            <div className="divide-y divide-white/[0.06]">
               {/* Native App Experience (Web/PWA only; hidden when running inside native Capacitor APK/IPA) */}
               {!Capacitor.isNativePlatform() && (
-                <section className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-start gap-3.5 min-w-0">
-                    <div className="w-10 h-10 rounded-2xl bg-[var(--rx-accent-soft)] flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
-                      <Smartphone className="w-5 h-5" />
+                <section className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-[var(--rx-accent-soft)] flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
+                      <Smartphone className="w-4 h-4" />
                     </div>
-                    <div className="space-y-1 min-w-0">
-                      <h2 className="font-display text-sm sm:text-base font-semibold text-white">
+                    <div className="space-y-0.5 min-w-0">
+                      <h2 className="font-display text-sm font-semibold text-white">
                         Ryuxy Native App Experience
                       </h2>
-                      <p className="text-xs text-slate-400 leading-relaxed">
+                      <p className="text-[11.5px] text-slate-400 leading-relaxed">
                         Install Ryuxy to your home screen for standalone app launch, 3 Android widgets, and offline caching.
                       </p>
                     </div>
@@ -2951,76 +2973,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </section>
               )}
 
-              {/* Roomy 2x2 Tinted Community & Support Tiles */}
-              <div
-                aria-label="Community and Support"
-                className="grid grid-cols-2 gap-2.5"
-              >
-                {communityLinks.instagram && (
-                  <button
-                    type="button"
-                    onClick={() => void openExternalReaderUrl(communityLinks.instagram)}
-                    className="bg-white/[0.03] hover:bg-white/[0.06] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-colors cursor-pointer min-w-0 text-left"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-8 h-8 rounded-lg bg-pink-500/12 flex items-center justify-center shrink-0">
-                        <Camera className="w-4 h-4 text-pink-300" />
-                      </span>
-                      <span className="text-xs font-semibold text-slate-100 truncate">Instagram</span>
-                    </div>
-                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  </button>
-                )}
-                {communityLinks.discord && (
-                  <button
-                    type="button"
-                    onClick={() => void openExternalReaderUrl(communityLinks.discord)}
-                    className="bg-white/[0.03] hover:bg-white/[0.06] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-colors cursor-pointer min-w-0 text-left"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-8 h-8 rounded-lg bg-indigo-500/12 flex items-center justify-center shrink-0">
-                        <MessageCircle className="w-4 h-4 text-indigo-300" />
-                      </span>
-                      <span className="text-xs font-semibold text-slate-100 truncate">Discord</span>
-                    </div>
-                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  </button>
-                )}
-                {communityLinks.telegram && (
-                  <button
-                    type="button"
-                    onClick={() => void openExternalReaderUrl(communityLinks.telegram)}
-                    className="bg-white/[0.03] hover:bg-white/[0.06] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-colors cursor-pointer min-w-0 text-left"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-8 h-8 rounded-lg bg-sky-500/12 flex items-center justify-center shrink-0">
-                        <Send className="w-4 h-4 text-sky-300" />
-                      </span>
-                      <span className="text-xs font-semibold text-slate-100 truncate">Telegram</span>
-                    </div>
-                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHelpFeedbackNotice(null);
-                    setHelpModalOpen(true);
-                  }}
-                  className="bg-white/[0.03] hover:bg-white/[0.06] rounded-xl px-3.5 py-3 flex items-center justify-between gap-2.5 transition-colors cursor-pointer min-w-0 text-left"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-8 h-8 rounded-lg bg-amber-500/12 flex items-center justify-center shrink-0">
-                      <HelpCircle className="w-4 h-4 text-amber-300" />
-                    </span>
-                    <span className="text-xs font-semibold text-slate-100 truncate">Help</span>
-                  </div>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                </button>
-              </div>
-
               {/* Clean Ryuxy Feature Handbook Row */}
-              <section className="border-t border-white/[0.06] py-3.5 flex items-center justify-between gap-3">
+              <section className="py-3.5 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-xl bg-white/[0.05] flex items-center justify-center text-slate-200 shrink-0">
                     <BookOpenCheck className="w-4 h-4" />
@@ -3037,18 +2991,82 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setFullGuideOpen(true)}
-                  className="min-h-[36px] px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors"
+                  className="min-h-[36px] px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors cursor-pointer"
                 >
                   <span>Open Guide</span>
                   <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
                 </button>
               </section>
+
+              {/* Single Clean 4-Column Centered Icon-Over-Label Community & Help Row */}
+              <div
+                aria-label="Community and Support"
+                className="pt-3 pb-1 grid grid-cols-4 gap-2"
+              >
+                {communityLinks.instagram && (
+                  <button
+                    type="button"
+                    onClick={() => void openExternalReaderUrl(communityLinks.instagram)}
+                    className="py-2.5 px-1.5 rounded-xl hover:bg-white/[0.05] flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0 text-center"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-pink-500/12 flex items-center justify-center shrink-0">
+                      <Camera className="w-4 h-4 text-pink-300" />
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-200 truncate max-w-full">
+                      Instagram
+                    </span>
+                  </button>
+                )}
+                {communityLinks.discord && (
+                  <button
+                    type="button"
+                    onClick={() => void openExternalReaderUrl(communityLinks.discord)}
+                    className="py-2.5 px-1.5 rounded-xl hover:bg-white/[0.05] flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0 text-center"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-indigo-500/12 flex items-center justify-center shrink-0">
+                      <MessageCircle className="w-4 h-4 text-indigo-300" />
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-200 truncate max-w-full">
+                      Discord
+                    </span>
+                  </button>
+                )}
+                {communityLinks.telegram && (
+                  <button
+                    type="button"
+                    onClick={() => void openExternalReaderUrl(communityLinks.telegram)}
+                    className="py-2.5 px-1.5 rounded-xl hover:bg-white/[0.05] flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0 text-center"
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-sky-500/12 flex items-center justify-center shrink-0">
+                      <Send className="w-4 h-4 text-sky-300" />
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-200 truncate max-w-full">
+                      Telegram
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHelpFeedbackNotice(null);
+                    setHelpModalOpen(true);
+                  }}
+                  className="py-2.5 px-1.5 rounded-xl hover:bg-white/[0.05] flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0 text-center"
+                >
+                  <span className="w-9 h-9 rounded-xl bg-amber-500/12 flex items-center justify-center shrink-0">
+                    <HelpCircle className="w-4 h-4 text-amber-300" />
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-200 truncate max-w-full">
+                    Help
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
 
-          <div className="pt-2 border-t border-white/[0.06] space-y-1">
+          <div className="pt-3 border-t border-white/[0.06] space-y-1">
             <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 px-1 pb-1">
-              Account, Security &amp; Session
+              Account &amp; Security
             </div>
 
           {/* Account Linking — Clean Hairline Expandable Row */}
@@ -3604,51 +3622,25 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             );
           })()}
 
-          {/* Airy Hairline-Divided Session Rows: Sign Out & Delete Account */}
+          {/* 2 Side-by-Side Session Buttons: Neutral Obsidian Sign Out & Muted-Crimson Delete Account */}
           {user && (
-            <div className="border-t border-white/[0.06] divide-y divide-white/[0.06]">
-              <section className="py-3.5 px-1 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 className="text-xs sm:text-sm font-semibold text-white truncate">
-                    Sign Out
-                  </h2>
-                  <p className="text-[11px] text-slate-400 truncate">
-                    Switch accounts anytime — your cloud vault stays synced
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void signOut()}
-                  className="min-h-[36px] px-3.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.11] text-xs font-semibold text-slate-200 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out</span>
-                </button>
-              </section>
-
-              <section className="py-3.5 px-1 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-lg bg-rose-500/10 flex items-center justify-center text-rose-300 shrink-0">
-                    <ShieldAlert className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <h2 className="text-xs sm:text-sm font-semibold text-rose-200/95 truncate">
-                      Delete Account
-                    </h2>
-                    <p className="text-[11px] text-slate-400 truncate">
-                      Permanently erase profile, vault lists, and Auth login
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={openDeleteAccountModal}
-                  className="min-h-[36px] px-3.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/20 border border-rose-400/25 text-xs font-semibold text-rose-300 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
-                </button>
-              </section>
+            <div className="pt-3 border-t border-white/[0.06] grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="min-h-[42px] px-3.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-slate-100 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+                <span>Sign Out</span>
+              </button>
+              <button
+                type="button"
+                onClick={openDeleteAccountModal}
+                className="min-h-[42px] px-3.5 rounded-xl bg-rose-500/[0.09] hover:bg-rose-500/[0.16] border border-rose-400/25 text-xs font-semibold text-rose-300 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                <span>Delete Account</span>
+              </button>
             </div>
           )}
           </div>
@@ -3746,7 +3738,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             <span aria-hidden="true" className="text-[11px] text-[#94a3b8]">
                               ·
                             </span>
-                            <span className="text-[10px] font-mono font-semibold uppercase tracking-[0.12em] text-[#e6d7b9] shrink-0">
+                            <span className="text-[10px] font-mono font-semibold uppercase tracking-[0.12em] text-[#cbd5e1] shrink-0">
                               OLED
                             </span>
                           </>
@@ -3930,6 +3922,124 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   />
                 </button>
               </div>
+
+              {energyWaveEnabled && (() => {
+                const isStaffAuraHolder =
+                  staffAuraEligibility.isMonarch || staffAuraEligibility.isSentinel;
+                const currentLevelEmblem = getCollectorEmblemForLevel(lifetimeInfo.level);
+                const roleAuraLabel = staffAuraEligibility.isMonarch
+                  ? 'Monarch · Gold & Ruby'
+                  : 'Sentinel · Sapphire';
+                const levelAuraLabel = `${currentLevelEmblem.title} · ${currentLevelEmblem.materialName}`;
+
+                return (
+                  <div className="pt-2 space-y-3 pl-8">
+                    {isStaffAuraHolder && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-200">
+                            Wave Style
+                          </span>
+                          <span className="text-[11px] text-slate-400 truncate">
+                            {activeWaveStyle === 'role' ? roleAuraLabel : levelAuraLabel}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-white/[0.04]">
+                          <button
+                            type="button"
+                            aria-pressed={activeWaveStyle === 'role'}
+                            onClick={() => updatePreferences({navWaveStyle: 'role'})}
+                            className={`px-3 py-2 rounded-lg text-left transition-all cursor-pointer ${
+                              activeWaveStyle === 'role'
+                                ? 'rx-pill-cta text-white'
+                                : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
+                            }`}
+                          >
+                            <div className="text-xs font-bold leading-tight">Role Aura</div>
+                            <div
+                              className={`text-[10px] truncate mt-0.5 ${
+                                activeWaveStyle === 'role' ? 'text-white/80' : 'text-slate-400'
+                              }`}
+                            >
+                              {roleAuraLabel}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={activeWaveStyle === 'level'}
+                            onClick={() => updatePreferences({navWaveStyle: 'level'})}
+                            className={`px-3 py-2 rounded-lg text-left transition-all cursor-pointer ${
+                              activeWaveStyle === 'level'
+                                ? 'rx-pill-cta text-white'
+                                : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
+                            }`}
+                          >
+                            <div className="text-xs font-bold leading-tight">Level Aura</div>
+                            <div
+                              className={`text-[10px] truncate mt-0.5 ${
+                                activeWaveStyle === 'level' ? 'text-white/80' : 'text-slate-400'
+                              }`}
+                            >
+                              {levelAuraLabel}
+                            </div>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-200">
+                          Wave Quality
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          {activeWaveQuality === 'ultra' ? '60fps · High Quality' : '30fps · Battery-friendly'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-white/[0.04]">
+                        <button
+                          type="button"
+                          aria-pressed={activeWaveQuality === 'balanced'}
+                          onClick={() => updatePreferences({navWaveQuality: 'balanced'})}
+                          className={`px-3 py-2 rounded-lg text-left transition-all cursor-pointer ${
+                            activeWaveQuality === 'balanced'
+                              ? 'rx-pill-cta text-white'
+                              : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
+                          }`}
+                        >
+                          <div className="text-xs font-bold leading-tight">Balanced</div>
+                          <div
+                            className={`text-[10px] truncate mt-0.5 ${
+                              activeWaveQuality === 'balanced' ? 'text-white/80' : 'text-slate-400'
+                            }`}
+                          >
+                            30fps · Battery-friendly
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={activeWaveQuality === 'ultra'}
+                          onClick={() => updatePreferences({navWaveQuality: 'ultra'})}
+                          className={`px-3 py-2 rounded-lg text-left transition-all cursor-pointer ${
+                            activeWaveQuality === 'ultra'
+                              ? 'rx-pill-cta text-white'
+                              : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
+                          }`}
+                        >
+                          <div className="text-xs font-bold leading-tight">Ultra</div>
+                          <div
+                            className={`text-[10px] truncate mt-0.5 ${
+                              activeWaveQuality === 'ultra' ? 'text-white/80' : 'text-slate-400'
+                            }`}
+                          >
+                            60fps · Richer glow
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* App Icon Studio (Single-Row Trigger + Modal Picker) */}
@@ -8035,6 +8145,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             initialFocusSection={editProfileFocus}
             isListPublic={isListPublic}
             savingPrivacy={savingPrivacy}
+            lifetimeLevel={lifetimeInfo.level}
+            isMonarch={isMonarchAccount}
+            isSentinel={
+              !isMonarchAccount &&
+              (userRole === 'admin' || userRole === 'sentinel' || isAdmin)
+            }
             onToggleListPublic={() => {
               setSavingPrivacy(true);
               void setIsListPublic(!isListPublic).finally(() => setSavingPrivacy(false));

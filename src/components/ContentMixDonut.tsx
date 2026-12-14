@@ -127,6 +127,7 @@ interface ContentMixDonutProps {
   topGenres?: TopGenresByMedium;
   compact?: boolean;
   horizontal?: boolean;
+  borderless?: boolean;
 }
 
 export const ContentMixDonut: React.FC<ContentMixDonutProps> = ({
@@ -135,6 +136,7 @@ export const ContentMixDonut: React.FC<ContentMixDonutProps> = ({
   topGenres,
   compact = false,
   horizontal = false,
+  borderless = false,
 }) => {
   const [selectedMedium, setSelectedMedium] = useState<DonutMediumKey | null>(null);
 
@@ -229,6 +231,8 @@ export const ContentMixDonut: React.FC<ContentMixDonutProps> = ({
         className={
           horizontal
             ? 'space-y-2'
+            : borderless
+            ? 'border-t border-white/[0.06] pt-4 space-y-3'
             : compact
             ? 'rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-3.5 space-y-3'
             : 'space-y-3'
@@ -470,7 +474,9 @@ export const ContentMixDonut: React.FC<ContentMixDonutProps> = ({
   return (
     <div
       className={
-        compact
+        borderless
+          ? 'border-t border-white/[0.06] pt-4 space-y-3'
+          : compact
           ? 'rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-3.5 space-y-3'
           : 'space-y-3'
       }

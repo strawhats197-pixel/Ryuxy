@@ -135,10 +135,10 @@ test('groupConsecutiveChatMessages groups consecutive same-sender messages clean
   assert.equal(grouped[3].showDateDivider, true);
 });
 
-test('Obsidian Noir theme replaces legacy sakura id cleanly and all 8 themes expose 5-token palettes', () => {
+test('Primordial Noir theme replaces legacy sakura id cleanly and all 8 themes expose distinct 5-token palettes', () => {
   assert.equal(normalizeThemeId('sakura'), 'obsidian-noir');
   assert.equal(normalizeThemeId('obsidian-noir'), 'obsidian-noir');
-  assert.ok(THEME_OPTIONS.some((t) => t.id === 'obsidian-noir' && t.name === 'Obsidian Noir'));
+  assert.ok(THEME_OPTIONS.some((t) => t.id === 'obsidian-noir' && t.name === 'Primordial Noir'));
   assert.equal(THEME_OPTIONS.length, 8);
   for (const theme of THEME_OPTIONS) {
     assert.ok(theme.modePalettes?.slate?.borderHex, `${theme.id} missing slate borderHex`);
@@ -147,11 +147,14 @@ test('Obsidian Noir theme replaces legacy sakura id cleanly and all 8 themes exp
     assert.ok(theme.modePalettes?.light?.headerGlow, `${theme.id} missing light headerGlow`);
   }
   const byId = Object.fromEntries(THEME_OPTIONS.map((t) => [t.id, t]));
+  assert.equal(byId.shadow_monarch.accentHex, '#3B82F6');
   assert.equal(byId.sun_breathing.bgHex, '#0D0805');
   assert.equal(byId.gear_5_dawn.accentHex, '#F8FAFC');
+  assert.equal(byId.gear_5_dawn.secondaryHex, '#93C5FD');
   assert.equal(byId.sukuna_shrine.accentHex, '#DC2626');
-  assert.equal(byId.sukuna_shrine.secondaryHex, '#D97706');
-  assert.equal(byId['obsidian-noir'].accentHex, '#E6D7B9');
+  assert.equal(byId.sukuna_shrine.secondaryHex, '#A8A29E');
+  assert.equal(byId['obsidian-noir'].bgHex, '#000000');
+  assert.equal(byId['obsidian-noir'].accentHex, '#F1F5F9');
 });
 
 test('filterStudioGalleryItems filters by communityOnly, unified filter strip, and search query', () => {

@@ -949,6 +949,8 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   githubRepo: '',
   customAvatarUrl: '',
   navCoatEnabled: true,
+  navWaveStyle: 'role',
+  navWaveQuality: 'balanced',
   androidAppIcon: 'default',
   ryuCompanionEnabled: true,
   ryuCompanionName: 'Ryu',
@@ -1035,6 +1037,9 @@ function sanitizeAvatarString(raw?: string | null): string {
 function sanitizeBannerUrl(raw?: string | null): string {
   const trimmed = (raw || '').trim();
   if (!trimmed) return '';
+  if (/^preset:[a-z0-9_-]{1,64}$/i.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
   if (/^https?:\/\/\S+/i.test(trimmed)) {
     return trimmed.slice(0, 500);
   }
@@ -1327,6 +1332,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           aiBaseUrl: typeof parsed.aiBaseUrl === 'string' ? parsed.aiBaseUrl : '',
           customAvatarUrl: '',
           navCoatEnabled: parsed.navCoatEnabled !== false,
+          navWaveStyle: parsed.navWaveStyle === 'level' ? 'level' : 'role',
+          navWaveQuality: parsed.navWaveQuality === 'ultra' ? 'ultra' : 'balanced',
           ryuCompanionEnabled: parsed.ryuCompanionEnabled !== false,
           ryuCompanionName:
             typeof parsed.ryuCompanionName === 'string' && parsed.ryuCompanionName.trim()
@@ -1822,15 +1829,20 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     const activeFont = normalizeFontPreset(preferences.fontFamily);
     const activeDisplayScale = applyDisplayScaleToDocument(preferences.displayScale);
     applyThemeToDocument(preferences.theme, preferences.bgMode, preferences.customHex, activeFont);
+    document.documentElement.dataset.waveQuality =
+      preferences.navWaveQuality === 'ultra' ? 'ultra' : 'balanced';
     const meta = getThemeMeta(preferences.theme);
+    const modeBgHex =
+      preferences.theme !== 'custom' ? meta.modePalettes?.[preferences.bgMode]?.bgHex : undefined;
     const statusHex =
-      preferences.bgMode === 'light'
+      modeBgHex ??
+      (preferences.bgMode === 'light'
         ? '#F8FAFC'
         : preferences.bgMode === 'amoled'
         ? '#000000'
         : preferences.theme === 'custom' && preferences.customHex?.bgPrimary
         ? preferences.customHex.bgPrimary
-        : '#0B0F19';
+        : meta.bgHex || '#0B0F19');
     const themeMetaEl = document.querySelector('meta[name="theme-color"]');
     if (themeMetaEl) {
       themeMetaEl.setAttribute('content', statusHex || meta.bgHex);
@@ -2433,36 +2445,81 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         existingUser?.username || currentUserProfile.username || ''
       );
       if (nextUsername !== oldUsername) {
-        await runTransaction(db, async (tx) => {
-          const hasNext = Boolean(nextUsername && /^[a-z0-9_]{3,24}$/.test(nextUsername));
-          const hasOld = Boolean(oldUsername && /^[a-z0-9_]{3,24}$/.test(oldUsername));
-          const newHandleRef = hasNext ? doc(db, 'usernames', nextUsername) : null;
-          const oldHandleRef = hasOld ? doc(db, 'usernames', oldUsername) : null;
+        const hasNext = Boolean(nextUsername && /^[a-z0-9_]{3,24}$/.test(nextUsername));
+        const hasOld = Boolean(oldUsername && /^[a-z0-9_]{3,24}$/.test(oldUsername));
 
-          const newHandleSnap = newHandleRef ? await tx.get(newHandleRef) : null;
-          const oldHandleSnap = oldHandleRef ? await tx.get(oldHandleRef) : null;
-
-          if (newHandleRef && newHandleSnap?.exists()) {
-            const ownerUid = String((newHandleSnap.data() as {uid?: string}).uid || '');
-            if (ownerUid && ownerUid !== user.uid) {
-              throw new Error(`@${nextUsername} is already taken. Please choose another handle.`);
+        const claimNewHandleOnly = async () => {
+          if (!hasNext) return;
+          await runTransaction(db, async (tx) => {
+            const newHandleRef = doc(db, 'usernames', nextUsername);
+            const newHandleSnap = await tx.get(newHandleRef);
+            if (newHandleSnap.exists()) {
+              const ownerUid = String((newHandleSnap.data() as {uid?: string}).uid || '');
+              if (ownerUid && ownerUid !== user.uid) {
+                throw new Error(`@${nextUsername} is already taken. Please choose another handle.`);
+              }
             }
-          }
-
-          if (newHandleRef) {
             tx.set(newHandleRef, {
               uid: user.uid,
               username: nextUsername,
               updatedAt: serverTimestamp(),
             });
-          }
-          if (oldHandleRef && oldHandleSnap?.exists()) {
-            const oldOwnerUid = String((oldHandleSnap.data() as {uid?: string}).uid || '');
-            if (oldOwnerUid === user.uid) {
-              tx.delete(oldHandleRef);
+          });
+        };
+
+        const releaseOldHandleBestEffort = async () => {
+          if (!hasOld || oldUsername === nextUsername) return;
+          try {
+            const oldHandleRef = doc(db, 'usernames', oldUsername);
+            const oldSnap = await getDoc(oldHandleRef);
+            if (oldSnap.exists()) {
+              const oldOwnerUid = String((oldSnap.data() as {uid?: string}).uid || '');
+              if (oldOwnerUid === user.uid) {
+                await deleteDoc(oldHandleRef);
+              }
             }
+          } catch {
+            // Non-fatal: old handle may be missing, unowned, or already released
           }
-        });
+        };
+
+        try {
+          await runTransaction(db, async (tx) => {
+            const newHandleRef = hasNext ? doc(db, 'usernames', nextUsername) : null;
+            const oldHandleRef = hasOld ? doc(db, 'usernames', oldUsername) : null;
+
+            const newHandleSnap = newHandleRef ? await tx.get(newHandleRef) : null;
+            const oldHandleSnap = oldHandleRef ? await tx.get(oldHandleRef) : null;
+
+            if (newHandleRef && newHandleSnap?.exists()) {
+              const ownerUid = String((newHandleSnap.data() as {uid?: string}).uid || '');
+              if (ownerUid && ownerUid !== user.uid) {
+                throw new Error(`@${nextUsername} is already taken. Please choose another handle.`);
+              }
+            }
+
+            if (newHandleRef) {
+              tx.set(newHandleRef, {
+                uid: user.uid,
+                username: nextUsername,
+                updatedAt: serverTimestamp(),
+              });
+            }
+            if (oldHandleRef && oldHandleSnap?.exists()) {
+              const oldOwnerUid = String((oldHandleSnap.data() as {uid?: string}).uid || '');
+              if (oldOwnerUid === user.uid) {
+                tx.delete(oldHandleRef);
+              }
+            }
+          });
+        } catch (txErr) {
+          if (isPermissionDeniedError(txErr)) {
+            await claimNewHandleOnly();
+            await releaseOldHandleBestEffort();
+          } else {
+            throw txErr;
+          }
+        }
       }
 
       setLocalProfileMeta({
@@ -2501,6 +2558,227 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         // ignore Firebase Auth rejections (e.g. data: URLs)
       }
 
+      const buildStrictlySanitizedUserPrivateDoc = (
+        sourceExisting: Record<string, unknown> | null,
+        basePayload: Record<string, unknown>,
+        isNewDoc: boolean
+      ): Record<string, unknown> => {
+        const clampNum = (raw: unknown, min: number, max: number): number | undefined => {
+          if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
+          return Math.min(max, Math.max(min, raw));
+        };
+        const cleanStr = (raw: unknown, maxLen: number): string | undefined => {
+          if (typeof raw !== 'string') return undefined;
+          return raw.slice(0, maxLen);
+        };
+        const sanitizeFavList = (raw: unknown): FavoriteSlot[] => {
+          if (!Array.isArray(raw)) return [];
+          const out: FavoriteSlot[] = [];
+          for (const item of raw.slice(0, 9)) {
+            if (!item || typeof item !== 'object') continue;
+            const rec = item as Record<string, unknown>;
+            const anilistId = Number(rec.anilistId);
+            const title = typeof rec.title === 'string' ? rec.title.trim().slice(0, 240) : '';
+            if (!Number.isFinite(anilistId) || !title) continue;
+            const entry: FavoriteSlot = {anilistId, title};
+            if (typeof rec.coverImage === 'string' && rec.coverImage.trim()) {
+              entry.coverImage = rec.coverImage.trim().slice(0, 500);
+            }
+            if (typeof rec.mediaType === 'string' && rec.mediaType.trim()) {
+              entry.mediaType = rec.mediaType.trim().slice(0, 20) as FavoriteSlot['mediaType'];
+            }
+            out.push(entry);
+          }
+          return out;
+        };
+
+        const sanitized: Record<string, unknown> = {
+          uid: user.uid,
+          displayName: String(basePayload.displayName || 'Ryuxy Member').trim().slice(0, 80) || 'Ryuxy Member',
+          name: String(basePayload.name || basePayload.displayName || 'Ryuxy Member').trim().slice(0, 80) || 'Ryuxy Member',
+          username:
+            typeof basePayload.username === 'string' &&
+            (basePayload.username === '' || /^[a-z0-9_]{3,24}$/.test(basePayload.username))
+              ? basePayload.username
+              : '',
+          linkedProviders: Array.isArray(basePayload.linkedProviders)
+            ? basePayload.linkedProviders
+                .filter((p): p is string => typeof p === 'string' && p.length > 0)
+                .slice(0, 10)
+                .map((p) => p.slice(0, 40))
+            : [],
+          avatar: cleanStr(basePayload.avatar, 500000) ?? '',
+          photoURL: cleanStr(basePayload.photoURL, 500000) ?? '',
+          bannerUrl: cleanStr(basePayload.bannerUrl, 500) ?? '',
+          mood: cleanStr(basePayload.mood, 240) ?? '',
+          bio: cleanStr(basePayload.bio, 240) ?? '',
+          favoriteCharacter: cleanStr(basePayload.favoriteCharacter, 80) ?? '',
+          topFavorites: sanitizeFavList(basePayload.topFavorites),
+          top3x3: sanitizeFavList(basePayload.top3x3 ?? basePayload.topFavorites),
+          featuredTop5Categories: sanitizeFeaturedTop5Categories(
+            basePayload.featuredTop5Categories as FeaturedTop5Category[] | undefined
+          ),
+          isListPublic: Boolean(basePayload.isListPublic),
+          updatedAt: serverTimestamp(),
+        };
+
+        if (isNewDoc) {
+          sanitized.createdAt = serverTimestamp();
+        } else if (sourceExisting) {
+          // Preserve immutable / privileged fields verbatim when present on server
+          if (
+            typeof sourceExisting.role === 'string' &&
+            ['owner', 'monarch', 'admin', 'sentinel', 'member'].includes(sourceExisting.role)
+          ) {
+            sanitized.role = sourceExisting.role;
+          }
+          if (typeof sourceExisting.isOwner === 'boolean') {
+            sanitized.isOwner = sourceExisting.isOwner;
+          }
+          if (typeof sourceExisting.isMonarch === 'boolean') {
+            sanitized.isMonarch = sourceExisting.isMonarch;
+          }
+          if (typeof sourceExisting.isDeleted === 'boolean') {
+            sanitized.isDeleted = sourceExisting.isDeleted;
+          }
+          if (sourceExisting.createdAt !== undefined && sourceExisting.createdAt !== null) {
+            sanitized.createdAt = sourceExisting.createdAt;
+          }
+          if (typeof sourceExisting.hasCompletedOnboarding === 'boolean') {
+            sanitized.hasCompletedOnboarding = sourceExisting.hasCompletedOnboarding;
+          }
+
+          const numericSpecs: Array<[string, number, number]> = [
+            ['episodesWatched', 0, 100000],
+            ['chaptersRead', 0, 200000],
+            ['moviesWatched', 0, 10000],
+            ['completedCount', 0, 20000],
+            ['animeXp', 0, 100000000],
+            ['mangaXp', 0, 100000000],
+            ['booksXp', 0, 100000000],
+            ['cinemaXp', 0, 100000000],
+            ['arenaXp', 0, 100000000],
+            ['episodesCount', 0, 100000],
+            ['chaptersCount', 0, 200000],
+            ['booksCount', 0, 20000],
+            ['cinemaCount', 0, 20000],
+            ['arenaWins', 0, 50000],
+            ['xp', 0, 100000000],
+            ['lifetimeXP', 0, 100000000],
+            ['seasonalXP', 0, 100000000],
+            ['level', 1, 10000],
+            ['streak', 0, 10000],
+            ['dailyStreak', 0, 10000],
+            ['referralCount', 0, 10000],
+            ['referralXpEarned', 0, 10000000],
+          ];
+          for (const [key, min, max] of numericSpecs) {
+            const val = clampNum(sourceExisting[key], min, max);
+            if (val !== undefined) sanitized[key] = val;
+          }
+
+          const stringSpecs: Array<[string, number]> = [
+            ['astralRank', 40],
+            ['activeSeasonKey', 24],
+            ['rankTitle', 80],
+            ['lastActiveDate', 16],
+            ['redeemedReferralCode', 20],
+          ];
+          for (const [key, maxLen] of stringSpecs) {
+            const val = cleanStr(sourceExisting[key], maxLen);
+            if (val !== undefined) sanitized[key] = val;
+          }
+          if (
+            typeof sourceExisting.referredByUid === 'string' &&
+            /^[a-zA-Z0-9_\-]{1,128}$/.test(sourceExisting.referredByUid)
+          ) {
+            sanitized.referredByUid = sourceExisting.referredByUid;
+          }
+
+          if (sourceExisting.contentMix && typeof sourceExisting.contentMix === 'object' && !Array.isArray(sourceExisting.contentMix)) {
+            const rawMix = sourceExisting.contentMix as Record<string, unknown>;
+            const allowedMixKeys = [
+              'animePct', 'mangaPct', 'cinemaPct', 'bookPct',
+              'animeCount', 'mangaCount', 'cinemaCount', 'bookCount',
+              'moviePct', 'seriesPct', 'kdramaPct', 'totalTracked',
+            ];
+            const cleanMix: Record<string, number> = {};
+            for (const mk of allowedMixKeys) {
+              const v = clampNum(rawMix[mk], 0, 100000000);
+              if (v !== undefined) cleanMix[mk] = v;
+            }
+            if (Object.keys(cleanMix).length > 0) sanitized.contentMix = cleanMix;
+          }
+
+          if (sourceExisting.topGenres && typeof sourceExisting.topGenres === 'object' && !Array.isArray(sourceExisting.topGenres)) {
+            const rawGenres = sourceExisting.topGenres as Record<string, unknown>;
+            const cleanGenres: Record<string, Array<{name: string; count: number}>> = {};
+            for (const gk of ['anime', 'manga', 'cinema']) {
+              if (!Array.isArray(rawGenres[gk])) continue;
+              const items = (rawGenres[gk] as unknown[])
+                .slice(0, 8)
+                .map((g) => {
+                  if (!g || typeof g !== 'object') return null;
+                  const gr = g as Record<string, unknown>;
+                  const name = typeof gr.name === 'string' ? gr.name.trim().slice(0, 60) : '';
+                  const count = clampNum(gr.count, 0, 1000000);
+                  if (!name || count === undefined) return null;
+                  return {name, count};
+                })
+                .filter((x): x is {name: string; count: number} => x !== null);
+              cleanGenres[gk] = items;
+            }
+            if (Object.keys(cleanGenres).length > 0) sanitized.topGenres = cleanGenres;
+          }
+
+          if (Array.isArray(sourceExisting.watchlistItems)) {
+            const cleanWatchlist: Array<Record<string, unknown>> = [];
+            for (const w of sourceExisting.watchlistItems.slice(0, 30)) {
+              if (!w || typeof w !== 'object') continue;
+              const wr = w as Record<string, unknown>;
+              const anilistId = Number(wr.anilistId);
+              const title = typeof wr.title === 'string' ? wr.title.trim().slice(0, 240) : '';
+              const format = typeof wr.format === 'string' ? wr.format.trim().slice(0, 40) : 'TV';
+              const status = typeof wr.status === 'string' ? wr.status.trim().slice(0, 40) : 'WATCHING';
+              const episodesWatched = clampNum(wr.episodesWatched, 0, 100000) ?? 0;
+              if (!Number.isFinite(anilistId) || !title) continue;
+              const item: Record<string, unknown> = {
+                anilistId,
+                title,
+                format: format || 'TV',
+                status: status || 'WATCHING',
+                episodesWatched,
+              };
+              const tmdbId = clampNum(wr.tmdbId, 0, 1000000000);
+              if (tmdbId !== undefined) item.tmdbId = tmdbId;
+              if (typeof wr.coverImage === 'string' && wr.coverImage.trim()) {
+                item.coverImage = wr.coverImage.trim().slice(0, 500);
+              }
+              if (typeof wr.mediaType === 'string' && wr.mediaType.trim()) {
+                item.mediaType = wr.mediaType.trim().slice(0, 20);
+              }
+              if (typeof wr.countryOfOrigin === 'string' && wr.countryOfOrigin.trim()) {
+                item.countryOfOrigin = wr.countryOfOrigin.trim().slice(0, 10);
+              }
+              const totalEpisodes = clampNum(wr.totalEpisodes, 0, 100000);
+              if (totalEpisodes !== undefined) item.totalEpisodes = totalEpisodes;
+              const rating = clampNum(wr.rating, 0, 100);
+              if (rating !== undefined) item.rating = rating;
+              if (Array.isArray(wr.genres)) {
+                item.genres = wr.genres
+                  .filter((g): g is string => typeof g === 'string' && g.trim().length > 0)
+                  .slice(0, 10)
+                  .map((g) => g.trim().slice(0, 40));
+              }
+              cleanWatchlist.push(item);
+            }
+            sanitized.watchlistItems = cleanWatchlist;
+          }
+        }
+
+        return filterUserPrivateProfileFields(sanitized);
+      };
+
       // Primary profile write: always merge cleanly into users/{uid} with zero undefined fields
       let deferredDueToQuotaOrOffline = false;
       try {
@@ -2522,7 +2800,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           isListPublic: Boolean(isListPublicRef.current),
           updatedAt: serverTimestamp(),
         };
-        if (!existingUser || !existingUser.createdAt) {
+        if (existingUserSnap !== null && existingUserSnap.exists() === false) {
           cleanRawPayload.createdAt = serverTimestamp();
         }
         const filteredPayload = filterUserPrivateProfileFields(cleanRawPayload);
@@ -2540,7 +2818,29 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           ...filteredPayload,
           ...disallowedDeletions,
         };
-        await setDoc(userRef, cleanPayload, {merge: true});
+        try {
+          await setDoc(userRef, cleanPayload, {merge: true});
+        } catch (writeErr) {
+          if (isPermissionDeniedError(writeErr)) {
+            // Legacy/oversized fields on users/{uid} can fail isValidUserPrivateProfile on merge.
+            // Rebuild a strictly sanitized full document preserving role/isOwner/isMonarch/isDeleted/createdAt/stats and overwrite cleanly.
+            const freshSnap =
+              existingUserSnap ??
+              (await getDocFromServer(userRef).catch(() => getDoc(userRef).catch(() => null)));
+            const freshExistingData = freshSnap?.exists()
+              ? (freshSnap.data() as Record<string, unknown>)
+              : existingUserData;
+            const isNewDoc = freshSnap !== null && freshSnap.exists() === false;
+            const strictlySanitizedDoc = buildStrictlySanitizedUserPrivateDoc(
+              freshExistingData,
+              cleanRawPayload,
+              isNewDoc
+            );
+            await setDoc(userRef, strictlySanitizedDoc);
+          } else {
+            throw writeErr;
+          }
+        }
         try {
           localStorage.removeItem(scopedStorageKey(LOCAL_PENDING_PROFILE_SYNC_KEY, user.uid));
         } catch {
@@ -12480,6 +12780,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           dataSaver: Boolean(parsed.preferences.dataSaver),
           ...(typeof parsed.preferences.navCoatEnabled === 'boolean'
             ? {navCoatEnabled: parsed.preferences.navCoatEnabled}
+            : {}),
+          ...(parsed.preferences.navWaveStyle === 'role' || parsed.preferences.navWaveStyle === 'level'
+            ? {navWaveStyle: parsed.preferences.navWaveStyle}
+            : {}),
+          ...(parsed.preferences.navWaveQuality === 'balanced' || parsed.preferences.navWaveQuality === 'ultra'
+            ? {navWaveQuality: parsed.preferences.navWaveQuality}
             : {}),
         });
         if (typeof parsed.preferences.customAvatarUrl === 'string' && parsed.preferences.customAvatarUrl.trim()) {

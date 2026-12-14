@@ -8,6 +8,7 @@ import {
   AvatarEmblemBadgeSize,
   AvatarEnergyWaveFrame,
   resolveAvatarEmblemKey,
+  WaveQuality,
 } from './NavEnergyWave';
 
 export interface CollectorAvatarMedallionProps {
@@ -27,6 +28,7 @@ export interface CollectorAvatarMedallionProps {
   coatKey?: LuxuryFrameKey | null;
   energyWaveEnabled?: boolean;
   waveSize?: 'sm' | 'lg';
+  waveQuality?: WaveQuality;
   className?: string;
 }
 
@@ -75,6 +77,7 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
   coatKey,
   energyWaveEnabled = false,
   waveSize = 'sm',
+  waveQuality,
   className = '',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
@@ -180,6 +183,7 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
       coatKey={activeCoatKey}
       enabled={showElectricWave}
       size={waveSize}
+      quality={waveQuality}
       showEmblemBadge={shouldRenderBadge}
       emblemBadgeSize={resolvedBadgeSize}
       className={className}

@@ -43,6 +43,10 @@ import {
 } from '../services/part2Logic';
 import {isSafeExternalUrl} from '../services/urlSafety';
 import {
+  DEFAULT_PROFILE_BANNER_PRESET,
+  getProfileBannerPreset,
+} from '../services/profileBanners';
+import {
   AnimeMedia,
   ContentMix,
   FriendProfile,
@@ -51,8 +55,6 @@ import {
   WatchlistEntry,
 } from '../types/anime';
 import {
-  LevelTitlePill,
-  SovereignCrest,
   StaffRoleBadge,
   Top5GlobalBadgePill,
 } from './SovereignRoleBadge';
@@ -970,6 +972,12 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     sentinelUids,
     staffSettings,
     lifetimeLevel: levelNumber,
+    waveStyle:
+      publicProfileUid && user?.uid && publicProfileUid === user.uid
+        ? preferences.navWaveStyle === 'level'
+          ? 'level'
+          : 'role'
+        : 'role',
   });
 
   const levelEmblemKey = getLevelEmblemKeyForLevel(levelNumber);
@@ -980,11 +988,12 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     : isSentinelProfile
     ? '#38bdf8'
     : levelEmblemMeta.midHex;
-  const heroCrestKey = isMonarchProfile
-    ? 'monarch'
-    : isSentinelProfile
-    ? 'sentinel'
-    : null;
+
+  const rawBanner = isSelf
+    ? currentUserProfile.bannerUrl
+    : profile?.bannerUrl || userProfileDoc?.bannerUrl;
+  const presetBanner = getProfileBannerPreset(rawBanner);
+  const hasExternalBanner = !presetBanner && isSafeExternalUrl(rawBanner, false);
 
   return createPortal(
     <div
@@ -1008,89 +1017,87 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         {/* Cinematic Cover Banner + Overlapping Circular Avatar */}
         <div className="relative">
           <div className="relative h-28 sm:h-32 overflow-hidden rounded-t-2xl bg-[#060911]">
-            {(() => {
-              const rawBanner = isSelf
-                ? currentUserProfile.bannerUrl
-                : profile?.bannerUrl || userProfileDoc?.bannerUrl;
-              return isSafeExternalUrl(rawBanner, false) ? (
-                <img
-                  src={rawBanner}
-                  alt={`${displayName} cover`}
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover object-center opacity-75"
+            {hasExternalBanner && rawBanner ? (
+              <img
+                src={rawBanner}
+                alt={`${displayName} cover`}
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover object-center opacity-80"
+              />
+            ) : presetBanner ? (
+              <>
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 pointer-events-none"
+                  style={{background: presetBanner.backgroundCss}}
                 />
-              ) : null;
-            })()}
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 pointer-events-none"
-              style={{
-                background: isMonarchProfile
-                  ? 'radial-gradient(ellipse 92% 100% at 80% 15%, rgba(245,158,11,0.34) 0%, transparent 62%), radial-gradient(ellipse 75% 95% at 15% 25%, rgba(244,63,94,0.24) 0%, transparent 62%)'
-                  : isSentinelProfile
-                  ? 'radial-gradient(ellipse 92% 100% at 80% 15%, rgba(56,189,248,0.34) 0%, transparent 62%), radial-gradient(ellipse 75% 95% at 15% 25%, rgba(99,102,241,0.22) 0%, transparent 62%)'
-                  : `radial-gradient(ellipse 90% 100% at 80% 15%, ${heroAccentColor}36 0%, transparent 62%), radial-gradient(ellipse 70% 90% at 15% 25%, rgba(225,29,72,0.16) 0%, transparent 60%)`,
-              }}
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 opacity-30 pointer-events-none"
-              style={{
-                background:
-                  'linear-gradient(122deg, transparent 22%, rgba(255,255,255,0.09) 34%, transparent 48%, rgba(255,255,255,0.05) 64%, transparent 78%)',
-              }}
-            />
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 400 140"
-              className="absolute inset-0 w-full h-full opacity-25 pointer-events-none"
-            >
-              <circle cx="315" cy="48" r="68" fill="none" stroke={heroAccentColor} strokeWidth="0.8" strokeDasharray="3 7" />
-              <circle cx="315" cy="48" r="46" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="0.7" />
-              <line x1="230" y1="48" x2="395" y2="48" stroke="rgba(255,255,255,0.2)" strokeWidth="0.6" />
-            </svg>
-            {heroCrestKey && (
-              <div
-                aria-hidden="true"
-                className="absolute right-4 top-2.5 opacity-40 pointer-events-none"
-              >
-                <SovereignCrest role={heroCrestKey} className="w-14 h-14" animated={false} />
-              </div>
+                {presetBanner.overlayCss && (
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 pointer-events-none"
+                    style={{background: presetBanner.overlayCss}}
+                  />
+                )}
+              </>
+            ) : (
+              <>
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background: isMonarchProfile
+                      ? 'radial-gradient(ellipse 92% 105% at 80% 15%, rgba(245,158,11,0.38) 0%, transparent 62%), radial-gradient(ellipse 75% 95% at 15% 25%, rgba(244,63,94,0.28) 0%, transparent 62%), #090c14'
+                      : isSentinelProfile
+                      ? 'radial-gradient(ellipse 92% 105% at 80% 15%, rgba(56,189,248,0.38) 0%, transparent 62%), radial-gradient(ellipse 75% 95% at 15% 25%, rgba(99,102,241,0.26) 0%, transparent 62%), #070b14'
+                      : DEFAULT_PROFILE_BANNER_PRESET.backgroundCss,
+                  }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background: `radial-gradient(ellipse 75% 80% at 24% 0%, ${heroAccentColor}26 0%, transparent 68%)`,
+                  }}
+                />
+              </>
             )}
-            <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#090d16] via-[#090d16]/75 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#090d16] via-[#090d16]/75 to-transparent pointer-events-none" />
 
             <button
               type="button"
               onClick={closePublicProfile}
               aria-label="Close profile modal"
-              className="absolute top-3 right-3 z-20 w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md"
+              className="absolute top-3 right-3 z-20 w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
           {/* Overlapping Avatar + Identity */}
-          <div className="px-4 sm:px-5 -mt-10 relative z-10 flex items-end justify-between gap-3">
-            <div className="flex items-end gap-3.5 min-w-0">
-              <CollectorAvatarMedallion
-                avatarUrl={avatarPhoto}
-                displayName={displayName}
-                sizeClass="w-20 h-20"
-                role={effectiveRole}
-                isOwner={isMonarchProfile}
-                isAdmin={isSentinelProfile}
-                lifetimeLevel={levelNumber}
-                isSignedIn={true}
-                coatKey={friendWaveCoatKey}
-                energyWaveEnabled={energyWaveEnabled}
-                waveSize="lg"
-                showEmblemBadge={false}
-              />
+          <div className="px-4 sm:px-5 -mt-10 relative z-10 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="pl-1 shrink-0 overflow-visible">
+                <CollectorAvatarMedallion
+                  avatarUrl={avatarPhoto}
+                  displayName={displayName}
+                  sizeClass="w-20 h-20"
+                  role={effectiveRole}
+                  isOwner={isMonarchProfile}
+                  isAdmin={isSentinelProfile}
+                  lifetimeLevel={levelNumber}
+                  isSignedIn={true}
+                  coatKey={friendWaveCoatKey}
+                  energyWaveEnabled={energyWaveEnabled}
+                  waveSize="lg"
+                  showEmblemBadge={false}
+                  className="overflow-visible"
+                />
+              </div>
 
-              <div className="min-w-0 pb-1 space-y-0.5">
-                <div className="flex items-center gap-1.5 min-w-0">
+              <div className="min-w-0 pt-2 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                   <h2
-                    className={`font-display text-lg font-bold truncate ${
+                    className={`font-display text-lg font-bold truncate leading-tight ${
                       isMonarchProfile
                         ? 'bg-gradient-to-r from-[#fef9c3] via-[#fde047] to-[#f59e0b] bg-clip-text text-transparent'
                         : isSentinelProfile
@@ -1100,13 +1107,21 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   >
                     {displayName}
                   </h2>
-                  <LevelTitlePill
-                    level={levelNumber}
-                    title={levelTitleMeta.title}
-                    color={levelTitleMeta.color}
-                    showPrefix={false}
-                    size="xs"
-                  />
+                  {(isMonarchProfile || isSentinelProfile) && (
+                    <span className="inline-flex items-center gap-1 shrink-0">
+                      <CollectorEmblem
+                        emblemKey={isMonarchProfile ? 'monarch' : 'sentinel'}
+                        sizePx={22}
+                        crisp
+                      />
+                      <StaffRoleBadge
+                        role={effectiveRole}
+                        isOwnerFlag={isMonarchProfile}
+                        isAdminFlag={isSentinelProfile}
+                        size="xs"
+                      />
+                    </span>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
                   {usernameHandle && (
@@ -1125,7 +1140,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   <button
                     type="button"
                     onClick={() => void handleCopyCode()}
-                    className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-300 hover:text-white"
+                    className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-300 hover:text-white cursor-pointer"
                   >
                     <span>{friendCodeLabel}</span>
                     {copiedCode ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
@@ -1137,21 +1152,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         </div>
 
         <div className="p-4 sm:p-5 space-y-4">
-          {/* Prestige Crest & Global Badges Row */}
-          <div className="space-y-2.5">
+          {/* Non-Redundant Prestige Badges & Streak Row */}
+          <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-1.5">
-              <StaffRoleBadge
-                role={effectiveRole}
-                isOwnerFlag={isMonarchProfile}
-                isAdminFlag={isSentinelProfile}
-                size="xs"
-              />
-              <LevelTitlePill
-                level={levelNumber}
-                title={levelTitleMeta.title}
-                color={levelTitleMeta.color}
-                size="xs"
-              />
               {displayedPublicTop5Badges.map((badge) => (
                 <Top5GlobalBadgePill
                   key={`${badge.category}-${badge.rank}`}
@@ -1160,12 +1163,12 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   size="xs"
                 />
               ))}
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/30 text-[10px] font-bold text-orange-200">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/30 text-[10px] font-bold text-orange-200 tabular-nums">
                 <Flame className="w-3 h-3" />
                 {streakCount}d streak
               </span>
               {tasteMatch !== null && tasteMatch > 0 && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-bold text-emerald-200">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-bold text-emerald-200 tabular-nums">
                   <Heart className="w-3 h-3" />
                   {tasteMatch}% Match
                 </span>
@@ -1192,38 +1195,39 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               )}
             </div>
 
-            {/* Glowing Level & XP Progress Bar with Circular Collector Emblem */}
+            {/* Dynamic Named-Level Tinted Level & XP Card */}
             <div
-              className="rounded-xl bg-[#0B0F1A]/90 p-3 space-y-2"
+              className="relative rounded-2xl p-3.5 space-y-2.5 overflow-visible"
               style={{
-                border: isMonarchProfile
-                  ? '1px solid rgba(245, 158, 11, 0.42)'
-                  : isSentinelProfile
-                  ? '1px solid rgba(56, 189, 248, 0.42)'
-                  : `1px solid ${levelEmblemMeta.rimRgba}`,
-                boxShadow: isMonarchProfile
-                  ? '0 0 20px -8px rgba(245, 158, 11, 0.35)'
-                  : isSentinelProfile
-                  ? '0 0 18px -8px rgba(56, 189, 248, 0.3)'
-                  : undefined,
+                background: `radial-gradient(ellipse 85% 120% at 14% 20%, ${levelEmblemMeta.surfaceTintRgba} 0%, rgba(11, 15, 26, 0.92) 72%)`,
+                border: `1px solid ${levelEmblemMeta.rimRgba}`,
+                boxShadow: `0 12px 30px -18px ${levelEmblemMeta.glowRgba}`,
               }}
             >
-              <div className="flex items-center justify-between gap-2.5 text-xs">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <CollectorEmblem
-                    emblemKey={levelEmblemKey}
-                    sizePx={36}
-                    showAmbientGlow
-                  />
+              <div className="flex items-center justify-between gap-2.5 text-xs overflow-visible">
+                <div className="flex items-center gap-2.5 min-w-0 overflow-visible">
+                  <div className="p-0.5 shrink-0 overflow-visible">
+                    <CollectorEmblem
+                      emblemKey={levelEmblemKey}
+                      sizePx={38}
+                      showAmbientGlow
+                    />
+                  </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span
-                        className={`font-display text-xs font-extrabold uppercase tracking-wider truncate bg-gradient-to-r ${levelEmblemMeta.titleGradientClass} bg-clip-text text-transparent`}
+                        className={`font-display text-xs sm:text-[13px] font-extrabold uppercase tracking-wider truncate bg-gradient-to-r ${levelEmblemMeta.titleGradientClass} bg-clip-text text-transparent`}
                       >
                         {levelTitleMeta.title}
                       </span>
-                      <span className="font-mono text-[10px] text-slate-300 shrink-0 tabular-nums">
-                        Lv. {levelNumber}
+                      <span
+                        className="px-1.5 py-0.5 rounded-md font-mono text-[9.5px] font-bold shrink-0 tabular-nums"
+                        style={{
+                          backgroundColor: levelEmblemMeta.surfaceTintRgba,
+                          color: levelEmblemMeta.lightHex,
+                        }}
+                      >
+                        LV. {levelNumber}
                       </span>
                     </div>
                     <div className="font-mono text-[10.5px] text-slate-400 tabular-nums truncate">
@@ -1231,7 +1235,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     </div>
                   </div>
                 </div>
-                <span className="font-mono text-[11px] text-slate-300 tabular-nums shrink-0">
+                <span className="font-mono text-[11px] font-semibold text-slate-200 tabular-nums shrink-0">
                   {lifetimeInfo.progressPct}%
                 </span>
               </div>
@@ -1560,54 +1564,53 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             </div>
           </div>
 
-          {/* 4 Elevated Collector Vault Stat Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                <Tv className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                <span>Episodes</span>
-              </div>
-              <div className="font-mono text-base sm:text-lg font-bold text-white tabular-nums">
+          {/* Borderless 4-Column Typographic Stat Strip */}
+          <div className="grid grid-cols-4 divide-x divide-white/[0.08] py-1">
+            <div className="px-2 first:pl-0 text-center space-y-0.5">
+              <div className="font-mono text-base sm:text-lg font-bold text-white tabular-nums leading-tight">
                 {episodesCount.toLocaleString()}
               </div>
-            </div>
-            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                <BookOpen className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                <span>Chapters</span>
+              <div className="flex items-center justify-center gap-1 text-[10px] sm:text-[11px] text-slate-400">
+                <Tv className="w-3 h-3 text-rose-400 shrink-0" />
+                <span className="truncate">Episodes</span>
               </div>
-              <div className="font-mono text-base sm:text-lg font-bold text-[var(--rx-accent-text)] tabular-nums">
+            </div>
+            <div className="px-2 text-center space-y-0.5">
+              <div className="font-mono text-base sm:text-lg font-bold text-[var(--rx-accent-text)] tabular-nums leading-tight">
                 {chaptersCount.toLocaleString()}
               </div>
-            </div>
-            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                <Film className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span>Movies</span>
+              <div className="flex items-center justify-center gap-1 text-[10px] sm:text-[11px] text-slate-400">
+                <BookOpen className="w-3 h-3 text-violet-400 shrink-0" />
+                <span className="truncate">Chapters</span>
               </div>
-              <div className="font-mono text-base sm:text-lg font-bold text-white tabular-nums">
+            </div>
+            <div className="px-2 text-center space-y-0.5">
+              <div className="font-mono text-base sm:text-lg font-bold text-white tabular-nums leading-tight">
                 {moviesCount.toLocaleString()}
               </div>
-            </div>
-            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Completed</span>
+              <div className="flex items-center justify-center gap-1 text-[10px] sm:text-[11px] text-slate-400">
+                <Film className="w-3 h-3 text-sky-400 shrink-0" />
+                <span className="truncate">Movies</span>
               </div>
-              <div className="font-mono text-base sm:text-lg font-bold text-emerald-300 tabular-nums">
+            </div>
+            <div className="px-2 last:pr-0 text-center space-y-0.5">
+              <div className="font-mono text-base sm:text-lg font-bold text-emerald-300 tabular-nums leading-tight">
                 {completedCount.toLocaleString()}
+              </div>
+              <div className="flex items-center justify-center gap-1 text-[10px] sm:text-[11px] text-slate-400">
+                <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                <span className="truncate">Completed</span>
               </div>
             </div>
           </div>
 
-
-
-          {/* Interactive Circular Content Mix Donut Chart (Always visible) */}
+          {/* Interactive Circular Content Mix Donut Chart (Borderless directly on modal canvas) */}
           <ContentMixDonut
             contentMix={contentMix}
             entries={donutEntries}
             topGenres={mergedTopGenres}
             compact
+            borderless
           />
 
           {/* Top 5 Hall of Fame */}

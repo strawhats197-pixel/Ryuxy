@@ -1024,7 +1024,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         <div
           role="tablist"
           aria-label="List media categories"
-          className="rx-tab-scroll-fade flex items-center gap-3 sm:gap-5 overflow-x-auto no-scrollbar min-w-0 flex-1 max-w-full box-border pr-2"
+          className="rx-tab-scroll-fade flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar min-w-0 flex-1 max-w-full box-border pr-2"
         >
           {(['ALL', 'ANIME', 'MANGA', 'BOOK', 'CINEMA'] as MediaFilter[]).map((key) => {
             const isSelected = mediaFilter === key;
@@ -1045,10 +1045,10 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => setMediaFilter(key)}
-                className={`relative min-h-[40px] py-2 text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isSelected
-                    ? 'text-white font-semibold'
-                    : 'text-zinc-400 hover:text-zinc-200 font-medium'
+                    ? 'text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 <span>{label}</span>
