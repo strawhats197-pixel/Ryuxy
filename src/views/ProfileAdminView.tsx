@@ -2624,11 +2624,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     type="button"
                     onClick={() => setRanksGuideOpen(true)}
                     aria-label={`Level ${lifetimeInfo.level} ${levelTitleMeta.title}. Open Levels & XP Guide`}
-                    className="group w-full max-w-full min-w-0 overflow-x-clip box-border text-left space-y-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
+                    className="group w-full max-w-full min-w-0 overflow-visible box-border text-left space-y-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
                   >
-                    <div className="flex items-center justify-between gap-2.5 w-full max-w-full min-w-0 box-border">
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <div className="relative shrink-0 flex items-center justify-center">
+                    <div className="flex items-center justify-between gap-2.5 w-full max-w-full min-w-0 overflow-visible box-border">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-visible">
+                        <div className="relative shrink-0 flex items-center justify-center p-1.5 ml-0.5 overflow-visible">
                           <CollectorEmblem
                             emblemKey={levelEmblemKey}
                             sizePx={46}
@@ -2802,7 +2802,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 ? yearlyWrappedStats
                 : monthlyWrappedStats;
             return (
-              <section className="rx-keep-white relative w-full max-w-full min-w-0 overflow-hidden box-border rounded-2xl bg-gradient-to-br from-[#1d0b19] via-[#0B0F1A] to-[#170c22] border border-rose-500/25 shadow-[0_14px_34px_-16px_rgba(225,29,72,0.22),0_0_26px_-12px_rgba(168,85,247,0.18)] p-4 space-y-4">
+              <section className="rx-keep-white w-full max-w-full bg-gradient-to-br from-[#1d0b19] via-[#0B0F1A] to-[#170c22] border border-rose-500/25 rounded-2xl shadow-[0_14px_34px_-16px_rgba(225,29,72,0.22),0_0_26px_-12px_rgba(168,85,247,0.18)] p-4 space-y-3.5 relative overflow-hidden min-w-0 box-border">
                 {/* Subtle crimson-to-violet top hairline sheen */}
                 <div
                   aria-hidden="true"
@@ -2810,14 +2810,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 />
 
                 {/* Top Header Row: Glowing Gold Sparkle + Wrapped Title + Translucent Gold-Bordered Ryuxy Wrapped Pill */}
-                <div className="flex items-center justify-between gap-2 min-w-0">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Sparkles className="w-4 h-4 text-amber-300 shrink-0 drop-shadow-[0_0_8px_rgba(251,191,36,0.6)]" />
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <Sparkles className="w-4 h-4 text-amber-300 shrink-0 mt-0.5 drop-shadow-[0_0_8px_rgba(251,191,36,0.6)]" />
                     <div className="min-w-0">
-                      <h3 className="font-display text-sm sm:text-[15px] font-bold text-white truncate">
+                      <h3 className="font-display text-[13px] sm:text-[15px] font-bold text-white whitespace-nowrap leading-snug">
                         {activeWrapped.monthLabel} Wrapped
                       </h3>
-                      <p className="text-[10.5px] text-slate-400 truncate">
+                      <p className="text-[10.5px] text-slate-400 leading-snug mt-0.5">
                         Your monthly pace, top genre, and longest active streak
                       </p>
                     </div>
@@ -2825,7 +2825,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setWrappedOpen(true)}
-                    className="min-h-[34px] px-3 rounded-full bg-[#120e1a]/85 hover:bg-amber-500/15 border border-amber-400/45 shadow-[0_0_16px_-4px_rgba(245,158,11,0.4)] text-[11px] font-bold text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                    className="min-h-[32px] px-2.5 sm:px-3 rounded-full bg-[#120e1a]/85 hover:bg-amber-500/15 border border-amber-400/45 shadow-[0_0_16px_-4px_rgba(245,158,11,0.4)] text-[10.5px] sm:text-[11px] font-bold text-amber-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                   >
                     <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />
                     <span>Ryuxy Wrapped</span>
@@ -2869,9 +2869,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </button>
                 </div>
 
-                {/* Borderless 3-Column Typographic Stat Strip */}
-                <div className="grid grid-cols-3 divide-x divide-white/[0.08] py-1 tabular-nums">
-                  <div className="px-2 text-center">
+                {/* 3 Stat Tiles */}
+                <div className="grid grid-cols-3 gap-2 tabular-nums">
+                  <div className="rounded-xl bg-black/35 border border-white/[0.07] px-2.5 py-2.5 text-center">
                     <div className="font-mono text-lg sm:text-xl font-extrabold text-white leading-tight">
                       {activeWrapped.titlesCompleted.toLocaleString()}
                     </div>
@@ -2879,7 +2879,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       Titles Completed
                     </div>
                   </div>
-                  <div className="px-2 text-center">
+                  <div className="rounded-xl bg-black/35 border border-white/[0.07] px-2.5 py-2.5 text-center">
                     <div className="font-mono text-lg sm:text-xl font-extrabold text-white leading-tight">
                       {activeWrapped.episodesLogged.toLocaleString()}
                     </div>
@@ -2887,7 +2887,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       Episodes Logged
                     </div>
                   </div>
-                  <div className="px-2 text-center">
+                  <div className="rounded-xl bg-black/35 border border-white/[0.07] px-2.5 py-2.5 text-center">
                     <div className="font-mono text-lg sm:text-xl font-extrabold text-rose-400 leading-tight">
                       {activeWrapped.chaptersLogged.toLocaleString()}
                     </div>
@@ -2897,11 +2897,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </div>
                 </div>
 
-                {/* Footer Row: TOP GENRE · ACTIVE STREAK + Analytics & Details Launcher */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-white/[0.08]">
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 min-w-0">
-                    <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-slate-400 font-semibold shrink-0">
-                      TOP GENRE · ACTIVE STREAK
+                {/* Footer Row: Top Genre · Active Streak + Analytics & Details Pill */}
+                <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/[0.08] min-w-0">
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-[9.5px] font-mono uppercase tracking-[0.12em] text-slate-400 font-semibold truncate">
+                      Top Genre · Active Streak
                     </span>
                     <span className="text-[11.5px] font-semibold text-amber-200 truncate tabular-nums">
                       {activeWrapped.topGenre} · {activeWrapped.streak}d streak
@@ -2912,7 +2912,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     type="button"
                     data-testid="open-taste-analytics-btn"
                     onClick={() => setAnalyticsPageOpen(true)}
-                    className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-white transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-1 min-h-[32px] px-2.5 sm:px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-white transition-colors shrink-0 whitespace-nowrap cursor-pointer"
                   >
                     <BarChart3 className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                     <span>Analytics &amp; Details</span>
