@@ -1283,7 +1283,35 @@ service cloud.firestore {
           (incoming().role in ['owner', 'monarch'] && isMonarch()) ||
           (incoming().role in ['admin', 'sentinel'] && isSentinelOrMonarch())
         );
-      allow update: if isValidId(userId)
+      allow update: if (
+        isValidId(userId)
+        && request.auth != null
+        && request.auth.uid == userId
+        && isSignedInNonAnon()
+        && (!('uid' in existing()) || !('uid' in incoming()) || incoming().uid == existing().uid)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'uid', 'displayName', 'username', 'avatar', 'photoURL', 'bannerUrl',
+          'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3',
+          'featuredTop5Categories', 'isListPublic', 'role', 'updatedAt'
+        ])
+        && (
+          !incoming().diff(existing()).affectedKeys().hasAny(['role']) ||
+          incoming().role == 'member' ||
+          (incoming().role in ['owner', 'monarch'] && isMonarch()) ||
+          (incoming().role in ['admin', 'sentinel'] && isSentinelOrMonarch())
+        )
+        && (!('displayName' in incoming()) || (incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 80))
+        && (!('username' in incoming()) || incoming().username == '' || isValidUsername(incoming().username))
+        && (!('avatar' in incoming()) || (incoming().avatar is string && incoming().avatar.size() <= 500000))
+        && (!('photoURL' in incoming()) || (incoming().photoURL is string && incoming().photoURL.size() <= 500000))
+        && (!('bannerUrl' in incoming()) || (incoming().bannerUrl is string && incoming().bannerUrl.size() <= 500))
+        && (!('mood' in incoming()) || (incoming().mood is string && incoming().mood.size() <= 240))
+        && (!('bio' in incoming()) || (incoming().bio is string && incoming().bio.size() <= 240))
+        && (!('favoriteCharacter' in incoming()) || (incoming().favoriteCharacter is string && incoming().favoriteCharacter.size() <= 80))
+        && (!('isListPublic' in incoming()) || incoming().isListPublic is bool)
+      ) || (
+        isValidId(userId)
         && isValidFriendProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time
@@ -1322,7 +1350,8 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'updatedAt']) ||
               incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'role', 'updatedAt'])
             ))
-        );
+        )
+      );
       allow delete: if isValidId(userId) && (isOwner(userId) || isMonarch());
     }
 

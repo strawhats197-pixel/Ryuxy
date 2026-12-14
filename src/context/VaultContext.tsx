@@ -2315,6 +2315,24 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     []
   );
 
+  const isOrphanedUsernameOwner = useCallback(async (ownerUid: string): Promise<boolean> => {
+    const cleanUid = (ownerUid || '').trim();
+    if (!cleanUid || !/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid)) return false;
+    try {
+      const [userSnap, friendSnap] = await Promise.all([
+        getDoc(doc(db, 'users', cleanUid)),
+        getDoc(doc(db, 'friendProfiles', cleanUid)),
+      ]);
+      const userMissingOrDeleted =
+        !userSnap.exists() ||
+        Boolean((userSnap.data() as {isDeleted?: boolean})?.isDeleted === true);
+      const friendProfileMissing = !friendSnap.exists();
+      return userMissingOrDeleted && friendProfileMissing;
+    } catch {
+      return false;
+    }
+  }, []);
+
   const checkUsernameAvailable = useCallback(
     async (rawHandle: string): Promise<{available: boolean; reason?: string}> => {
       const clean = normalizeUsername(rawHandle);
@@ -2330,12 +2348,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         if (!snap.exists()) return {available: true};
         const existingUid = (snap.data() as {uid?: string})?.uid;
         if (existingUid === user.uid) return {available: true};
+        if (existingUid) {
+          const orphaned = await isOrphanedUsernameOwner(existingUid);
+          if (orphaned && isOwner) {
+            return {available: true};
+          }
+        }
         return {available: false, reason: `@${clean} is already claimed by another user.`};
       } catch {
         return {available: false, reason: 'Unable to verify username right now.'};
       }
     },
-    [user]
+    [user, isOwner, isOrphanedUsernameOwner]
   );
 
   const updateUserProfile = useCallback(
@@ -2454,7 +2478,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             if (newHandleSnap.exists()) {
               const ownerUid = String((newHandleSnap.data() as {uid?: string}).uid || '');
               if (ownerUid && ownerUid !== user.uid) {
-                throw new Error(`@${nextUsername} is already taken. Please choose another handle.`);
+                const canReclaimOrphan = isOwner
+                  ? await isOrphanedUsernameOwner(ownerUid)
+                  : false;
+                if (!canReclaimOrphan) {
+                  throw new Error(`@${nextUsername} is already taken. Please choose another handle.`);
+                }
               }
             }
             tx.set(newHandleRef, {
@@ -2492,7 +2521,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             if (newHandleRef && newHandleSnap?.exists()) {
               const ownerUid = String((newHandleSnap.data() as {uid?: string}).uid || '');
               if (ownerUid && ownerUid !== user.uid) {
-                throw new Error(`@${nextUsername} is already taken. Please choose another handle.`);
+                const canReclaimOrphan = isOwner
+                  ? await isOrphanedUsernameOwner(ownerUid)
+                  : false;
+                if (!canReclaimOrphan) {
+                  throw new Error(`@${nextUsername} is already taken. Please choose another handle.`);
+                }
               }
             }
 
@@ -3266,6 +3300,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     [
       user,
       isBanned,
+      isOwner,
+      isOrphanedUsernameOwner,
       userRole,
       userPrivateDoc,
       isSentinelVerifiedInDb,
@@ -3573,13 +3609,24 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       const uid = current.uid;
       const usernamesToDelete = new Set<string>();
-      if (currentUserProfile.username) usernamesToDelete.add(currentUserProfile.username);
-      if (userPrivateDoc?.username) usernamesToDelete.add(userPrivateDoc.username);
+      const addNormalizedHandle = (raw?: string | null) => {
+        const cleanHandle = normalizeUsername(raw || '');
+        if (/^[a-z0-9_]{3,24}$/.test(cleanHandle)) {
+          usernamesToDelete.add(cleanHandle);
+        }
+      };
+      addNormalizedHandle(currentUserProfile.username);
+      addNormalizedHandle(userPrivateDoc?.username);
 
-      const userSnap = await getDoc(doc(db, 'users', uid)).catch(() => null);
+      const [userSnap, friendSnap] = await Promise.all([
+        getDoc(doc(db, 'users', uid)).catch(() => null),
+        getDoc(doc(db, 'friendProfiles', uid)).catch(() => null),
+      ]);
       if (userSnap?.exists()) {
-        const data = userSnap.data() as {username?: string};
-        if (data.username) usernamesToDelete.add(data.username);
+        addNormalizedHandle((userSnap.data() as {username?: string}).username);
+      }
+      if (friendSnap?.exists()) {
+        addNormalizedHandle((friendSnap.data() as {username?: string}).username);
       }
 
       const deleteRefs = new Map<string, ReturnType<typeof doc>>();
@@ -3600,11 +3647,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       // 2. Delete user app settings doc
       addDeleteRef(doc(db, 'users', uid, 'settings', 'app'));
 
-      // 3. Delete username reservations
+      // 3. Release username reservations immediately (best-effort) + include in cleanup refs
+      if (usernamesToDelete.size > 0) {
+        await Promise.allSettled(
+          Array.from(usernamesToDelete).map((handle) =>
+            deleteDoc(doc(db, 'usernames', handle)).catch(() => undefined)
+          )
+        );
+      }
       usernamesToDelete.forEach((handle) => {
-        if (/^[a-z0-9_]{3,24}$/.test(handle)) {
-          addDeleteRef(doc(db, 'usernames', handle));
-        }
+        addDeleteRef(doc(db, 'usernames', handle));
       });
 
       // 4. Delete custom lists owned by user
@@ -11013,18 +11065,22 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         cleanUid;
 
       const usernamesToRelease = new Set<string>();
+      const addHandleToRelease = (raw?: string | null) => {
+        const normalized = normalizeUsername(raw || '');
+        if (/^[a-z0-9_]{3,24}$/.test(normalized)) {
+          usernamesToRelease.add(normalized);
+        }
+      };
       if (userSnap?.exists()) {
-        const handle = (userSnap.data() as {username?: string}).username;
-        if (handle) usernamesToRelease.add(handle);
+        addHandleToRelease((userSnap.data() as {username?: string}).username);
       }
       if (friendSnap?.exists()) {
-        const handle = (friendSnap.data() as {username?: string}).username;
-        if (handle) usernamesToRelease.add(handle);
+        addHandleToRelease((friendSnap.data() as {username?: string}).username);
       }
       if (inMemoryFriend?.username) {
-        usernamesToRelease.add(inMemoryFriend.username);
+        addHandleToRelease(inMemoryFriend.username);
       }
-      claimedUsernameSnap?.docs.forEach((d) => usernamesToRelease.add(d.id));
+      claimedUsernameSnap?.docs.forEach((d) => addHandleToRelease(d.id));
 
       const refsToDelete: Array<ReturnType<typeof doc>> = [];
 
@@ -11127,10 +11183,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         .filter((s) => s.uid === cleanUid)
         .forEach((s) => refsToDelete.push(doc(db, 'link_submissions', s.id)));
 
-      // 3. Username claims & root account records
-      Array.from(usernamesToRelease)
-        .filter((u) => /^[a-z0-9_]{3,24}$/.test(u))
-        .forEach((u) => refsToDelete.push(doc(db, 'usernames', u)));
+      // 3. Release username claims immediately (best-effort) & delete root account records
+      const validHandlesToRelease = Array.from(usernamesToRelease).filter((u) =>
+        /^[a-z0-9_]{3,24}$/.test(u)
+      );
+      if (validHandlesToRelease.length > 0) {
+        await Promise.allSettled(
+          validHandlesToRelease.map((u) =>
+            deleteDoc(doc(db, 'usernames', u)).catch(() => undefined)
+          )
+        );
+      }
+      validHandlesToRelease.forEach((u) => refsToDelete.push(doc(db, 'usernames', u)));
       refsToDelete.push(doc(db, 'referrals', cleanUid));
       refsToDelete.push(doc(db, 'friendProfiles', cleanUid));
       refsToDelete.push(doc(db, 'users', cleanUid));
