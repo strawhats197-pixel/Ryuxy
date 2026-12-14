@@ -1146,6 +1146,12 @@ service cloud.firestore {
         && (!('isListPublic' in incoming()) || incoming().isListPublic is bool)
       ) || (
         isValidId(userId)
+        && isMonarch()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+        && (!('role' in incoming()) || incoming().role in ['owner', 'monarch', 'admin', 'sentinel', 'member'])
+      ) || (
+        isValidId(userId)
         && isSignedInNonAnon()
         && isValidUserPrivateProfile(incoming(), userId)
         && (!('uid' in existing()) || incoming().uid == existing().uid)
@@ -1310,6 +1316,12 @@ service cloud.firestore {
         && (!('bio' in incoming()) || (incoming().bio is string && incoming().bio.size() <= 240))
         && (!('favoriteCharacter' in incoming()) || (incoming().favoriteCharacter is string && incoming().favoriteCharacter.size() <= 80))
         && (!('isListPublic' in incoming()) || incoming().isListPublic is bool)
+      ) || (
+        isValidId(userId)
+        && isMonarch()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+        && (!('role' in incoming()) || incoming().role in ['owner', 'monarch', 'admin', 'sentinel', 'member'])
       ) || (
         isValidId(userId)
         && isValidFriendProfile(incoming(), userId)

@@ -31,14 +31,20 @@ export function getEffectiveUserRole(
   if (options?.isOwner === true || normalized === 'owner' || normalized === 'monarch') {
     return 'monarch';
   }
-  if (
-    options?.isAdmin === true ||
-    normalized === 'admin' ||
-    normalized === 'sentinel' ||
-    (Boolean(uid) && Boolean(options?.sentinelUids?.includes(uid as string))) ||
-    (Boolean(uid) && options?.staffSettings?.sentinelUid === uid) ||
-    (Boolean(uid) && Boolean(options?.staffSettings?.sentinelUids?.includes(uid as string)))
-  ) {
+  const hasActiveSentinelList =
+    options?.sentinelUids !== undefined || options?.staffSettings !== undefined;
+  if (hasActiveSentinelList) {
+    if (
+      options?.isAdmin === true ||
+      (Boolean(uid) && Boolean(options?.sentinelUids?.includes(uid as string))) ||
+      (Boolean(uid) && options?.staffSettings?.sentinelUid === uid) ||
+      (Boolean(uid) && Boolean(options?.staffSettings?.sentinelUids?.includes(uid as string)))
+    ) {
+      return 'sentinel';
+    }
+    return 'member';
+  }
+  if (options?.isAdmin === true || normalized === 'admin' || normalized === 'sentinel') {
     return 'sentinel';
   }
   return 'member';

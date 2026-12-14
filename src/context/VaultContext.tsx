@@ -2315,23 +2315,42 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     []
   );
 
-  const isOrphanedUsernameOwner = useCallback(async (ownerUid: string): Promise<boolean> => {
-    const cleanUid = (ownerUid || '').trim();
-    if (!cleanUid || !/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid)) return false;
-    try {
+  const isOrphanedUsernameOwner = useCallback(
+    async (ownerUid: string, expectedHandle?: string): Promise<boolean> => {
+      const cleanUid = (ownerUid || '').trim();
+      if (!cleanUid || !/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid)) return false;
+      if (deletedUids.includes(cleanUid)) return true;
+      const normalizedExpected = expectedHandle ? normalizeUsername(expectedHandle) : '';
       const [userSnap, friendSnap] = await Promise.all([
-        getDoc(doc(db, 'users', cleanUid)),
-        getDoc(doc(db, 'friendProfiles', cleanUid)),
+        getDoc(doc(db, 'users', cleanUid)).catch(() => null),
+        getDoc(doc(db, 'friendProfiles', cleanUid)).catch(() => null),
       ]);
-      const userMissingOrDeleted =
-        !userSnap.exists() ||
-        Boolean((userSnap.data() as {isDeleted?: boolean})?.isDeleted === true);
-      const friendProfileMissing = !friendSnap.exists();
-      return userMissingOrDeleted && friendProfileMissing;
-    } catch {
+      if (userSnap !== null) {
+        if (!userSnap.exists()) return true;
+        const userData = userSnap.data() as {isDeleted?: boolean; username?: string};
+        if (userData?.isDeleted === true) return true;
+        if (
+          normalizedExpected &&
+          normalizeUsername(userData?.username || '') !== normalizedExpected
+        ) {
+          return true;
+        }
+      }
+      if (friendSnap !== null) {
+        if (!friendSnap.exists()) return true;
+        const friendData = friendSnap.data() as {isDeleted?: boolean; username?: string};
+        if (friendData?.isDeleted === true) return true;
+        if (
+          normalizedExpected &&
+          normalizeUsername(friendData?.username || '') !== normalizedExpected
+        ) {
+          return true;
+        }
+      }
       return false;
-    }
-  }, []);
+    },
+    [deletedUids]
+  );
 
   const checkUsernameAvailable = useCallback(
     async (rawHandle: string): Promise<{available: boolean; reason?: string}> => {
@@ -2349,7 +2368,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const existingUid = (snap.data() as {uid?: string})?.uid;
         if (existingUid === user.uid) return {available: true};
         if (existingUid) {
-          const orphaned = await isOrphanedUsernameOwner(existingUid);
+          const orphaned = await isOrphanedUsernameOwner(existingUid, clean);
           if (orphaned && isOwner) {
             return {available: true};
           }
@@ -2479,7 +2498,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               const ownerUid = String((newHandleSnap.data() as {uid?: string}).uid || '');
               if (ownerUid && ownerUid !== user.uid) {
                 const canReclaimOrphan = isOwner
-                  ? await isOrphanedUsernameOwner(ownerUid)
+                  ? await isOrphanedUsernameOwner(ownerUid, nextUsername)
                   : false;
                 if (!canReclaimOrphan) {
                   throw new Error(`@${nextUsername} is already taken. Please choose another handle.`);
@@ -2522,7 +2541,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               const ownerUid = String((newHandleSnap.data() as {uid?: string}).uid || '');
               if (ownerUid && ownerUid !== user.uid) {
                 const canReclaimOrphan = isOwner
-                  ? await isOrphanedUsernameOwner(ownerUid)
+                  ? await isOrphanedUsernameOwner(ownerUid, nextUsername)
                   : false;
                 if (!canReclaimOrphan) {
                   throw new Error(`@${nextUsername} is already taken. Please choose another handle.`);
@@ -10800,7 +10819,26 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         throw new Error('The Monarch already holds full permissions.');
       }
 
-      const currentSlots: (string | null)[] = [sentinelUids[0] ?? null, sentinelUids[1] ?? null];
+      const wrapStepError = (err: unknown, step: string, fallback: string): Error => {
+        const base = formatAuthErrorMessage(err, fallback);
+        return new Error(base.includes('[step:') ? base : `${base} [step: ${step}]`);
+      };
+
+      const rawBaseSentinels =
+        Array.isArray(systemRoles.sentinels) && systemRoles.sentinels.length > 0
+          ? systemRoles.sentinels
+          : Array.isArray(staffSettings.sentinelUids)
+          ? staffSettings.sentinelUids
+          : [];
+      const activeSlotList = Array.from(
+        new Set(
+          rawBaseSentinels.filter(
+            (id): id is string => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+          )
+        )
+      ).slice(0, 2);
+
+      const currentSlots: (string | null)[] = [activeSlotList[0] ?? null, activeSlotList[1] ?? null];
       let targetSlot: 0 | 1;
       if (slotIndex === 0 || slotIndex === 1) {
         targetSlot = slotIndex;
@@ -10824,8 +10862,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
       currentSlots[targetSlot] = cleanUid;
       const nextSentinels = Array.from(
-        new Set(currentSlots.filter((id): id is string => Boolean(id)))
+        new Set(
+          currentSlots.filter(
+            (id): id is string => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+          )
+        )
       ).slice(0, 2);
+      const sanitizedBannedUids = Array.from(
+        new Set(
+          (staffSettings.bannedUids || []).filter(
+            (id): id is string => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+          )
+        )
+      ).slice(0, 500);
 
       const cleanLabel = label.trim().slice(0, 80) || `Sentinel ${targetSlot + 1}`;
 
@@ -10849,24 +10898,36 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         ).catch(() => undefined);
       }
 
-      await setDoc(doc(db, 'systemConfig', 'roles'), {
-        sentinels: nextSentinels,
-        updatedBy: user.uid,
-        updatedAt: serverTimestamp(),
-      });
-      await setDoc(doc(db, 'settings', 'staff'), {
-        sentinelUid: nextSentinels[0] || '',
-        sentinelUids: nextSentinels,
-        bannedUids: staffSettings.bannedUids,
-        updatedBy: user.uid,
-        updatedAt: serverTimestamp(),
-      });
-      await setDoc(doc(db, 'admins', cleanUid), {
-        uid: cleanUid,
-        role: 'sentinel',
-        label: cleanLabel,
-        grantedAt: serverTimestamp(),
-      });
+      try {
+        await setDoc(doc(db, 'systemConfig', 'roles'), {
+          sentinels: nextSentinels,
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        throw wrapStepError(err, 'systemConfig/roles', 'Failed to update Sentinel roles.');
+      }
+      try {
+        await setDoc(doc(db, 'settings', 'staff'), {
+          sentinelUid: nextSentinels[0] || '',
+          sentinelUids: nextSentinels,
+          bannedUids: sanitizedBannedUids,
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        throw wrapStepError(err, 'settings/staff', 'Failed to update staff settings.');
+      }
+      try {
+        await setDoc(doc(db, 'admins', cleanUid), {
+          uid: cleanUid,
+          role: 'sentinel',
+          label: cleanLabel,
+          grantedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        throw wrapStepError(err, 'admins', 'Failed to write Sentinel admin record.');
+      }
       await setDoc(
         doc(db, 'users', cleanUid),
         {
@@ -10893,6 +10954,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         ...prev,
         sentinelUid: nextSentinels[0] || '',
         sentinelUids: nextSentinels,
+        bannedUids: sanitizedBannedUids,
         updatedBy: user.uid,
       }));
       setAdminRecords((prev) => {
@@ -10921,7 +10983,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         `Slot ${targetSlot + 1} · ${cleanUid}`
       );
     },
-    [user, isOwner, sentinelUids, staffSettings.bannedUids, writeStaffLog]
+    [
+      user,
+      isOwner,
+      systemRoles.sentinels,
+      staffSettings.sentinelUids,
+      staffSettings.bannedUids,
+      writeStaffLog,
+    ]
   );
 
   const revokeStaffRole = useCallback(
@@ -10930,21 +10999,62 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         throw new Error('Only the Monarch can revoke Sentinel roles.');
       }
       const cleanUid = targetUid.trim();
-      const nextSentinels = sentinelUids.filter((id) => id !== cleanUid);
+      const wrapStepError = (err: unknown, step: string, fallback: string): Error => {
+        const base = formatAuthErrorMessage(err, fallback);
+        return new Error(base.includes('[step:') ? base : `${base} [step: ${step}]`);
+      };
 
-      await setDoc(doc(db, 'systemConfig', 'roles'), {
-        sentinels: nextSentinels,
-        updatedBy: user.uid,
-        updatedAt: serverTimestamp(),
-      });
-      await setDoc(doc(db, 'settings', 'staff'), {
-        sentinelUid: nextSentinels[0] || '',
-        sentinelUids: nextSentinels,
-        bannedUids: staffSettings.bannedUids,
-        updatedBy: user.uid,
-        updatedAt: serverTimestamp(),
-      });
-      await deleteDoc(doc(db, 'admins', cleanUid)).catch(() => undefined);
+      const rawBaseSentinels =
+        Array.isArray(systemRoles.sentinels) && systemRoles.sentinels.length > 0
+          ? systemRoles.sentinels
+          : Array.isArray(staffSettings.sentinelUids)
+          ? staffSettings.sentinelUids
+          : [];
+      const nextSentinels = Array.from(
+        new Set(
+          rawBaseSentinels.filter(
+            (id): id is string =>
+              typeof id === 'string' &&
+              /^[a-zA-Z0-9_-]{1,128}$/.test(id) &&
+              id !== cleanUid
+          )
+        )
+      ).slice(0, 2);
+      const sanitizedBannedUids = Array.from(
+        new Set(
+          (staffSettings.bannedUids || []).filter(
+            (id): id is string => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+          )
+        )
+      ).slice(0, 500);
+
+      try {
+        await setDoc(doc(db, 'systemConfig', 'roles'), {
+          sentinels: nextSentinels,
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        throw wrapStepError(err, 'systemConfig/roles', 'Failed to update Sentinel roles.');
+      }
+      try {
+        await setDoc(doc(db, 'settings', 'staff'), {
+          sentinelUid: nextSentinels[0] || '',
+          sentinelUids: nextSentinels,
+          bannedUids: sanitizedBannedUids,
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        throw wrapStepError(err, 'settings/staff', 'Failed to update staff settings.');
+      }
+      try {
+        await deleteDoc(doc(db, 'admins', cleanUid));
+      } catch (err) {
+        if (isPermissionDeniedError(err)) {
+          throw wrapStepError(err, 'admins', 'Failed to remove Sentinel admin record.');
+        }
+      }
       await setDoc(
         doc(db, 'users', cleanUid),
         {
@@ -10971,6 +11081,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         ...prev,
         sentinelUid: nextSentinels[0] || '',
         sentinelUids: nextSentinels,
+        bannedUids: sanitizedBannedUids,
         updatedBy: user.uid,
       }));
       setAdminRecords((prev) => prev.filter((r) => r.uid !== cleanUid));
@@ -10984,7 +11095,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       void writeStaffLog('Revoked Sentinel role', cleanUid);
     },
-    [user, isOwner, sentinelUids, staffSettings.bannedUids, writeStaffLog]
+    [
+      user,
+      isOwner,
+      systemRoles.sentinels,
+      staffSettings.sentinelUids,
+      staffSettings.bannedUids,
+      writeStaffLog,
+    ]
   );
 
   const toggleBanUid = useCallback(
@@ -11215,29 +11333,74 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         }
       }
 
-      const nextSentinels = sentinelUids.filter((id) => id !== cleanUid);
-      const nextBanned = Array.from(new Set([...staffSettings.bannedUids, cleanUid])).slice(0, 500);
-      const nextDeleted = Array.from(new Set([...deletedUids, cleanUid])).slice(0, 500);
+      const wrapDeleteStepError = (err: unknown, step: string, fallback: string): Error => {
+        const base = formatAuthErrorMessage(err, fallback);
+        return new Error(base.includes('[step:') ? base : `${base} [step: ${step}]`);
+      };
+      const rawDeleteBaseSentinels =
+        Array.isArray(systemRoles.sentinels) && systemRoles.sentinels.length > 0
+          ? systemRoles.sentinels
+          : Array.isArray(staffSettings.sentinelUids)
+          ? staffSettings.sentinelUids
+          : [];
+      const nextSentinels = Array.from(
+        new Set(
+          rawDeleteBaseSentinels.filter(
+            (id): id is string =>
+              typeof id === 'string' &&
+              /^[a-zA-Z0-9_-]{1,128}$/.test(id) &&
+              id !== cleanUid
+          )
+        )
+      ).slice(0, 2);
+      const nextBanned = Array.from(
+        new Set(
+          [...(staffSettings.bannedUids || []), cleanUid].filter(
+            (id): id is string => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+          )
+        )
+      ).slice(0, 500);
+      const nextDeleted = Array.from(
+        new Set(
+          [...(deletedUids || []), cleanUid].filter(
+            (id): id is string => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+          )
+        )
+      ).slice(0, 500);
 
-      await Promise.all([
-        setDoc(doc(db, 'systemConfig', 'roles'), {
+      try {
+        await setDoc(doc(db, 'systemConfig', 'roles'), {
           sentinels: nextSentinels,
           updatedBy: user.uid,
           updatedAt: serverTimestamp(),
-        }),
-        setDoc(doc(db, 'settings', 'staff'), {
+        });
+      } catch (err) {
+        throw wrapDeleteStepError(err, 'systemConfig/roles', 'Failed to update Sentinel roles.');
+      }
+      try {
+        await setDoc(doc(db, 'settings', 'staff'), {
           sentinelUid: nextSentinels[0] || '',
           sentinelUids: nextSentinels,
           bannedUids: nextBanned,
           updatedBy: user.uid,
           updatedAt: serverTimestamp(),
-        }),
-        setDoc(doc(db, 'system', 'deleted_users'), {
+        });
+      } catch (err) {
+        throw wrapDeleteStepError(err, 'settings/staff', 'Failed to update staff settings.');
+      }
+      try {
+        await setDoc(doc(db, 'system', 'deleted_users'), {
           deletedUids: nextDeleted,
           updatedBy: user.uid,
           updatedAt: serverTimestamp(),
-        }),
-      ]);
+        });
+      } catch (err) {
+        throw wrapDeleteStepError(
+          err,
+          'system/deleted_users',
+          'Failed to record deleted user tombstone.'
+        );
+      }
 
       setDeletedUids(nextDeleted);
       setStaffSettings((prev) => ({
@@ -11295,7 +11458,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       profileReports,
       communityMessages,
       linkSubmissions,
-      sentinelUids,
+      systemRoles.sentinels,
+      staffSettings.sentinelUids,
       staffSettings.bannedUids,
       deletedUids,
       writeStaffLog,
