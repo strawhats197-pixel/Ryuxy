@@ -43,9 +43,7 @@ import {
 import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
 import {useVault} from '../context/VaultContext';
 import {db, formatFirestoreErrorMessage, isOwnerAuthUser} from '../lib/firebase';
-import {searchManga} from '../services/anilist';
 import {isSafeWallpaperImageSrc} from '../services/exploreHelpers';
-import {fetchTrendingCinema, searchCinema} from '../services/tmdb';
 import {isSafeExternalUrl} from '../services/urlSafety';
 import {
   extractDominantHexFromImage,
@@ -66,7 +64,6 @@ import {
   WallpaperMediaCategoryFilter,
 } from '../services/wallpapersFeed';
 import {
-  AnimeMedia,
   CommunityWallpaperRole,
   CommunityWallpaperStatus,
   CommunityWallpaperUpload,
@@ -97,6 +94,7 @@ interface StudioGalleryItem {
   format: WallpaperFormat;
   mediaCategory?: WallpaperMediaCategory;
   imageUrl: string;
+  thumbnailUrl?: string;
   externalUrl?: string;
   accentHex?: string;
   glowHex?: string;
@@ -114,6 +112,7 @@ interface CuratedFeedItem {
   format: WallpaperFormat;
   mediaCategory?: WallpaperMediaCategory;
   imageUrl: string;
+  thumbnailUrl?: string;
   externalUrl?: string;
   accentHex?: string;
 }
@@ -132,9 +131,8 @@ const MEDIA_CATEGORY_CHIPS: {
   label: string;
 }[] = [
   {value: 'all', label: 'All'},
-  {value: 'anime', label: 'Anime'},
+  {value: 'anime', label: 'Anime & Manga'},
   {value: 'cinema', label: 'Cinema'},
-  {value: 'manga', label: 'Manga'},
   {value: 'aesthetic', label: 'Aesthetic'},
 ];
 
@@ -210,9 +208,7 @@ function buildThemeStudioSvgDataUrl(opts: {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-const WALLPAPER_FEED_CACHE_KEY = 'ryuxy_wallpaper_feed_v2';
-const CINEMA_FEED_CACHE_KEY = 'ryuxy_cinema_wallpapers_v1';
-const MANGA_FEED_CACHE_KEY = 'ryuxy_manga_wallpapers_v1';
+const WALLPAPER_FEED_CACHE_KEY = 'ryuxy_wallpaper_feed_v3';
 
 function isCleanFeedItem(entry: CuratedFeedItem | null | undefined): entry is CuratedFeedItem {
   if (!entry) return false;
@@ -228,6 +224,9 @@ function readCachedWallpaperFeedSync(storageKey = WALLPAPER_FEED_CACHE_KEY): Cur
   if (typeof localStorage === 'undefined') return [];
   try {
     localStorage.removeItem('ryuxy_wallpaper_feed_v1');
+    localStorage.removeItem('ryuxy_wallpaper_feed_v2');
+    localStorage.removeItem('ryuxy_cinema_wallpapers_v1');
+    localStorage.removeItem('ryuxy_manga_wallpapers_v1');
     const raw = localStorage.getItem(storageKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as {items?: CuratedFeedItem[]};
@@ -235,170 +234,6 @@ function readCachedWallpaperFeedSync(storageKey = WALLPAPER_FEED_CACHE_KEY): Cur
   } catch {
     return [];
   }
-}
-
-function upgradeTmdbPosterRes(url: string | null | undefined): string {
-  const clean = String(url || '').trim();
-  if (!clean) return '';
-  if (/^https:\/\/image\.tmdb\.org\/t\/p\/w(?:342|500)\//i.test(clean)) {
-    return clean.replace(/\/t\/p\/w(?:342|500)\//i, '/t/p/w780/');
-  }
-  return clean;
-}
-
-function upgradeTmdbBackdropRes(url: string | null | undefined): string {
-  const clean = String(url || '').trim();
-  if (!clean) return '';
-  if (/^https:\/\/image\.tmdb\.org\/t\/p\/w(?:500|780)\//i.test(clean)) {
-    return clean.replace(/\/t\/p\/w(?:500|780)\//i, '/t/p/w1280/');
-  }
-  return clean;
-}
-
-function buildCinemaWallpaperItems(mediaList: AnimeMedia[]): CuratedFeedItem[] {
-  const desktops: CuratedFeedItem[] = [];
-  const phones: CuratedFeedItem[] = [];
-  const seenUrls = new Set<string>();
-  const seenMediaIds = new Set<number>();
-
-  for (const media of mediaList) {
-    if (!media || seenMediaIds.has(media.id)) continue;
-    seenMediaIds.add(media.id);
-    const title = (media.title?.english || media.title?.romaji || '').trim();
-    if (!title || /#[A-Z0-9]{3,}/i.test(title)) continue;
-
-    const genreText = Array.isArray(media.genres) && media.genres.length > 0 ? media.genres[0] : '';
-    const yearText = media.seasonYear ? String(media.seasonYear) : '';
-    const metaSuffix = [yearText, genreText].filter(Boolean).join(' · ');
-    const kindPath = media.cinemaKind === 'tv' || media.format === 'TV' ? 'tv' : 'movie';
-    const externalUrl = media.tmdbId
-      ? `https://www.themoviedb.org/${kindPath}/${media.tmdbId}`
-      : undefined;
-
-    const backdropUrl = upgradeTmdbBackdropRes(media.bannerImage);
-    if (
-      backdropUrl &&
-      isSafeWallpaperImageSrc(backdropUrl) &&
-      !seenUrls.has(backdropUrl) &&
-      desktops.length < 16
-    ) {
-      seenUrls.add(backdropUrl);
-      desktops.push({
-        id: `tmdb-desktop-${media.id}`,
-        title,
-        subtitle: `16:9 Cinema Backdrop${metaSuffix ? ` · ${metaSuffix}` : ''}`,
-        sourceLabel: 'TMDB Cinema',
-        format: 'desktop',
-        mediaCategory: 'cinema',
-        imageUrl: backdropUrl,
-        externalUrl,
-        accentHex: media.coverImage?.color || undefined,
-      });
-    }
-
-    const posterUrl = upgradeTmdbPosterRes(
-      media.coverImage?.extraLarge || media.coverImage?.large
-    );
-    if (
-      posterUrl &&
-      posterUrl !== backdropUrl &&
-      isSafeWallpaperImageSrc(posterUrl) &&
-      !seenUrls.has(posterUrl) &&
-      phones.length < 16
-    ) {
-      seenUrls.add(posterUrl);
-      phones.push({
-        id: `tmdb-phone-${media.id}`,
-        title,
-        subtitle: `9:16 Cinema Poster${metaSuffix ? ` · ${metaSuffix}` : ''}`,
-        sourceLabel: 'TMDB Cinema',
-        format: 'phone',
-        mediaCategory: 'cinema',
-        imageUrl: posterUrl,
-        externalUrl,
-        accentHex: media.coverImage?.color || undefined,
-      });
-    }
-  }
-
-  const interleaved: CuratedFeedItem[] = [];
-  const maxLen = Math.max(desktops.length, phones.length);
-  for (let i = 0; i < maxLen; i += 1) {
-    if (desktops[i]) interleaved.push(desktops[i]);
-    if (phones[i]) interleaved.push(phones[i]);
-  }
-  return interleaved;
-}
-
-function buildMangaWallpaperItems(mediaList: AnimeMedia[]): CuratedFeedItem[] {
-  const desktops: CuratedFeedItem[] = [];
-  const phones: CuratedFeedItem[] = [];
-  const seenUrls = new Set<string>();
-  const seenMediaIds = new Set<number>();
-
-  for (const media of mediaList) {
-    if (!media || seenMediaIds.has(media.id)) continue;
-    seenMediaIds.add(media.id);
-    const title = (media.title?.english || media.title?.romaji || '').trim();
-    if (!title || /#[A-Z0-9]{3,}/i.test(title)) continue;
-
-    const genreText = Array.isArray(media.genres) && media.genres.length > 0 ? media.genres[0] : '';
-    const metaSuffix = [media.format === 'ONE_SHOT' ? 'Manga' : media.countryOfOrigin === 'KR' ? 'Manhwa' : 'Manga', genreText]
-      .filter(Boolean)
-      .join(' · ');
-    const externalUrl = `https://anilist.co/manga/${media.id}`;
-
-    const bannerUrl = (media.bannerImage || '').trim();
-    if (
-      bannerUrl &&
-      isSafeWallpaperImageSrc(bannerUrl) &&
-      !seenUrls.has(bannerUrl) &&
-      desktops.length < 10
-    ) {
-      seenUrls.add(bannerUrl);
-      desktops.push({
-        id: `manga-desktop-${media.id}`,
-        title,
-        subtitle: `16:9 ${metaSuffix}`,
-        sourceLabel: 'Manga Art',
-        format: 'desktop',
-        mediaCategory: 'manga',
-        imageUrl: bannerUrl,
-        externalUrl,
-        accentHex: media.coverImage?.color || undefined,
-      });
-    }
-
-    const coverUrl = (media.coverImage?.extraLarge || media.coverImage?.large || '').trim();
-    if (
-      coverUrl &&
-      coverUrl !== bannerUrl &&
-      isSafeWallpaperImageSrc(coverUrl) &&
-      !seenUrls.has(coverUrl) &&
-      phones.length < 12
-    ) {
-      seenUrls.add(coverUrl);
-      phones.push({
-        id: `manga-phone-${media.id}`,
-        title,
-        subtitle: `9:16 ${metaSuffix}`,
-        sourceLabel: 'Manga Art',
-        format: 'phone',
-        mediaCategory: 'manga',
-        imageUrl: coverUrl,
-        externalUrl,
-        accentHex: media.coverImage?.color || undefined,
-      });
-    }
-  }
-
-  const interleaved: CuratedFeedItem[] = [];
-  const maxLen = Math.max(desktops.length, phones.length);
-  for (let i = 0; i < maxLen; i += 1) {
-    if (desktops[i]) interleaved.push(desktops[i]);
-    if (phones[i]) interleaved.push(phones[i]);
-  }
-  return interleaved;
 }
 
 function sanitizeFilename(raw: string): string {
@@ -409,12 +244,6 @@ function sanitizeFilename(raw: string): string {
       .replace(/^-+|-+$/g, '')
       .slice(0, 60) || 'ryuxy-wallpaper'
   );
-}
-
-function getMasonryMediaAspectClass(format: WallpaperFormat): string {
-  if (format === 'pfp') return 'aspect-square';
-  if (format === 'desktop') return 'aspect-video';
-  return 'aspect-[9/16]';
 }
 
 function getAspectLabel(format: WallpaperFormat): string {
@@ -655,12 +484,9 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   const [feedItems, setFeedItems] = useState<CuratedFeedItem[]>(() =>
     readCachedWallpaperFeedSync(WALLPAPER_FEED_CACHE_KEY)
   );
-  const [cinemaFeedItems, setCinemaFeedItems] = useState<CuratedFeedItem[]>(() =>
-    readCachedWallpaperFeedSync(CINEMA_FEED_CACHE_KEY)
-  );
-  const [mangaFeedItems, setMangaFeedItems] = useState<CuratedFeedItem[]>(() =>
-    readCachedWallpaperFeedSync(MANGA_FEED_CACHE_KEY)
-  );
+  const [visibleCount, setVisibleCount] = useState(18);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const [communityUploads, setCommunityUploads] = useState<CommunityWallpaperUpload[]>([]);
   const [pendingUploads, setPendingUploads] = useState<CommunityWallpaperUpload[]>([]);
   const [myPendingCount, setMyPendingCount] = useState(0);
@@ -969,7 +795,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     return () => unsub();
   }, []);
 
-  // Fetch curated textless anime aesthetic backdrops (9:16 / 16:9) & 1:1 Character PFPs
+  // Fetch real textless wallpapers (9:16 Phone & 16:9 Desktop) & 1:1 Character PFPs
   useEffect(() => {
     let active = true;
     fetch('/api/wallpapers/feed')
@@ -987,60 +813,6 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
       .catch(() => undefined);
     return () => {
       active = false;
-    };
-  }, []);
-
-  // Fetch clean high-res Cinema backdrops & posters from TMDB + curated Manga artwork
-  useEffect(() => {
-    let active = true;
-    const ctrl = new AbortController();
-
-    void Promise.allSettled([
-      fetchTrendingCinema('all', 1, ctrl.signal),
-      searchCinema({kind: 'movie', sort: 'top_rated', page: 1, signal: ctrl.signal}),
-      searchCinema({kind: 'tv', sort: 'top_rated', page: 1, signal: ctrl.signal}),
-    ]).then(([trendingRes, moviesRes, tvRes]) => {
-      if (!active) return;
-      const combinedCinema: AnimeMedia[] = [];
-      if (trendingRes.status === 'fulfilled' && Array.isArray(trendingRes.value?.items)) {
-        combinedCinema.push(...trendingRes.value.items);
-      }
-      if (moviesRes.status === 'fulfilled' && Array.isArray(moviesRes.value?.items)) {
-        combinedCinema.push(...moviesRes.value.items);
-      }
-      if (tvRes.status === 'fulfilled' && Array.isArray(tvRes.value?.items)) {
-        combinedCinema.push(...tvRes.value.items);
-      }
-      if (combinedCinema.length === 0) return;
-      const built = buildCinemaWallpaperItems(combinedCinema).filter(isCleanFeedItem);
-      if (built.length > 0) {
-        setCinemaFeedItems(built);
-        try {
-          localStorage.setItem(CINEMA_FEED_CACHE_KEY, JSON.stringify({items: built}));
-        } catch {
-          // ignore storage quota errors
-        }
-      }
-    });
-
-    void searchManga({sort: 'POPULARITY_DESC', page: 1, perPage: 16, signal: ctrl.signal})
-      .then((mangaList) => {
-        if (!active || !Array.isArray(mangaList) || mangaList.length === 0) return;
-        const builtManga = buildMangaWallpaperItems(mangaList).filter(isCleanFeedItem);
-        if (builtManga.length > 0) {
-          setMangaFeedItems(builtManga);
-          try {
-            localStorage.setItem(MANGA_FEED_CACHE_KEY, JSON.stringify({items: builtManga}));
-          } catch {
-            // ignore storage quota errors
-          }
-        }
-      })
-      .catch(() => undefined);
-
-    return () => {
-      active = false;
-      ctrl.abort();
     };
   }, []);
 
@@ -1097,16 +869,8 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
       });
     }
 
-    // 1. Interleave Curated Anime/Aesthetic Feed, TMDB Cinema Backdrops/Posters, and Manga Artwork
-    const mergedFeedEntries: CuratedFeedItem[] = [];
-    const maxFeedCount = Math.max(feedItems.length, cinemaFeedItems.length, mangaFeedItems.length);
-    for (let i = 0; i < maxFeedCount; i += 1) {
-      if (feedItems[i]) mergedFeedEntries.push(feedItems[i]);
-      if (cinemaFeedItems[i]) mergedFeedEntries.push(cinemaFeedItems[i]);
-      if (mangaFeedItems[i]) mergedFeedEntries.push(mangaFeedItems[i]);
-    }
-
-    for (const entry of mergedFeedEntries) {
+    // 1. Curated Textless Wallhaven Wallpapers & Clean Character PFPs from /api/wallpapers/feed
+    for (const entry of feedItems) {
       const url = (entry.imageUrl || '').trim();
       if (!url || url.includes('/crests/') || /#[A-Z0-9]{3,}/i.test(entry.title) || seenUrls.has(url)) {
         continue;
@@ -1140,6 +904,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         format: entry.format,
         mediaCategory: inferredCategory,
         imageUrl: url,
+        thumbnailUrl: entry.thumbnailUrl,
         externalUrl: entry.externalUrl,
         accentHex: entry.accentHex,
       });
@@ -1194,7 +959,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         !item.imageUrl.includes('/crests/') &&
         !isBlockedWallpaperItem(item, blockedIdSet, blockedUrlSet)
     );
-  }, [communityUploads, feedItems, cinemaFeedItems, mangaFeedItems, blockedIdSet, blockedUrlSet]);
+  }, [communityUploads, feedItems, blockedIdSet, blockedUrlSet]);
 
   const filteredItems = useMemo(
     () =>
@@ -1211,6 +976,37 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     () => filteredItems.filter((item) => !brokenIds[item.id]),
     [filteredItems, brokenIds]
   );
+
+  // Reset progressive windowing to 18 items whenever active filters/search change
+  useEffect(() => {
+    setVisibleCount(18);
+  }, [mediaCategoryFilter, unifiedFilter, communityOnly, searchQuery, studioTab]);
+
+  const windowedItems = useMemo(
+    () => visibleItems.slice(0, visibleCount),
+    [visibleItems, visibleCount]
+  );
+  const hasMoreItems = visibleCount < visibleItems.length;
+
+  useEffect(() => {
+    if (studioTab !== 'gallery' || !hasMoreItems) return;
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => Math.min(prev + 18, visibleItems.length));
+        }
+      },
+      {
+        root: scrollContainerRef.current,
+        rootMargin: '280px 0px',
+        threshold: 0.01,
+      }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [studioTab, hasMoreItems, visibleItems.length]);
 
   // Auto-open Artwork Detail Lightbox when opened via ?media=<id>
   useEffect(() => {
@@ -1936,7 +1732,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
               role="tab"
               aria-selected={studioTab === 'gallery'}
               onClick={() => setStudioTab('gallery')}
-              className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer select-none touch-manipulation ${
                 studioTab === 'gallery'
                   ? 'text-white'
                   : 'text-slate-400 hover:text-slate-200'
@@ -1953,7 +1749,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
               role="tab"
               aria-selected={studioTab === 'shared'}
               onClick={() => setStudioTab('shared')}
-              className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer select-none touch-manipulation ${
                 studioTab === 'shared'
                   ? 'text-white'
                   : 'text-slate-400 hover:text-slate-200'
@@ -1975,7 +1771,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
               role="tab"
               aria-selected={studioTab === 'finder'}
               onClick={() => setStudioTab('finder')}
-              className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer select-none touch-manipulation ${
                 studioTab === 'finder'
                   ? 'text-white'
                   : 'text-slate-400 hover:text-slate-200'
@@ -1993,6 +1789,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
 
       {/* Scrollable Workspace Body */}
       <div
+        ref={scrollContainerRef}
         className="flex-1 overflow-y-auto"
         style={{paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)'}}
       >
@@ -2037,7 +1834,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                         role="tab"
                         aria-selected={active}
                         onClick={() => setMediaCategoryFilter(cat.value)}
-                        className={`min-h-[34px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-[0.98] whitespace-nowrap shrink-0 ${
+                        className={`min-h-[34px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-[0.98] whitespace-nowrap shrink-0 select-none touch-manipulation ${
                           active
                             ? 'rx-pill-cta text-white'
                             : 'bg-[#0D101B]/80 text-[var(--rx-text-muted)] hover:bg-[#14192b] hover:text-white'
@@ -2059,7 +1856,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                     type="button"
                     aria-pressed={communityOnly}
                     onClick={handleToggleCommunityOnly}
-                    className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 border ${
+                    className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 border select-none touch-manipulation ${
                       communityOnly
                         ? 'bg-gradient-to-r from-amber-500/25 via-rose-500/20 to-violet-500/25 border-amber-400/60 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.2)]'
                         : 'bg-[#0D101B] text-[var(--rx-text-muted)] border-white/10 hover:text-[var(--rx-text)] hover:border-white/25'
@@ -2090,7 +1887,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                         key={chip.value}
                         type="button"
                         onClick={() => setUnifiedFilter(chip.value)}
-                        className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border ${
+                        className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border select-none touch-manipulation ${
                           active
                             ? 'rx-pill-cta border-transparent text-white'
                             : 'bg-[#0D101B] text-[var(--rx-text-muted)] border-white/10 hover:text-[var(--rx-text)] hover:border-white/25'
@@ -2260,133 +2057,163 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="columns-2 md:columns-3 xl:columns-4 gap-2.5 sm:gap-3.5">
-                  {visibleItems.map((item) => {
-                    const isAvatarActive = activeAvatarUrl === item.imageUrl;
+                <>
+                  <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
+                    {windowedItems.map((item) => {
+                      const isAvatarActive = activeAvatarUrl === item.imageUrl;
+                      const gridSrc = item.thumbnailUrl || item.imageUrl;
 
-                    return (
-                      <article
-                        key={item.id}
-                        className="break-inside-avoid mb-2.5 sm:mb-3.5 relative rounded-2xl overflow-hidden bg-[#0D101B] border border-white/10 hover:border-[var(--rx-accent)]/60 transition-colors group rx-keep-white"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setPreviewItem(item)}
-                          aria-label={`Inspect ${item.title}`}
-                          className={`relative block w-full overflow-hidden bg-[#06080f] text-left focus:outline-none ${getMasonryMediaAspectClass(
-                            item.format
-                          )}`}
+                      return (
+                        <article
+                          key={item.id}
+                          style={{
+                            contentVisibility: 'auto',
+                            containIntrinsicSize: '240px 320px',
+                          }}
+                          className="relative rounded-2xl overflow-hidden bg-[#0D101B] border border-white/10 hover:border-[var(--rx-accent)]/60 transition-colors group rx-keep-white select-none"
                         >
-                          <img
-                            src={item.imageUrl}
-                            alt={item.title}
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            onLoad={(e) => {
-                              if (item.imageUrl.startsWith('data:')) return;
-                              const img = e.currentTarget;
-                              const minDim = item.format === 'pfp' ? 150 : 300;
-                              if ((img.naturalWidth || 0) < minDim || (img.naturalHeight || 0) < minDim) {
-                                setBrokenIds((prev) => ({...prev, [item.id]: true}));
-                              }
-                            }}
-                            onError={() =>
-                              setBrokenIds((prev) => ({...prev, [item.id]: true}))
-                            }
-                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                          />
-
-                          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
-                          <div className="pointer-events-none absolute inset-x-0 top-0 p-2 flex items-center justify-between gap-1.5">
-                            <span className="rounded-md bg-[#090c14]/88 border border-white/15 px-1.5 py-0.5 text-[9.5px] font-mono font-semibold text-slate-100">
-                              {getAspectLabel(item.format)}
-                            </span>
-                            {isAvatarActive && (
-                              <span className="rounded-md bg-emerald-950/90 border border-emerald-400/50 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-200 inline-flex items-center gap-1">
-                                <Check className="w-2.5 h-2.5" />
-                                <span>PFP</span>
-                              </span>
-                            )}
-                          </div>
-
-                          <div
-                            className={`pointer-events-none absolute inset-x-0 bottom-0 p-2.5 space-y-0.5 ${
-                              canDeleteAll ? 'pr-24' : 'pr-16'
-                            }`}
+                          <button
+                            type="button"
+                            onClick={() => setPreviewItem(item)}
+                            aria-label={`Inspect ${item.title}`}
+                            className="relative block w-full aspect-[3/4] overflow-hidden bg-[#06080f] text-left focus:outline-none touch-manipulation"
                           >
-                            <h2 className="font-display text-xs sm:text-[13px] font-bold text-white line-clamp-1 drop-shadow">
-                              {item.title}
-                            </h2>
-                            <div className="flex items-center gap-1.5">
-                              {item.source === 'community' ? (
-                                renderRoleBadge(item.uploaderRole, item.uploaderName)
-                              ) : (
-                                <span className="text-[10px] text-slate-300 truncate">
-                                  {item.sourceLabel}
+                            <img
+                              src={gridSrc}
+                              alt={item.title}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              onLoad={(e) => {
+                                if (gridSrc.startsWith('data:')) return;
+                                const img = e.currentTarget;
+                                const minDim = item.thumbnailUrl
+                                  ? 120
+                                  : item.format === 'pfp'
+                                    ? 150
+                                    : 300;
+                                if (
+                                  (img.naturalWidth || 0) < minDim ||
+                                  (img.naturalHeight || 0) < minDim
+                                ) {
+                                  setBrokenIds((prev) => ({...prev, [item.id]: true}));
+                                }
+                              }}
+                              onError={() =>
+                                setBrokenIds((prev) => ({...prev, [item.id]: true}))
+                              }
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                            />
+
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
+
+                            <div className="pointer-events-none absolute inset-x-0 top-0 p-2 flex items-center justify-between gap-1.5">
+                              <span className="rounded-md bg-black/75 border border-white/15 px-1.5 py-0.5 text-[9.5px] font-mono font-semibold text-slate-100">
+                                {getAspectLabel(item.format)}
+                              </span>
+                              {isAvatarActive && (
+                                <span className="rounded-md bg-black/75 border border-emerald-400/50 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-200 inline-flex items-center gap-1">
+                                  <Check className="w-2.5 h-2.5" />
+                                  <span>PFP</span>
                                 </span>
                               )}
                             </div>
-                          </div>
-                        </button>
 
-                        {/* Compact Frosted Overlay Quick Actions (Download, Share & Monarch/Admin Delete) */}
-                        <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleDownload(item);
-                            }}
-                            disabled={downloadingId === item.id}
-                            aria-label={`Download ${item.title}`}
-                            title="Download"
-                            className="w-8 h-8 rounded-xl bg-[#090c14]/90 hover:bg-[#090c14] border border-white/20 text-white flex items-center justify-center transition-colors disabled:opacity-60"
-                          >
-                            {downloadingId === item.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Download className="w-3.5 h-3.5" />
-                            )}
+                            <div
+                              className={`pointer-events-none absolute inset-x-0 bottom-0 p-2.5 space-y-0.5 ${
+                                canDeleteAll ? 'pr-24' : 'pr-16'
+                              }`}
+                            >
+                              <h2 className="font-display text-xs sm:text-[13px] font-bold text-white line-clamp-1 drop-shadow">
+                                {item.title}
+                              </h2>
+                              <div className="flex items-center gap-1.5">
+                                {item.source === 'community' ? (
+                                  renderRoleBadge(item.uploaderRole, item.uploaderName)
+                                ) : (
+                                  <span className="text-[10px] text-slate-300 truncate">
+                                    {item.sourceLabel}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openShareSheet(item);
-                            }}
-                            aria-label={`Share ${item.title}`}
-                            title="Share"
-                            className="w-8 h-8 rounded-xl bg-[#090c14]/90 hover:bg-[#090c14] border border-white/20 text-white flex items-center justify-center transition-colors"
-                          >
-                            <Share2 className="w-3.5 h-3.5" />
-                          </button>
-
-                          {canDeleteAll && (
+                          {/* Crisp Overlay Quick Actions (Download, Share & Monarch/Admin Delete) */}
+                          <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void handleMonarchDeleteItem(item);
+                                void handleDownload(item);
                               }}
-                              disabled={deletingId === item.id}
-                              aria-label={`Delete ${item.title}`}
-                              title="Delete"
-                              className="w-8 h-8 rounded-xl bg-rose-950/92 hover:bg-rose-700 border border-rose-400/40 text-rose-200 hover:text-white flex items-center justify-center transition-colors disabled:opacity-60"
+                              disabled={downloadingId === item.id}
+                              aria-label={`Download ${item.title}`}
+                              title="Download"
+                              className="w-8 h-8 rounded-xl bg-black/75 hover:bg-black/90 border border-white/20 text-white flex items-center justify-center transition-colors disabled:opacity-60 touch-manipulation"
                             >
-                              {deletingId === item.id ? (
+                              {downloadingId === item.id ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                               ) : (
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Download className="w-3.5 h-3.5" />
                               )}
                             </button>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openShareSheet(item);
+                              }}
+                              aria-label={`Share ${item.title}`}
+                              title="Share"
+                              className="w-8 h-8 rounded-xl bg-black/75 hover:bg-black/90 border border-white/20 text-white flex items-center justify-center transition-colors touch-manipulation"
+                            >
+                              <Share2 className="w-3.5 h-3.5" />
+                            </button>
+
+                            {canDeleteAll && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleMonarchDeleteItem(item);
+                                }}
+                                disabled={deletingId === item.id}
+                                aria-label={`Delete ${item.title}`}
+                                title="Delete"
+                                className="w-8 h-8 rounded-xl bg-black/75 hover:bg-rose-700 border border-rose-400/40 text-rose-200 hover:text-white flex items-center justify-center transition-colors disabled:opacity-60 touch-manipulation"
+                              >
+                                {deletingId === item.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+
+                  {hasMoreItems && (
+                    <div
+                      ref={loadMoreSentinelRef}
+                      className="pt-3 pb-2 flex items-center justify-center"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVisibleCount((prev) => Math.min(prev + 18, visibleItems.length))
+                        }
+                        className="min-h-[38px] px-4 rounded-xl bg-[#0D101B] hover:bg-[#14192b] border border-white/15 text-xs font-semibold text-slate-200 select-none touch-manipulation transition-colors"
+                      >
+                        Load More ({visibleItems.length - windowedItems.length} left)
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           ) : studioTab === 'shared' ? (

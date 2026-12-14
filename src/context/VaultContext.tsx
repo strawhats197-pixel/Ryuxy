@@ -139,6 +139,7 @@ import {
   normalizeWatchlistDedupeKey,
   normalizeXpTitleKey,
 } from '../services/part3Logic';
+export {normalizeWatchlistDedupeKey};
 import {setSyncedSpotifyClientId} from '../services/spotifyAuth';
 import {
   clearPendingWidgetIncrements,
@@ -985,6 +986,58 @@ function sanitizeFormat(fmt?: MediaFormat | null, type?: MediaType): MediaFormat
   if (fmt && VALID_FORMATS.includes(fmt)) return fmt;
   if (type === 'BOOK') return 'BOOK';
   return type === 'MANGA' ? 'MANGA' : 'TV';
+}
+
+export function findWatchlistEntryForMedia(
+  watchlist: Record<number, WatchlistEntry>,
+  media:
+    | {
+        id?: number | null;
+        title?: AnimeMedia['title'];
+        format?: string | null;
+        type?: string | null;
+        mediaType?: MediaType;
+      }
+    | null
+    | undefined
+): WatchlistEntry | undefined {
+  if (!media) return undefined;
+  if (typeof media.id === 'number' && Number.isFinite(media.id) && watchlist[media.id]) {
+    return watchlist[media.id];
+  }
+  const incomingTitle = media.title ? getPreferredTitle(media.title).slice(0, 240) : '';
+  if (!incomingTitle) return undefined;
+  const rawType = (media.mediaType ?? media.type ?? undefined) as MediaType | undefined;
+  const mediaProbe = {
+    id: typeof media.id === 'number' ? media.id : undefined,
+    type: rawType,
+    format: (media.format as MediaFormat | null | undefined) ?? null,
+  };
+  const isBook = isBookMedia(mediaProbe);
+  const isCinema = !isBook && isCinemaMedia(mediaProbe);
+  const isManga = !isBook && !isCinema && isMangaMedia(mediaProbe);
+  const resolvedMediaType: MediaType = isBook
+    ? 'BOOK'
+    : isCinema
+    ? 'CINEMA'
+    : isManga
+    ? 'MANGA'
+    : 'ANIME';
+  const resolvedFormat = sanitizeFormat(
+    (media.format as MediaFormat | null | undefined) ?? null,
+    resolvedMediaType
+  );
+  const incomingNormKey = normalizeWatchlistDedupeKey(
+    incomingTitle,
+    resolvedFormat,
+    resolvedMediaType
+  ).slice(0, 240);
+  if (!incomingNormKey || incomingNormKey.endsWith(':')) return undefined;
+  return Object.values(watchlist).find(
+    (w) =>
+      (w.normalizedKey || normalizeWatchlistDedupeKey(w.title, w.format, w.mediaType).slice(0, 240)) ===
+      incomingNormKey
+  );
 }
 
 function sanitizeOrigin(origin?: string | null): CountryCode | undefined {
@@ -8165,11 +8218,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const cleanName = siteName.trim().slice(0, 100);
       const cleanUrl = siteUrl.trim().slice(0, 1000);
       if (!cleanName || !cleanUrl || !user || isBanned) return;
-      const existing = watchlist[media.id];
+      const existing = findWatchlistEntryForMedia(watchlist, media);
       if (!existing) return;
       try {
         await setDoc(
-          doc(db, 'users', user.uid, 'watchlist', String(media.id)),
+          doc(db, 'users', user.uid, 'watchlist', String(existing.anilistId)),
           {
             uid: user.uid,
             anilistId: existing.anilistId,
@@ -8637,7 +8690,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     ): Promise<{xpEarned: number; completedSeries: boolean}> => {
       if (!user || isBanned) return {xpEarned: 0, completedSeries: false};
       const chNum = Math.max(1, Math.round(chapterNumber));
-      const existing = watchlistRef.current[anime.id] ?? watchlist[anime.id];
+      const existing =
+        findWatchlistEntryForMedia(watchlistRef.current, anime) ??
+        findWatchlistEntryForMedia(watchlist, anime);
       const prevWatched = existing?.episodesWatched ?? 0;
 
       // Only increment forward if untracked or reading a higher chapter
@@ -8742,7 +8797,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         requestSignIn('Sign in to check off watched episodes.');
         return;
       }
-      const existing = watchlist[anime.id];
+      const existing =
+        findWatchlistEntryForMedia(watchlistRef.current, anime) ??
+        findWatchlistEntryForMedia(watchlist, anime);
       const currentNums = new Set(existing?.watchedEpisodeNumbers ?? []);
       if (currentNums.has(episodeNumber)) {
         currentNums.delete(episodeNumber);

@@ -199,8 +199,13 @@ export function filterStudioGalleryItems<T extends StudioFilterableItem>(
   const activeCategory = opts.mediaCategory ?? 'all';
   return items.filter((item) => {
     if (opts.communityOnly && item.source !== 'community') return false;
-    if (activeCategory !== 'all' && inferWallpaperMediaCategory(item) !== activeCategory) {
-      return false;
+    if (activeCategory !== 'all') {
+      const resolvedCategory = inferWallpaperMediaCategory(item);
+      if (activeCategory === 'anime') {
+        if (resolvedCategory !== 'anime' && resolvedCategory !== 'manga') return false;
+      } else if (resolvedCategory !== activeCategory) {
+        return false;
+      }
     }
     if (opts.filter === 'wallpapers') {
       if (item.format !== 'phone' && item.format !== 'desktop') return false;
@@ -224,6 +229,8 @@ export function filterStudioGalleryItems<T extends StudioFilterableItem>(
   });
 }
 
+export const filterWallpaperItems = filterStudioGalleryItems;
+
 export function normalizeStudioSourceLabel(rawSource?: string | null): string {
   const trimmed = String(rawSource || '').trim();
   if (!trimmed) return 'Aesthetic Art';
@@ -237,8 +244,11 @@ export function normalizeStudioSourceLabel(rawSource?: string | null): string {
   if (lower.includes('character') || lower.includes('pfp') || lower.includes('crest')) {
     return 'Character PFP';
   }
+  if (lower === 'anime & manga') {
+    return 'Anime & Manga';
+  }
   if (lower.includes('cinema') || lower.includes('tmdb')) {
-    return 'TMDB Cinema';
+    return 'Cinema';
   }
   if (lower.includes('manga') || lower.includes('manhwa')) {
     return 'Manga Art';

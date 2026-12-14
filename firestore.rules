@@ -1152,8 +1152,23 @@ service cloud.firestore {
         isValidId(userId)
         && isMonarch()
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
-        && (!('role' in incoming()) || incoming().role in ['owner', 'monarch', 'admin', 'sentinel', 'member'])
+        && (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+            && (!('role' in incoming()) || incoming().role in ['owner', 'monarch', 'admin', 'sentinel', 'member'])
+          ) || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'name', 'updatedAt'])
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['displayName']) || !('displayName' in incoming()) || (incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 80))
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['name']) || !('name' in incoming()) || (incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 80))
+          ) || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['displayName']) || !('displayName' in incoming()) || (incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 80))
+          ) || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['mood', 'bio', 'updatedAt'])
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['mood']) || !('mood' in incoming()) || (incoming().mood is string && incoming().mood.size() <= 240))
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['bio']) || !('bio' in incoming()) || (incoming().bio is string && incoming().bio.size() <= 240))
+          )
+        )
       ) || (
         isValidId(userId)
         && isSignedInNonAnon()
@@ -1324,8 +1339,19 @@ service cloud.firestore {
         isValidId(userId)
         && isMonarch()
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
-        && (!('role' in incoming()) || incoming().role in ['owner', 'monarch', 'admin', 'sentinel', 'member'])
+        && (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+            && (!('role' in incoming()) || incoming().role in ['owner', 'monarch', 'admin', 'sentinel', 'member'])
+          ) || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['displayName']) || !('displayName' in incoming()) || (incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 80))
+          ) || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['mood', 'bio', 'updatedAt'])
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['mood']) || !('mood' in incoming()) || (incoming().mood is string && incoming().mood.size() <= 240))
+            && (!incoming().diff(existing()).affectedKeys().hasAny(['bio']) || !('bio' in incoming()) || (incoming().bio is string && incoming().bio.size() <= 240))
+          )
+        )
       ) || (
         isValidId(userId)
         && isValidFriendProfile(incoming(), userId)
@@ -1612,7 +1638,7 @@ service cloud.firestore {
       allow update: if isValidId(adminId) && isMonarch()
         && isValidAdminRecord(incoming(), adminId)
         && incoming().uid == existing().uid
-        && incoming().grantedAt == existing().grantedAt;
+        && (incoming().grantedAt == existing().grantedAt || incoming().grantedAt == request.time);
       allow delete: if isValidId(adminId) && isMonarch();
     }
 

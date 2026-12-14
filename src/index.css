@@ -302,6 +302,18 @@ html[data-display-scale="large"] {
     color: var(--rx-text);
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  input,
+  textarea,
+  [contenteditable="true"],
+  .select-text {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
   }
 
   html:not([data-bg-mode="amoled"]):not([data-bg-mode="light"]) body {

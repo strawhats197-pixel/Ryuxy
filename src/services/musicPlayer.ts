@@ -23,6 +23,7 @@ export interface ResolvedMusicTrack {
   spotifyUri?: string;
   spotifyDeviceName?: string;
   spotifyNoActiveDevice?: boolean;
+  spotifyFallbackReason?: string;
   spotifyPreviewUrl?: string;
   isLiveStream?: boolean;
   hasFullAudio: boolean;
@@ -666,7 +667,7 @@ async function fetchItunesTracks(query: string): Promise<ResolvedMusicTrack[]> {
           spotifyQuery: trackQuery,
           isLiveStream: false,
           hasFullAudio: Boolean(streamUrl),
-          playMode: 'in_app' as const,
+          playMode: streamUrl ? ('in_app' as const) : ('spotify_handoff' as const),
           source: streamUrl ? ('itunes' as const) : ('metadata' as const),
         };
       });
@@ -713,7 +714,7 @@ function toResolvedTrackFromBackend(m: BackendResolvedMatch): ResolvedMusicTrack
     spotifyQuery: trackQuery,
     isLiveStream: false,
     hasFullAudio: Boolean(streamUrl),
-    playMode: 'in_app',
+    playMode: streamUrl ? 'in_app' : 'spotify_handoff',
     source: m.source || 'youtube',
   };
 }
@@ -812,7 +813,12 @@ export async function ensureTrackPlayableStream(
     };
   }
 
-  return track;
+  const hasStream = Boolean(track.streamUrl);
+  return {
+    ...track,
+    hasFullAudio: hasStream,
+    playMode: hasStream ? 'in_app' : 'spotify_handoff',
+  };
 }
 
 export function isAuthorizedMusicStreamUrl(
@@ -922,7 +928,7 @@ async function fetchAnimeThemesTracks(animeQuery: string): Promise<ResolvedMusic
             spotifyQuery: trackQuery,
             isLiveStream: false,
             hasFullAudio: Boolean(audioLink),
-            playMode: 'in_app',
+            playMode: audioLink ? 'in_app' : 'spotify_handoff',
             themeLabel: label,
             animeTitle: animeName,
             source: audioLink ? 'animethemes' : 'metadata',
@@ -973,7 +979,7 @@ async function fetchAnimeThemesTracks(animeQuery: string): Promise<ResolvedMusic
                 spotifyQuery: trackQuery,
                 isLiveStream: false,
                 hasFullAudio: false,
-                playMode: 'in_app',
+                playMode: 'spotify_handoff',
                 themeLabel: label,
                 animeTitle: animeName,
                 source: 'metadata',
@@ -994,7 +1000,7 @@ async function fetchAnimeThemesTracks(animeQuery: string): Promise<ResolvedMusic
                 spotifyQuery: trackQuery,
                 isLiveStream: false,
                 hasFullAudio: false,
-                playMode: 'in_app',
+                playMode: 'spotify_handoff',
                 themeLabel: label,
                 animeTitle: animeName,
                 source: 'metadata',
@@ -1047,35 +1053,39 @@ export async function resolveMusicFromPrompt(
   }
 
   // 0) Spotify Web API Background Playback when user connected Spotify in Profile -> Themes & Playback
+  let spotifyMatch: SpotifyTrackMatch | undefined;
+  let spotifyFallbackStatus: 'no_active_device' | 'error' | null = null;
+  let spotifyFallbackReason: string | undefined;
+
   if (isSpotifyConnected() && preferredApp === 'spotify') {
     const spRes = await searchAndPlaySpotifyInBackground(query);
-    const toSpotifyResolved = (
+    const toSpotifyBackgroundTrack = (
       m: SpotifyTrackMatch,
-      opts?: {deviceName?: string; noActiveDevice?: boolean; fallbackStreamUrl?: string; fallbackDuration?: number}
+      deviceName?: string
     ): ResolvedMusicTrack => ({
       id: `spotify-${m.id}`,
       title: m.title,
       artist: m.artist,
       artworkUrl: m.artworkUrl,
-      streamUrl: opts?.fallbackStreamUrl || m.previewUrl || '',
-      durationSec: opts?.fallbackDuration ?? m.durationSec,
+      streamUrl: m.previewUrl || '',
+      durationSec: m.durationSec,
       spotifyUrl: m.spotifyUrl,
       spotifyQuery: `${m.title} ${m.artist}`,
       spotifyUri: m.uri,
-      spotifyDeviceName: opts?.deviceName,
-      spotifyNoActiveDevice: opts?.noActiveDevice,
+      spotifyDeviceName: deviceName,
+      spotifyNoActiveDevice: false,
       spotifyPreviewUrl: m.previewUrl,
       isLiveStream: false,
-      hasFullAudio: Boolean(!opts?.noActiveDevice || opts?.fallbackStreamUrl || m.previewUrl),
+      hasFullAudio: true,
       playMode: 'in_app',
       source: 'spotify',
     });
 
     if (spRes.status === 'playing_background' && spRes.track) {
-      const primary = toSpotifyResolved(spRes.track, {deviceName: spRes.deviceName});
+      const primary = toSpotifyBackgroundTrack(spRes.track, spRes.deviceName);
       const alternates = (spRes.queueTracks || [])
         .slice(1, 6)
-        .map((m) => toSpotifyResolved(m));
+        .map((m) => toSpotifyBackgroundTrack(m, spRes.deviceName));
       return {
         primary,
         alternates,
@@ -1085,43 +1095,58 @@ export async function resolveMusicFromPrompt(
       };
     }
 
-    if (spRes.status === 'no_active_device' && spRes.track) {
-      // No active Spotify device awake -> do NOT launch Spotify automatically;
-      // play in-app preview / resolved stream and expose "Open Spotify to Wake" action.
-      let fallbackStreamUrl = spRes.track.previewUrl || '';
-      let fallbackDuration = spRes.track.previewUrl ? 30 : spRes.track.durationSec;
-      if (!fallbackStreamUrl) {
-        const backendMatches = await resolveTracksViaBackend(
-          `${spRes.track.title} ${spRes.track.artist}`
-        ).catch(() => []);
-        if (backendMatches.length > 0) {
-          const candidate = await ensureTrackPlayableStream(
-            toResolvedTrackFromBackend(backendMatches[0])
-          ).catch(() => null);
-          if (candidate?.streamUrl) {
-            fallbackStreamUrl = candidate.streamUrl;
-            fallbackDuration = candidate.durationSec || spRes.track.durationSec;
-          }
-        }
-      }
-
-      const primary = toSpotifyResolved(spRes.track, {
-        noActiveDevice: true,
-        fallbackStreamUrl,
-        fallbackDuration,
-      });
-      const alternates = (spRes.queueTracks || [])
-        .slice(1, 6)
-        .map((m) => toSpotifyResolved(m, {noActiveDevice: true}));
-      return {
-        primary,
-        alternates,
-        preferSpotify: true,
-        cleanQuery: query,
-        isThemeQuery: Boolean(themeKind),
-      };
+    // Spotify did NOT play in background (no_active_device, PREMIUM_REQUIRED, error, etc.).
+    // Preserve the matched Spotify metadata/URL and fall through to in-app audio stream resolvers.
+    if (spRes.track) {
+      spotifyMatch = spRes.track;
+    }
+    if (spRes.status === 'no_active_device' || spRes.status === 'error') {
+      spotifyFallbackStatus = spRes.status;
+      spotifyFallbackReason =
+        spRes.reason ||
+        (spRes.status === 'no_active_device' ? 'NO_ACTIVE_DEVICE' : 'SPOTIFY_UNAVAILABLE');
     }
   }
+
+  const finalizeInAppTrack = async (candidate: ResolvedMusicTrack): Promise<ResolvedMusicTrack> => {
+    let resolved = await ensureTrackPlayableStream(candidate);
+
+    if (!resolved.streamUrl && spotifyMatch) {
+      const spotifyTrackQuery = `${spotifyMatch.title} ${spotifyMatch.artist}`.trim();
+      if (
+        spotifyTrackQuery &&
+        spotifyTrackQuery.toLowerCase() !== (resolved.spotifyQuery || '').toLowerCase()
+      ) {
+        const retry = await ensureTrackPlayableStream({
+          ...resolved,
+          spotifyQuery: spotifyTrackQuery,
+        }).catch(() => resolved);
+        if (retry.streamUrl) {
+          resolved = retry;
+        }
+      }
+      if (!resolved.streamUrl && spotifyMatch.previewUrl) {
+        resolved = {
+          ...resolved,
+          streamUrl: spotifyMatch.previewUrl,
+          durationSec: 30,
+          source: resolved.source || 'metadata',
+        };
+      }
+    }
+
+    const hasStream = Boolean(resolved.streamUrl);
+    return {
+      ...resolved,
+      artworkUrl: resolved.artworkUrl || spotifyMatch?.artworkUrl,
+      spotifyUrl: spotifyMatch?.spotifyUrl || resolved.spotifyUrl,
+      spotifyNoActiveDevice:
+        spotifyFallbackStatus === 'no_active_device' ? true : resolved.spotifyNoActiveDevice,
+      spotifyFallbackReason: spotifyFallbackReason || resolved.spotifyFallbackReason,
+      hasFullAudio: hasStream,
+      playMode: hasStream ? 'in_app' : 'spotify_handoff',
+    };
+  };
 
   // 1) Anime OP / ED smart resolution via AnimeThemes.moe + Jikan + Full Stream fallback
   if (themeKind && animeTitleQuery) {
@@ -1152,7 +1177,7 @@ export async function resolveMusicFromPrompt(
         return 0;
       });
 
-      const primary = await ensureTrackPlayableStream(sorted[0]);
+      const primary = await finalizeInAppTrack(sorted[0]);
       return {
         primary,
         alternates: sorted.slice(1, 14),
@@ -1176,7 +1201,7 @@ export async function resolveMusicFromPrompt(
     if (!resolvedTracks[0].artworkUrl && itunesMeta[0]?.artworkUrl) {
       resolvedTracks[0].artworkUrl = itunesMeta[0].artworkUrl;
     }
-    const primaryReady = await ensureTrackPlayableStream(resolvedTracks[0]);
+    const primaryReady = await finalizeInAppTrack(resolvedTracks[0]);
     const mergedAlternates = [...resolvedTracks.slice(1)];
     for (const m of itunesMeta) {
       if (
@@ -1197,10 +1222,35 @@ export async function resolveMusicFromPrompt(
   }
 
   if (itunesMeta.length > 0) {
-    const primaryReady = await ensureTrackPlayableStream(itunesMeta[0]);
+    const primaryReady = await finalizeInAppTrack(itunesMeta[0]);
     return {
       primary: primaryReady,
       alternates: itunesMeta.slice(1, 5),
+      preferSpotify: false,
+      cleanQuery: query,
+      isThemeQuery: Boolean(themeKind),
+    };
+  }
+
+  if (spotifyMatch) {
+    const spotifyTrackQuery = `${spotifyMatch.title} ${spotifyMatch.artist}`.trim();
+    const primaryReady = await finalizeInAppTrack({
+      id: `track-${spotifyMatch.id}`,
+      title: spotifyMatch.title,
+      artist: spotifyMatch.artist,
+      artworkUrl: spotifyMatch.artworkUrl,
+      streamUrl: '',
+      durationSec: spotifyMatch.durationSec,
+      spotifyUrl: spotifyMatch.spotifyUrl,
+      spotifyQuery: spotifyTrackQuery,
+      isLiveStream: false,
+      hasFullAudio: false,
+      playMode: 'spotify_handoff',
+      source: 'metadata',
+    });
+    return {
+      primary: primaryReady,
+      alternates: [],
       preferSpotify: false,
       cleanQuery: query,
       isThemeQuery: Boolean(themeKind),
@@ -1216,9 +1266,11 @@ export async function resolveMusicFromPrompt(
       streamUrl: '',
       spotifyUrl: baseAppUri,
       spotifyQuery: query,
+      spotifyNoActiveDevice: spotifyFallbackStatus === 'no_active_device' ? true : undefined,
+      spotifyFallbackReason,
       isLiveStream: false,
       hasFullAudio: false,
-      playMode: 'in_app',
+      playMode: 'spotify_handoff',
       source: 'metadata',
     },
     alternates: [],

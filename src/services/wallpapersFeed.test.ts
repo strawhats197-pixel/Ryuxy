@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  filterWallpaperItems,
   isBlockedWallpaperItem,
   isValidCharacterPortraitUrl,
   normalizeStudioSourceLabel,
   normalizeWallpaperBlockId,
   normalizeWallpaperUrlKey,
+  StudioFilterableItem,
 } from './wallpapersFeed.ts';
 
 test('normalizeWallpaperBlockId produces Firestore-safe deterministic IDs', () => {
@@ -62,4 +64,73 @@ test('normalizeStudioSourceLabel removes legacy My Vault and AniList labels', ()
   assert.equal(normalizeStudioSourceLabel('4K AMOLED'), '4K AMOLED');
   assert.equal(normalizeStudioSourceLabel('Character PFP'), 'Character PFP');
   assert.equal(normalizeStudioSourceLabel('Monarch Curated'), 'Monarch Curated');
+  assert.equal(normalizeStudioSourceLabel('Anime & Manga'), 'Anime & Manga');
+  assert.equal(normalizeStudioSourceLabel('Cinema'), 'Cinema');
+});
+
+test('filterWallpaperItems matches both anime and manga under Anime & Manga filter', () => {
+  const sample: StudioFilterableItem[] = [
+    {
+      id: 'wh-anime-phone-1',
+      title: 'Crimson Eclipse Silhouette',
+      subtitle: '9:16 Textless Wallpaper',
+      sourceLabel: 'Anime & Manga',
+      source: 'auto',
+      collection: 'anime',
+      format: 'phone',
+      mediaCategory: 'anime',
+    },
+    {
+      id: 'community-manga-1',
+      title: 'Berserk Eclipse Ink',
+      subtitle: '9:16 Phone',
+      sourceLabel: '@collector',
+      source: 'community',
+      collection: 'community',
+      format: 'phone',
+      mediaCategory: 'manga',
+    },
+    {
+      id: 'wh-cinema-desktop-1',
+      title: 'Interstellar Horizon Drift',
+      subtitle: '16:9 Textless Wallpaper',
+      sourceLabel: 'Cinema',
+      source: 'auto',
+      collection: 'cinema',
+      format: 'desktop',
+      mediaCategory: 'cinema',
+    },
+    {
+      id: 'wh-aesthetic-phone-1',
+      title: 'Obsidian Eclipse Orbit',
+      subtitle: '9:16 Textless Wallpaper',
+      sourceLabel: 'Aesthetic Art',
+      source: 'auto',
+      collection: 'aesthetic',
+      format: 'phone',
+      mediaCategory: 'aesthetic',
+    },
+  ];
+
+  const animeAndManga = filterWallpaperItems(sample, {
+    communityOnly: false,
+    filter: 'all',
+    mediaCategory: 'anime',
+    searchQuery: '',
+  });
+  assert.deepEqual(
+    animeAndManga.map((it) => it.id),
+    ['wh-anime-phone-1', 'community-manga-1']
+  );
+
+  const cinemaOnly = filterWallpaperItems(sample, {
+    communityOnly: false,
+    filter: 'all',
+    mediaCategory: 'cinema',
+    searchQuery: '',
+  });
+  assert.deepEqual(
+    cinemaOnly.map((it) => it.id),
+    ['wh-cinema-desktop-1']
+  );
 });

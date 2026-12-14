@@ -544,7 +544,15 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     if (onLaunchMusicApp) {
       onLaunchMusicApp(track);
     } else {
-      void openPreferredMusicApp(track.spotifyQuery || track.spotifyUrl, activeMusicApp);
+      const directSpotifyUrl =
+        activeMusicApp === 'spotify' &&
+        /^https:\/\/open\.spotify\.com\/(track|album|playlist|artist)\//i.test(
+          track.spotifyUrl || ''
+        );
+      void openPreferredMusicApp(
+        directSpotifyUrl ? track.spotifyUrl : track.spotifyQuery || track.spotifyUrl,
+        activeMusicApp
+      );
     }
   };
 
@@ -595,10 +603,17 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         if (controller.signal.aborted || !mountedRef.current) return;
         const queue = [musicRes.primary, ...musicRes.alternates];
         const isSpotifyBackground =
-          musicRes.primary.source === 'spotify' && !musicRes.primary.spotifyNoActiveDevice;
+          musicRes.primary.source === 'spotify' &&
+          !musicRes.primary.spotifyNoActiveDevice &&
+          musicRes.primary.playMode === 'in_app';
+        const hasPlayableStream =
+          Boolean(musicRes.primary.streamUrl) && musicRes.primary.playMode === 'in_app';
         const isSpotifyWakeNeeded = Boolean(musicRes.primary.spotifyNoActiveDevice);
-        const usesFullInApp =
-          musicRes.primary.hasFullAudio && Boolean(musicRes.primary.streamUrl);
+        const spotifyFallbackReason = musicRes.primary.spotifyFallbackReason;
+        const isSpotifyPremiumRequired = Boolean(
+          spotifyFallbackReason && /premium/i.test(spotifyFallbackReason)
+        );
+        const hadSpotifyFallback = Boolean(isSpotifyWakeNeeded || spotifyFallbackReason);
 
         const themePrefix = musicRes.primary.themeLabel
           ? ` (${musicRes.primary.themeLabel})`
@@ -607,11 +622,17 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           ? `Playing on background Spotify${
               musicRes.primary.spotifyDeviceName ? ` (${musicRes.primary.spotifyDeviceName})` : ''
             }: "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. Use the mini-player below anytime.`
-          : isSpotifyWakeNeeded
-          ? `No active Spotify device awake — playing in-app preview for "${musicRes.primary.title}" by ${musicRes.primary.artist}. Tap Open Spotify to Wake for full Spotify playback.`
-          : usesFullInApp
+          : hasPlayableStream && hadSpotifyFallback
+          ? `Now playing inside Ryuxy: "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. (${
+              isSpotifyPremiumRequired
+                ? 'Spotify background control requires Spotify Premium'
+                : 'No active Spotify device was open'
+            } — tap Open in Spotify anytime.)`
+          : hasPlayableStream
           ? `Now playing inside Ryuxy: "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. Control playback below, switch tracks, or tap Open in ${activeMusicAppLabel}.`
-          : `Queued "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. Press Play below or tap Open in ${activeMusicAppLabel} anytime.`;
+          : hadSpotifyFallback
+          ? `Found "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. Tap Play for in-app audio or Open in Spotify — Spotify background control requires Spotify Premium with the Spotify app open.`
+          : `Found "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. Tap Play below for in-app audio or Open in ${activeMusicAppLabel}.`;
 
         const assistantMsg: RaphaelChatMessage = {
           id: `asst-${Date.now()}`,
@@ -623,7 +644,9 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         };
 
         setChatMessages((prev) => [...prev, assistantMsg].slice(-MAX_STORED_TURNS));
-        onPlayMusic?.(musicRes.primary, queue);
+        if (isSpotifyBackground || hasPlayableStream) {
+          onPlayMusic?.(musicRes.primary, queue);
+        }
         setStatusMsg('');
       } catch {
         if (!controller.signal.aborted && mountedRef.current) {
@@ -917,9 +940,13 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                 <span className="text-[10px] font-semibold text-emerald-300 shrink-0">
                   · Spotify{displayedTrack.spotifyDeviceName ? ` (${displayedTrack.spotifyDeviceName})` : ' Active'}
                 </span>
-              ) : displayedTrack.spotifyNoActiveDevice ? (
+              ) : displayedTrack.spotifyNoActiveDevice && !displayedTrack.streamUrl ? (
                 <span className="text-[10px] font-semibold text-amber-300 shrink-0">
                   · No active device
+                </span>
+              ) : displayedTrack.spotifyFallbackReason && !displayedTrack.streamUrl ? (
+                <span className="text-[10px] font-semibold text-amber-300 shrink-0">
+                  · Open in Spotify
                 </span>
               ) : isCurrentFallback ? (
                 <span className="text-[10px] font-semibold text-amber-300 shrink-0">
@@ -1396,23 +1423,18 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             </div>
           )}
 
-          {/* Active Thinking / Loading State: 116px Animated Raphael Sigil inside Emerald-Obsidian Stage */}
+          {/* Active Thinking / Loading State: Borderless Animated Raphael Emblem */}
           {loading && !streamingReply && chatMessages.length > 0 && (
-            <CelestialSigilStage
-              state={raphaelState === 'loading' ? 'loading' : 'thinking'}
-              compact
-            >
-              <div className="w-full max-w-full min-w-0 box-border space-y-1">
-                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.24em] text-amber-200/90 break-words whitespace-normal">
-                  {raphaelState === 'loading'
-                    ? 'RAPHAEL • CHANNELING'
-                    : 'RAPHAEL • ANALYZING'}
-                </div>
-                <p className="text-xs text-emerald-100/90 font-medium break-words whitespace-normal">
-                  {statusMsg || 'Channeling Raphael archive...'}
-                </p>
-              </div>
-            </CelestialSigilStage>
+            <div className="flex items-center gap-3 py-2 px-1 w-full max-w-full min-w-0 bg-transparent border-0">
+              <RaphaelSigilIcon
+                size={56}
+                state={raphaelState === 'loading' ? 'loading' : 'thinking'}
+                className="shrink-0"
+              />
+              <span className="text-xs text-slate-400 truncate min-w-0">
+                {statusMsg || 'Thinking...'}
+              </span>
+            </div>
           )}
 
           {statusMsg && !(loading && !streamingReply && chatMessages.length > 0) && (

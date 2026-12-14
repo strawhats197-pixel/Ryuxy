@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   BookmarkCheck,
   Captions,
@@ -9,7 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {MediaPosterImage} from './MediaPosterImage';
-import {useVault} from '../context/VaultContext';
+import {findWatchlistEntryForMedia, useVault} from '../context/VaultContext';
 import {
   formatAniListDate,
   getOriginLabel,
@@ -127,7 +127,7 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
   const coverUrl = preferences.dataSaver
     ? anime.coverImage?.large || anime.coverImage?.extraLarge || ''
     : anime.coverImage?.extraLarge || anime.coverImage?.large || '';
-  const tracked = watchlist[anime.id];
+  const tracked = useMemo(() => findWatchlistEntryForMedia(watchlist, anime), [watchlist, anime]);
 
   const hasSavedHindiLink = Boolean(
     directLinks?.some((l) => {
@@ -244,7 +244,11 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
     e.stopPropagation();
     if (nextStatus === 'completed' && isReleasing) return;
     setStatusMenuOpen(false);
-    void upsertWatchlist(anime, {status: nextStatus}, !tracked).catch(() => undefined);
+    void upsertWatchlist(
+      tracked ? {...anime, id: tracked.anilistId} : anime,
+      {status: nextStatus},
+      !tracked
+    ).catch(() => undefined);
   };
 
   const handleRemoveFromShelf = (e: React.MouseEvent) => {
@@ -254,7 +258,7 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
     setStatusMenuOpen(false);
     if (!tracked) return;
     setOptimisticAdded(false);
-    void removeFromWatchlist(anime.id).catch(() => undefined);
+    void removeFromWatchlist(tracked.anilistId).catch(() => undefined);
   };
 
   const formatText = isBook
@@ -387,7 +391,8 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
                   type="button"
                   onPointerDown={stopBubble}
                   onTouchStart={(e) => e.stopPropagation()}
-                  onClick={stopBubble}
+                  onClick={(e) => handleQuickAdd(e)}
+                  onKeyDown={(e) => e.stopPropagation()}
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/80 border border-emerald-300/60 text-[10px] font-bold text-white transition"
                 >
                   <Check className="w-3 h-3" />

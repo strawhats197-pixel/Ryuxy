@@ -63,7 +63,11 @@ const MangaReaderOverlay = React.lazy(() =>
 const BookReaderModal = React.lazy(() =>
   import('./BookReaderModal').then((m) => ({default: m.BookReaderModal}))
 );
-import {computeAvailableEpisodeCap, useVault} from '../context/VaultContext';
+import {
+  computeAvailableEpisodeCap,
+  findWatchlistEntryForMedia,
+  useVault,
+} from '../context/VaultContext';
 import {
   FranchiseEntry,
   fetchFullFranchiseTree,
@@ -1110,14 +1114,29 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     };
   }, [activeReaderIdx, bookReaderOpen, onRegisterReaderClose]);
 
-  const entry = animeId ? watchlist[animeId] : undefined;
+  const entry = useMemo(
+    () => findWatchlistEntryForMedia(watchlist, detail ?? (animeId ? {id: animeId} : null)),
+    [watchlist, detail, animeId]
+  );
+  const trackedEntryId = entry?.anilistId ?? detail?.id ?? animeId ?? 0;
+  const trackedMedia = useMemo(
+    () => (detail ? (trackedEntryId ? {...detail, id: trackedEntryId} : detail) : null),
+    [detail, trackedEntryId]
+  );
   useEffect(() => {
     setRatingInput(entry?.rating ?? null);
     setMustWatchInput(entry?.mustWatch ?? false);
     setNoteInput(entry?.notes ?? '');
     setWatchedUpToDraft(entry?.episodesWatched ?? 0);
     setJournalEpDraft(Math.max(1, entry?.episodesWatched || 1));
-  }, [animeId, entry?.rating, entry?.mustWatch, entry?.notes, entry?.episodesWatched]);
+  }, [
+    animeId,
+    trackedEntryId,
+    entry?.rating,
+    entry?.mustWatch,
+    entry?.notes,
+    entry?.episodesWatched,
+  ]);
 
   useEffect(() => {
     if (!spotlightCredit) {
@@ -2204,7 +2223,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         : undefined;
     try {
       await upsertWatchlist(
-        detail,
+        trackedMedia ?? detail,
         {
           status,
           ...(autoFillCount && autoFillCount > 0 ? {episodesWatched: autoFillCount} : {}),
@@ -2221,7 +2240,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     const isReleasing = detail.status === 'RELEASING';
     try {
       if (delta === 1 && entry && !isManga && detail.format !== 'MOVIE') {
-        await incrementEpisode(entry, {isReleasing});
+        await incrementEpisode({...entry, anilistId: trackedEntryId}, {isReleasing});
         return;
       }
       const current = entry?.episodesWatched ?? 0;
@@ -2255,7 +2274,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         .slice(0, 2000);
 
       await upsertWatchlist(
-        detail,
+        trackedMedia ?? detail,
         {
           episodesWatched: next,
           watchedEpisodeNumbers,
@@ -2286,7 +2305,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         ? 'completed'
         : entry?.status ?? 'watching';
     try {
-      await upsertWatchlist(detail, {
+      await upsertWatchlist(trackedMedia ?? detail, {
         episodesWatched: clamped,
         watchedEpisodeNumbers: nextNums,
         status: nextStatus,
@@ -2349,7 +2368,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setSavedBanner('');
     try {
       const ok = await upsertWatchlist(
-        detail,
+        trackedMedia ?? detail,
         {
           status: entry?.status ?? 'watching',
           rating: ratingInput,
@@ -2416,7 +2435,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     const existing = entry?.customTags ?? [];
     try {
       if (!existing.includes(cleaned)) {
-        await updateWatchlistTags(detail, [...existing, cleaned]);
+        await updateWatchlistTags(trackedMedia ?? detail, [...existing, cleaned]);
       }
       if (mountedRef.current) setNewTagInput('');
     } catch {
@@ -2428,7 +2447,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     if (!detail) return;
     const next = (entry?.customTags ?? []).filter((t) => t !== tagToRemove);
     try {
-      await updateWatchlistTags(detail, next);
+      await updateWatchlistTags(trackedMedia ?? detail, next);
     } catch {
       showToast('Could not remove tag right now.', 'error');
     }
@@ -2543,7 +2562,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       if (fresh) {
         setDetail(fresh);
         if (entry) {
-          await refreshWatchlistMetadata(reqAnimeId, fresh);
+          await refreshWatchlistMetadata(trackedEntryId, fresh);
         }
         if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
           showToast('Metadata refreshed.', 'success');
@@ -2575,7 +2594,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         {ep: nextEp, text: cleanText, updatedAt: Date.now()},
         ...existing.filter((item) => item.ep !== nextEp || item.text !== cleanText),
       ].slice(0, 100);
-      await saveEpisodeJournal(detail, nextList);
+      await saveEpisodeJournal(trackedMedia ?? detail, nextList);
       if (
         mountedRef.current &&
         activeAnimeIdRef.current === reqAnimeId &&
@@ -2609,7 +2628,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       (item) => !(item.ep === target.ep && item.updatedAt === target.updatedAt)
     );
     try {
-      await saveEpisodeJournal(detail, nextList);
+      await saveEpisodeJournal(trackedMedia ?? detail, nextList);
     } catch {
       showToast('Could not remove journal note right now.', 'error');
     }
@@ -2665,7 +2684,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) return;
       setOfflineBookRecord(rec);
       await upsertWatchlist(
-        detail,
+        trackedMedia ?? detail,
         {
           status: entry?.status ?? 'watching',
           episodesWatched: entry?.episodesWatched ?? 0,
@@ -2886,9 +2905,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const handleToggleEpisodeCheck = useCallback(
     (epNum: number) => {
       if (!detail) return;
-      void toggleEpisodeNumber(detail, epNum);
+      void toggleEpisodeNumber(trackedMedia ?? detail, epNum);
     },
-    [detail, toggleEpisodeNumber]
+    [detail, trackedMedia, toggleEpisodeNumber]
   );
 
   const blurSynopsis =
@@ -3465,12 +3484,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             customLists
                               .filter((l) => l.uid === user.uid)
                               .map((list) => {
-                                const savedInList = list.anilistIds.includes(detail.id);
+                                const savedInList = list.anilistIds.includes(trackedEntryId);
                                 return (
                                   <button
                                     key={list.id}
                                     type="button"
-                                    onClick={() => void toggleItemInCustomList(list.id, detail.id)}
+                                    onClick={() => void toggleItemInCustomList(list.id, trackedEntryId)}
                                     className="w-full px-2.5 py-2 rounded-xl hover:bg-white/8 flex items-center justify-between gap-2 text-xs text-left text-white"
                                   >
                                     <span className="truncate">
@@ -3544,7 +3563,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   {entry && (
                     <button
                       type="button"
-                      onClick={() => void removeFromWatchlist(detail.id)}
+                      onClick={() => void removeFromWatchlist(trackedEntryId)}
                       className="min-h-[28px] px-1.5 flex items-center gap-1 text-[11px] text-slate-400 hover:text-[var(--rx-secondary)] transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -6083,7 +6102,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           key={ep.mal_id}
                           type="button"
                           disabled={lockedUnaired}
-                          onClick={() => void toggleEpisodeNumber(detail, ep.mal_id)}
+                          onClick={() => void toggleEpisodeNumber(trackedMedia ?? detail, ep.mal_id)}
                           title={
                             lockedUnaired
                               ? `Ep ${ep.mal_id} has not aired yet`
@@ -6340,7 +6359,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             onSyncProgress={(page, totalPages) => {
               const clamped = Math.max(0, Math.round(page));
               const isCompleted = totalPages > 0 && clamped >= totalPages;
-              void upsertWatchlist(detail, {
+              void upsertWatchlist(trackedMedia ?? detail, {
                 status: isCompleted ? 'completed' : entry?.status ?? 'watching',
                 episodesWatched: clamped,
               });
@@ -6675,7 +6694,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                     {spotlightWorks.map((work) => {
                       const workTitle = getPreferredTitle(work.title);
-                      const savedEntry = watchlist[work.id];
+                      const savedEntry = findWatchlistEntryForMedia(watchlist, work);
                       return (
                         <button
                           key={work.id}
