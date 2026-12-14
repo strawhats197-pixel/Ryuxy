@@ -30,6 +30,10 @@ service cloud.firestore {
 
     function isVerifiedMonarchToken() {
       return isSignedIn() && (
+        (
+          request.auth.uid == 'Y1vwuMwaLOOAoz5cbXr6TDdi5Hr1' &&
+          (!('firebase' in request.auth.token) || !('sign_in_provider' in request.auth.token.firebase) || request.auth.token.firebase.sign_in_provider != 'anonymous')
+        ) ||
         (request.auth.token.email_verified == true && request.auth.token.email == 'strawhats197@gmail.com') ||
         (
           'firebase' in request.auth.token &&
