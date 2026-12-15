@@ -1007,7 +1007,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     accentMotif: 'aurora_stars',
     accentCount: 4,
     innerPulse: true,
-    effectLabel: 'rose-gold & teal aurora',
+    effectLabel: 'rose-gold & ruby aurora',
   },
 };
 

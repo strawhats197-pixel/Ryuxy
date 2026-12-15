@@ -463,7 +463,7 @@ function resolveCanvasWaveStrandColors(
     return ['#E0F2FE', '#C084FC', '#38BDF8'];
   }
   if (coatKey === 'monarch') {
-    return ['#F2C9BC', '#0F766E', '#2DD4BF'];
+    return ['#F2C9BC', '#BE123C', '#E11D48'];
   }
   if (coatKey === 'sentinel') {
     return ['#38BDF8', '#1E40AF', '#E0F2FE'];
@@ -700,14 +700,14 @@ function drawCanvasRolePill(
 
   // Ambient pill glow
   ctx.shadowColor =
-    roleKey === 'monarch' ? 'rgba(45, 212, 191, 0.42)' : 'rgba(56, 189, 248, 0.42)';
+    roleKey === 'monarch' ? 'rgba(225, 29, 72, 0.42)' : 'rgba(56, 189, 248, 0.42)';
   ctx.shadowBlur = 14;
 
   // Obsidian / Sapphire capsule fill
   const fillGrad = ctx.createLinearGradient(x, pillY, x + pillW, pillY + pillH);
   if (roleKey === 'monarch') {
     fillGrad.addColorStop(0, '#0D0C0E');
-    fillGrad.addColorStop(1, '#0B1617');
+    fillGrad.addColorStop(1, '#1A0A10');
   } else {
     fillGrad.addColorStop(0, 'rgba(12, 32, 58, 0.92)');
     fillGrad.addColorStop(1, 'rgba(20, 32, 74, 0.94)');
@@ -723,7 +723,7 @@ function drawCanvasRolePill(
   if (roleKey === 'monarch') {
     borderGrad.addColorStop(0, '#F2C9BC');
     borderGrad.addColorStop(0.48, '#DDA698');
-    borderGrad.addColorStop(1, '#2DD4BF');
+    borderGrad.addColorStop(1, '#E11D48');
   } else {
     borderGrad.addColorStop(0, '#E0F2FE');
     borderGrad.addColorStop(0.5, '#38BDF8');
@@ -784,7 +784,7 @@ function drawCanvasRolePill(
   if (roleKey === 'monarch') {
     txtGrad.addColorStop(0, '#FFF7F5');
     txtGrad.addColorStop(0.5, '#F2C9BC');
-    txtGrad.addColorStop(1, '#2DD4BF');
+    txtGrad.addColorStop(1, '#FB7185');
   } else {
     txtGrad.addColorStop(0, '#E0F2FE');
     txtGrad.addColorStop(0.55, '#38BDF8');
@@ -1163,7 +1163,7 @@ export async function generateRankShareCardBlob(params: {
     const sealGlow = ctx.createRadialGradient(sealCx, sealCy, 4, sealCx, sealCy, 38);
     if (roleKey === 'monarch') {
       sealGlow.addColorStop(0, 'rgba(221, 166, 152, 0.34)');
-      sealGlow.addColorStop(0.5, 'rgba(45, 212, 191, 0.24)');
+      sealGlow.addColorStop(0.5, 'rgba(225, 29, 72, 0.28)');
       sealGlow.addColorStop(1, 'rgba(5, 6, 10, 0)');
     } else {
       sealGlow.addColorStop(0, 'rgba(56, 189, 248, 0.34)');

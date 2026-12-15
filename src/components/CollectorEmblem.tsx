@@ -70,11 +70,11 @@ const TierBezelArchitecture: React.FC<{
           <stop offset="100%" stopColor="#a87164" />
         </linearGradient>
         <linearGradient id={`rx-bz-monarch-arc-${uid}`} x1="9" y1="60" x2="111" y2="60" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#2dd4bf" stopOpacity="0.18" />
-          <stop offset="20%" stopColor="#2dd4bf" stopOpacity="0.92" />
+          <stop offset="0%" stopColor="#be123c" stopOpacity="0.18" />
+          <stop offset="20%" stopColor="#e11d48" stopOpacity="0.92" />
           <stop offset="50%" stopColor="#f2c9bc" stopOpacity="1" />
-          <stop offset="80%" stopColor="#2dd4bf" stopOpacity="0.92" />
-          <stop offset="100%" stopColor="#2dd4bf" stopOpacity="0.18" />
+          <stop offset="80%" stopColor="#e11d48" stopOpacity="0.92" />
+          <stop offset="100%" stopColor="#be123c" stopOpacity="0.18" />
         </linearGradient>
       </defs>
 
@@ -353,12 +353,12 @@ const TierBezelArchitecture: React.FC<{
             stroke={`url(#rx-bz-monarch-rg-${uid})`}
             strokeWidth={compact ? 2.6 : 2.1}
           />
-          {/* Recessed inner luminous teal-sapphire hairline ring */}
+          {/* Recessed inner luminous blood-ruby hairline ring */}
           <circle
             cx="60"
             cy="60"
             r="58.2"
-            stroke="#2dd4bf"
+            stroke="#e11d48"
             strokeOpacity="0.62"
             strokeWidth="0.9"
           />
@@ -383,7 +383,7 @@ const TierBezelArchitecture: React.FC<{
             </>
           )}
 
-          {/* 4 Cardinal Faceted Diamond-Spires with two-tone specular facet + inlaid teal-sapphire diamond pip */}
+          {/* 4 Cardinal Faceted Diamond-Spires with two-tone specular facet + inlaid blood-ruby diamond pip */}
           {[0, 90, 180, 270].map((deg) => (
             <g key={deg} transform={`rotate(${deg} 60 60)`}>
               <path
@@ -406,15 +406,15 @@ const TierBezelArchitecture: React.FC<{
               />
               <path
                 d="M60 -2.2 L61.5 -0.4 L60 1.4 L58.5 -0.4 Z"
-                fill="#2dd4bf"
-                stroke="#ccfbf1"
+                fill="#e11d48"
+                stroke="#ffe4e6"
                 strokeWidth="0.35"
                 strokeLinejoin="round"
               />
             </g>
           ))}
 
-          {/* 4 Diagonal Sleek Micro-Spikes with subtle teal-sapphire tips */}
+          {/* 4 Diagonal Sleek Micro-Spikes with subtle crimson-ruby tips */}
           {!compact &&
             [45, 135, 225, 315].map((deg) => (
               <g key={deg} transform={`rotate(${deg} 60 60)`}>
@@ -427,7 +427,7 @@ const TierBezelArchitecture: React.FC<{
                 />
                 <path
                   d="M60 -9.0 L61.0 -5.2 L60 -4.2 L59.0 -5.2 Z"
-                  fill="#2dd4bf"
+                  fill="#fb7185"
                   fillOpacity="0.9"
                 />
               </g>
@@ -520,7 +520,7 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
         </span>
       )}
 
-      {/* Steady teal-sapphire crystal sheen centered on Monarch's star gem */}
+      {/* Steady blood-ruby crystal sheen centered on Monarch's star gem */}
       {emblemKey === 'monarch' && !imgFailed && (
         <span
           aria-hidden="true"
@@ -533,7 +533,7 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
             height: '22%',
             opacity: 0.65,
             background:
-              'radial-gradient(circle, rgba(204, 251, 241, 0.88) 0%, rgba(45, 212, 191, 0.56) 40%, rgba(15, 118, 110, 0.16) 72%, transparent 100%)',
+              'radial-gradient(circle, rgba(255, 228, 230, 0.88) 0%, rgba(225, 29, 72, 0.56) 40%, rgba(190, 18, 60, 0.16) 72%, transparent 100%)',
           }}
         >
           <span
@@ -542,7 +542,7 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
               width: '24%',
               height: '24%',
               background:
-                'radial-gradient(circle, #ffffff 0%, #ccfbf1 48%, transparent 100%)',
+                'radial-gradient(circle, #ffffff 0%, #ffe4e6 48%, transparent 100%)',
             }}
           />
         </span>
@@ -778,7 +778,7 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
                   ? '#f2c9bc'
                   : idx % 3 === 1
                   ? '#dda698'
-                  : '#2dd4bf'
+                  : '#e11d48'
                 : emblemKey === 'transcended'
                 ? idx % 3 === 0
                   ? '#fef3c7'

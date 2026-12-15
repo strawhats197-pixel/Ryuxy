@@ -22,9 +22,9 @@ export const CREST_THEME_PALETTES: Record<SovereignCrestKey, CrestThemePalette> 
     key: 'monarch',
     label: 'Monarch',
     primary: '#dda698',
-    secondary: '#0f766e',
+    secondary: '#be123c',
     highlight: '#f2c9bc',
-    dropShadowColor: 'rgba(15, 118, 110, 0.42)',
+    dropShadowColor: 'rgba(190, 18, 60, 0.44)',
     dropShadowPeakColor: 'rgba(242, 201, 188, 0.68)',
     sweepTint: 'rgba(242, 201, 188, 0.56)',
     badgeText: 'SOVEREIGN MONARCH',
@@ -50,7 +50,7 @@ export interface CrestMedallionBezel {
 export const CREST_MEDALLION_BEZELS: Record<SovereignCrestKey, CrestMedallionBezel> = {
   monarch: {
     rimClass:
-      'border-[1.5px] border-[#dda698]/70 shadow-[0_0_24px_rgba(15,118,110,0.36),inset_0_0_0_1px_rgba(242,201,188,0.28)]',
+      'border-[1.5px] border-[#dda698]/70 shadow-[0_0_24px_rgba(190,18,60,0.38),inset_0_0_0_1px_rgba(242,201,188,0.28)]',
     spotlightColor: 'rgba(221, 166, 152, 0.16)',
   },
   sentinel: {
@@ -88,7 +88,7 @@ export interface CrestRadialGlowPalette {
 }
 
 export const CREST_RADIAL_GLOW_PALETTES: Record<SovereignCrestKey, CrestRadialGlowPalette> = {
-  monarch: {primary: '#dda698', secondary: '#0f766e'},
+  monarch: {primary: '#dda698', secondary: '#be123c'},
   sentinel: {primary: '#38bdf8', secondary: '#1e40af'},
 };
 

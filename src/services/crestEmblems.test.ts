@@ -43,7 +43,7 @@ test('getCrestImagePath resolves exclusively sovereign crest PNGs under /crests/
 
 test('CREST_THEME_PALETTES, CREST_MEDALLION_BEZELS, and glow helpers cover both sovereign crests', () => {
   assert.equal(CREST_THEME_PALETTES.monarch.primary, '#dda698');
-  assert.equal(CREST_THEME_PALETTES.monarch.secondary, '#0f766e');
+  assert.equal(CREST_THEME_PALETTES.monarch.secondary, '#be123c');
   assert.equal(CREST_THEME_PALETTES.sentinel.primary, '#38bdf8');
   assert.equal(CREST_THEME_PALETTES.sentinel.secondary, '#1e40af');
   assert.equal(getCrestThemePalette('MONARCH').key, 'monarch');

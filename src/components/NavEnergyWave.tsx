@@ -52,9 +52,9 @@ const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
     c0: '#fff7f5',
     c1: '#f2c9bc',
     c2: '#dda698',
-    c3: '#0f766e',
-    c4: '#14b8a6',
-    glow: 'rgba(221, 166, 152, 0.44)',
+    c3: '#be123c',
+    c4: '#e11d48',
+    glow: 'rgba(225, 29, 72, 0.48)',
     ringBorder: 'rgba(242, 201, 188, 0.36)',
   },
   default: DEFAULT_TITANIUM_WAVE,
@@ -66,7 +66,7 @@ export function resolveNavWavePalette(coatKey: LuxuryFrameKey | null): NavWavePa
 }
 
 const PRISMATIC_AURORA_STRANDS = ['#e0f2fe', '#c084fc', '#38bdf8', '#f0abfc', '#fef08a'] as const;
-const SOVEREIGN_MONARCH_STRANDS = ['#fff7f5', '#f2c9bc', '#14b8a6', '#dda698', '#2dd4bf'] as const;
+const SOVEREIGN_MONARCH_STRANDS = ['#fff7f5', '#f2c9bc', '#e11d48', '#dda698', '#fb7185'] as const;
 
 function resolveStrandColors(
   palette: NavWavePalette,
@@ -96,11 +96,11 @@ const MONARCH_STRAND_GRADIENTS: readonly (readonly StrandGradientStop[])[] = [
     {offset: '100%', color: '#dda698'},
   ],
   [
-    {offset: '0%', color: '#0b5d56'},
-    {offset: '30%', color: '#0f766e'},
-    {offset: '58%', color: '#14b8a6'},
-    {offset: '82%', color: '#2dd4bf'},
-    {offset: '100%', color: '#0b5d56'},
+    {offset: '0%', color: '#881337'},
+    {offset: '30%', color: '#be123c'},
+    {offset: '58%', color: '#e11d48'},
+    {offset: '82%', color: '#fb7185'},
+    {offset: '100%', color: '#881337'},
   ],
   [
     {offset: '0%', color: '#f2c9bc'},
@@ -510,9 +510,9 @@ function buildClosedWaveStrandPath(
 const AVATAR_BASE_RING_RADIUS = 50.2;
 
 const AVATAR_STRAND_SPECS = [
-  {baseOffset: 0.0, amp: 1.15, freq: 3, speed: 0.042, basePhase: 0.35, opacity: 0.92},
-  {baseOffset: 0.35, amp: 1.35, freq: 4, speed: -0.036, basePhase: 1.95, opacity: 0.82},
-  {baseOffset: 0.65, amp: 1.5, freq: 5, speed: 0.048, basePhase: 3.45, opacity: 0.72},
+  {baseOffset: 0.5, amp: 2.1, freq: 3, speed: 0.044, basePhase: 0.35, opacity: 0.96},
+  {baseOffset: 1.0, amp: 2.45, freq: 4, speed: -0.038, basePhase: 1.95, opacity: 0.9},
+  {baseOffset: 1.45, amp: 2.75, freq: 5, speed: 0.05, basePhase: 3.45, opacity: 0.84},
 ] as const;
 
 function buildNonNegativeAvatarWavePath(
@@ -985,7 +985,7 @@ export const PentagonActiveMedallion: React.FC<{
                   coatKey === 'monarch'
                     ? idx % 2 === 0
                       ? '#fff7f5'
-                      : '#2dd4bf'
+                      : '#fb7185'
                     : evolution.auroraShift
                     ? PRISMATIC_AURORA_STRANDS[idx % PRISMATIC_AURORA_STRANDS.length]
                     : idx % 2 === 0
@@ -1263,7 +1263,7 @@ export const NavPerimeterEnergyWave: React.FC<{
             />
             <stop
               offset={coatKey === 'monarch' ? '52%' : '56%'}
-              stopColor={coatKey === 'monarch' ? '#2dd4bf' : strandColors[2]}
+              stopColor={coatKey === 'monarch' ? '#e11d48' : strandColors[2]}
             />
             <stop
               offset={coatKey === 'monarch' ? '76%' : '82%'}
@@ -1417,7 +1417,7 @@ export const NavPerimeterEnergyWave: React.FC<{
                   coatKey === 'monarch'
                     ? idx % 2 === 0
                       ? '#fff7f5'
-                      : '#2dd4bf'
+                      : '#fb7185'
                     : evolution.auroraShift
                     ? PRISMATIC_AURORA_STRANDS[idx % PRISMATIC_AURORA_STRANDS.length]
                     : idx % 2 === 0
@@ -1709,9 +1709,9 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
           fill="none"
           className="w-full h-full overflow-visible"
           style={
-            isUltra && enabled
+            enabled
               ? {
-                  filter: `drop-shadow(0 0 6px ${palette.glow})`,
+                  filter: `drop-shadow(0 0 5px ${palette.glow})`,
                 }
               : undefined
           }
@@ -1833,7 +1833,11 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                     d={d}
                     fill="none"
                     stroke={`url(#rx-av-strand-${idx}-${uid})`}
-                    strokeWidth={Math.max(1.2, (isSmall ? 2.2 : 1.75) - idx * 0.2)}
+                    strokeWidth={
+                      isSmall
+                        ? Math.max(3.2, 4.2 - idx * 0.4)
+                        : Math.max(2.4, 3.2 - idx * 0.3)
+                    }
                     strokeOpacity={0.14}
                     strokeLinecap="round"
                   />
@@ -1845,7 +1849,11 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                   d={d}
                   fill="none"
                   stroke={`url(#rx-av-strand-${idx}-${uid})`}
-                  strokeWidth={Math.max(0.75, (isSmall ? 1.55 : 1.15) - idx * 0.15)}
+                  strokeWidth={
+                    isSmall
+                      ? Math.max(2.2, 3.0 - idx * 0.35)
+                      : Math.max(1.65, 2.25 - idx * 0.25)
+                  }
                   strokeOpacity={AVATAR_STRAND_SPECS[idx].opacity}
                   strokeLinecap="round"
                 />
@@ -1877,7 +1885,7 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                     coatKey === 'monarch'
                       ? idx % 2 === 0
                         ? '#fff7f5'
-                        : '#2dd4bf'
+                        : '#fb7185'
                       : evolution.auroraShift
                       ? PRISMATIC_AURORA_STRANDS[idx % PRISMATIC_AURORA_STRANDS.length]
                       : idx % 2 === 0

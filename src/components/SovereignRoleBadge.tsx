@@ -121,19 +121,19 @@ export const StaffRoleBadge: React.FC<StaffRoleBadgeProps> = ({
         className={`rx-luxury-pill rx-pill-monarch inline-flex items-center rounded-full font-mono font-extrabold uppercase tracking-[0.13em] shrink-0 ${textCls} ${className}`}
         style={{
           background:
-            'linear-gradient(135deg, #0d0c0e 0%, #0b1617 100%) padding-box, linear-gradient(135deg, #f2c9bc 0%, #dda698 48%, #2dd4bf 100%) border-box',
+            'linear-gradient(135deg, #0d0c0e 0%, #1a0a10 100%) padding-box, linear-gradient(135deg, #f2c9bc 0%, #dda698 48%, #e11d48 100%) border-box',
           border: '1px solid transparent',
           boxShadow:
-            '0 0 14px -4px rgba(45, 212, 191, 0.42), inset 0 1px 0 rgba(242, 201, 188, 0.24)',
+            '0 0 14px -4px rgba(225, 29, 72, 0.44), inset 0 1px 0 rgba(242, 201, 188, 0.24)',
         }}
       >
         <Crown
-          className={`${iconCls} text-[#f2c9bc] drop-shadow-[0_0_5px_rgba(45,212,191,0.55)] shrink-0`}
+          className={`${iconCls} text-[#f2c9bc] drop-shadow-[0_0_5px_rgba(225,29,72,0.6)] shrink-0`}
           fill="rgba(242, 201, 188, 0.24)"
           strokeWidth={2.2}
           aria-hidden="true"
         />
-        <span className="bg-gradient-to-r from-[#fff7f5] via-[#f2c9bc] to-[#2dd4bf] bg-clip-text text-transparent drop-shadow-[0_0_6px_rgba(45,212,191,0.35)]">
+        <span className="bg-gradient-to-r from-[#fff7f5] via-[#f2c9bc] to-[#fb7185] bg-clip-text text-transparent drop-shadow-[0_0_6px_rgba(225,29,72,0.38)]">
           MONARCH
         </span>
       </span>
