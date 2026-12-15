@@ -49,13 +49,13 @@ const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
   sentinel: buildWavePaletteFromEmblem('sentinel'),
   monarch: {
     ...buildWavePaletteFromEmblem('monarch'),
-    c0: '#fffdf0',
-    c1: '#fde047',
-    c2: '#fb7185',
-    c3: '#f59e0b',
-    c4: '#fef3c7',
-    glow: 'rgba(251, 191, 36, 0.68)',
-    ringBorder: 'rgba(253, 224, 71, 0.72)',
+    c0: '#fff7f5',
+    c1: '#f2c9bc',
+    c2: '#dda698',
+    c3: '#0f766e',
+    c4: '#14b8a6',
+    glow: 'rgba(221, 166, 152, 0.44)',
+    ringBorder: 'rgba(242, 201, 188, 0.36)',
   },
   default: DEFAULT_TITANIUM_WAVE,
 };
@@ -66,20 +66,97 @@ export function resolveNavWavePalette(coatKey: LuxuryFrameKey | null): NavWavePa
 }
 
 const PRISMATIC_AURORA_STRANDS = ['#e0f2fe', '#c084fc', '#38bdf8', '#f0abfc', '#fef08a'] as const;
-const SOVEREIGN_MONARCH_STRANDS = ['#fffdf0', '#fbbf24', '#fb7185', '#fde047', '#e11d48'] as const;
+const SOVEREIGN_MONARCH_STRANDS = ['#fff7f5', '#f2c9bc', '#14b8a6', '#dda698', '#2dd4bf'] as const;
 
 function resolveStrandColors(
   palette: NavWavePalette,
   auroraShift?: boolean,
   tierKey?: LuxuryFrameKey | null
 ): string[] {
-  if (tierKey === 'monarch' || palette.c0 === '#fffdf0') {
+  if (tierKey === 'monarch' || palette.c0 === '#fff7f5') {
     return [...SOVEREIGN_MONARCH_STRANDS];
   }
   if (auroraShift) {
     return [...PRISMATIC_AURORA_STRANDS];
   }
   return [palette.c1, palette.c2, palette.c0, palette.c3, palette.c4];
+}
+
+interface StrandGradientStop {
+  offset: string;
+  color: string;
+}
+
+const MONARCH_STRAND_GRADIENTS: readonly (readonly StrandGradientStop[])[] = [
+  [
+    {offset: '0%', color: '#dda698'},
+    {offset: '30%', color: '#f2c9bc'},
+    {offset: '55%', color: '#fff7f5'},
+    {offset: '80%', color: '#f2c9bc'},
+    {offset: '100%', color: '#dda698'},
+  ],
+  [
+    {offset: '0%', color: '#0b5d56'},
+    {offset: '30%', color: '#0f766e'},
+    {offset: '58%', color: '#14b8a6'},
+    {offset: '82%', color: '#2dd4bf'},
+    {offset: '100%', color: '#0b5d56'},
+  ],
+  [
+    {offset: '0%', color: '#f2c9bc'},
+    {offset: '42%', color: '#fff7f5'},
+    {offset: '72%', color: '#dda698'},
+    {offset: '100%', color: '#f2c9bc'},
+  ],
+];
+
+const SENTINEL_STRAND_GRADIENTS: readonly (readonly string[])[] = [
+  ['#e0f2fe', '#38bdf8', '#1d4ed8', '#7dd3fc'],
+  ['#38bdf8', '#0284c7', '#e0f2fe', '#38bdf8'],
+  ['#7dd3fc', '#1d4ed8', '#e0f2fe', '#38bdf8'],
+];
+
+function toEvenGradientStops(colors: readonly string[]): StrandGradientStop[] {
+  return colors.map((color, sIdx) => ({
+    offset: `${Math.round((sIdx / Math.max(1, colors.length - 1)) * 100)}%`,
+    color,
+  }));
+}
+
+function resolveStrandGradientStops(
+  coatKey: LuxuryFrameKey | null,
+  palette: NavWavePalette,
+  strandIdx: number,
+  auroraShift?: boolean
+): readonly StrandGradientStop[] {
+  if (coatKey === 'monarch' || palette.c0 === '#fff7f5') {
+    return MONARCH_STRAND_GRADIENTS[strandIdx % MONARCH_STRAND_GRADIENTS.length];
+  }
+  if (coatKey === 'sentinel') {
+    return toEvenGradientStops(
+      SENTINEL_STRAND_GRADIENTS[strandIdx % SENTINEL_STRAND_GRADIENTS.length]
+    );
+  }
+  if (auroraShift) {
+    const base = PRISMATIC_AURORA_STRANDS;
+    const shift = strandIdx % base.length;
+    return toEvenGradientStops([
+      base[shift],
+      base[(shift + 1) % base.length],
+      base[(shift + 2) % base.length],
+      base[(shift + 3) % base.length],
+      base[shift],
+    ]);
+  }
+  const base = [palette.c1, palette.c0, palette.c2, palette.c3];
+  const shift = strandIdx % base.length;
+  return toEvenGradientStops([
+    base[shift],
+    base[(shift + 1) % base.length],
+    base[(shift + 2) % base.length],
+    base[(shift + 3) % base.length],
+    base[shift],
+  ]);
 }
 
 export function detectStaffAuraEligibility(params: {
@@ -433,9 +510,9 @@ function buildClosedWaveStrandPath(
 const AVATAR_BASE_RING_RADIUS = 50.2;
 
 const AVATAR_STRAND_SPECS = [
-  {baseOffset: 0.0, amp: 2.2, freq: 3, speed: 0.046, basePhase: 0.35, opacity: 0.94},
-  {baseOffset: 0.0, amp: 2.5, freq: 4, speed: -0.041, basePhase: 1.95, opacity: 0.88},
-  {baseOffset: 0.0, amp: 2.8, freq: 5, speed: 0.056, basePhase: 3.45, opacity: 0.82},
+  {baseOffset: 0.0, amp: 1.15, freq: 3, speed: 0.042, basePhase: 0.35, opacity: 0.92},
+  {baseOffset: 0.35, amp: 1.35, freq: 4, speed: -0.036, basePhase: 1.95, opacity: 0.82},
+  {baseOffset: 0.65, amp: 1.5, freq: 5, speed: 0.048, basePhase: 3.45, opacity: 0.72},
 ] as const;
 
 function buildNonNegativeAvatarWavePath(
@@ -584,10 +661,10 @@ export const PentagonActiveMedallion: React.FC<{
       STRAND_SPECS.slice(0, tabStrandCount).map((spec, idx) =>
         buildClosedWaveStrandPath(
           pentagonSamples,
-          tabStrandCount === 1 ? spec.amp * 0.78 : spec.amp * 0.84,
+          tabStrandCount === 1 ? spec.amp * 0.46 : spec.amp * 0.48,
           spec.freq,
           spec.basePhase,
-          idx === 0 ? 0.2 : 1.05
+          idx === 0 ? 0.15 : 0.45
         )
       ),
     [pentagonSamples, tabStrandCount]
@@ -622,21 +699,22 @@ export const PentagonActiveMedallion: React.FC<{
         const frames60 = (now - startTs) / 16.6667;
         for (let i = 0; i < tabStrandCount; i += 1) {
           const spec = STRAND_SPECS[i];
-          const amp = tabStrandCount === 1 ? spec.amp * 0.78 : spec.amp * 0.84;
+          const amp = tabStrandCount === 1 ? spec.amp * 0.46 : spec.amp * 0.48;
           const speed = evolution.counterFlow ? spec.speed : Math.abs(spec.speed);
           const nextD = buildClosedWaveStrandPath(
             pentagonSamples,
             amp,
             spec.freq,
             spec.basePhase + frames60 * speed,
-            i === 0 ? 0.2 : 1.05
+            i === 0 ? 0.15 : 0.45
           );
           strandRefs.current[i]?.setAttribute('d', nextD);
           if (!isUltra) glowMidRefs.current[i]?.setAttribute('d', nextD);
         }
 
         if (evolution.innerPulse && pulseRingRef.current) {
-          const pulse = 0.24 + 0.26 * (0.5 + 0.5 * Math.sin(frames60 * 0.045));
+          const wave = 0.5 + 0.5 * Math.sin(frames60 * 0.045);
+          const pulse = coatKey === 'monarch' ? 0.08 + 0.1 * wave : 0.24 + 0.26 * wave;
           pulseRingRef.current.setAttribute('stroke-opacity', pulse.toFixed(2));
         }
 
@@ -724,9 +802,9 @@ export const PentagonActiveMedallion: React.FC<{
       >
         <defs>
           <linearGradient id={`rx-pent-rim-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={strandColors[0]} />
-            <stop offset="48%" stopColor={strandColors[1]} />
-            <stop offset="100%" stopColor={strandColors[3]} />
+            <stop offset="0%" stopColor={coatKey === 'monarch' ? palette.c0 : strandColors[0]} />
+            <stop offset="48%" stopColor={coatKey === 'monarch' ? palette.c1 : strandColors[1]} />
+            <stop offset="100%" stopColor={coatKey === 'monarch' ? palette.c2 : strandColors[3]} />
           </linearGradient>
           <radialGradient id={`rx-pent-core-${uid}`} cx="50%" cy="42%" r="58%">
             <stop
@@ -741,6 +819,30 @@ export const PentagonActiveMedallion: React.FC<{
             />
             <stop offset="100%" stopColor="#090c14" stopOpacity="0" />
           </radialGradient>
+          {initialStrands.map((_, idx) => {
+            const stops = resolveStrandGradientStops(coatKey, palette, idx, evolution.auroraShift);
+            const coords =
+              idx === 0
+                ? {x1: 0, y1: 0, x2: 58, y2: 58}
+                : {x1: 58, y1: 0, x2: 0, y2: 58};
+            return (
+              <linearGradient
+                key={idx}
+                id={`rx-pent-strand-${idx}-${uid}`}
+                gradientUnits="userSpaceOnUse"
+                {...coords}
+              >
+                {stops.map((stop, sIdx) => (
+                  <stop
+                    key={sIdx}
+                    offset={stop.offset}
+                    stopColor={stop.color}
+                    stopOpacity="1"
+                  />
+                ))}
+              </linearGradient>
+            );
+          })}
         </defs>
 
         {/* Tight static ambient rim accent */}
@@ -750,7 +852,7 @@ export const PentagonActiveMedallion: React.FC<{
             fill="none"
             stroke={palette.c1}
             strokeWidth="2.4"
-            strokeOpacity="0.14"
+            strokeOpacity={coatKey === 'monarch' ? '0.07' : '0.14'}
             strokeLinejoin="round"
           />
         )}
@@ -766,8 +868,8 @@ export const PentagonActiveMedallion: React.FC<{
             d={rigidPath}
             fill="none"
             stroke={palette.c1}
-            strokeWidth="2.8"
-            strokeOpacity="0.38"
+            strokeWidth={coatKey === 'monarch' ? '2.0' : '2.8'}
+            strokeOpacity={coatKey === 'monarch' ? '0.14' : '0.38'}
             strokeLinejoin="round"
           />
         )}
@@ -775,9 +877,15 @@ export const PentagonActiveMedallion: React.FC<{
         {/* Subtle metallic base rim locking the 5-sided geometry */}
         <path
           d={rigidPath}
-          stroke={enabled ? `url(#rx-pent-rim-${uid})` : 'rgba(255, 255, 255, 0.28)'}
-          strokeWidth="1.2"
-          strokeOpacity={enabled ? '0.52' : '0.88'}
+          stroke={
+            enabled
+              ? coatKey === 'monarch'
+                ? palette.ringBorder
+                : `url(#rx-pent-rim-${uid})`
+              : 'rgba(255, 255, 255, 0.28)'
+          }
+          strokeWidth={enabled && coatKey === 'monarch' ? '1' : '1.1'}
+          strokeOpacity={enabled ? (coatKey === 'monarch' ? '1' : '0.42') : '0.88'}
           strokeLinejoin="round"
         />
 
@@ -826,9 +934,9 @@ export const PentagonActiveMedallion: React.FC<{
                   }}
                   d={d}
                   fill="none"
-                  stroke={strandColors[idx % strandColors.length]}
-                  strokeWidth={2.4}
-                  strokeOpacity={0.18}
+                  stroke={`url(#rx-pent-strand-${idx}-${uid})`}
+                  strokeWidth={idx === 0 ? 1.9 : 1.6}
+                  strokeOpacity={0.16}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
@@ -839,8 +947,12 @@ export const PentagonActiveMedallion: React.FC<{
                 }}
                 d={d}
                 fill="none"
-                stroke={strandColors[idx % strandColors.length]}
-                strokeWidth={Math.min(1.65, Math.max(1.35, evolution.strokeWidth * 1.45))}
+                stroke={`url(#rx-pent-strand-${idx}-${uid})`}
+                strokeWidth={
+                  idx === 0
+                    ? Math.min(1.15, Math.max(0.95, evolution.strokeWidth * 0.98))
+                    : Math.min(0.95, Math.max(0.78, evolution.strokeWidth * 0.82))
+                }
                 strokeOpacity={STRAND_SPECS[idx].opacity}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -871,7 +983,9 @@ export const PentagonActiveMedallion: React.FC<{
                 )}
                 fill={
                   coatKey === 'monarch'
-                    ? SOVEREIGN_MONARCH_STRANDS[idx % SOVEREIGN_MONARCH_STRANDS.length]
+                    ? idx % 2 === 0
+                      ? '#fff7f5'
+                      : '#2dd4bf'
                     : evolution.auroraShift
                     ? PRISMATIC_AURORA_STRANDS[idx % PRISMATIC_AURORA_STRANDS.length]
                     : idx % 2 === 0
@@ -1018,7 +1132,8 @@ export const NavPerimeterEnergyWave: React.FC<{
         }
 
         if (evolution.innerPulse && pulsePathRef.current) {
-          const pulse = 0.2 + 0.28 * (0.5 + 0.5 * Math.sin(frames60 * 0.045));
+          const wave = 0.5 + 0.5 * Math.sin(frames60 * 0.045);
+          const pulse = coatKey === 'monarch' ? 0.06 + 0.09 * wave : 0.2 + 0.28 * wave;
           pulsePathRef.current.setAttribute('stroke-opacity', pulse.toFixed(2));
         }
 
@@ -1134,21 +1249,54 @@ export const NavPerimeterEnergyWave: React.FC<{
         }}
       >
         <defs>
-          <linearGradient id={`rx-pill-rim-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={strandColors[0]} />
-            <stop offset="32%" stopColor={strandColors[1]} />
-            <stop offset="56%" stopColor={strandColors[2]} />
-            <stop offset="82%" stopColor={strandColors[3]} />
-            <stop offset="100%" stopColor={strandColors[4]} />
+          <linearGradient
+            id={`rx-pill-rim-${uid}`}
+            x1="0%"
+            y1="0%"
+            x2="100%"
+            y2={coatKey === 'monarch' ? '0%' : '100%'}
+          >
+            <stop offset="0%" stopColor={coatKey === 'monarch' ? '#f2c9bc' : strandColors[0]} />
+            <stop
+              offset={coatKey === 'monarch' ? '28%' : '32%'}
+              stopColor={coatKey === 'monarch' ? '#fff7f5' : strandColors[1]}
+            />
+            <stop
+              offset={coatKey === 'monarch' ? '52%' : '56%'}
+              stopColor={coatKey === 'monarch' ? '#2dd4bf' : strandColors[2]}
+            />
+            <stop
+              offset={coatKey === 'monarch' ? '76%' : '82%'}
+              stopColor={coatKey === 'monarch' ? '#f2c9bc' : strandColors[3]}
+            />
+            <stop offset="100%" stopColor={coatKey === 'monarch' ? '#dda698' : strandColors[4]} />
           </linearGradient>
-          {strandColors.slice(0, 3).map((color, idx) => (
-            <linearGradient key={idx} id={strandGradIds[idx]} x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor={color} stopOpacity="0" />
-              <stop offset="8%" stopColor={color} stopOpacity="1" />
-              <stop offset="92%" stopColor={color} stopOpacity="1" />
-              <stop offset="100%" stopColor={color} stopOpacity="0" />
-            </linearGradient>
-          ))}
+          {strandGradIds.map((gradId, idx) => {
+            const stops = resolveStrandGradientStops(coatKey, palette, idx, evolution.auroraShift);
+            const coords =
+              idx === 0
+                ? {x1: 0, y1: 0, x2: svgW, y2: 0}
+                : idx === 1
+                ? {x1: svgW, y1: 0, x2: 0, y2: 0}
+                : {x1: 0, y1: NAV_WAVE_TOP_PAD, x2: svgW, y2: NAV_WAVE_TOP_PAD + 14};
+            return (
+              <linearGradient
+                key={idx}
+                id={gradId}
+                gradientUnits="userSpaceOnUse"
+                {...coords}
+              >
+                {stops.map((stop, sIdx) => (
+                  <stop
+                    key={sIdx}
+                    offset={stop.offset}
+                    stopColor={stop.color}
+                    stopOpacity="1"
+                  />
+                ))}
+              </linearGradient>
+            );
+          })}
         </defs>
 
         {/* Tight subtle rim under-stroke */}
@@ -1158,7 +1306,7 @@ export const NavPerimeterEnergyWave: React.FC<{
             fill="none"
             stroke={palette.c1}
             strokeWidth="2.4"
-            strokeOpacity="0.12"
+            strokeOpacity={coatKey === 'monarch' ? '0.06' : '0.12'}
           />
         )}
 
@@ -1169,8 +1317,8 @@ export const NavPerimeterEnergyWave: React.FC<{
             d={stadiumPath}
             fill="none"
             stroke={palette.c1}
-            strokeWidth="3.2"
-            strokeOpacity="0.34"
+            strokeWidth={coatKey === 'monarch' ? '2.0' : '3.2'}
+            strokeOpacity={coatKey === 'monarch' ? '0.10' : '0.34'}
           />
         )}
 
@@ -1178,8 +1326,8 @@ export const NavPerimeterEnergyWave: React.FC<{
         <path
           d={stadiumPath}
           stroke={enabled ? `url(#rx-pill-rim-${uid})` : 'rgba(255, 255, 255, 0.22)'}
-          strokeWidth={enabled ? '1.35' : '1.1'}
-          strokeOpacity={enabled ? '0.68' : '0.85'}
+          strokeWidth={enabled ? (coatKey === 'monarch' ? '1.25' : '1.35') : '1.1'}
+          strokeOpacity={enabled ? (coatKey === 'monarch' ? '0.85' : '0.68') : '0.85'}
         />
 
         {/* Sentinel Edge Astral Wing-Fin Accents */}
@@ -1267,7 +1415,9 @@ export const NavPerimeterEnergyWave: React.FC<{
                 )}
                 fill={
                   coatKey === 'monarch'
-                    ? SOVEREIGN_MONARCH_STRANDS[idx % SOVEREIGN_MONARCH_STRANDS.length]
+                    ? idx % 2 === 0
+                      ? '#fff7f5'
+                      : '#2dd4bf'
                     : evolution.auroraShift
                     ? PRISMATIC_AURORA_STRANDS[idx % PRISMATIC_AURORA_STRANDS.length]
                     : idx % 2 === 0
@@ -1321,14 +1471,27 @@ export const AvatarCornerEmblemBadge: React.FC<{
 }> = ({emblemKey, badgeSize = 'sm'}) => {
   const px = AVATAR_EMBLEM_BADGE_PX[badgeSize];
   const offsetClass =
-    badgeSize === 'lg' ? '-bottom-1 -right-1' : '-bottom-0.5 -right-0.5';
+    badgeSize === 'sm'
+      ? '-bottom-1.5 -right-2'
+      : badgeSize === 'lg'
+      ? '-bottom-1 -right-1'
+      : '-bottom-0.5 -right-0.5';
+  const frameClass =
+    badgeSize === 'sm'
+      ? 'bg-[#090d16]/95 shadow-[0_2px_6px_rgba(0,0,0,0.95)]'
+      : 'bg-[#090d16] ring-[1.5px] ring-[#090d16] shadow-[0_2px_8px_rgba(0,0,0,0.92)]';
   return (
     <span
       aria-hidden="true"
-      className={`pointer-events-none select-none absolute ${offsetClass} z-30 rounded-full bg-[#090d16] ring-2 ring-[#090d16] shadow-[0_2px_8px_rgba(0,0,0,0.88)] flex items-center justify-center overflow-visible`}
+      className={`pointer-events-none select-none absolute ${offsetClass} z-30 rounded-full ${frameClass} flex items-center justify-center overflow-visible`}
       style={{width: px, height: px}}
     >
-      <CollectorEmblem emblemKey={emblemKey} sizePx={px} crisp />
+      <CollectorEmblem
+        emblemKey={emblemKey}
+        sizePx={px}
+        crisp
+        showAmbientGlow={false}
+      />
     </span>
   );
 };
@@ -1444,7 +1607,8 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
         }
 
         if (evolution.innerPulse && pulseCircleRef.current) {
-          const pulse = 0.2 + 0.28 * (0.5 + 0.5 * Math.sin(frames60 * 0.045));
+          const wave = 0.5 + 0.5 * Math.sin(frames60 * 0.045);
+          const pulse = coatKey === 'monarch' ? 0.06 + 0.09 * wave : 0.2 + 0.28 * wave;
           pulseCircleRef.current.setAttribute('stroke-opacity', pulse.toFixed(2));
         }
 
@@ -1554,10 +1718,39 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
         >
           <defs>
             <linearGradient id={`rx-av-rim-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor={strandColors[0]} />
-              <stop offset="50%" stopColor={strandColors[1]} />
-              <stop offset="100%" stopColor={strandColors[2] ?? strandColors[0]} />
+              <stop offset="0%" stopColor={coatKey === 'monarch' ? palette.c0 : strandColors[0]} />
+              <stop offset="50%" stopColor={coatKey === 'monarch' ? palette.c1 : strandColors[1]} />
+              <stop
+                offset="100%"
+                stopColor={coatKey === 'monarch' ? palette.c2 : (strandColors[2] ?? strandColors[0])}
+              />
             </linearGradient>
+            {initialStrands.map((_, idx) => {
+              const stops = resolveStrandGradientStops(coatKey, palette, idx, evolution.auroraShift);
+              const coords =
+                idx === 0
+                  ? {x1: -16, y1: -16, x2: 116, y2: 116}
+                  : idx === 1
+                  ? {x1: 116, y1: -16, x2: -16, y2: 116}
+                  : {x1: -16, y1: 50, x2: 116, y2: 50};
+              return (
+                <linearGradient
+                  key={idx}
+                  id={`rx-av-strand-${idx}-${uid}`}
+                  gradientUnits="userSpaceOnUse"
+                  {...coords}
+                >
+                  {stops.map((stop, sIdx) => (
+                    <stop
+                      key={sIdx}
+                      offset={stop.offset}
+                      stopColor={stop.color}
+                      stopOpacity="1"
+                    />
+                  ))}
+                </linearGradient>
+              );
+            })}
           </defs>
 
           {/* Subtle razor-tight rim pulse omitted in favor of crisp metallic ring */}
@@ -1571,9 +1764,9 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
               r={ringRadius + 0.95}
               fill="none"
               stroke={palette.c1}
-              strokeWidth="2.6"
+              strokeWidth={coatKey === 'monarch' ? '1.8' : '2.6'}
               vectorEffect="non-scaling-stroke"
-              strokeOpacity="0.32"
+              strokeOpacity={coatKey === 'monarch' ? '0.10' : '0.32'}
             />
           )}
 
@@ -1582,10 +1775,16 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
             cx={cx}
             cy={cy}
             r={ringRadius}
-            stroke={enabled ? `url(#rx-av-rim-${uid})` : 'rgba(255, 255, 255, 0.24)'}
-            strokeWidth="1.4"
+            stroke={
+              enabled
+                ? coatKey === 'monarch'
+                  ? palette.ringBorder
+                  : `url(#rx-av-rim-${uid})`
+                : 'rgba(255, 255, 255, 0.24)'
+            }
+            strokeWidth={enabled && coatKey === 'monarch' ? '1' : '1.15'}
             vectorEffect="non-scaling-stroke"
-            strokeOpacity={enabled ? 0.72 : 0.85}
+            strokeOpacity={enabled ? (coatKey === 'monarch' ? 1 : 0.45) : 0.85}
           />
 
           {/* Sentinel Twin Wing-Fin Arcs flanking the (50, 50) rim cleanly */}
@@ -1633,10 +1832,9 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                     }}
                     d={d}
                     fill="none"
-                    stroke={strandColors[idx % strandColors.length]}
-                    strokeWidth={2.0}
-                    vectorEffect="non-scaling-stroke"
-                    strokeOpacity={0.12}
+                    stroke={`url(#rx-av-strand-${idx}-${uid})`}
+                    strokeWidth={Math.max(1.2, (isSmall ? 2.2 : 1.75) - idx * 0.2)}
+                    strokeOpacity={0.14}
                     strokeLinecap="round"
                   />
                 )}
@@ -1646,9 +1844,8 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                   }}
                   d={d}
                   fill="none"
-                  stroke={strandColors[idx % strandColors.length]}
-                  strokeWidth={isSmall ? 1.25 : 1.45}
-                  vectorEffect="non-scaling-stroke"
+                  stroke={`url(#rx-av-strand-${idx}-${uid})`}
+                  strokeWidth={Math.max(0.75, (isSmall ? 1.55 : 1.15) - idx * 0.15)}
                   strokeOpacity={AVATAR_STRAND_SPECS[idx].opacity}
                   strokeLinecap="round"
                 />
@@ -1678,7 +1875,9 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                   )}
                   fill={
                     coatKey === 'monarch'
-                      ? SOVEREIGN_MONARCH_STRANDS[idx % SOVEREIGN_MONARCH_STRANDS.length]
+                      ? idx % 2 === 0
+                        ? '#fff7f5'
+                        : '#2dd4bf'
                       : evolution.auroraShift
                       ? PRISMATIC_AURORA_STRANDS[idx % PRISMATIC_AURORA_STRANDS.length]
                       : idx % 2 === 0

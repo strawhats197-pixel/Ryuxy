@@ -206,7 +206,7 @@ test('getWaveEvolutionProfile scales strands cleanly (max 3 nav/PFP, max 2 tab b
   assert.equal(getWaveEvolutionProfile('transcended').accentMotif, 'aurora_stars');
   assert.equal(getWaveEvolutionProfile('sentinel').accentMotif, 'wing_fins');
   assert.equal(getWaveEvolutionProfile('sentinel').innerPulse, true);
-  assert.equal(getWaveEvolutionProfile('monarch').accentMotif, 'crown_crest');
+  assert.equal(getWaveEvolutionProfile('monarch').accentMotif, 'aurora_stars');
 });
 
 test('friend compatibility helpers filter mutual 8.5+ ratings and unseen picks', () => {

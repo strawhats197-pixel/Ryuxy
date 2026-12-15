@@ -1879,6 +1879,7 @@ const AppShell: React.FC = () => {
                 waveSize="sm"
                 waveQuality={waveQuality}
                 showEmblemBadge={false}
+                emblemBadgeSize="sm"
                 className="overflow-visible"
               />
               {hasUpdate && (

@@ -17,7 +17,6 @@ import {
   doc,
   getCountFromServer,
   getDoc,
-  getDocFromServer,
   getDocs,
   increment,
   limit,
@@ -51,6 +50,7 @@ import {
   isOwnerAuthUser,
   isQuotaExceededError,
   isSyntheticPhoneEmail,
+  isTransientFirestoreError,
   normalizeStaffRole,
   resolvePrimaryEmail,
   signInWithGooglePopup,
@@ -1104,20 +1104,7 @@ function isPermissionDeniedError(err: unknown): boolean {
 }
 
 function isTransientSyncError(err: unknown): boolean {
-  if (isQuotaExceededError(err)) return true;
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as {code?: unknown}).code || '')
-      : '';
-  const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
-  return (
-    code.includes('unavailable') ||
-    code.includes('deadline-exceeded') ||
-    msg.includes('unavailable') ||
-    msg.includes('offline') ||
-    msg.includes('network') ||
-    msg.includes('failed to fetch')
-  );
+  return isTransientFirestoreError(err);
 }
 
 async function resolveFirestoreWritableRole(
@@ -2965,9 +2952,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           // Fallback 2: rebuild a strictly sanitized full document preserving server privileged fields
           try {
             failedUsersStep = 'users/sanitized';
-            const freshSnap = await getDocFromServer(userRef).catch(
-              () => existingUserSnap ?? getDoc(userRef).catch(() => null)
-            );
+            const freshSnap = await getDoc(userRef).catch(() => existingUserSnap ?? null);
             const freshExistingData = freshSnap?.exists()
               ? (freshSnap.data() as Record<string, unknown>)
               : existingUserData;
@@ -3106,10 +3091,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (!deferredDueToQuotaOrOffline) {
         try {
           const friendRef = doc(db, 'friendProfiles', user.uid);
-          const friendSnap = await getDocFromServer(friendRef).catch((srvErr) => {
-            if (isPermissionDeniedError(srvErr)) throw srvErr;
-            return getDoc(friendRef);
-          });
+          const friendSnap = await getDoc(friendRef);
           const lvInfo = computeLifetimeLevel(xpStats.lifetimeXP);
           const levelMeta = getLevelTitle(lvInfo.level);
           const writableRole = await resolveFirestoreWritableRole(
@@ -4596,7 +4578,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           bannedNow ||
           isSigningOutRef.current ||
           !auth.currentUser ||
-          auth.currentUser.uid !== firebaseUser.uid
+          auth.currentUser.uid !== firebaseUser.uid ||
+          (typeof navigator !== 'undefined' && navigator.onLine === false)
         ) {
           return;
         }
@@ -4762,15 +4745,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       try {
         const ref = doc(db, 'friendProfiles', firebaseUser.uid);
-        const snap = await getDocFromServer(ref)
-          .catch((srvErr) => {
-            if (isPermissionDeniedError(srvErr)) throw srvErr;
-            return getDoc(ref);
-          })
-          .catch((getErr) => {
-            const baseMsg = getErr instanceof Error ? getErr.message : String(getErr);
-            throw new Error(`[get] ${baseMsg}`);
-          });
+        const snap = await getDoc(ref).catch((getErr) => {
+          if (isTransientSyncError(getErr) || isPermissionDeniedError(getErr)) {
+            throw getErr;
+          }
+          const baseMsg = getErr instanceof Error ? getErr.message : String(getErr);
+          throw new Error(`[get] ${baseMsg}`);
+        });
         const allowedKeys = new Set([
           'uid',
           'displayName',
@@ -5402,7 +5383,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           }
         }
       } catch (err) {
-        if (isQuotaExceededError(err)) return;
+        if (isTransientSyncError(err)) return;
         handleFirestoreError(err, OperationType.WRITE, profilePath);
       }
 
@@ -6259,9 +6240,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     const {userRole: roleNow, userPrivateDoc: privNow, isSentinelVerifiedInDb: sentinelNow} =
       syncProfileContextRef.current;
     const userDocRef = doc(db, 'users', activeUser.uid);
-    const userSnap = await getDocFromServer(userDocRef)
-      .catch(() => getDoc(userDocRef))
-      .catch(() => null);
+    const userSnap = await getDoc(userDocRef).catch(() => null);
     const resolvedUserData = (userSnap?.exists() ? userSnap.data() : privNow) as
       | (typeof privNow & {email?: string; phoneNumber?: string; createdAt?: unknown})
       | null
@@ -6364,9 +6343,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         !isOwnerAuthUser(activeUser, resolvedUserData));
 
     const friendRef = doc(db, 'friendProfiles', activeUser.uid);
-    const friendSnap = await getDocFromServer(friendRef)
-      .catch(() => getDoc(friendRef))
-      .catch(() => null);
+    const friendSnap = await getDoc(friendRef).catch(() => null);
 
     const friendPayloadBase: Record<string, unknown> = {
       uid: activeUser.uid,
@@ -6746,7 +6723,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           persistWatchlistCache(nextMap, activeUid);
 
           const activeUser = auth.currentUser ?? userRef.current;
-          if (activeUser && activeUser.uid === activeUid && (!snapshot.metadata.fromCache || entries.length > 0)) {
+          if (
+            activeUser &&
+            activeUser.uid === activeUid &&
+            !snapshot.metadata.fromCache &&
+            (typeof navigator === 'undefined' || navigator.onLine !== false)
+          ) {
             const mangaCount = entries.filter(
               (e) =>
                 !isBookMedia({id: e.anilistId, type: e.mediaType, format: e.format}) &&
@@ -6758,7 +6740,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             )}`;
             if (lastWatchlistProfileSyncSigRef.current !== syncSig) {
               lastWatchlistProfileSyncSigRef.current = syncSig;
-              void syncFriendProfileStatsRef.current(activeUser, entries);
+              void syncFriendProfileStatsRef.current(activeUser, entries).catch(() => undefined);
             }
           }
         },
@@ -7096,7 +7078,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       lastActiveDate: xpStats.lastActiveDate || '',
     };
     setLocalXpStats(reconciled);
-    void syncFriendProfileStatsRef.current(activeUser, entries, reconciled);
+    void syncFriendProfileStatsRef.current(activeUser, entries, reconciled).catch(() => undefined);
   }, [
     authReady,
     activeUid,
@@ -7215,7 +7197,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                     },
                     {merge: true}
                   ).catch(() => undefined)
-                );
+                )
+                .catch(() => undefined);
             }
           }
         },

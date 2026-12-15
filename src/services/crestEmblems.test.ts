@@ -42,8 +42,8 @@ test('getCrestImagePath resolves exclusively sovereign crest PNGs under /crests/
 });
 
 test('CREST_THEME_PALETTES, CREST_MEDALLION_BEZELS, and glow helpers cover both sovereign crests', () => {
-  assert.equal(CREST_THEME_PALETTES.monarch.primary, '#f59e0b');
-  assert.equal(CREST_THEME_PALETTES.monarch.secondary, '#be123c');
+  assert.equal(CREST_THEME_PALETTES.monarch.primary, '#dda698');
+  assert.equal(CREST_THEME_PALETTES.monarch.secondary, '#0f766e');
   assert.equal(CREST_THEME_PALETTES.sentinel.primary, '#38bdf8');
   assert.equal(CREST_THEME_PALETTES.sentinel.secondary, '#1e40af');
   assert.equal(getCrestThemePalette('MONARCH').key, 'monarch');
@@ -55,7 +55,7 @@ test('CREST_THEME_PALETTES, CREST_MEDALLION_BEZELS, and glow helpers cover both 
     assert.ok(CREST_RADIAL_GLOW_PALETTES[key].primary.startsWith('#'));
     assert.ok(getCrestRadialGlowGradient(key, 'full').startsWith('radial-gradient('));
   }
-  assert.ok(getCrestMedallionBezel('monarch').rimClass.includes('border-amber-400/70'));
+  assert.ok(getCrestMedallionBezel('monarch').rimClass.includes('border-[#dda698]/70'));
   assert.ok(getCrestMedallionBezel('sentinel').rimClass.includes('border-sky-400/65'));
 });
 

@@ -463,7 +463,7 @@ function resolveCanvasWaveStrandColors(
     return ['#E0F2FE', '#C084FC', '#38BDF8'];
   }
   if (coatKey === 'monarch') {
-    return ['#F59E0B', '#BE123C', '#FEF08A'];
+    return ['#F2C9BC', '#0F766E', '#2DD4BF'];
   }
   if (coatKey === 'sentinel') {
     return ['#38BDF8', '#1E40AF', '#E0F2FE'];
@@ -700,14 +700,14 @@ function drawCanvasRolePill(
 
   // Ambient pill glow
   ctx.shadowColor =
-    roleKey === 'monarch' ? 'rgba(245, 158, 11, 0.46)' : 'rgba(56, 189, 248, 0.42)';
+    roleKey === 'monarch' ? 'rgba(45, 212, 191, 0.42)' : 'rgba(56, 189, 248, 0.42)';
   ctx.shadowBlur = 14;
 
   // Obsidian / Sapphire capsule fill
   const fillGrad = ctx.createLinearGradient(x, pillY, x + pillW, pillY + pillH);
   if (roleKey === 'monarch') {
-    fillGrad.addColorStop(0, '#0B0910');
-    fillGrad.addColorStop(1, '#140B12');
+    fillGrad.addColorStop(0, '#0D0C0E');
+    fillGrad.addColorStop(1, '#0B1617');
   } else {
     fillGrad.addColorStop(0, 'rgba(12, 32, 58, 0.92)');
     fillGrad.addColorStop(1, 'rgba(20, 32, 74, 0.94)');
@@ -721,9 +721,9 @@ function drawCanvasRolePill(
   // Metallic pill border
   const borderGrad = ctx.createLinearGradient(x, pillY, x + pillW, pillY + pillH);
   if (roleKey === 'monarch') {
-    borderGrad.addColorStop(0, '#FEF08A');
-    borderGrad.addColorStop(0.48, '#F59E0B');
-    borderGrad.addColorStop(1, '#BE123C');
+    borderGrad.addColorStop(0, '#F2C9BC');
+    borderGrad.addColorStop(0.48, '#DDA698');
+    borderGrad.addColorStop(1, '#2DD4BF');
   } else {
     borderGrad.addColorStop(0, '#E0F2FE');
     borderGrad.addColorStop(0.5, '#38BDF8');
@@ -736,7 +736,7 @@ function drawCanvasRolePill(
 
   // Subtle top inner specular highlight
   ctx.strokeStyle =
-    roleKey === 'monarch' ? 'rgba(254, 240, 138, 0.22)' : 'rgba(224, 242, 254, 0.22)';
+    roleKey === 'monarch' ? 'rgba(242, 201, 188, 0.24)' : 'rgba(224, 242, 254, 0.22)';
   ctx.lineWidth = 1;
   roundRectPath(ctx, x + 1.5, pillY + 1.5, pillW - 3, pillH - 3, radius - 1.5);
   ctx.stroke();
@@ -754,9 +754,9 @@ function drawCanvasRolePill(
     ctx.lineTo(ix + 8.2, iy - 3.5);
     ctx.lineTo(ix + 7, iy + 4.5);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(254, 240, 138, 0.28)';
+    ctx.fillStyle = 'rgba(242, 201, 188, 0.24)';
     ctx.fill();
-    ctx.strokeStyle = '#FDE047';
+    ctx.strokeStyle = '#F2C9BC';
     ctx.lineWidth = 1.75;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
@@ -782,9 +782,9 @@ function drawCanvasRolePill(
   const txtX = x + padX + iconSize + gap;
   const txtGrad = ctx.createLinearGradient(txtX, pillY, txtX + textW, pillY);
   if (roleKey === 'monarch') {
-    txtGrad.addColorStop(0, '#FEF9C3');
-    txtGrad.addColorStop(0.5, '#FDE047');
-    txtGrad.addColorStop(1, '#F59E0B');
+    txtGrad.addColorStop(0, '#FFF7F5');
+    txtGrad.addColorStop(0.5, '#F2C9BC');
+    txtGrad.addColorStop(1, '#2DD4BF');
   } else {
     txtGrad.addColorStop(0, '#E0F2FE');
     txtGrad.addColorStop(0.55, '#38BDF8');
@@ -1162,8 +1162,8 @@ export async function generateRankShareCardBlob(params: {
     ctx.save();
     const sealGlow = ctx.createRadialGradient(sealCx, sealCy, 4, sealCx, sealCy, 38);
     if (roleKey === 'monarch') {
-      sealGlow.addColorStop(0, 'rgba(244, 63, 94, 0.36)');
-      sealGlow.addColorStop(0.5, 'rgba(245, 158, 11, 0.24)');
+      sealGlow.addColorStop(0, 'rgba(221, 166, 152, 0.34)');
+      sealGlow.addColorStop(0.5, 'rgba(45, 212, 191, 0.24)');
       sealGlow.addColorStop(1, 'rgba(5, 6, 10, 0)');
     } else {
       sealGlow.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
@@ -1175,9 +1175,6 @@ export async function generateRankShareCardBlob(params: {
     ctx.arc(sealCx, sealCy, 38, 0, Math.PI * 2);
     ctx.fill();
 
-    if (roleKey === 'monarch' && 'filter' in ctx) {
-      ctx.filter = 'brightness(1.18) contrast(1.12) saturate(1.15)';
-    }
     ctx.drawImage(
       roleCrestImg,
       sealCx - sealSize / 2,

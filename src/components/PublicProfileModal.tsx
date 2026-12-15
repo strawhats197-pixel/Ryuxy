@@ -984,7 +984,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const levelEmblemMeta = getCollectorEmblemForLevel(levelNumber);
 
   const heroAccentColor = isMonarchProfile
-    ? '#f59e0b'
+    ? '#dda698'
     : isSentinelProfile
     ? '#38bdf8'
     : levelEmblemMeta.midHex;
@@ -1008,7 +1008,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         aria-label={`${displayName} profile`}
         className={`w-full max-w-md sm:max-w-lg rounded-2xl bg-[#090d16] max-h-[86dvh] overflow-y-auto no-scrollbar ${
           isMonarchProfile
-            ? 'border border-amber-400/50 shadow-[0_0_52px_-12px_rgba(245,158,11,0.38),0_0_28px_-10px_rgba(244,63,94,0.24)]'
+            ? 'border border-[#dda698]/50 shadow-[0_0_52px_-12px_rgba(221,166,152,0.34),0_0_28px_-10px_rgba(45,212,191,0.24)]'
             : isSentinelProfile
             ? 'border border-sky-400/45 shadow-[0_0_48px_-12px_rgba(56,189,248,0.35)]'
             : 'border border-white/15 shadow-2xl'
@@ -1046,7 +1046,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   className="absolute inset-0 pointer-events-none"
                   style={{
                     background: isMonarchProfile
-                      ? 'radial-gradient(ellipse 92% 105% at 80% 15%, rgba(245,158,11,0.38) 0%, transparent 62%), radial-gradient(ellipse 75% 95% at 15% 25%, rgba(244,63,94,0.28) 0%, transparent 62%), #090c14'
+                      ? 'radial-gradient(ellipse 92% 105% at 80% 15%, rgba(221,166,152,0.34) 0%, transparent 62%), radial-gradient(ellipse 75% 95% at 15% 25%, rgba(45,212,191,0.26) 0%, transparent 62%), #090c14'
                       : isSentinelProfile
                       ? 'radial-gradient(ellipse 92% 105% at 80% 15%, rgba(56,189,248,0.38) 0%, transparent 62%), radial-gradient(ellipse 75% 95% at 15% 25%, rgba(99,102,241,0.26) 0%, transparent 62%), #070b14'
                       : DEFAULT_PROFILE_BANNER_PRESET.backgroundCss,
@@ -1099,7 +1099,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   <h2
                     className={`font-display text-lg font-bold truncate leading-tight ${
                       isMonarchProfile
-                        ? 'bg-gradient-to-r from-[#fef9c3] via-[#fde047] to-[#f59e0b] bg-clip-text text-transparent'
+                        ? 'bg-gradient-to-r from-[#fff7f5] via-[#f2c9bc] to-[#2dd4bf] bg-clip-text text-transparent'
                         : isSentinelProfile
                         ? 'bg-gradient-to-r from-[#e0f2fe] via-[#7dd3fc] to-[#38bdf8] bg-clip-text text-transparent'
                         : 'text-white'
@@ -1128,7 +1128,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     <span
                       className={`font-mono truncate ${
                         isMonarchProfile
-                          ? 'text-amber-300'
+                          ? 'text-[#f2c9bc]'
                           : isSentinelProfile
                           ? 'text-sky-300'
                           : 'text-[var(--rx-accent-text)]'

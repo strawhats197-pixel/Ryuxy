@@ -5684,7 +5684,8 @@ html[data-display-scale="large"] {
   .rx-monarch-halo-orbit,
   .rx-monarch-glint-a,
   .rx-monarch-glint-b,
-  .rx-monarch-ruby-pulse {
+  .rx-monarch-ruby-pulse,
+  .rx-monarch-crystal-pulse {
     animation: none !important;
   }
   .rx-monarch-sheen-sweep {

@@ -35,7 +35,6 @@ import {
 } from 'firebase/auth';
 import {
   doc,
-  enableNetwork,
   Firestore,
   getDocFromServer,
   getFirestore,
@@ -387,6 +386,30 @@ export function isQuotaExceededError(error: unknown): boolean {
   );
 }
 
+export function isTransientFirestoreError(error: unknown): boolean {
+  if (isQuotaExceededError(error)) return true;
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as {code?: unknown}).code || '').toLowerCase()
+      : '';
+  const msg = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
+  return (
+    code.includes('unavailable') ||
+    code.includes('deadline-exceeded') ||
+    code.includes('aborted') ||
+    code.includes('cancelled') ||
+    msg.includes('unavailable') ||
+    msg.includes('offline') ||
+    msg.includes('network') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('timed out') ||
+    msg.includes('timeout') ||
+    msg.includes('internal assertion failed') ||
+    msg.includes('id: ca9') ||
+    msg.includes('id: b815')
+  );
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
@@ -459,43 +482,15 @@ async function testConnection() {
   if (activeConnectionTest) return activeConnectionTest;
 
   activeConnectionTest = (async () => {
-    const probeRef = doc(db, 'test', 'connection');
-    const isTransientConnectFailure = (err: unknown): boolean => {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as {code?: unknown}).code || '').toLowerCase()
-          : '';
-      const msg = err instanceof Error ? err.message.toLowerCase() : String(err || '').toLowerCase();
-      return (
-        code.includes('unavailable') ||
-        msg.includes('the client is offline') ||
-        msg.includes('unavailable')
-      );
-    };
-
     try {
-      if (typeof auth.authStateReady === 'function') {
-        await auth.authStateReady().catch(() => undefined);
-      }
-      await getDocFromServer(probeRef);
+      await getDocFromServer(doc(db, 'test', 'connection'));
     } catch (error) {
-      if (!isTransientConnectFailure(error)) return;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-
-      // Non-destructive transient retry after waking Firestore networking
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-        await enableNetwork(db).catch(() => undefined);
-        await getDocFromServer(doc(db, 'test', 'connection'));
-      } catch (retryError) {
-        if (
-          retryError instanceof Error &&
-          retryError.message.includes('the client is offline') &&
-          (typeof navigator === 'undefined' || navigator.onLine !== false)
-        ) {
-          console.error('Please check your Firebase configuration.');
-        }
+      if (
+        error instanceof Error &&
+        error.message.includes('the client is offline') &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false)
+      ) {
+        console.error('Please check your Firebase configuration.');
       }
     } finally {
       activeConnectionTest = null;
@@ -506,19 +501,9 @@ async function testConnection() {
 }
 
 if (typeof window !== 'undefined') {
-  const isInitiallyOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  if (!isInitiallyOffline) {
+  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
     void testConnection();
   }
-  window.addEventListener('online', () => {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    void enableNetwork(db)
-      .then(() => {
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-        return testConnection();
-      })
-      .catch(() => undefined);
-  });
 }
 
 export function isSyntheticPhoneEmail(email?: string | null): boolean {
