@@ -1002,12 +1002,12 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     tierKey: 'monarch',
     strands: 3,
     tabStrands: 2,
-    strokeWidth: 1.08,
+    strokeWidth: 1.12,
     counterFlow: true,
-    accentMotif: 'sparks',
-    accentCount: 3,
+    accentMotif: 'aurora_stars',
+    accentCount: 4,
     innerPulse: true,
-    effectLabel: 'royal gold-ruby glint',
+    effectLabel: 'sovereign gold-ruby aurora',
   },
 };
 

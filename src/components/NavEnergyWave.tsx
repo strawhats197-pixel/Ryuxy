@@ -49,12 +49,13 @@ const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
   sentinel: buildWavePaletteFromEmblem('sentinel'),
   monarch: {
     ...buildWavePaletteFromEmblem('monarch'),
-    c0: '#fde047',
-    c1: '#f59e0b',
-    c2: '#f43f5e',
-    c3: '#e11d48',
-    c4: '#fde047',
-    glow: 'rgba(244, 63, 94, 0.14)',
+    c0: '#fffdf0',
+    c1: '#fde047',
+    c2: '#fb7185',
+    c3: '#f59e0b',
+    c4: '#fef3c7',
+    glow: 'rgba(251, 191, 36, 0.68)',
+    ringBorder: 'rgba(253, 224, 71, 0.72)',
   },
   default: DEFAULT_TITANIUM_WAVE,
 };
@@ -65,8 +66,16 @@ export function resolveNavWavePalette(coatKey: LuxuryFrameKey | null): NavWavePa
 }
 
 const PRISMATIC_AURORA_STRANDS = ['#e0f2fe', '#c084fc', '#38bdf8', '#f0abfc', '#fef08a'] as const;
+const SOVEREIGN_MONARCH_STRANDS = ['#fffdf0', '#fbbf24', '#fb7185', '#fde047', '#e11d48'] as const;
 
-function resolveStrandColors(palette: NavWavePalette, auroraShift?: boolean): string[] {
+function resolveStrandColors(
+  palette: NavWavePalette,
+  auroraShift?: boolean,
+  tierKey?: LuxuryFrameKey | null
+): string[] {
+  if (tierKey === 'monarch' || palette.c0 === '#fffdf0') {
+    return [...SOVEREIGN_MONARCH_STRANDS];
+  }
   if (auroraShift) {
     return [...PRISMATIC_AURORA_STRANDS];
   }
@@ -584,7 +593,7 @@ export const PentagonActiveMedallion: React.FC<{
     [pentagonSamples, tabStrandCount]
   );
 
-  const strandColors = resolveStrandColors(palette, evolution.auroraShift);
+  const strandColors = resolveStrandColors(palette, evolution.auroraShift, coatKey);
   const sparkleCount = Math.min(2, evolution.accentCount);
   const isStarSparkle =
     evolution.accentMotif === 'aurora_stars' || evolution.accentMotif === 'glints';
@@ -861,7 +870,9 @@ export const PentagonActiveMedallion: React.FC<{
                     : 1.95
                 )}
                 fill={
-                  evolution.auroraShift
+                  coatKey === 'monarch'
+                    ? SOVEREIGN_MONARCH_STRANDS[idx % SOVEREIGN_MONARCH_STRANDS.length]
+                    : evolution.auroraShift
                     ? PRISMATIC_AURORA_STRANDS[idx % PRISMATIC_AURORA_STRANDS.length]
                     : idx % 2 === 0
                     ? palette.c0
@@ -1089,7 +1100,7 @@ export const NavPerimeterEnergyWave: React.FC<{
     `rx-top-strand2-${uid}`,
     `rx-top-strand3-${uid}`,
   ];
-  const strandColors = resolveStrandColors(palette, evolution.auroraShift);
+  const strandColors = resolveStrandColors(palette, evolution.auroraShift, coatKey);
 
   return (
     <div
@@ -1255,7 +1266,9 @@ export const NavPerimeterEnergyWave: React.FC<{
                     : 2.3
                 )}
                 fill={
-                  evolution.auroraShift
+                  coatKey === 'monarch'
+                    ? SOVEREIGN_MONARCH_STRANDS[idx % SOVEREIGN_MONARCH_STRANDS.length]
+                    : evolution.auroraShift
                     ? PRISMATIC_AURORA_STRANDS[idx % PRISMATIC_AURORA_STRANDS.length]
                     : idx % 2 === 0
                     ? palette.c0
@@ -1388,7 +1401,7 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
     [ampScale, activeAvatarStrandCount, avatarControlCount]
   );
 
-  const strandColors = resolveStrandColors(palette, evolution.auroraShift);
+  const strandColors = resolveStrandColors(palette, evolution.auroraShift, coatKey);
 
   useEffect(() => {
     if (!enabled) return;
@@ -1664,7 +1677,9 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                       : 2.1
                   )}
                   fill={
-                    evolution.auroraShift
+                    coatKey === 'monarch'
+                      ? SOVEREIGN_MONARCH_STRANDS[idx % SOVEREIGN_MONARCH_STRANDS.length]
+                      : evolution.auroraShift
                       ? PRISMATIC_AURORA_STRANDS[idx % PRISMATIC_AURORA_STRANDS.length]
                       : idx % 2 === 0
                       ? palette.c0
