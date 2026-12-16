@@ -148,15 +148,58 @@ function normalizeDedupeFormatBucket(format?: MediaFormat | string | null): stri
   return format || '';
 }
 
+function getEffectiveMalId(item: AnimeMedia): number | null {
+  if (typeof item.idMal === 'number' && Number.isFinite(item.idMal) && item.idMal > 0) {
+    return item.idMal;
+  }
+  if (item.id >= 40_000_000 && item.id < 45_000_000) {
+    return item.id - 40_000_000;
+  }
+  return null;
+}
+
+function normalizeDedupeCoverSignature(
+  coverImage?: AnimeMedia['coverImage'] | null
+): string | null {
+  const raw = (coverImage?.extraLarge || coverImage?.large || '').trim();
+  if (!raw || !/^https?:\/\//i.test(raw)) return null;
+  const stripped = raw
+    .replace(/^https?:\/\//i, '')
+    .replace(/[?#].*$/, '')
+    .replace(/\/+$/, '')
+    .toLowerCase();
+  if (
+    !stripped ||
+    stripped.startsWith('example.com/') ||
+    stripped.includes('placeholder') ||
+    stripped.includes('default.') ||
+    stripped.includes('anivault_hero_backdrop_')
+  ) {
+    return null;
+  }
+  return stripped;
+}
+
 function getDedupeTitleKeys(title?: AnimeMedia['title'] | null): string[] {
   const keys = new Set<string>();
+  const addVariant = (norm: string) => {
+    if (!norm) return;
+    keys.add(norm);
+    const articleStripped = norm
+      .replace(/\b(a|an|the)\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (articleStripped.length >= 2 && articleStripped !== norm) {
+      keys.add(articleStripped);
+    }
+  };
+
   const english = title?.english ? normalizeDedupeTitleKey(title.english) : '';
   const romaji = title?.romaji ? normalizeDedupeTitleKey(title.romaji) : '';
-  if (english) keys.add(english);
-  if (romaji) keys.add(romaji);
+  if (english) addVariant(english);
+  if (romaji) addVariant(romaji);
   if (keys.size === 0 && title?.native) {
-    const native = normalizeDedupeTitleKey(title.native);
-    if (native) keys.add(native);
+    addVariant(normalizeDedupeTitleKey(title.native));
   }
   return Array.from(keys);
 }
@@ -167,16 +210,14 @@ export function dedupeMediaPreserveLibrary(
 ): AnimeMedia[] {
   const out: AnimeMedia[] = [];
   const seenIds = new Set<number>();
-  const seenMalIds = new Set<number>();
+  const seenMalIds = new Map<number, number>();
   const seenSignatures = new Map<string, number>();
 
   for (const item of items) {
     if (!item || typeof item.id !== 'number') continue;
     if (seenIds.has(item.id)) continue;
-    if (typeof item.idMal === 'number' && item.idMal > 0 && seenMalIds.has(item.idMal)) {
-      continue;
-    }
 
+    const effectiveMalId = getEffectiveMalId(item);
     const titleKeys = getDedupeTitleKeys(item.title);
     const fmtBucket = normalizeDedupeFormatBucket(item.format);
     const countPart = item.episodes ?? item.chapters ?? 0;
@@ -189,13 +230,20 @@ export function dedupeMediaPreserveLibrary(
         candidateKeys.push(`ep:${normTitle}__${countPart}`);
       }
     }
+    const normCover = normalizeDedupeCoverSignature(item.coverImage);
+    if (normCover && (countPart > 0 || fmtBucket === 'MOVIE')) {
+      candidateKeys.push(`img:${normCover}__${fmtBucket}__${countPart}`);
+    }
 
-    let existingIdx: number | undefined;
-    for (const key of candidateKeys) {
-      const hit = seenSignatures.get(key);
-      if (hit !== undefined) {
-        existingIdx = hit;
-        break;
+    let existingIdx: number | undefined =
+      effectiveMalId !== null ? seenMalIds.get(effectiveMalId) : undefined;
+    if (existingIdx === undefined) {
+      for (const key of candidateKeys) {
+        const hit = seenSignatures.get(key);
+        if (hit !== undefined) {
+          existingIdx = hit;
+          break;
+        }
       }
     }
 
@@ -210,7 +258,7 @@ export function dedupeMediaPreserveLibrary(
         out[existingIdx] = item;
       }
       seenIds.add(item.id);
-      if (typeof item.idMal === 'number' && item.idMal > 0) seenMalIds.add(item.idMal);
+      if (effectiveMalId !== null) seenMalIds.set(effectiveMalId, existingIdx);
       for (const key of candidateKeys) {
         seenSignatures.set(key, existingIdx);
       }
@@ -220,7 +268,7 @@ export function dedupeMediaPreserveLibrary(
     const nextIdx = out.length;
     out.push(item);
     seenIds.add(item.id);
-    if (typeof item.idMal === 'number' && item.idMal > 0) seenMalIds.add(item.idMal);
+    if (effectiveMalId !== null) seenMalIds.set(effectiveMalId, nextIdx);
     for (const key of candidateKeys) {
       seenSignatures.set(key, nextIdx);
     }

@@ -10,6 +10,7 @@ import {
   getRyuStageMeta,
   isRyuStageUnlocked,
   readStoredRyuSizePx,
+  resolveEquippedRyuStage,
   RYU_MAX_SIZE_PX,
   RYU_MIN_SIZE_PX,
   RYU_SIZE_PRESETS,
@@ -31,11 +32,13 @@ export interface RyuSanctuaryViewProps {
   enabled: boolean;
   flightMode: RyuFlightMode;
   anticsEnabled: boolean;
+  preferredStage?: RyuEvolutionStage | null;
   onUpdatePreferences: (patch: {
     ryuCompanionEnabled?: boolean;
     ryuCompanionName?: string;
     ryuFlightMode?: RyuFlightMode;
     ryuAnticsEnabled?: boolean;
+    ryuPreferredStage?: RyuEvolutionStage | null;
   }) => void;
 }
 
@@ -48,6 +51,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
   enabled,
   flightMode = 'perch',
   anticsEnabled,
+  preferredStage = null,
   onUpdatePreferences,
 }) => {
   const {xpStats} = useVault();
@@ -64,8 +68,13 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
 
   const evoProgress = useMemo(() => getRyuEvolutionProgress(syncedLevel), [syncedLevel]);
   const currentMeta = useMemo(() => getRyuStageMeta(syncedLevel), [syncedLevel]);
+  const equippedStage = useMemo(
+    () => resolveEquippedRyuStage(syncedLevel, preferredStage),
+    [syncedLevel, preferredStage]
+  );
+  const equippedMeta = RYU_STAGES[equippedStage - 1] ?? RYU_STAGES[0];
 
-  const [previewStage, setPreviewStage] = useState<RyuEvolutionStage>(currentMeta.stage);
+  const [previewStage, setPreviewStage] = useState<RyuEvolutionStage>(equippedStage);
   const [previewPose, setPreviewPose] = useState<RyuSpritePose>('idle_happy');
   const [pulseKey, setPulseKey] = useState(0);
   const [editingName, setEditingName] = useState(false);
@@ -81,7 +90,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
     }
     if (!wasOpenRef.current) {
       wasOpenRef.current = true;
-      setPreviewStage(currentMeta.stage);
+      setPreviewStage(equippedStage);
       setPreviewPose('idle_happy');
       setDraftName(name || 'Ryu');
       setEditingName(false);
@@ -92,7 +101,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
     } else if (!editingName) {
       setDraftName(name || 'Ryu');
     }
-  }, [open, currentMeta.stage, name, editingName]);
+  }, [open, equippedStage, name, editingName]);
 
   useEffect(() => {
     if (!open) return;
@@ -147,6 +156,14 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
   const handleSelectStage = (stage: RyuEvolutionStage) => {
     setPreviewStage(stage);
     setPreviewPose('idle_happy');
+    setPulseKey((k) => k + 1);
+  };
+
+  const handleEquipStage = (stage: RyuEvolutionStage) => {
+    if (!isRyuStageUnlocked(stage, syncedLevel)) return;
+    onUpdatePreferences({
+      ryuPreferredStage: stage === currentMeta.stage ? null : stage,
+    });
     setPulseKey((k) => k + 1);
   };
 
@@ -237,7 +254,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                   </div>
                 )}
                 <p className="text-[11px] text-slate-400 truncate">
-                  Stage {currentMeta.stage} · {currentMeta.title} • Lv. {syncedLevel} • {syncedRank}
+                  Stage {equippedMeta.stage} · {equippedMeta.title} • Lv. {syncedLevel} • {syncedRank}
                 </p>
               </div>
             </div>
@@ -279,16 +296,35 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
               <span className="px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-slate-300">
                 Stage {selectedStageMeta.stage} · {selectedStageMeta.title}
               </span>
-              {!isSelectedStageUnlocked && (
+              {!isSelectedStageUnlocked ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-300/35 text-amber-200">
                   <Lock className="w-3 h-3" />
                   <span>Unlocks at {selectedStageMeta.unlockHint}</span>
                 </span>
-              )}
+              ) : equippedStage === previewStage ? (
+                <span
+                  data-testid="ryu-equipped-badge"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-200"
+                >
+                  <Check className="w-3 h-3" />
+                  <span>Active Form</span>
+                </span>
+              ) : null}
             </div>
             <p className="mt-2 text-center text-[11.5px] text-slate-400 max-w-md">
               {selectedStageMeta.subtitle}
             </p>
+            {isSelectedStageUnlocked && equippedStage !== previewStage && (
+              <button
+                type="button"
+                data-testid="ryu-equip-stage-btn"
+                onClick={() => handleEquipStage(previewStage)}
+                className="relative z-10 mt-3 min-h-[34px] px-4 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/60 text-xs font-bold text-amber-100 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <span>Equip {selectedStageMeta.title} Form</span>
+              </button>
+            )}
           </section>
 
           {/* Strictly 3 Level-Based Evolution Stages */}
@@ -318,6 +354,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
               {RYU_STAGES.map((st) => {
                 const unlocked = isRyuStageUnlocked(st.stage, syncedLevel);
                 const selected = previewStage === st.stage;
+                const isEquipped = equippedStage === st.stage;
                 return (
                   <button
                     key={st.stage}
@@ -330,14 +367,21 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                         : 'bg-[#070B14] hover:bg-white/[0.06] border-white/10'
                     }`}
                   >
-                    {!unlocked && (
+                    {!unlocked ? (
                       <span
                         title={`Unlocks at ${st.unlockHint}`}
                         className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-black/75 border border-amber-300/45 flex items-center justify-center"
                       >
                         <Lock className="w-2.5 h-2.5 text-amber-300" />
                       </span>
-                    )}
+                    ) : isEquipped ? (
+                      <span
+                        title="Currently equipped on screen"
+                        className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/45 text-[8.5px] font-mono font-bold uppercase text-emerald-200 leading-none"
+                      >
+                        Active
+                      </span>
+                    ) : null}
                     <RyuSpiritAvatar
                       pose="idle_happy"
                       stage={st.stage}

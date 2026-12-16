@@ -2,6 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {doc, getDoc} from 'firebase/firestore';
 import {
+  ArrowLeft,
   BookOpen,
   Check,
   CheckCircle2,
@@ -13,6 +14,7 @@ import {
   Heart,
   Loader2,
   Lock,
+  RotateCcw,
   Send,
   Shuffle,
   Sparkles,
@@ -37,6 +39,7 @@ import {
   computeGlobalTop5Badges,
   computeSharedHighRatedFavorites,
   getEffectiveUserRole,
+  getWaveEvolutionProfile,
   pickUnseenFriendRecommendation,
   resolveDisplayedTop5Badges,
   UnseenRecommendationCandidate,
@@ -55,22 +58,24 @@ import {
   WatchlistEntry,
 } from '../types/anime';
 import {
+  LevelTitlePill,
   StaffRoleBadge,
   Top5GlobalBadgePill,
 } from './SovereignRoleBadge';
 import {
+  CollectorEmblemKey,
   getCollectorEmblemForLevel,
   getCollectorEmblemMeta,
   getLevelEmblemKeyForLevel,
 } from '../services/collectorEmblems';
-import {CollectorEmblem} from './CollectorEmblem';
+import {CollectorEmblem, CollectorEmblemAssemblyStage} from './CollectorEmblem';
 import {CollectorAvatarMedallion} from './CollectorAvatarMedallion';
 import {
   computeTopGenresByMedium,
   ContentMixDonut,
   DonutSourceEntry,
 } from './ContentMixDonut';
-import {resolveUserWaveCoatKey} from './NavEnergyWave';
+import {NavPerimeterEnergyWave, resolveUserWaveCoatKey} from './NavEnergyWave';
 
 const PUBLIC_USER_CACHE_TTL_MS = 5 * 60 * 1000;
 const publicUserDocCache = new Map<string, {data: PublicUserDoc | null; fetchedAt: number}>();
@@ -254,11 +259,29 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const [unseenPick, setUnseenPick] = useState<UnseenRecommendationCandidate | null>(null);
   const [unseenExcludeIds, setUnseenExcludeIds] = useState<number[]>([]);
   const [unseenError, setUnseenError] = useState<string | null>(null);
+  const [previewEmblemKey, setPreviewEmblemKey] = useState<CollectorEmblemKey | null>(null);
+  const [previewReplayKey, setPreviewReplayKey] = useState(0);
   const mountedRef = useRef(true);
   const activeUidRef = useRef(publicProfileUid);
   const friendActionReqIdRef = useRef(0);
   const copyTimerRef = useRef<number | null>(null);
   activeUidRef.current = publicProfileUid;
+
+  useEffect(() => {
+    setPreviewEmblemKey(null);
+  }, [publicProfileUid]);
+
+  useEffect(() => {
+    if (!previewEmblemKey) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setPreviewEmblemKey(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [previewEmblemKey]);
 
   useEffect(
     () => (publicProfileUid ? acquireScope('social') : undefined),
@@ -986,6 +1009,10 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const isSovereignRoleProfile = isMonarchProfile || isSentinelProfile;
   const roleEmblemKey = isMonarchProfile ? 'monarch' : 'sentinel';
   const roleEmblemMeta = isSovereignRoleProfile ? getCollectorEmblemMeta(roleEmblemKey) : null;
+  const previewMeta = previewEmblemKey ? getCollectorEmblemMeta(previewEmblemKey) : null;
+  const previewWaveProfile = previewEmblemKey
+    ? getWaveEvolutionProfile(previewEmblemKey)
+    : null;
 
   const heroAccentColor = isMonarchProfile
     ? '#dda698'
@@ -1112,12 +1139,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     {displayName}
                   </h2>
                   {(isMonarchProfile || isSentinelProfile) && (
-                    <span className="inline-flex items-center gap-1 shrink-0">
-                      <CollectorEmblem
-                        emblemKey={isMonarchProfile ? 'monarch' : 'sentinel'}
-                        sizePx={22}
-                        crisp
-                      />
+                    <span className="inline-flex items-center shrink-0">
                       <StaffRoleBadge
                         role={effectiveRole}
                         isOwnerFlag={isMonarchProfile}
@@ -1199,11 +1221,16 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               )}
             </div>
 
-            {/* Dedicated Sovereign Role Card for Monarch & Sentinel profiles */}
+            {/* Dedicated Sovereign Role Card for Monarch & Sentinel profiles (tap to inspect emblem & aura) */}
             {isSovereignRoleProfile && roleEmblemMeta && (
-              <div
+              <button
+                type="button"
                 data-testid="public-profile-sovereign-role-card"
-                className="relative rounded-2xl p-3.5 overflow-visible"
+                onClick={() => {
+                  setPreviewEmblemKey(roleEmblemKey);
+                  setPreviewReplayKey((k) => k + 1);
+                }}
+                className="w-full text-left relative rounded-2xl p-3.5 overflow-visible transition-transform duration-150 hover:scale-[1.01] active:scale-[0.99] cursor-pointer group"
                 style={{
                   background: `radial-gradient(ellipse 85% 120% at 14% 20%, ${roleEmblemMeta.surfaceTintRgba} 0%, rgba(11, 15, 26, 0.94) 72%)`,
                   border: `1px solid ${roleEmblemMeta.rimRgba}`,
@@ -1219,25 +1246,30 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     />
                   </div>
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`font-display text-xs sm:text-[13px] font-extrabold uppercase tracking-wider bg-clip-text text-transparent ${
-                          isMonarchProfile
-                            ? 'bg-gradient-to-r from-[#fff7f5] via-[#f2c9bc] to-[#fb7185]'
-                            : 'bg-gradient-to-r from-[#e0f2fe] via-[#7dd3fc] to-[#38bdf8]'
-                        }`}
-                      >
-                        {isMonarchProfile ? 'MONARCH' : 'SENTINEL'}
-                      </span>
-                      <span
-                        className="px-2 py-0.5 rounded-full text-[9.5px] font-mono uppercase tracking-[0.12em] shrink-0"
-                        style={{
-                          backgroundColor: roleEmblemMeta.surfaceTintRgba,
-                          border: `1px solid ${roleEmblemMeta.rimRgba}`,
-                          color: roleEmblemMeta.lightHex,
-                        }}
-                      >
-                        {isMonarchProfile ? 'SUPREME ARCHITECT' : 'SOVEREIGN GUARDIAN'}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span
+                          className={`font-display text-xs sm:text-[13px] font-extrabold uppercase tracking-wider bg-clip-text text-transparent ${
+                            isMonarchProfile
+                              ? 'bg-gradient-to-r from-[#fff7f5] via-[#f2c9bc] to-[#fb7185]'
+                              : 'bg-gradient-to-r from-[#e0f2fe] via-[#7dd3fc] to-[#38bdf8]'
+                          }`}
+                        >
+                          {isMonarchProfile ? 'MONARCH' : 'SENTINEL'}
+                        </span>
+                        <span
+                          className="px-2 py-0.5 rounded-full text-[9.5px] font-mono uppercase tracking-[0.12em] shrink-0"
+                          style={{
+                            backgroundColor: roleEmblemMeta.surfaceTintRgba,
+                            border: `1px solid ${roleEmblemMeta.rimRgba}`,
+                            color: roleEmblemMeta.lightHex,
+                          }}
+                        >
+                          {isMonarchProfile ? 'SUPREME ARCHITECT' : 'SOVEREIGN GUARDIAN'}
+                        </span>
+                      </div>
+                      <span className="text-[9.5px] font-mono uppercase tracking-wider text-slate-400 group-hover:text-slate-200 transition-colors shrink-0">
+                        Inspect
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-300/90 leading-snug">
@@ -1247,12 +1279,18 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     </p>
                   </div>
                 </div>
-              </div>
+              </button>
             )}
 
-            {/* Dynamic Named-Level Tinted Level & XP Card */}
-            <div
-              className="relative rounded-2xl p-3.5 space-y-2.5 overflow-visible"
+            {/* Dynamic Named-Level Tinted Level & XP Card (tap to inspect emblem & aura) */}
+            <button
+              type="button"
+              data-testid="public-profile-level-card"
+              onClick={() => {
+                setPreviewEmblemKey(levelEmblemKey);
+                setPreviewReplayKey((k) => k + 1);
+              }}
+              className="w-full text-left relative rounded-2xl p-3.5 space-y-2.5 overflow-visible transition-transform duration-150 hover:scale-[1.01] active:scale-[0.99] cursor-pointer group"
               style={{
                 background: `radial-gradient(ellipse 85% 120% at 14% 20%, ${levelEmblemMeta.surfaceTintRgba} 0%, rgba(11, 15, 26, 0.92) 72%)`,
                 border: `1px solid ${levelEmblemMeta.rimRgba}`,
@@ -1304,7 +1342,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   }}
                 />
               </div>
-            </div>
+            </button>
 
             <div>
 
@@ -2144,6 +2182,178 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
           </div>
         </div>
       </div>
+
+      {previewEmblemKey && previewMeta && previewWaveProfile && (
+        <div
+          onClick={() => setPreviewEmblemKey(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${previewMeta.title} Emblem Preview`}
+          data-testid="public-profile-emblem-preview"
+          className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <section
+            onClick={(e) => e.stopPropagation()}
+            className="relative overflow-y-auto overflow-x-hidden rounded-2xl bg-[#080B14] p-4 sm:p-5 w-full max-w-lg min-w-0 box-border shadow-2xl max-h-full"
+            style={{
+              border: `1px solid ${previewMeta.rimRgba}`,
+              boxShadow: `0 24px 60px -16px ${previewMeta.glowRgba}, inset 0 1px 0 rgba(255,255,255,0.08)`,
+            }}
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: `radial-gradient(ellipse 75% 55% at 50% 8%, ${previewMeta.midHex}22 0%, ${previewMeta.deepHex}0d 45%, transparent 74%)`,
+              }}
+            />
+            <div className="relative z-10 flex items-center justify-between gap-2 mb-3">
+              <button
+                type="button"
+                onClick={() => setPreviewEmblemKey(null)}
+                className="min-h-[34px] px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                <span>Back to Profile</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewEmblemKey(null)}
+                aria-label="Close Emblem Preview"
+                className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/15 border border-white/15 text-slate-200 flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="relative z-10 mb-3">
+              <div className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-slate-400">
+                {previewMeta.kind === 'role'
+                  ? 'Sovereign Role Emblem & Aura'
+                  : `Lv. ${previewMeta.minLevel}+ Milestone Emblem & Aura`}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                <h3
+                  className={`font-display text-lg sm:text-xl font-black uppercase tracking-wider bg-gradient-to-r ${previewMeta.titleGradientClass} bg-clip-text text-transparent`}
+                >
+                  {previewMeta.title}
+                </h3>
+                <span
+                  className="px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold border"
+                  style={{
+                    backgroundColor: previewMeta.surfaceTintRgba,
+                    borderColor: previewMeta.rimRgba,
+                    color: previewMeta.lightHex,
+                  }}
+                >
+                  {previewMeta.materialName}
+                </span>
+              </div>
+            </div>
+
+            <div className="relative z-10 rounded-2xl bg-[#05070D]/90 border border-white/[0.07] pt-5 pb-4 px-4 flex flex-col items-center text-center gap-2.5 overflow-visible">
+              <div className="flex items-center justify-center overflow-visible py-1">
+                <CollectorEmblemAssemblyStage
+                  emblemKey={previewEmblemKey}
+                  sizePx={124}
+                  playKey={previewReplayKey}
+                  reducedMotion={preferences.dataSaver}
+                />
+              </div>
+              <div className="space-y-1 max-w-sm">
+                <div className="text-[11px] font-semibold text-slate-200">
+                  {previewMeta.insigniaLabel}
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  {previewMeta.description}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewReplayKey((prev) => prev + 1)}
+                className="mt-0.5 min-h-[34px] px-3.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/15 text-[11px] font-semibold text-slate-100 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Replay Assembly</span>
+              </button>
+            </div>
+
+            <div className="relative z-10 mt-3.5 rounded-2xl bg-[#0A0E19]/90 border border-white/[0.07] p-3.5 space-y-3 overflow-visible">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-slate-400">
+                  Live PFP Aura &amp; Navigation Wave
+                </span>
+                <span
+                  className="text-[10px] font-mono tabular-nums text-right"
+                  style={{color: previewMeta.lightHex}}
+                >
+                  {previewWaveProfile.strands}{' '}
+                  {previewWaveProfile.strands === 1 ? 'strand' : 'strands'}
+                  {previewWaveProfile.tabStrands < previewWaveProfile.strands
+                    ? ` · ${previewWaveProfile.tabStrands} tab`
+                    : ''}
+                  {previewWaveProfile.effectLabel ? ` · ${previewWaveProfile.effectLabel}` : ''}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-4 min-w-0 overflow-visible">
+                <div className="relative shrink-0 overflow-visible p-3">
+                  <CollectorAvatarMedallion
+                    avatarUrl={avatarPhoto}
+                    displayName={displayName}
+                    sizeClass="w-16 h-16"
+                    role={
+                      previewEmblemKey === 'monarch'
+                        ? 'monarch'
+                        : previewEmblemKey === 'sentinel'
+                        ? 'sentinel'
+                        : 'member'
+                    }
+                    isOwner={previewEmblemKey === 'monarch'}
+                    isAdmin={previewEmblemKey === 'sentinel'}
+                    lifetimeLevel={previewMeta.minLevel ?? levelNumber}
+                    isSignedIn
+                    coatKey={previewEmblemKey}
+                    energyWaveEnabled
+                    waveSize="lg"
+                    showEmblemBadge={false}
+                  />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-bold text-white truncate">{displayName}</span>
+                    {previewEmblemKey === 'monarch' || previewEmblemKey === 'sentinel' ? (
+                      <StaffRoleBadge
+                        role={previewEmblemKey}
+                        isOwnerFlag={previewEmblemKey === 'monarch'}
+                        isAdminFlag={previewEmblemKey === 'sentinel'}
+                        size="xs"
+                      />
+                    ) : (
+                      <LevelTitlePill
+                        level={previewMeta.minLevel ?? levelNumber}
+                        title={previewMeta.title}
+                        color={previewMeta.midHex}
+                        size="xs"
+                      />
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    Synced obsidian &amp; {previewMeta.materialName.toLowerCase()} electric aura around avatar &amp; navigation bar.
+                  </p>
+                </div>
+              </div>
+
+              <div className="relative mt-2 h-11 rounded-full overflow-visible bg-[#060911]/95 border border-white/[0.06]">
+                <NavPerimeterEnergyWave coatKey={previewEmblemKey} enabled />
+                <div className="relative z-20 h-full flex items-center justify-center text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-white/95 px-3 text-center">
+                  {previewMeta.title} Navigation Energy Wave
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </div>,
     document.body
   );

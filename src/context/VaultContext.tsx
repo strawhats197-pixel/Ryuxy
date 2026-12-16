@@ -945,6 +945,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   ryuFlightMode: 'perch',
   ryuAnticsEnabled: true,
   ryuAuraTheme: 'cyan',
+  ryuPreferredStage: null,
 };
 
 const DEFAULT_XP_STATS = (): XpStats => ({
@@ -988,6 +989,29 @@ function sanitizeFormat(fmt?: MediaFormat | null, type?: MediaType): MediaFormat
   return type === 'MANGA' ? 'MANGA' : 'TV';
 }
 
+function extractEntrySeasonYear(media?: {
+  seasonYear?: number | null;
+  startDate?: {year?: number | null} | null;
+} | null): number | null {
+  if (!media) return null;
+  if (typeof media.seasonYear === 'number' && Number.isFinite(media.seasonYear) && media.seasonYear >= 1900 && media.seasonYear <= 2100) {
+    return Math.round(media.seasonYear);
+  }
+  const startYear = media.startDate?.year;
+  if (typeof startYear === 'number' && Number.isFinite(startYear) && startYear >= 1900 && startYear <= 2100) {
+    return Math.round(startYear);
+  }
+  return null;
+}
+
+function inferWatchlistEntryMediaType(entry: WatchlistEntry): MediaType {
+  if (entry.mediaType) return entry.mediaType;
+  if (isBookMedia({id: entry.anilistId, type: entry.mediaType, format: entry.format})) return 'BOOK';
+  if (isCinemaMedia({id: entry.anilistId, type: entry.mediaType}) || entry.tmdbId) return 'CINEMA';
+  if (isMangaMedia({type: entry.mediaType, format: entry.format})) return 'MANGA';
+  return 'ANIME';
+}
+
 export function findWatchlistEntryForMedia(
   watchlist: Record<number, WatchlistEntry>,
   media:
@@ -997,17 +1021,19 @@ export function findWatchlistEntryForMedia(
         format?: string | null;
         type?: string | null;
         mediaType?: MediaType;
+        seasonYear?: number | null;
+        startDate?: {year?: number | null} | null;
       }
     | null
     | undefined
 ): WatchlistEntry | undefined {
   if (!media) return undefined;
-  if (typeof media.id === 'number' && Number.isFinite(media.id) && watchlist[media.id]) {
-    return watchlist[media.id];
-  }
-  const incomingTitle = media.title ? getPreferredTitle(media.title).slice(0, 240) : '';
-  if (!incomingTitle) return undefined;
   const rawType = (media.mediaType ?? media.type ?? undefined) as MediaType | undefined;
+  const hasExplicitMediumHint = Boolean(
+    rawType ||
+      media.format ||
+      (typeof media.id === 'number' && isCinemaMedia({id: media.id}))
+  );
   const mediaProbe = {
     id: typeof media.id === 'number' ? media.id : undefined,
     type: rawType,
@@ -1023,6 +1049,15 @@ export function findWatchlistEntryForMedia(
     : isManga
     ? 'MANGA'
     : 'ANIME';
+
+  if (typeof media.id === 'number' && Number.isFinite(media.id) && watchlist[media.id]) {
+    const direct = watchlist[media.id];
+    if (!hasExplicitMediumHint || inferWatchlistEntryMediaType(direct) === resolvedMediaType) {
+      return direct;
+    }
+  }
+  const incomingTitle = media.title ? getPreferredTitle(media.title).slice(0, 240) : '';
+  if (!incomingTitle) return undefined;
   const resolvedFormat = sanitizeFormat(
     (media.format as MediaFormat | null | undefined) ?? null,
     resolvedMediaType
@@ -1033,11 +1068,20 @@ export function findWatchlistEntryForMedia(
     resolvedMediaType
   ).slice(0, 240);
   if (!incomingNormKey || incomingNormKey.endsWith(':')) return undefined;
-  return Object.values(watchlist).find(
-    (w) =>
-      (w.normalizedKey || normalizeWatchlistDedupeKey(w.title, w.format, w.mediaType).slice(0, 240)) ===
+  const incomingYear = extractEntrySeasonYear(media);
+
+  return Object.values(watchlist).find((w) => {
+    const entryMediaType = inferWatchlistEntryMediaType(w);
+    if (entryMediaType !== resolvedMediaType) return false;
+    const entryYear = typeof w.seasonYear === 'number' && w.seasonYear >= 1900 ? w.seasonYear : null;
+    if (incomingYear && entryYear && Math.abs(incomingYear - entryYear) > 1) {
+      return false;
+    }
+    return (
+      normalizeWatchlistDedupeKey(w.title, w.format, entryMediaType).slice(0, 240) ===
       incomingNormKey
-  );
+    );
+  });
 }
 
 function sanitizeOrigin(origin?: string | null): CountryCode | undefined {
@@ -1374,6 +1418,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             parsed.ryuAuraTheme === 'violet'
               ? parsed.ryuAuraTheme
               : 'cyan',
+          ryuPreferredStage:
+            parsed.ryuPreferredStage === 1 ||
+            parsed.ryuPreferredStage === 2 ||
+            parsed.ryuPreferredStage === 3
+              ? parsed.ryuPreferredStage
+              : null,
         };
       }
     } catch {
@@ -7840,17 +7890,27 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         240
       );
 
+      const incomingYear = extractEntrySeasonYear(anime);
       const directExisting = watchlistRef.current[anime.id] ?? watchlist[anime.id];
       const dupExisting =
         !directExisting && incomingNormKey && !incomingNormKey.endsWith(':')
-          ? Object.values(watchlistRef.current).find(
-              (w) =>
-                (w.normalizedKey || normalizeWatchlistDedupeKey(w.title, w.format, w.mediaType)) ===
+          ? Object.values(watchlistRef.current).find((w) => {
+              const entryMediaType = inferWatchlistEntryMediaType(w);
+              if (entryMediaType !== mediaType) return false;
+              const entryYear =
+                typeof w.seasonYear === 'number' && w.seasonYear >= 1900 ? w.seasonYear : null;
+              if (incomingYear && entryYear && Math.abs(incomingYear - entryYear) > 1) {
+                return false;
+              }
+              return (
+                normalizeWatchlistDedupeKey(w.title, w.format, entryMediaType).slice(0, 240) ===
                 incomingNormKey
-            )
+              );
+            })
           : undefined;
       const targetAnime: AnimeMedia = dupExisting ? {...anime, id: dupExisting.anilistId} : anime;
       const existing = directExisting ?? dupExisting;
+      const resolvedSeasonYear = extractEntrySeasonYear(targetAnime) ?? existing?.seasonYear ?? null;
 
       const resolvedMediaStatus = targetAnime.status ?? existing?.mediaStatus ?? null;
       if (resolvedMediaStatus === 'RELEASING') {
@@ -7925,6 +7985,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         format,
         mediaType,
         ...(resolvedMediaStatus ? {mediaStatus: resolvedMediaStatus} : {}),
+        ...(resolvedSeasonYear ? {seasonYear: resolvedSeasonYear} : {}),
         countryOfOrigin: sanitizeOrigin(targetAnime.countryOfOrigin) ?? existing?.countryOfOrigin,
         totalEpisodes: rawTotal,
         status: nextStatus,
@@ -9503,8 +9564,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const nextWatchlist = {...watchlistRef.current};
       const seenNormKeys = new Map<string, number>();
       for (const entry of Object.values(nextWatchlist)) {
-        const k = entry.normalizedKey || normalizeWatchlistDedupeKey(entry.title, entry.format, entry.mediaType);
-        if (k && !k.endsWith(':')) seenNormKeys.set(k, entry.anilistId);
+        const entryType = inferWatchlistEntryMediaType(entry);
+        const k = normalizeWatchlistDedupeKey(entry.title, entry.format, entryType);
+        const yr = typeof entry.seasonYear === 'number' && entry.seasonYear >= 1900 ? `:${entry.seasonYear}` : '';
+        if (k && !k.endsWith(':')) seenNormKeys.set(`${k}${yr}`, entry.anilistId);
       }
 
       const currentSettings = userSettingsRef.current;
@@ -9535,9 +9598,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const format = sanitizeFormat(anime.format, mediaType);
           const title = getPreferredTitle(anime.title).slice(0, 240);
           const normKey = normalizeWatchlistDedupeKey(title, format, mediaType).slice(0, 240);
-          const matchedExistingId = seenNormKeys.get(normKey);
+          const seasonYear = extractEntrySeasonYear(anime);
+          const normLookupKey = `${normKey}${seasonYear ? `:${seasonYear}` : ''}`;
+          const matchedExistingId = seenNormKeys.get(normLookupKey) ?? (!seasonYear ? seenNormKeys.get(normKey) : undefined);
           const effectiveId = matchedExistingId ?? anime.id;
           const existingItem = nextWatchlist[effectiveId];
+          const resolvedSeasonYear = seasonYear ?? existingItem?.seasonYear ?? null;
           const origin = sanitizeOrigin(anime.countryOfOrigin) ?? existingItem?.countryOfOrigin;
           const isReleasing = anime.status === 'RELEASING' || existingItem?.mediaStatus === 'RELEASING';
           const rawTotalUnits =
@@ -9617,7 +9683,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           }
 
           if (normKey && !normKey.endsWith(':')) {
-            seenNormKeys.set(normKey, effectiveId);
+            seenNormKeys.set(
+              `${normKey}${resolvedSeasonYear ? `:${resolvedSeasonYear}` : ''}`,
+              effectiveId
+            );
           }
 
           const ref = doc(db, 'users', user.uid, 'watchlist', String(effectiveId));
@@ -9704,6 +9773,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             coverImage,
             format,
             mediaType,
+            ...(resolvedSeasonYear ? {seasonYear: resolvedSeasonYear} : {}),
             countryOfOrigin: origin,
             totalEpisodes: safeTotal,
             status: effectiveStatus,
@@ -10608,63 +10678,118 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         throw new Error('Only Ryuxy Monarch or Sentinel staff can modify source templates.');
       }
       const path = 'settings/public';
-      const sanitizeTemplate = (t: SearchSiteTemplate) => {
-        const tracks = deriveTemplateAudioTracks(t);
+      const sanitizeTemplate = (t: SearchSiteTemplate, index: number) => {
+        const cleanName = (t.name || '').trim().slice(0, 60) || `Site ${index + 1}`;
+        const cleanId =
+          (t.id || '')
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]+/g, '-')
+            .slice(0, 40) || `site-${index + 1}`;
+        const cleanUrl = (t.urlTemplate || '').trim().slice(0, 500);
+        if (!/^https?:\/\/\S+$/i.test(cleanUrl)) {
+          throw new Error(
+            `Template "${cleanName}" URL must start with https:// or http://.`
+          );
+        }
+        const tracks = deriveTemplateAudioTracks(t).slice(0, 3);
+        const safeTracks: AudioTrackOption[] = tracks.length > 0 ? tracks : ['sub'];
         const cleanQuality = typeof t.qualityTag === 'string' ? t.qualityTag.trim().slice(0, 80) : '';
+        const cleanAccent =
+          typeof t.accentColor === 'string' && t.accentColor.trim()
+            ? t.accentColor.trim().slice(0, 24)
+            : '';
         return {
-          id: t.id.slice(0, 40),
-          name: t.name.slice(0, 60),
-          urlTemplate: t.urlTemplate.slice(0, 300),
-          ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
-          languageCategory: tracksToLegacyLanguageCategory(tracks),
-          audioTracks: tracks,
+          id: cleanId,
+          name: cleanName,
+          urlTemplate: cleanUrl,
+          ...(cleanAccent ? {accentColor: cleanAccent} : {}),
+          languageCategory: tracksToLegacyLanguageCategory(safeTracks),
+          audioTracks: safeTracks,
           ...(cleanQuality ? {qualityTag: cleanQuality} : {}),
         };
       };
-      const sanitizedTemplates = templates.slice(0, 25).map(sanitizeTemplate);
+      const sanitizedTemplates = templates.slice(0, 25).map((t, idx) => sanitizeTemplate(t, idx));
       const sanitizedCinemaTemplates = (cinemaTemplates ?? cinemaSearchTemplates)
         .slice(0, 25)
-        .map(sanitizeTemplate);
-      const sanitizedExtensions = (extensions ?? mangaExtensions).slice(0, 25).map((ext) => ({
-        id: ext.id.slice(0, 40),
-        name: ext.name.slice(0, 60),
-        urlTemplate: ext.urlTemplate.slice(0, 300),
-        enabled: Boolean(ext.enabled),
-      }));
-      const sanitizedAnnouncement = announcement?.message
+        .map((t, idx) => sanitizeTemplate(t, idx));
+      const sanitizedExtensions = (extensions ?? mangaExtensions)
+        .slice(0, 25)
+        .map((ext, idx) => {
+          const cleanName = (ext.name || '').trim().slice(0, 60) || `Extension ${idx + 1}`;
+          const cleanId =
+            (ext.id || '')
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9_-]+/g, '-')
+              .slice(0, 40) || `ext-${idx + 1}`;
+          const cleanUrl = (ext.urlTemplate || '').trim().slice(0, 500);
+          return {
+            id: cleanId,
+            name: cleanName,
+            urlTemplate: cleanUrl,
+            enabled: Boolean(ext.enabled),
+            ...(Array.isArray(ext.origins) && ext.origins.length > 0
+              ? {origins: ext.origins.slice(0, 4)}
+              : {}),
+          };
+        })
+        .filter((ext) => /^https?:\/\/\S+$/i.test(ext.urlTemplate));
+
+      const sanitizeLinkVal = (raw?: string) => {
+        const clean = typeof raw === 'string' ? raw.trim().slice(0, 300) : '';
+        return clean && /^(https?:\/\/|tg:\/\/)/i.test(clean) ? clean : '';
+      };
+      const cleanLinks: CommunityLinks = {
+        instagram: sanitizeLinkVal(communityLinks?.instagram),
+        discord: sanitizeLinkVal(communityLinks?.discord),
+        telegram: sanitizeLinkVal(communityLinks?.telegram),
+      };
+      const cleanAnnouncementMsg =
+        typeof announcement?.message === 'string' ? announcement.message.trim().slice(0, 240) : '';
+      const sanitizedAnnouncement = cleanAnnouncementMsg
         ? {
-            message: announcement.message.slice(0, 240),
-            active: Boolean(announcement.active),
-            ...(announcement.tone ? {tone: announcement.tone} : {}),
-            ...(announcement.updatedBy
+            message: cleanAnnouncementMsg,
+            active: Boolean(announcement?.active),
+            ...(announcement?.tone ? {tone: announcement.tone} : {}),
+            ...(announcement?.updatedBy
               ? {updatedBy: String(announcement.updatedBy).slice(0, 80)}
               : {}),
-            ...(announcement.updatedAt ? {updatedAt: announcement.updatedAt} : {}),
+            updatedAt: serverTimestamp(),
           }
         : null;
 
       try {
-        if (isOwner) {
-          await setDoc(doc(db, 'settings', 'public'), {
-            searchTemplates: sanitizedTemplates,
-            cinemaSearchTemplates: sanitizedCinemaTemplates,
-            mangaExtensions: sanitizedExtensions,
-            communityLinks,
-            ...(sanitizedAnnouncement ? {announcement: sanitizedAnnouncement} : {}),
-            updatedBy: user.uid,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
+        const publicRef = doc(db, 'settings', 'public');
+        const publicSnap = await getDoc(publicRef);
+        if (publicSnap.exists()) {
+          // Always merge only template fields so existing communityLinks / announcement / sheetCsvUrl are preserved cleanly
           await setDoc(
-            doc(db, 'settings', 'public'),
+            publicRef,
             {
               searchTemplates: sanitizedTemplates,
               cinemaSearchTemplates: sanitizedCinemaTemplates,
+              ...(isOwner && extensions !== undefined
+                ? {mangaExtensions: sanitizedExtensions}
+                : {}),
               updatedBy: user.uid,
               updatedAt: serverTimestamp(),
             },
             {merge: true}
           );
+        } else {
+          if (!isOwner) {
+            throw new Error('Public settings document must be initialized by the Monarch first.');
+          }
+          await setDoc(publicRef, {
+            searchTemplates: sanitizedTemplates,
+            cinemaSearchTemplates: sanitizedCinemaTemplates,
+            mangaExtensions: sanitizedExtensions,
+            communityLinks: cleanLinks,
+            ...(sanitizedAnnouncement ? {announcement: sanitizedAnnouncement} : {}),
+            updatedBy: user.uid,
+            updatedAt: serverTimestamp(),
+          });
         }
         void writeStaffLog('Updated source templates');
       } catch (err) {
@@ -10819,15 +10944,29 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           }
         : null;
       try {
-        await setDoc(doc(db, 'settings', 'public'), {
-          searchTemplates: existingTemplates,
-          cinemaSearchTemplates: existingCinemaTemplates,
-          mangaExtensions: sanitizedExtensions,
-          communityLinks: cleanLinks,
-          ...(sanitizedAnnouncement ? {announcement: sanitizedAnnouncement} : {}),
-          updatedBy: user.uid,
-          updatedAt: serverTimestamp(),
-        });
+        const publicRef = doc(db, 'settings', 'public');
+        const publicSnap = await getDoc(publicRef);
+        if (publicSnap.exists()) {
+          await setDoc(
+            publicRef,
+            {
+              communityLinks: cleanLinks,
+              updatedBy: user.uid,
+              updatedAt: serverTimestamp(),
+            },
+            {merge: true}
+          );
+        } else {
+          await setDoc(publicRef, {
+            searchTemplates: existingTemplates,
+            cinemaSearchTemplates: existingCinemaTemplates,
+            mangaExtensions: sanitizedExtensions,
+            communityLinks: cleanLinks,
+            ...(sanitizedAnnouncement ? {announcement: sanitizedAnnouncement} : {}),
+            updatedBy: user.uid,
+            updatedAt: serverTimestamp(),
+          });
+        }
         void writeStaffLog('Updated Community & Support URLs');
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, 'settings/public');

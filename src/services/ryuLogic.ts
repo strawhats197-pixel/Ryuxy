@@ -393,6 +393,20 @@ export function getRyuStageMeta(level: number): RyuStageMeta {
   return RYU_STAGES[stage - 1] ?? RYU_STAGES[0];
 }
 
+export function resolveEquippedRyuStage(
+  level: number,
+  preferredStage?: RyuEvolutionStage | number | null
+): RyuEvolutionStage {
+  const maxUnlocked = getRyuEvolutionStage(level);
+  if (
+    (preferredStage === 1 || preferredStage === 2 || preferredStage === 3) &&
+    preferredStage <= maxUnlocked
+  ) {
+    return preferredStage;
+  }
+  return maxUnlocked;
+}
+
 export function getRyuEvolutionProgress(level: number): {
   stage: RyuEvolutionStage;
   nextStage: RyuEvolutionStage | null;

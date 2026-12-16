@@ -563,8 +563,10 @@ service cloud.firestore {
       return t is map
         && t.keys().hasAll(['id', 'name', 'urlTemplate'])
         && t.keys().hasOnly(['id', 'name', 'urlTemplate', 'accentColor', 'languageCategory', 'audioTracks', 'qualityTag'])
-        && t.urlTemplate is string
-        && t.urlTemplate.matches('^https?://.{1,492}$');
+        && t.id is string && t.id.size() >= 1 && t.id.size() <= 40
+        && t.name is string && t.name.size() >= 1 && t.name.size() <= 60
+        && t.urlTemplate is string && t.urlTemplate.size() >= 8 && t.urlTemplate.size() <= 500
+        && t.urlTemplate.matches('^https?://.*$');
     }
 
     function isValidSearchTemplateRange5(arr, start) {
@@ -589,8 +591,10 @@ service cloud.firestore {
       return ext is map
         && ext.keys().hasAll(['id', 'name', 'urlTemplate', 'enabled'])
         && ext.keys().hasOnly(['id', 'name', 'urlTemplate', 'enabled', 'origins'])
-        && ext.urlTemplate is string
-        && ext.urlTemplate.matches('^https?://.{1,492}$');
+        && ext.id is string && ext.id.size() >= 1 && ext.id.size() <= 40
+        && ext.name is string && ext.name.size() >= 1 && ext.name.size() <= 60
+        && ext.urlTemplate is string && ext.urlTemplate.size() >= 8 && ext.urlTemplate.size() <= 500
+        && ext.urlTemplate.matches('^https?://.*$');
     }
 
     function isValidMangaExtensionRange5(arr, start) {

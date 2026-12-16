@@ -242,6 +242,9 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
     blurActiveSearchInput();
     e.preventDefault();
     e.stopPropagation();
+    if (unreleased && (nextStatus === 'watching' || nextStatus === 'completed' || nextStatus === 'dropped')) {
+      return;
+    }
     if (nextStatus === 'completed' && isReleasing) return;
     setStatusMenuOpen(false);
     void upsertWatchlist(
@@ -299,7 +302,11 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
       : 'Ongoing'
     : isCinema
     ? anime.cinemaKind === 'movie' || anime.format === 'MOVIE'
-      ? getConciseMediaStatusLabel(anime.status, 'MOVIE', 'CINEMA', anime.startDate)
+      ? yearNum
+        ? String(yearNum)
+        : anime.runtimeMinutes
+        ? `${anime.runtimeMinutes}m`
+        : 'Film'
       : yearNum
       ? String(yearNum)
       : effectiveSeasons >= 2
@@ -308,7 +315,9 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
     : anime.format === 'MOVIE'
     ? anime.runtimeMinutes
       ? `${anime.runtimeMinutes}m`
-      : getConciseMediaStatusLabel(anime.status, 'MOVIE', 'ANIME', anime.startDate)
+      : yearNum
+      ? String(yearNum)
+      : 'Film'
     : effectiveSeasons >= 2
     ? `${effectiveSeasons} Seasons`
     : anime.episodes
@@ -421,16 +430,25 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
                 >
                   {STATUS_ORDER.map((st) => {
                     const active = tracked.status === st;
+                    const lockedUnreleased =
+                      unreleased && (st === 'watching' || st === 'completed' || st === 'dropped');
                     const lockedOngoing = st === 'completed' && isReleasing;
+                    const lockedOption = lockedUnreleased || lockedOngoing;
                     return (
                       <button
                         key={st}
                         type="button"
-                        disabled={lockedOngoing}
-                        title={lockedOngoing ? 'Ongoing titles cannot be marked Completed' : undefined}
+                        disabled={lockedOption}
+                        title={
+                          lockedUnreleased
+                            ? 'Upcoming title — stays in Later until it premieres'
+                            : lockedOngoing
+                            ? 'Ongoing titles cannot be marked Completed'
+                            : undefined
+                        }
                         onClick={(e) => void handleSelectShelf(e, st)}
                         className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-between gap-1.5 transition-colors ${
-                          lockedOngoing
+                          lockedOption
                             ? 'text-slate-500 opacity-50 cursor-not-allowed'
                             : active
                             ? 'bg-[var(--rx-accent)] text-white'
@@ -439,7 +457,7 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
                       >
                         <span className="truncate">
                           {statusLabels[st]}
-                          {lockedOngoing ? ' (Ongoing)' : ''}
+                          {lockedUnreleased ? ' (Upcoming)' : lockedOngoing ? ' (Ongoing)' : ''}
                         </span>
                         {active && <Check className="w-3 h-3 shrink-0" />}
                       </button>
@@ -628,16 +646,25 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
             >
               {STATUS_ORDER.map((st) => {
                 const active = tracked.status === st;
+                const lockedUnreleased =
+                  unreleased && (st === 'watching' || st === 'completed' || st === 'dropped');
                 const lockedOngoing = st === 'completed' && isReleasing;
+                const lockedOption = lockedUnreleased || lockedOngoing;
                 return (
                   <button
                     key={st}
                     type="button"
-                    disabled={lockedOngoing}
-                    title={lockedOngoing ? 'Ongoing titles cannot be marked Completed' : undefined}
+                    disabled={lockedOption}
+                    title={
+                      lockedUnreleased
+                        ? 'Upcoming title — stays in Later until it premieres'
+                        : lockedOngoing
+                        ? 'Ongoing titles cannot be marked Completed'
+                        : undefined
+                    }
                     onClick={(e) => void handleSelectShelf(e, st)}
                     className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-between gap-1.5 transition-colors ${
-                      lockedOngoing
+                      lockedOption
                         ? 'text-slate-500 opacity-50 cursor-not-allowed'
                         : active
                         ? 'bg-[var(--rx-accent)] text-white'
@@ -646,7 +673,7 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
                   >
                     <span className="truncate">
                       {statusLabels[st]}
-                      {lockedOngoing ? ' (Ongoing)' : ''}
+                      {lockedUnreleased ? ' (Upcoming)' : lockedOngoing ? ' (Ongoing)' : ''}
                     </span>
                     {active && <Check className="w-3 h-3 shrink-0" />}
                   </button>
@@ -701,7 +728,7 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
                         </span>
                       )
                     )}
-                    {group.count !== null && (
+                    {anime.format !== 'MOVIE' && group.count !== null && (
                       <span className="text-white/95 font-mono tabular-nums leading-none">
                         {group.count}
                       </span>

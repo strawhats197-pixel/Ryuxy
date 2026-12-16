@@ -2,7 +2,7 @@ import {Capacitor, CapacitorHttp} from '@capacitor/core';
 import {Directory, Filesystem} from '@capacitor/filesystem';
 import {Share} from '@capacitor/share';
 import {getFirebaseIdToken} from '../lib/firebase';
-import {apiUrl, getLevelTitle, getNextLevelMilestoneTitle, hasConfiguredCloudBackend} from './appMeta';
+import {apiUrl, getLevelTitle, getNextLevelMilestoneTitle} from './appMeta';
 import {
   COLLECTOR_EMBLEMS,
   CollectorEmblemKey,
@@ -154,7 +154,7 @@ async function loadImageSafe(src?: string | null): Promise<HTMLImageElement | nu
     }
   }
 
-  // On web, try fetch -> data URL (with backend proxy fallback if configured) to avoid canvas taint
+  // On web, try fetch -> data URL (with backend proxy fallback on CORS/HTTP failure) to avoid canvas taint
   if (/^https?:\/\//i.test(trimmed)) {
     try {
       const res = await fetch(trimmed, {signal: AbortSignal.timeout(4500)});
@@ -165,24 +165,24 @@ async function loadImageSafe(src?: string | null): Promise<HTMLImageElement | nu
         if (loaded) return loaded;
       }
     } catch {
-      if (hasConfiguredCloudBackend()) {
-        try {
-          const proxyUrl = apiUrl(`/api/manga/image-proxy?url=${encodeURIComponent(trimmed)}`);
-          const token = await getFirebaseIdToken();
-          const res = await fetch(proxyUrl, {
-            headers: token ? {Authorization: `Bearer ${token}`} : undefined,
-            signal: AbortSignal.timeout(5000),
-          });
-          if (res.ok) {
-            const b = await res.blob();
-            const dataUri = await blobToDataUrl(b);
-            const loaded = await loadImageElementFromUrl(dataUri);
-            if (loaded) return loaded;
-          }
-        } catch {
-          // ignore
-        }
+      // Fall through to proxy
+    }
+
+    try {
+      const proxyUrl = apiUrl(`/api/manga/image-proxy?url=${encodeURIComponent(trimmed)}`);
+      const token = await getFirebaseIdToken();
+      const res = await fetch(proxyUrl, {
+        headers: token ? {Authorization: `Bearer ${token}`} : undefined,
+        signal: AbortSignal.timeout(5500),
+      });
+      if (res.ok) {
+        const b = await res.blob();
+        const dataUri = await blobToDataUrl(b);
+        const loaded = await loadImageElementFromUrl(dataUri);
+        if (loaded) return loaded;
       }
+    } catch {
+      // ignore and fall back cleanly
     }
   }
 
@@ -2520,10 +2520,10 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
     'center'
   );
 
-  // 3-Ring Concentric Metallic Bezel around #1 cover artwork (or avatar if empty)
+  // 3-Ring Concentric Metallic Bezel around user avatar (with initial monogram fallback)
   const haloR = 172;
   const haloCy = 416;
-  const posterImg = await loadImageSafe(topOne?.coverImage || params.avatarUrl);
+  const posterImg = await loadImageSafe(params.avatarUrl);
   drawThreeRingMedallion(
     ctx,
     w / 2,

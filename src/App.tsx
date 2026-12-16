@@ -2393,6 +2393,7 @@ const AppShell: React.FC = () => {
         name={preferences.ryuCompanionName || 'Ryu'}
         flightMode={preferences.ryuFlightMode || 'perch'}
         anticsEnabled={preferences.ryuAnticsEnabled !== false}
+        preferredStage={preferences.ryuPreferredStage ?? null}
         isMusicPlaying={isMusicPlaying}
         onOpenSanctuary={() => setRyuSanctuaryOpen(true)}
       />
@@ -2413,6 +2414,7 @@ const AppShell: React.FC = () => {
             enabled={preferences.ryuCompanionEnabled !== false}
             flightMode={preferences.ryuFlightMode || 'perch'}
             anticsEnabled={preferences.ryuAnticsEnabled !== false}
+            preferredStage={preferences.ryuPreferredStage ?? null}
             onUpdatePreferences={updatePreferences}
           />
         </Suspense>

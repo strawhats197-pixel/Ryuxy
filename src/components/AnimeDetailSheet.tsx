@@ -104,6 +104,7 @@ import {
 import {
   MangaChapterSource,
   MangaFetchSourceMode,
+  fetchLiveReleasedChapterCount,
   fetchMangaChapters,
   fetchMangaPages,
   openExternalReaderUrl,
@@ -639,6 +640,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [selectedSourceId, setSelectedSourceId] = useState<string>('auto_multi');
   const [resolvedMangaSource, setResolvedMangaSource] = useState<MangaChapterSource>('mangadex');
   const [chapters, setChapters] = useState<MangaChapter[]>([]);
+  const [liveMangaChapterCount, setLiveMangaChapterCount] = useState<number | null>(null);
   const [chapterChunkPage, setChapterChunkPage] = useState(0);
   const [chapterSortAsc, setChapterSortAsc] = useState(true);
   const [chapterVolumeFilter, setChapterVolumeFilter] = useState<string>('all');
@@ -786,6 +788,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setJournalOpen(false);
     setJournalTextDraft('');
     setChapters([]);
+    setLiveMangaChapterCount(null);
     setChapterChunkPage(0);
     setChapterVolumeFilter('all');
     setChaptersFallbackUrl('');
@@ -1734,6 +1737,25 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     };
   }, [detail, isManga, title, selectedSourceId, compatibleMangaExtensions, suwayomiSources]);
 
+  // Lightweight live released chapter count fallback for ongoing manga with null totalCount
+  useEffect(() => {
+    if (!detail || !isManga || detail.status !== 'RELEASING' || (resolvedTotalCount && resolvedTotalCount > 0)) {
+      return;
+    }
+    const ctrl = new AbortController();
+    const titles = [detail.title.english, detail.title.romaji, title];
+    void fetchLiveReleasedChapterCount(titles, effectiveMalId, ctrl.signal)
+      .then((count) => {
+        if (!ctrl.signal.aborted && count && count > 0) {
+          setLiveMangaChapterCount(count);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      ctrl.abort();
+    };
+  }, [detail, isManga, resolvedTotalCount, title, effectiveMalId]);
+
   const directLinks = useMemo(() => {
     if (!detail || isBook || isManga) return [];
     return matchLinksForAnime(
@@ -2211,11 +2233,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   const handleStatusChange = async (status: WatchStatus) => {
     if (!detail) return;
+    if (
+      isStrictlyUnreleasedMedia(detail) &&
+      (status === 'watching' || status === 'completed' || status === 'dropped')
+    ) {
+      return;
+    }
     if (status === 'completed' && detail.status === 'RELEASING') {
       return;
     }
     const maxChap = isManga
-      ? chapters.reduce((m, c) => Math.max(m, Math.round(c.numericChapter ?? 0)), 0)
+      ? Math.max(
+          liveMangaChapterCount ?? 0,
+          chapters.reduce((m, c) => Math.max(m, Math.round(c.numericChapter ?? 0)), 0)
+        )
       : 0;
     const autoFillCount =
       status === 'completed'
@@ -2236,7 +2267,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   };
 
   const handleProgressDelta = async (delta: number) => {
-    if (!detail) return;
+    if (!detail || isStrictlyUnreleasedMedia(detail)) return;
     const isReleasing = detail.status === 'RELEASING';
     try {
       if (delta === 1 && entry && !isManga && detail.format !== 'MOVIE') {
@@ -2288,7 +2319,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   };
 
   const handleSetWatchedUpTo = async (targetCount: number) => {
-    if (!detail) return;
+    if (!detail || isStrictlyUnreleasedMedia(detail)) return;
     const isReleasing = detail.status === 'RELEASING';
     const availableCap = computeAvailableEpisodeCap(detail, totalCount ?? resolvedTotalCount);
     const totalLimit = isReleasing
@@ -2501,8 +2532,15 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     });
   }, [detail, isManga, isBook, isCinema, resolvedTotalCount, dubLookup, fetchedEpisodeMax]);
 
+  const mangaBestChapterCount = Math.max(
+    resolvedTotalCount ?? 0,
+    liveMangaChapterCount ?? 0,
+    fetchedMaxChapter ?? 0
+  );
   const totalCount = isManga
-    ? resolvedTotalCount ?? (fetchedMaxChapter > 0 ? fetchedMaxChapter : null)
+    ? mangaBestChapterCount > 0
+      ? mangaBestChapterCount
+      : null
     : isCinema
     ? resolvedTotalCount ?? (detail?.format === 'MOVIE' ? 1 : null)
     : syncedAnimeEpisodes ??
@@ -3275,8 +3313,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     } else if (isManga) {
                       countOrRuntime = detail.chapters
                         ? `${detail.chapters} Chs`
-                        : fetchedMaxChapter > 0
-                        ? `${fetchedMaxChapter}+ Chs`
+                        : totalCount && totalCount > 0
+                        ? `${totalCount}+ Chs`
                         : detail.volumes
                         ? `${detail.volumes} Vols`
                         : '';
@@ -3574,182 +3612,210 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               </div>
 
               {/* Slim Single-Row Status Pill Bar (borderless soft-filled chips, active highlight only) */}
-              <div className="grid grid-cols-4 gap-1.5">
-                {statusOptions.map((opt) => {
-                  const active = entry?.status === opt.value;
-                  const lockedReleasing =
-                    opt.value === 'completed' && detail.status === 'RELEASING';
-                  const shortLabel = opt.value === 'watch_later' ? 'Later' : opt.label;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      disabled={lockedReleasing}
-                      title={
-                        lockedReleasing
-                          ? 'Ongoing titles cannot be marked Completed until finished'
-                          : opt.label
-                      }
-                      onClick={() => void handleStatusChange(opt.value)}
-                      className={`min-h-[34px] px-1 sm:px-2.5 rounded-xl text-[10.5px] sm:text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center ${
-                        active
-                          ? 'bg-[var(--rx-accent)] text-white shadow-sm ring-1 ring-[var(--rx-accent-bright)]/40'
-                          : lockedReleasing
-                          ? 'bg-white/[0.025] text-slate-500 opacity-50 cursor-not-allowed'
-                          : 'bg-white/[0.06] text-slate-300 hover:bg-white/[0.11] hover:text-white'
-                      }`}
-                    >
-                      {shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Integrated Progress Bar + Tappable Inline Episode Editor + - / +1 Controls */}
-              <div className="flex items-center gap-3 pt-2.5 border-t border-white/[0.06]">
-                <div className="flex-1 min-w-0 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
-                    <span className="text-slate-400 shrink-0 whitespace-nowrap">
-                      {isBook
-                        ? 'Pages Read'
-                        : isManga
-                        ? 'Chapters Read'
-                        : detail.format === 'MOVIE'
-                        ? 'Movie Progress'
-                        : 'Progress'}
-                    </span>
-
-                    {detail.format !== 'MOVIE' && editingInlineProgress ? (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void handleSetWatchedUpTo(watchedUpToDraft);
-                          setEditingInlineProgress(false);
-                        }}
-                        className="inline-flex items-center gap-1 shrink-0"
-                      >
-                        <input
-                          type="number"
-                          min={0}
-                          max={
-                            detail.status === 'RELEASING'
-                              ? 20000
-                              : availableCap ?? totalCount ?? 5000
-                          }
-                          value={watchedUpToDraft}
-                          autoFocus
-                          onChange={(e) =>
-                            setWatchedUpToDraft(Math.max(0, Number(e.target.value) || 0))
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === 'Escape') {
-                              setEditingInlineProgress(false);
+              {(() => {
+                const isUnreleased = isStrictlyUnreleasedMedia(detail);
+                return (
+                  <>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {statusOptions.map((opt) => {
+                        const active = entry?.status === opt.value;
+                        const lockedUnreleased =
+                          isUnreleased &&
+                          (opt.value === 'watching' ||
+                            opt.value === 'completed' ||
+                            opt.value === 'dropped');
+                        const lockedReleasing =
+                          opt.value === 'completed' && detail.status === 'RELEASING';
+                        const isLocked = lockedUnreleased || lockedReleasing;
+                        const shortLabel = opt.value === 'watch_later' ? 'Later' : opt.label;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            disabled={isLocked}
+                            title={
+                              lockedUnreleased
+                                ? 'Upcoming title — stays in Later until it premieres'
+                                : lockedReleasing
+                                ? 'Ongoing titles cannot be marked Completed until finished'
+                                : opt.label
                             }
-                          }}
-                          aria-label={isManga ? 'Set chapters read' : 'Set episodes watched'}
-                          className="w-14 h-6 rounded-md bg-[var(--rx-bg)] border border-[var(--rx-accent)] px-1.5 text-xs font-mono text-white text-center focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          aria-label="Apply progress"
-                          className="h-6 px-1.5 rounded-md bg-[var(--rx-accent)] text-white text-[10px] font-bold flex items-center gap-0.5"
-                        >
-                          <Check className="w-3 h-3" />
-                        </button>
-                      </form>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={detail.format === 'MOVIE'}
-                        onClick={() => {
-                          if (detail.format === 'MOVIE') return;
-                          setWatchedUpToDraft(currentProgress);
-                          setEditingInlineProgress(true);
-                        }}
-                        title={
-                          detail.format === 'MOVIE' ? undefined : 'Tap to type episode count'
-                        }
-                        className={`font-mono text-white font-semibold shrink-0 inline-flex items-center gap-1 whitespace-nowrap ${
-                          detail.format !== 'MOVIE'
-                            ? 'hover:text-[var(--rx-accent-text)] cursor-pointer'
-                            : ''
-                        }`}
-                      >
-                        {!isManga && detail.format === 'MOVIE' ? (
-                          <span className={currentProgress >= 1 ? 'text-emerald-400' : 'text-slate-300'}>
-                            {currentProgress >= 1 || entry?.status === 'completed' ? 'Watched' : 'Unwatched'}
-                          </span>
-                        ) : totalCount ? (
-                          <>
-                            {currentProgress} /{' '}
-                            {detail.status === 'RELEASING' ? `${totalCount}+` : totalCount}{' '}
-                            {unitLabel}
-                          </>
-                        ) : detail.status === 'RELEASING' ? (
-                          <>
-                            {currentProgress} {unitLabel} · Ongoing
-                          </>
-                        ) : (
-                          <>
-                            {currentProgress} {unitLabel}
-                          </>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-200"
-                      style={{
-                        width: `${totalCount ? progressPct : Math.min(100, currentProgress * 6)}%`,
-                        background:
-                          'linear-gradient(90deg, var(--rx-accent) 0%, var(--rx-secondary) 100%)',
-                      }}
-                    />
-                  </div>
-                </div>
+                            onClick={() => void handleStatusChange(opt.value)}
+                            className={`min-h-[34px] px-1 sm:px-2.5 rounded-xl text-[10.5px] sm:text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center ${
+                              active
+                                ? 'bg-[var(--rx-accent)] text-white shadow-sm ring-1 ring-[var(--rx-accent-bright)]/40'
+                                : isLocked
+                                ? 'bg-white/[0.025] text-slate-500 opacity-50 cursor-not-allowed'
+                                : 'bg-white/[0.06] text-slate-300 hover:bg-white/[0.11] hover:text-white'
+                            }`}
+                          >
+                            {shortLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    disabled={currentProgress <= 0}
-                    onClick={() => void handleProgressDelta(-1)}
-                    className="min-h-[36px] min-w-[36px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white font-mono text-sm flex items-center justify-center disabled:opacity-40 transition-colors"
-                    aria-label="Decrease progress"
-                  >
-                    -
-                  </button>
-                  <button
-                    type="button"
-                    disabled={
-                      detail.status !== 'RELEASING' &&
-                      availableCap !== null &&
-                      currentProgress >= availableCap
-                    }
-                    onClick={() => void handleProgressDelta(1)}
-                    title={
-                      detail.status !== 'RELEASING' &&
-                      availableCap !== null &&
-                      currentProgress >= availableCap
-                        ? `All ${availableCap} available ${unitLabel} tracked`
-                        : undefined
-                    }
-                    className="rx-pill-cta min-h-[36px] px-3 rounded-xl text-white font-semibold text-xs flex items-center gap-1 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
-                  >
-                    <span>
-                      {isBook
-                        ? '+1 Pg'
-                        : isManga
-                        ? '+1 Ch'
-                        : detail.format === 'MOVIE'
-                        ? currentProgress >= 1
-                          ? 'Watched'
-                          : 'Mark Watched'
-                        : '+1 Ep'}
-                    </span>
-                  </button>
-                </div>
-              </div>
+                    {isUnreleased && (
+                      <p className="text-[11px] text-amber-300/90">
+                        Upcoming title — stays in Later until it premieres.
+                      </p>
+                    )}
+
+                    {/* Integrated Progress Bar + Tappable Inline Episode Editor + - / +1 Controls */}
+                    <div className="flex items-center gap-3 pt-2.5 border-t border-white/[0.06]">
+                      <div className="flex-1 min-w-0 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                          <span className="text-slate-400 shrink-0 whitespace-nowrap">
+                            {isBook
+                              ? 'Pages Read'
+                              : isManga
+                              ? 'Chapters Read'
+                              : detail.format === 'MOVIE'
+                              ? 'Movie Progress'
+                              : 'Progress'}
+                          </span>
+
+                          {!isUnreleased && detail.format !== 'MOVIE' && editingInlineProgress ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void handleSetWatchedUpTo(watchedUpToDraft);
+                                setEditingInlineProgress(false);
+                              }}
+                              className="inline-flex items-center gap-1 shrink-0"
+                            >
+                              <input
+                                type="number"
+                                min={0}
+                                max={
+                                  detail.status === 'RELEASING'
+                                    ? 20000
+                                    : availableCap ?? totalCount ?? 5000
+                                }
+                                value={watchedUpToDraft}
+                                autoFocus
+                                onChange={(e) =>
+                                  setWatchedUpToDraft(Math.max(0, Number(e.target.value) || 0))
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Escape') {
+                                    setEditingInlineProgress(false);
+                                  }
+                                }}
+                                aria-label={isManga ? 'Set chapters read' : 'Set episodes watched'}
+                                className="w-14 h-6 rounded-md bg-[var(--rx-bg)] border border-[var(--rx-accent)] px-1.5 text-xs font-mono text-white text-center focus:outline-none"
+                              />
+                              <button
+                                type="submit"
+                                aria-label="Apply progress"
+                                className="h-6 px-1.5 rounded-md bg-[var(--rx-accent)] text-white text-[10px] font-bold flex items-center gap-0.5"
+                              >
+                                <Check className="w-3 h-3" />
+                              </button>
+                            </form>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isUnreleased || detail.format === 'MOVIE'}
+                              onClick={() => {
+                                if (isUnreleased || detail.format === 'MOVIE') return;
+                                setWatchedUpToDraft(currentProgress);
+                                setEditingInlineProgress(true);
+                              }}
+                              title={
+                                isUnreleased
+                                  ? 'Upcoming title — progress unlocks on premiere'
+                                  : detail.format === 'MOVIE'
+                                  ? undefined
+                                  : 'Tap to type episode count'
+                              }
+                              className={`font-mono text-white font-semibold shrink-0 inline-flex items-center gap-1 whitespace-nowrap ${
+                                !isUnreleased && detail.format !== 'MOVIE'
+                                  ? 'hover:text-[var(--rx-accent-text)] cursor-pointer'
+                                  : 'disabled:opacity-60'
+                              }`}
+                            >
+                              {!isManga && detail.format === 'MOVIE' ? (
+                                <span className={currentProgress >= 1 ? 'text-emerald-400' : 'text-slate-300'}>
+                                  {currentProgress >= 1 || entry?.status === 'completed' ? 'Watched' : 'Unwatched'}
+                                </span>
+                              ) : totalCount ? (
+                                <>
+                                  {currentProgress} /{' '}
+                                  {detail.status === 'RELEASING' ? `${totalCount}+` : totalCount}{' '}
+                                  {unitLabel}
+                                </>
+                              ) : detail.status === 'RELEASING' ? (
+                                <>
+                                  {currentProgress} {unitLabel} · Ongoing
+                                </>
+                              ) : (
+                                <>
+                                  {currentProgress} {unitLabel}
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-200"
+                            style={{
+                              width: `${totalCount ? progressPct : Math.min(100, currentProgress * 6)}%`,
+                              background:
+                                'linear-gradient(90deg, var(--rx-accent) 0%, var(--rx-secondary) 100%)',
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isUnreleased || currentProgress <= 0}
+                          onClick={() => void handleProgressDelta(-1)}
+                          className="min-h-[36px] min-w-[36px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white font-mono text-sm flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                          aria-label="Decrease progress"
+                        >
+                          -
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            isUnreleased ||
+                            (detail.status !== 'RELEASING' &&
+                              availableCap !== null &&
+                              currentProgress >= availableCap)
+                          }
+                          onClick={() => void handleProgressDelta(1)}
+                          title={
+                            isUnreleased
+                              ? 'Upcoming title — progress unlocks on premiere'
+                              : detail.status !== 'RELEASING' &&
+                                availableCap !== null &&
+                                currentProgress >= availableCap
+                              ? `All ${availableCap} available ${unitLabel} tracked`
+                              : undefined
+                          }
+                          className="rx-pill-cta min-h-[36px] px-3 rounded-xl text-white font-semibold text-xs flex items-center gap-1 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
+                        >
+                          <span>
+                            {isBook
+                              ? '+1 Pg'
+                              : isManga
+                              ? '+1 Ch'
+                              : detail.format === 'MOVIE'
+                              ? currentProgress >= 1
+                                ? 'Watched'
+                                : 'Mark Watched'
+                              : '+1 Ep'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
 
               {catchUpError && <p className="text-xs text-rose-300">{catchUpError}</p>}
 

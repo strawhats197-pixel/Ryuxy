@@ -229,7 +229,7 @@ export interface RawTmdbResult {
   release_dates?: {
     results?: {
       iso_3166_1?: string;
-      release_dates?: {certification?: string; type?: number}[];
+      release_dates?: {certification?: string; release_date?: string; type?: number}[];
     }[];
   };
   content_ratings?: {
@@ -254,9 +254,20 @@ function mapCountry(countries?: string[], lang?: string): CountryCode | null {
   return null;
 }
 
-function mapTmdbStatus(status?: string, startDate?: {year: number | null; month: number | null; day: number | null}): MediaStatus {
+function mapTmdbStatus(
+  status?: string,
+  startDate?: {year: number | null; month: number | null; day: number | null}
+): MediaStatus {
   if (isFutureReleaseDate(startDate)) return 'NOT_YET_RELEASED';
-  return normalizeExternalStatus(status, startDate);
+  const normalized = normalizeExternalStatus(status, startDate);
+  if (normalized === 'CANCELLED' || normalized === 'HIATUS' || normalized === 'RELEASING') {
+    return normalized;
+  }
+  const s = (status || '').trim().toLowerCase();
+  if (!startDate?.year && s !== 'released' && s !== 'ended') {
+    return 'NOT_YET_RELEASED';
+  }
+  return normalized;
 }
 
 export function normalizeTmdbToAnimeMedia(raw: RawTmdbResult, forcedKind?: 'movie' | 'tv'): AnimeMedia {
@@ -292,7 +303,35 @@ export function normalizeTmdbToAnimeMedia(raw: RawTmdbResult, forcedKind?: 'movi
       ? resolveCinemaImageUrl(raw.backdrop_path, 'w1280')
       : null);
   const backdrop = isGenuineLandscapeBanner(rawBackdropUrl, posterLarge) ? rawBackdropUrl : null;
-  const dateStr = raw.release_date || raw.first_air_date || '';
+  let theatricalDateStr = '';
+  if (kind === 'movie' && Array.isArray(raw.release_dates?.results)) {
+    const usEntry = raw.release_dates.results.find((r) => r.iso_3166_1 === 'US');
+    const pickTheatrical = (entry?: {
+      release_dates?: {release_date?: string; type?: number}[];
+    }) =>
+      entry?.release_dates
+        ?.find((rd) => rd.type === 3 && Boolean(rd.release_date?.slice(0, 10)))
+        ?.release_date?.slice(0, 10) || '';
+    theatricalDateStr =
+      pickTheatrical(usEntry) ||
+      raw.release_dates.results.map(pickTheatrical).find(Boolean) ||
+      '';
+  }
+  const rawDateStr = (raw.release_date || raw.first_air_date || '').slice(0, 10);
+  const theatricalFuzzy = theatricalDateStr
+    ? {
+        year: Number(theatricalDateStr.slice(0, 4)) || null,
+        month: Number(theatricalDateStr.slice(5, 7)) || null,
+        day: Number(theatricalDateStr.slice(8, 10)) || null,
+      }
+    : null;
+  const dateStr =
+    theatricalDateStr &&
+    (!rawDateStr ||
+      ((raw.status || '').trim().toLowerCase() !== 'released' &&
+        isFutureReleaseDate(theatricalFuzzy)))
+      ? theatricalDateStr
+      : rawDateStr;
   const year = dateStr ? Number(dateStr.slice(0, 4)) || null : null;
   const month = dateStr && dateStr.length >= 7 ? Number(dateStr.slice(5, 7)) || null : null;
   const day = dateStr && dateStr.length >= 10 ? Number(dateStr.slice(8, 10)) || null : null;

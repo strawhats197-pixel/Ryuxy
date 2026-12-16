@@ -13,11 +13,12 @@ export const COMPLETION_ROLLBACK_WINDOW_MS = 10 * 60 * 1000;
 export function normalizeFormatBucket(
   format?: MediaFormat | string | null,
   mediaType?: MediaType | string | null
-): 'MOVIE' | 'TV' | 'MANGA' | 'BOOK' {
+): 'MOVIE' | 'TV' | 'MANGA' | 'BOOK' | 'CINEMA_MOVIE' | 'CINEMA_TV' {
   const f = (format || '').toUpperCase();
   const mt = (mediaType || '').toUpperCase();
   if (mt === 'BOOK' || f === 'EPUB' || f === 'PDF' || f === 'BOOK') return 'BOOK';
   if (mt === 'MANGA' || f === 'MANGA' || f === 'NOVEL' || f === 'ONE_SHOT') return 'MANGA';
+  if (mt === 'CINEMA') return f === 'MOVIE' ? 'CINEMA_MOVIE' : 'CINEMA_TV';
   if (f === 'MOVIE') return 'MOVIE';
   return 'TV';
 }
@@ -43,9 +44,12 @@ export function findWatchlistDuplicateGroups(entries: WatchlistEntry[]): Watchli
   for (const entry of entries) {
     const key = normalizeWatchlistDedupeKey(entry.title, entry.format, entry.mediaType);
     if (!key || key.endsWith(':')) continue;
-    const list = buckets.get(key) ?? [];
+    const yearSuffix =
+      typeof entry.seasonYear === 'number' && entry.seasonYear > 1900 ? `:${entry.seasonYear}` : '';
+    const fullKey = `${key}${yearSuffix}`;
+    const list = buckets.get(fullKey) ?? [];
     list.push(entry);
-    buckets.set(key, list);
+    buckets.set(fullKey, list);
   }
   return Array.from(buckets.values()).filter((group) => group.length > 1);
 }

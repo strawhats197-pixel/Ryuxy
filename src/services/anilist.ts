@@ -1706,7 +1706,48 @@ const FRANCHISE_ALLOWED_REL = new Set([
 const FRANCHISE_ALLOWED_FMT = new Set(['TV', 'TV_SHORT', 'MOVIE', 'OVA', 'ONA', 'SPECIAL']);
 const franchiseMemCache = new Map<number, {ts: number; entries: FranchiseEntry[]}>();
 const FRANCHISE_CACHE_TTL_MS = 1000 * 60 * 30;
-const FRANCHISE_SESSION_PREFIX = 'ryuxy_franchise_v2_';
+const FRANCHISE_MAX_NODES = 70;
+const FRANCHISE_MAX_HOPS = 6;
+const FRANCHISE_BATCH_SIZE = 35;
+const FRANCHISE_SESSION_PREFIX = 'ryuxy_franchise_v3_';
+
+async function fetchAniListFranchiseWithRetry(
+  body: Record<string, unknown>,
+  timeoutMs: number,
+  signal?: AbortSignal
+): Promise<{ok: boolean; data: unknown}> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (signal?.aborted) return {ok: false, data: null};
+    try {
+      const resp = await fetchAniListWithTimeout(
+        resolveAniListEndpoint(),
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+          body: JSON.stringify(body),
+        },
+        timeoutMs,
+        signal
+      );
+      if (resp.ok) {
+        const json = await resp.json().catch(() => null);
+        return {ok: Boolean(json), data: json};
+      }
+      if ((resp.status === 429 || resp.status >= 500) && attempt === 0 && !signal?.aborted) {
+        await new Promise((r) => setTimeout(r, 700));
+        continue;
+      }
+      return {ok: false, data: null};
+    } catch {
+      if (attempt === 0 && !signal?.aborted) {
+        await new Promise((r) => setTimeout(r, 700));
+        continue;
+      }
+      return {ok: false, data: null};
+    }
+  }
+  return {ok: false, data: null};
+}
 
 function readFranchiseCache(animeId: number): FranchiseEntry[] | null {
   const mem = franchiseMemCache.get(animeId);
@@ -1782,6 +1823,7 @@ export async function fetchFullFranchiseTree(
     return cached;
   }
 
+  let hadIncompleteFetch = false;
   const nodes = new Map<number, FranchiseEntry>();
   const upsertNode = (
     id: number,
@@ -1869,7 +1911,7 @@ export async function fetchFullFranchiseTree(
         sequelId,
       });
 
-      if (!expandedIds.has(e.node.id) && !frontier.includes(e.node.id) && nodes.size < 45) {
+      if (!expandedIds.has(e.node.id) && !frontier.includes(e.node.id) && nodes.size < FRANCHISE_MAX_NODES) {
         frontier.push(e.node.id);
       }
     }
@@ -1923,54 +1965,47 @@ export async function fetchFullFranchiseTree(
       : '';
 
     if (resolveQuery) {
-      try {
-        const resResp = await fetchAniListWithTimeout(
-          resolveAniListEndpoint(),
-          {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-            body: JSON.stringify({
-              query: resolveQuery,
-              variables: derivedMalId ? {idMal: derivedMalId} : {search: searchTitle},
-            }),
-          },
-          6000,
-          signal
-        );
-        if (resResp.ok) {
-          const resJson = (await resResp.json()) as {data?: {Media?: AnimeMedia | null}};
-          const realNode = resJson.data?.Media ?? null;
-          if (realNode?.id && realNode.id < 40_000_000) {
-            nodes.delete(rootAnime.id);
-            upsertNode(realNode.id, {
-              idMal: realNode.idMal ?? derivedMalId ?? null,
-              format: realNode.format,
-              status: realNode.status,
-              relationType: 'CURRENT',
-              title: realNode.title,
-              coverImage: realNode.coverImage,
-              seasonYear: realNode.seasonYear,
-              startDate: realNode.startDate,
-              episodes: resolveNodeEpisodes(realNode),
-              nextAiringEpisode: realNode.nextAiringEpisode,
-            });
-            if (realNode.relations?.edges?.length) {
-              expandedIds.add(realNode.id);
-              absorbEdges(realNode.id, realNode.relations.edges);
-            } else {
-              frontier.push(realNode.id);
-            }
+      const resResp = await fetchAniListFranchiseWithRetry(
+        {
+          query: resolveQuery,
+          variables: derivedMalId ? {idMal: derivedMalId} : {search: searchTitle},
+        },
+        6500,
+        signal
+      );
+      if (resResp.ok) {
+        const resJson = resResp.data as {data?: {Media?: AnimeMedia | null}};
+        const realNode = resJson?.data?.Media ?? null;
+        if (realNode?.id && realNode.id < 40_000_000) {
+          nodes.delete(rootAnime.id);
+          upsertNode(realNode.id, {
+            idMal: realNode.idMal ?? derivedMalId ?? null,
+            format: realNode.format,
+            status: realNode.status,
+            relationType: 'CURRENT',
+            title: realNode.title,
+            coverImage: realNode.coverImage,
+            seasonYear: realNode.seasonYear,
+            startDate: realNode.startDate,
+            episodes: resolveNodeEpisodes(realNode),
+            nextAiringEpisode: realNode.nextAiringEpisode,
+          });
+          if (realNode.relations?.edges?.length) {
+            expandedIds.add(realNode.id);
+            absorbEdges(realNode.id, realNode.relations.edges);
+          } else {
+            frontier.push(realNode.id);
           }
         }
-      } catch {
-        // Fall through to Jikan relations fallback below
+      } else if (!signal?.aborted) {
+        hadIncompleteFetch = true;
       }
     }
   }
 
   const batchQuery = `
     query ($ids: [Int]) {
-      Page(page: 1, perPage: 45) {
+      Page(page: 1, perPage: 50) {
         media(id_in: $ids, type: ANIME, isAdult: false) {
           id
           idMal
@@ -2005,95 +2040,156 @@ export async function fetchFullFranchiseTree(
     }
   `;
 
-  // Multi-hop BFS (up to 3 hops, capped at 45 nodes)
-  for (let hop = 0; hop < 3 && frontier.length > 0 && nodes.size < 45; hop += 1) {
+  // Multi-hop BFS (up to 6 hops, capped at 70 nodes)
+  for (let hop = 0; hop < FRANCHISE_MAX_HOPS && frontier.length > 0 && nodes.size < FRANCHISE_MAX_NODES; hop += 1) {
     if (signal?.aborted) break;
-    const batchIds = frontier.splice(0, 25).filter((id) => !expandedIds.has(id) && id < 40_000_000);
+    const batchIds = frontier
+      .splice(0, FRANCHISE_BATCH_SIZE)
+      .filter((id) => !expandedIds.has(id) && id < 40_000_000);
     if (batchIds.length === 0) break;
     for (const id of batchIds) expandedIds.add(id);
 
-    try {
-      const resp = await fetchAniListWithTimeout(
-        resolveAniListEndpoint(),
-        {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-          body: JSON.stringify({query: batchQuery, variables: {ids: batchIds}}),
-        },
-        6500,
-        signal
-      );
-      if (!resp.ok) break;
-      const json = (await resp.json()) as {
-        data?: {Page?: {media?: AnimeMedia[]}};
-      };
-      for (const m of json.data?.Page?.media ?? []) {
-        upsertNode(m.id, {
-          idMal: m.idMal ?? null,
-          format: m.format,
-          status: m.status,
-          title: m.title,
-          coverImage: m.coverImage,
-          seasonYear: m.seasonYear,
-          startDate: m.startDate,
-          episodes: resolveNodeEpisodes(m),
-          nextAiringEpisode: m.nextAiringEpisode,
-        });
-        if (m.relations?.edges?.length) {
-          absorbEdges(m.id, m.relations.edges);
-        }
-      }
-    } catch {
+    const resp = await fetchAniListFranchiseWithRetry(
+      {query: batchQuery, variables: {ids: batchIds}},
+      7000,
+      signal
+    );
+    if (!resp.ok) {
+      if (!signal?.aborted) hadIncompleteFetch = true;
       break;
+    }
+    const json = resp.data as {
+      data?: {Page?: {media?: AnimeMedia[]}};
+    };
+    for (const m of json?.data?.Page?.media ?? []) {
+      upsertNode(m.id, {
+        idMal: m.idMal ?? null,
+        format: m.format,
+        status: m.status,
+        title: m.title,
+        coverImage: m.coverImage,
+        seasonYear: m.seasonYear,
+        startDate: m.startDate,
+        episodes: resolveNodeEpisodes(m),
+        nextAiringEpisode: m.nextAiringEpisode,
+      });
+      if (m.relations?.edges?.length) {
+        absorbEdges(m.id, m.relations.edges);
+      }
     }
   }
 
-  // Fallback: Jikan MAL relations if AniList returned only the root node and we have idMal
-  const fallbackMalId =
-    rootAnime.idMal ||
-    (rootAnime.id >= 40_000_000 && rootAnime.id < 45_000_000 ? rootAnime.id - 40_000_000 : null);
-  if (nodes.size <= 1 && fallbackMalId && !signal?.aborted) {
+  // Fallback: Jikan MAL relations (supports missing idMal search + 3-hop Jikan walk)
+  if ((nodes.size <= 1 || hadIncompleteFetch) && !signal?.aborted) {
     try {
-      const jJson = await jikanFetchJson<{
-        data?: {
-          relation?: string;
-          entry?: {mal_id?: number; type?: string; name?: string}[];
-        }[];
-      }>(`/anime/${fallbackMalId}/relations`, {
-        signal,
-        cacheKey: `relations_${fallbackMalId}`,
-      });
-      if (jJson) {
-        const malTargets: {malId: number; relType: string}[] = [];
-        for (const group of jJson.data ?? []) {
-          const relUpper = (group.relation || '').toUpperCase().replace(/[^A-Z]+/g, '_');
-          const mappedRel =
-            relUpper === 'SIDE_STORY'
-              ? 'SIDE_STORY'
-              : relUpper === 'SPIN_OFF'
-              ? 'SPIN_OFF'
-              : relUpper === 'PREQUEL'
-              ? 'PREQUEL'
-              : relUpper === 'SEQUEL'
-              ? 'SEQUEL'
-              : relUpper.includes('PARENT')
-              ? 'PARENT'
-              : relUpper === 'SUMMARY'
-              ? 'SUMMARY'
-              : relUpper.includes('ALTERNATIVE')
-              ? 'ALTERNATIVE'
-              : null;
-          if (!mappedRel) continue;
-          for (const e of group.entry ?? []) {
-            if (e.type === 'anime' && e.mal_id && malTargets.length < 24) {
-              malTargets.push({malId: e.mal_id, relType: mappedRel});
+      let fallbackMalId =
+        rootAnime.idMal ||
+        Array.from(nodes.values()).find((n) => n.relationType === 'CURRENT' && n.idMal)?.idMal ||
+        (rootAnime.id >= 40_000_000 && rootAnime.id < 45_000_000 ? rootAnime.id - 40_000_000 : null);
+
+      if (!fallbackMalId) {
+        const searchTitle = getPreferredTitle(rootAnime.title).trim();
+        if (searchTitle) {
+          const searchJson = await jikanFetchJson<{
+            data?: {mal_id?: number; title?: string; title_english?: string; year?: number | null}[];
+          }>(`/anime?q=${encodeURIComponent(searchTitle)}&limit=3`, {
+            signal,
+            cacheKey: `rel_search_${searchTitle.toLowerCase()}`,
+          });
+          const candidates = searchJson?.data ?? [];
+          const targetYear = rootAnime.seasonYear ?? rootAnime.startDate?.year ?? null;
+          const best =
+            (targetYear
+              ? candidates.find((c) => c.year && Math.abs(c.year - targetYear) <= 1)
+              : undefined) || candidates[0];
+          if (best?.mal_id) {
+            fallbackMalId = best.mal_id;
+          }
+        }
+      }
+
+      if (fallbackMalId && !signal?.aborted) {
+        const existingMalIds = new Set<number>();
+        const nodeIdByMal = new Map<number, number>();
+        for (const n of nodes.values()) {
+          if (n.idMal) {
+            existingMalIds.add(n.idMal);
+            nodeIdByMal.set(n.idMal, n.id);
+          }
+        }
+        if (!nodeIdByMal.has(fallbackMalId)) {
+          nodeIdByMal.set(fallbackMalId, rootAnime.id);
+        }
+
+        const jikanVisited = new Set<number>();
+        const jikanFrontier: number[] = [fallbackMalId];
+        const discoveredTargets = new Map<
+          number,
+          {malId: number; relType: string; parentMalId: number}
+        >();
+
+        for (let jHop = 0; jHop < 3 && jikanFrontier.length > 0 && discoveredTargets.size < 45; jHop += 1) {
+          if (signal?.aborted) break;
+          const levelBatch = jikanFrontier.splice(0, 6).filter((id) => !jikanVisited.has(id));
+          if (levelBatch.length === 0) break;
+
+          for (const sourceMalId of levelBatch) {
+            if (signal?.aborted) break;
+            jikanVisited.add(sourceMalId);
+            const jJson = await jikanFetchJson<{
+              data?: {
+                relation?: string;
+                entry?: {mal_id?: number; type?: string; name?: string}[];
+              }[];
+            }>(`/anime/${sourceMalId}/relations`, {
+              signal,
+              cacheKey: `relations_${sourceMalId}`,
+            });
+            if (!jJson) continue;
+
+            for (const group of jJson.data ?? []) {
+              const relUpper = (group.relation || '').toUpperCase().replace(/[^A-Z]+/g, '_');
+              const mappedRel =
+                relUpper === 'SIDE_STORY'
+                  ? 'SIDE_STORY'
+                  : relUpper === 'SPIN_OFF'
+                  ? 'SPIN_OFF'
+                  : relUpper === 'PREQUEL'
+                  ? 'PREQUEL'
+                  : relUpper === 'SEQUEL'
+                  ? 'SEQUEL'
+                  : relUpper.includes('PARENT')
+                  ? 'PARENT'
+                  : relUpper === 'SUMMARY'
+                  ? 'SUMMARY'
+                  : relUpper.includes('ALTERNATIVE')
+                  ? 'ALTERNATIVE'
+                  : null;
+              if (!mappedRel) continue;
+              for (const e of group.entry ?? []) {
+                if (e.type !== 'anime' || !e.mal_id || e.mal_id === fallbackMalId) continue;
+                if (!discoveredTargets.has(e.mal_id)) {
+                  discoveredTargets.set(e.mal_id, {
+                    malId: e.mal_id,
+                    relType: mappedRel,
+                    parentMalId: sourceMalId,
+                  });
+                }
+                if (!jikanVisited.has(e.mal_id) && !jikanFrontier.includes(e.mal_id)) {
+                  jikanFrontier.push(e.mal_id);
+                }
+              }
             }
           }
         }
-        if (malTargets.length > 0) {
+
+        const missingMalIds = Array.from(discoveredTargets.keys()).filter(
+          (mid) => !existingMalIds.has(mid)
+        );
+        if (missingMalIds.length > 0 && !signal?.aborted) {
           const malQuery = `
             query ($idMalIn: [Int]) {
-              Page(page: 1, perPage: 25) {
+              Page(page: 1, perPage: 35) {
                 media(idMal_in: $idMalIn, type: ANIME, isAdult: false) {
                   id idMal type format status episodes seasonYear
                   startDate { year month day }
@@ -2104,23 +2200,32 @@ export async function fetchFullFranchiseTree(
               }
             }
           `;
-          const mResp = await fetchAniListWithTimeout(
-            resolveAniListEndpoint(),
-            {
-              method: 'POST',
-              headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-              body: JSON.stringify({
+          for (let offset = 0; offset < missingMalIds.length; offset += 35) {
+            if (signal?.aborted) break;
+            const chunk = missingMalIds.slice(offset, offset + 35);
+            const mResp = await fetchAniListFranchiseWithRetry(
+              {
                 query: malQuery,
-                variables: {idMalIn: malTargets.map((t) => t.malId)},
-              }),
-            },
-            6000,
-            signal
-          );
-          if (mResp.ok) {
-            const mJson = (await mResp.json()) as {data?: {Page?: {media?: AnimeMedia[]}}};
-            for (const m of mJson.data?.Page?.media ?? []) {
-              const target = malTargets.find((t) => t.malId === m.idMal);
+                variables: {idMalIn: chunk},
+              },
+              6500,
+              signal
+            );
+            if (!mResp.ok) {
+              if (!signal?.aborted) hadIncompleteFetch = true;
+              continue;
+            }
+            const mJson = mResp.data as {data?: {Page?: {media?: AnimeMedia[]}}};
+            for (const m of mJson?.data?.Page?.media ?? []) {
+              const target = m.idMal ? discoveredTargets.get(m.idMal) : undefined;
+              const parentId =
+                (target && nodeIdByMal.get(target.parentMalId)) || rootAnime.id;
+              if (m.idMal) nodeIdByMal.set(m.idMal, m.id);
+              if (target?.relType === 'PREQUEL') {
+                upsertNode(parentId, {prequelId: m.id});
+              } else if (target?.relType === 'SEQUEL') {
+                upsertNode(parentId, {sequelId: m.id});
+              }
               upsertNode(m.id, {
                 idMal: m.idMal ?? null,
                 format: m.format,
@@ -2132,20 +2237,20 @@ export async function fetchFullFranchiseTree(
                 startDate: m.startDate,
                 episodes: resolveNodeEpisodes(m),
                 nextAiringEpisode: m.nextAiringEpisode,
-                prequelId: target?.relType === 'SEQUEL' ? rootAnime.id : undefined,
-                sequelId: target?.relType === 'PREQUEL' ? rootAnime.id : undefined,
+                prequelId: target?.relType === 'SEQUEL' ? parentId : undefined,
+                sequelId: target?.relType === 'PREQUEL' ? parentId : undefined,
               });
             }
           }
         }
       }
     } catch {
-      // ignore Jikan relations failure
+      hadIncompleteFetch = true;
     }
   }
 
   const list = Array.from(nodes.values());
-  if (list.length > 1 && !signal?.aborted) {
+  if (list.length > 1 && !hadIncompleteFetch && !signal?.aborted) {
     writeFranchiseCache(list);
   }
   return list;

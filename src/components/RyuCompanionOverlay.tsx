@@ -6,16 +6,17 @@ import {RyuSpiritAvatar} from './RyuSpiritAvatar';
 import {
   clampRyuSizePx,
   getContextualBaselinePose,
-  getRyuStageMeta,
   isRyuRoamingEnabled,
   mapAppEventToRyuPose,
   pickAutonomousRyuAntic,
   pickNextRyuPerchCorner,
   readStoredRyuSizePx,
+  resolveEquippedRyuStage,
   RYU_DEFAULT_FLIGHT_MODE,
   RYU_FLIGHT_SPRING,
   RYU_SIZE_CHANGE_EVENT,
   RYU_SIZE_STORAGE_KEY,
+  RYU_STAGES,
   RyuEvolutionStage,
   RyuFlightMode,
   RyuPerchCorner,
@@ -35,6 +36,7 @@ export interface RyuCompanionOverlayProps {
   name?: string;
   flightMode?: RyuFlightMode;
   anticsEnabled?: boolean;
+  preferredStage?: RyuEvolutionStage | null;
   isMusicPlaying?: boolean;
   onOpenSanctuary: () => void;
 }
@@ -180,6 +182,14 @@ function detectBottomComposerOpen(): boolean {
   }
 
   return false;
+}
+
+function detectScrollTopButtonVisible(): boolean {
+  if (typeof document === 'undefined') return false;
+  const btn = document.querySelector<HTMLElement>('button[aria-label="Scroll back to top"]');
+  if (!btn) return false;
+  const rect = btn.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
 }
 
 function computeCornerPositionPx(
@@ -553,6 +563,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
   level: propLevel,
   flightMode = RYU_DEFAULT_FLIGHT_MODE,
   anticsEnabled = true,
+  preferredStage = null,
   isMusicPlaying = false,
   onOpenSanctuary,
 }) => {
@@ -563,7 +574,14 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
     return Math.max(1, Number.isFinite(propLevel) ? propLevel : 1, liveLevel);
   }, [propLevel, xpStats?.lifetimeXP]);
 
-  const stageMeta = useMemo(() => getRyuStageMeta(syncedLevel), [syncedLevel]);
+  const equippedStage = useMemo(
+    () => resolveEquippedRyuStage(syncedLevel, preferredStage),
+    [syncedLevel, preferredStage]
+  );
+  const stageMeta = useMemo(
+    () => RYU_STAGES[equippedStage - 1] ?? RYU_STAGES[0],
+    [equippedStage]
+  );
 
   const baselinePose = useMemo(
     () => getContextualBaselinePose(activeTab, isMusicPlaying, stageMeta.stage),
@@ -591,6 +609,9 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
   const [parachutePuffing, setParachutePuffing] = useState(false);
   const [hasBottomComposer, setHasBottomComposer] = useState<boolean>(() =>
     detectBottomComposerOpen()
+  );
+  const [hasScrollTopBtn, setHasScrollTopBtn] = useState<boolean>(() =>
+    detectScrollTopButtonVisible()
   );
 
   const sizePxRef = useRef(sizePx);
@@ -1105,6 +1126,8 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
         rafId = null;
         const next = detectBottomComposerOpen();
         setHasBottomComposer((prev) => (prev === next ? prev : next));
+        const nextTop = detectScrollTopButtonVisible();
+        setHasScrollTopBtn((prev) => (prev === nextTop ? prev : nextTop));
       });
     };
 
@@ -1583,16 +1606,21 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
   const useTransformPosition =
     roamingEnabled || manualDisplaced || isDragging || isParachuting;
 
+  const clampedCorner: RyuPerchCorner =
+    perchCorner === 'bottom-left' ? 'bottom-left' : 'bottom-right';
+
+  const avoidBottomRightTopBtn = hasScrollTopBtn && clampedCorner === 'bottom-right';
   const anchoredBottomCss = hasBottomComposer
     ? 'calc(var(--nav-height, 72px) + 64px)'
     : typeof perchBottomOffsetPx === 'number'
     ? `${perchBottomOffsetPx}px`
     : !isDesktop && navVisible
-    ? 'calc(var(--nav-height, 72px) + 44px)'
+    ? avoidBottomRightTopBtn
+      ? 'calc(6.75rem + env(safe-area-inset-bottom, 0px) + 46px)'
+      : 'calc(var(--nav-height, 72px) + 44px)'
+    : avoidBottomRightTopBtn
+    ? '70px'
     : '18px';
-
-  const clampedCorner: RyuPerchCorner =
-    perchCorner === 'bottom-left' ? 'bottom-left' : 'bottom-right';
 
   const cornerAnchorStyle: React.CSSProperties =
     clampedCorner === 'bottom-left'

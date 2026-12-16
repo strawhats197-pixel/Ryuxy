@@ -189,6 +189,7 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
     const isCinema = isEntryCinema(entry);
     const isMovie = entry.format === 'MOVIE';
     const isOngoing = entry.mediaStatus === 'RELEASING';
+    const isUnreleased = entry.mediaStatus === 'NOT_YET_RELEASED';
     const availableCap =
       computeAvailableEpisodeCap({
         type: entry.mediaType,
@@ -410,7 +411,11 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
-                {!isDone ? (
+                {isUnreleased ? (
+                  <span className="h-7 px-2 rounded-lg bg-violet-500/12 border border-violet-400/25 text-violet-300 text-[10.5px] font-semibold flex items-center whitespace-nowrap">
+                    Upcoming
+                  </span>
+                ) : !isDone ? (
                   <button
                     type="button"
                     onClick={() => onIncrement(entry, isOngoing)}
@@ -930,6 +935,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   };
 
   const handleDecrementEntry = async (entry: WatchlistEntry) => {
+    if (entry.mediaStatus === 'NOT_YET_RELEASED') return;
     if (entry.episodesWatched <= 0) return;
     const nextCount = Math.max(0, entry.episodesWatched - 1);
     const sortedWatched = [...(entry.watchedEpisodeNumbers ?? [])].sort((a, b) => a - b);
@@ -946,6 +952,10 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
 
   const handleSaveInlineProgress = useCallback(
     async (entry: WatchlistEntry) => {
+      if (entry.mediaStatus === 'NOT_YET_RELEASED') {
+        setEditingProgressId(null);
+        return;
+      }
       const num = parseInt(progressInputRef.current, 10);
       if (!Number.isFinite(num) || num < 0) {
         setEditingProgressId(null);
@@ -1699,7 +1709,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                   </button>
                 )}
 
-                {menuEntry.format !== 'MOVIE' && menuEntry.episodesWatched > 0 && (
+                {menuEntry.format !== 'MOVIE' &&
+                  menuEntry.episodesWatched > 0 &&
+                  menuEntry.mediaStatus !== 'NOT_YET_RELEASED' && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1817,20 +1829,27 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 <div className="grid grid-cols-2 gap-2">
                   {listTabs.map((tab) => {
                     const active = menuEntry.status === tab.value;
+                    const menuUnreleased = menuEntry.mediaStatus === 'NOT_YET_RELEASED';
+                    const lockedUnreleased =
+                      menuUnreleased &&
+                      (tab.value === 'watching' || tab.value === 'completed' || tab.value === 'dropped');
                     const lockedReleasing =
                       tab.value === 'completed' && menuEntry.mediaStatus === 'RELEASING';
+                    const lockedTab = lockedUnreleased || lockedReleasing;
                     return (
                       <button
                         key={tab.value}
                         type="button"
-                        disabled={lockedReleasing}
+                        disabled={lockedTab}
                         title={
-                          lockedReleasing
+                          lockedUnreleased
+                            ? 'Upcoming title — stays in Later until it premieres'
+                            : lockedReleasing
                             ? 'Ongoing titles cannot be marked Completed until finished'
                             : undefined
                         }
                         onClick={() => {
-                          if (lockedReleasing) return;
+                          if (lockedTab) return;
                           const fillCount =
                             tab.value === 'completed' &&
                             menuEntry.totalEpisodes &&
@@ -1848,7 +1867,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                         className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 ${
                           active
                             ? 'rx-pill-cta border-transparent text-white'
-                            : lockedReleasing
+                            : lockedTab
                             ? 'bg-[var(--rx-bg)]/40 border-[var(--rx-border)] text-[var(--rx-text-muted)] opacity-50 cursor-not-allowed'
                             : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
                         }`}
@@ -1859,6 +1878,11 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                     );
                   })}
                 </div>
+                {menuEntry.mediaStatus === 'NOT_YET_RELEASED' && (
+                  <p className="text-[11px] text-amber-300/90">
+                    Upcoming title — stays in Later until it premieres.
+                  </p>
+                )}
                 {menuEntry.mediaStatus === 'RELEASING' && (
                   <p className="text-[11px] text-amber-300/90">
                     Ongoing title — Completed stays locked until it finishes airing/publishing.
@@ -1869,7 +1893,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               <div className="flex flex-col gap-2 pt-2 border-t border-[var(--rx-border)]">
                 <button
                   type="button"
+                  disabled={menuEntry.mediaStatus === 'NOT_YET_RELEASED'}
                   onClick={() => {
+                    if (menuEntry.mediaStatus === 'NOT_YET_RELEASED') return;
                     void upsertWatchlist(entryToMedia(menuEntry), {
                       episodesWatched: 0,
                       watchedEpisodeNumbers: [],
@@ -1877,7 +1903,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                     });
                     setMenuEntry(null);
                   }}
-                  className="min-h-[42px] px-4 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] flex items-center justify-center gap-2"
+                  className="min-h-[42px] px-4 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   <RotateCcw className="w-4 h-4 text-[var(--rx-accent-bright)]" />
                   <span>Reset Progress to 0</span>

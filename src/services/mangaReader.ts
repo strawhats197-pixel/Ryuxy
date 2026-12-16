@@ -3,6 +3,7 @@ import {Capacitor, CapacitorHttp} from '@capacitor/core';
 import {getFirebaseIdToken} from '../lib/firebase';
 import {apiUrl, hasConfiguredCloudBackend} from './appMeta';
 import {idbCacheGet, idbCacheSet} from './idbCache';
+import {jikanFetchJson} from './jikan';
 import {getOfflineChapter, offlineRecordToMangaPages} from './offlineManga';
 import {fetchSuwayomiChapterPages} from './suwayomi';
 import {
@@ -1674,3 +1675,99 @@ export function prefetchMangaPages(
       // silent prefetch failure
     });
 }
+
+const liveChapterCountMemCache = new Map<string, {ts: number; count: number}>();
+const LIVE_CHAPTER_CACHE_TTL_MS = 1000 * 60 * 15;
+
+export async function fetchLiveReleasedChapterCount(
+  titles: (string | null | undefined)[],
+  malId?: number | null,
+  signal?: AbortSignal
+): Promise<number | null> {
+  const cleanTitles = Array.from(
+    new Set(titles.map((t) => (t || '').trim()).filter((t) => t.length >= 2))
+  ).slice(0, 3);
+  if (cleanTitles.length === 0 && !malId) return null;
+
+  const cacheKey = `${malId ?? 0}::${cleanTitles[0]?.toLowerCase() ?? ''}`;
+  const cached = liveChapterCountMemCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < LIVE_CHAPTER_CACHE_TTL_MS) {
+    return cached.count;
+  }
+
+  let bestCount = 0;
+  const acceptCount = (n?: number | string | null) => {
+    const parsed = typeof n === 'number' ? n : typeof n === 'string' ? parseFloat(n) : NaN;
+    if (Number.isFinite(parsed) && parsed > bestCount && parsed < 20000) {
+      bestCount = Math.floor(parsed);
+    }
+  };
+
+  const jikanPromise =
+    typeof malId === 'number' && malId > 0
+      ? jikanFetchJson<{data?: {chapters?: number | null}}>(`/manga/${malId}`, {
+          signal,
+          cacheKey: `manga_count_${malId}`,
+        })
+          .then((res) => {
+            acceptCount(res?.data?.chapters);
+          })
+          .catch(() => undefined)
+      : Promise.resolve();
+
+  const mdPromise = (async () => {
+    for (const candidateTitle of cleanTitles.slice(0, 2)) {
+      if (signal?.aborted) return;
+      const sJson = await clientHttpGetJson<{
+        data?: {
+          id: string;
+          attributes?: {
+            title?: Record<string, string>;
+            altTitles?: Record<string, string>[];
+            lastChapter?: string | null;
+          };
+        }[];
+      }>(
+        `https://api.mangadex.org/manga?title=${encodeURIComponent(
+          candidateTitle
+        )}&limit=6&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&order[relevance]=desc`,
+        {timeoutMs: 4500}
+      );
+      const ranked = (sJson?.data ?? [])
+        .map((entry) => {
+          const names = [
+            ...Object.values(entry.attributes?.title ?? {}),
+            ...(entry.attributes?.altTitles ?? []).flatMap((m) => Object.values(m ?? {})),
+          ];
+          return {
+            entry,
+            score: scoreMangaTitleMatch(cleanTitles, names),
+          };
+        })
+        .filter((x) => x.score >= 0.72)
+        .sort((a, b) => b.score - a.score);
+
+      const top = ranked[0]?.entry;
+      if (!top?.id) continue;
+      acceptCount(top.attributes?.lastChapter);
+
+      const latestFeed = await clientHttpGetJson<{
+        data?: {attributes?: {chapter?: string | null}}[];
+      }>(
+        `https://api.mangadex.org/manga/${top.id}/feed?translatedLanguage[]=en&limit=1&order[chapter]=desc`,
+        {timeoutMs: 4500}
+      );
+      acceptCount(latestFeed?.data?.[0]?.attributes?.chapter);
+      if (bestCount > 0) break;
+    }
+  })().catch(() => undefined);
+
+  await Promise.all([jikanPromise, mdPromise]);
+
+  if (bestCount > 0) {
+    liveChapterCountMemCache.set(cacheKey, {ts: Date.now(), count: bestCount});
+    return bestCount;
+  }
+  return null;
+}
+

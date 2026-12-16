@@ -273,19 +273,33 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       }
     }
 
-    // Rank strictly by personal rating desc -> completed status -> episodes/chapters consumed desc
+    // Rank strictly by personal rating desc -> units/engagement consumed desc -> recent activity desc
+    const getEngagementScore = (entry: WatchlistEntry): number => {
+      const units = Math.max(0, Math.round(entry.episodesWatched ?? 0));
+      const isMovie = entry.format === 'MOVIE';
+      if (isMovie) {
+        const runtime =
+          typeof entry.runtimeMinutes === 'number' && entry.runtimeMinutes > 0
+            ? entry.runtimeMinutes
+            : 110;
+        const effectiveFilms = entry.status === 'completed' && units === 0 ? 1 : units;
+        return effectiveFilms * Math.max(1, Math.round(runtime / 24));
+      }
+      return units;
+    };
+
     const sortedEntries = [...filteredEntries].sort((a, b) => {
       const ratingA = typeof a.rating === 'number' && a.rating > 0 ? a.rating : 0;
       const ratingB = typeof b.rating === 'number' && b.rating > 0 ? b.rating : 0;
       if (ratingB !== ratingA) return ratingB - ratingA;
 
+      const engA = getEngagementScore(a);
+      const engB = getEngagementScore(b);
+      if (engB !== engA) return engB - engA;
+
       const compA = a.status === 'completed' ? 1 : 0;
       const compB = b.status === 'completed' ? 1 : 0;
       if (compB !== compA) return compB - compA;
-
-      const progA = Math.max(0, a.episodesWatched ?? 0);
-      const progB = Math.max(0, b.episodesWatched ?? 0);
-      if (progB !== progA) return progB - progA;
 
       return getEntryActivityMs(b) - getEntryActivityMs(a);
     });
@@ -294,8 +308,10 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       const isBook = isBookMedia({type: entry.mediaType, format: entry.format});
       const isCinema = !isBook && isCinemaMedia({id: entry.anilistId, type: entry.mediaType});
       const isManga = !isBook && !isCinema && isMangaMedia({type: entry.mediaType, format: entry.format});
-      const unit = isBook ? 'PG' : isManga ? 'CH' : 'EPS';
-      const units = Math.max(0, Math.round(entry.episodesWatched ?? 0));
+      const isMovie = !isBook && !isManga && entry.format === 'MOVIE';
+      const rawUnits = Math.max(0, Math.round(entry.episodesWatched ?? 0));
+      const units = isMovie && entry.status === 'completed' && rawUnits === 0 ? 1 : rawUnits;
+      const unit = isBook ? 'PG' : isManga ? 'CH' : isMovie ? (units === 1 ? 'FILM' : 'FILMS') : 'EPS';
       const ratingLabel =
         typeof entry.rating === 'number' && entry.rating > 0
           ? ` • ★ ${entry.rating}/10`

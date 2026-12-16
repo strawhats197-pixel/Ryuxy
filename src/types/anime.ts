@@ -389,6 +389,7 @@ export interface WatchlistEntry {
   format: MediaFormat;
   mediaType?: MediaType;
   mediaStatus?: MediaStatus | null;
+  seasonYear?: number | null;
   countryOfOrigin?: CountryCode;
   totalEpisodes?: number | null;
   status: WatchStatus;
@@ -899,6 +900,7 @@ export interface UserPreferences {
   ryuFlightMode?: 'roam' | 'perch';
   ryuAnticsEnabled?: boolean;
   ryuAuraTheme?: 'monarch' | 'cyan' | 'violet';
+  ryuPreferredStage?: 1 | 2 | 3 | null;
 }
 
 export interface HeroSpotlightOverride {
