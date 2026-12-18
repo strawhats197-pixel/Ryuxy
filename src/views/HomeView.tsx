@@ -1,5 +1,6 @@
-import React, {memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  Award,
   Bell,
   BellRing,
   CalendarDays,
@@ -11,16 +12,15 @@ import {
   Clock,
   Copy,
   Download,
-  ExternalLink,
   Flame,
-  Loader2,
   Megaphone,
   Mic,
   Play,
+  Plus,
   RefreshCw,
   Send,
-  Share2,
   Sparkles,
+  Users,
   X,
 } from 'lucide-react';
 import {useAppUpdater} from '../context/AppUpdateContext';
@@ -32,35 +32,32 @@ import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {
   fetchAiringToday,
   fetchMediaDetail,
+  fetchTopRatedSeasonalAnime,
   fetchTrendingAnime,
   fetchUpcomingAnime,
   fetchWeeklyAiringForIds,
   fetchWeeklyAllAiring,
   formatAniListDate,
   formatCountdown,
+  getCurrentAndNextSeason,
   getPreferredTitle,
   isMangaMedia,
   stripHtml,
 } from '../services/anilist';
 import {deriveLinkAudioTracks} from '../services/sheets';
 import {APP_VERSION, fetchServerVersionInfo} from '../services/appMeta';
+import {
+  buildContinueMediaItems,
+  buildSquadActivityItems,
+  selectTopRatedSeasonalAnime,
+} from '../services/homeSections';
 import {isBookMedia} from '../services/mediaUtils';
 import {dedupeUpcomingMedia} from '../services/part4Logic';
 import {isCinemaMedia} from '../services/tmdb';
 import {isTelegramUrl} from '../services/videoLauncher';
 import {
-  fetchRecentViralMilestones,
-  formatPulseCategoryBadge,
-  mergeViralMilestones,
-  OFFLINE_HALL_OF_FAME_MILESTONES,
-  readCachedViralMilestonesSync,
-  RECENT_SEASONAL_BREAKOUT_SEEDS,
-  resolveMilestoneBackdrop,
-} from '../services/viralMilestones';
-import {
   AiringScheduleItem,
   AnimeMedia,
-  ViralMilestoneItem,
 } from '../types/anime';
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -84,6 +81,7 @@ interface HomeSwrSnapshot {
   airingToday: AiringScheduleItem[];
   weeklyAllAiring: AiringScheduleItem[];
   upcoming: AnimeMedia[];
+  topRatedSeasonal?: AnimeMedia[];
 }
 
 function loadHomeSwr(): HomeSwrSnapshot | null {
@@ -100,159 +98,6 @@ function loadHomeSwr(): HomeSwrSnapshot | null {
   }
 }
 
-interface PulseEditorialCardProps {
-  item: ViralMilestoneItem;
-  isBroken: boolean;
-  isSharing: boolean;
-  onMarkBroken: (id: string) => void;
-  onSelectAnimeId: (id: number) => void;
-  onShare: (item: ViralMilestoneItem) => void;
-}
-
-const PulseEditorialCard = memo<PulseEditorialCardProps>(({
-  item,
-  isBroken,
-  isSharing,
-  onMarkBroken,
-  onSelectAnimeId,
-  onShare,
-}) => {
-  const safeSocialUrl =
-    item.instagramUrl && /^https?:\/\//i.test(item.instagramUrl.trim())
-      ? item.instagramUrl.trim()
-      : null;
-  const safeStoryUrl =
-    item.storyUrl && /^https?:\/\//i.test(item.storyUrl.trim())
-      ? item.storyUrl.trim()
-      : safeSocialUrl;
-  const backdropUrl = resolveMilestoneBackdrop(item);
-  const categoryLabel = formatPulseCategoryBadge(item);
-  const upperTag = (item.hypeTag || '').toUpperCase();
-  const badgeTone =
-    upperTag.includes('NEW') || upperTag.includes('ANNOUNC')
-      ? 'text-emerald-300'
-      : upperTag.includes('LIVE')
-      ? 'text-rose-300'
-      : upperTag.includes('MANGA')
-      ? 'text-violet-300'
-      : 'text-amber-300';
-
-  return (
-    <article className="w-[264px] shrink-0 snap-start rounded-2xl overflow-hidden bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] flex flex-col group transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]">
-      <div className="relative h-[138px] w-full overflow-hidden bg-[#06080f] shrink-0">
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(circle at 75% 25%, rgba(245,196,81,0.18), rgba(15,23,42,0.92) 65%, #06080f 100%)',
-          }}
-        />
-        {backdropUrl && !isBroken && (
-          <img
-            src={backdropUrl}
-            alt={item.animeTitle}
-            loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => onMarkBroken(item.id)}
-            className="relative z-[1] w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-          />
-        )}
-        <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[#0D101B] via-[#0D101B]/55 to-transparent z-[2]" />
-        {item.isStaffPinned && (
-          <span className="absolute top-2.5 left-2.5 z-[3] px-2 py-0.5 rounded-md bg-[var(--rx-accent)] text-white text-[9.5px] font-bold uppercase tracking-wider">
-            Pinned
-          </span>
-        )}
-        <button
-          type="button"
-          disabled={isSharing}
-          onClick={(e) => {
-            e.stopPropagation();
-            onShare(item);
-          }}
-          aria-label={`Share ${item.animeTitle} pulse card`}
-          title="Share story card"
-          className="absolute top-2.5 right-2.5 z-[3] w-8 h-8 rounded-full bg-black/75 hover:bg-black/95 border border-white/15 text-amber-200 flex items-center justify-center disabled:opacity-60 transition-colors cursor-pointer"
-        >
-          {isSharing ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Share2 className="w-3.5 h-3.5" />
-          )}
-        </button>
-      </div>
-
-      <div className="p-3.5 pt-2 flex-1 flex flex-col justify-between gap-2.5">
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider">
-            <span className={`font-bold truncate ${badgeTone}`}>{categoryLabel}</span>
-            {!categoryLabel.includes('IMDb') && item.rating > 0 && (
-              <span className="font-bold text-amber-300 tabular-nums shrink-0">
-                ★ {item.rating.toFixed(1)}
-              </span>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (item.anilistId) onSelectAnimeId(item.anilistId);
-            }}
-            disabled={!item.anilistId}
-            className="text-left block w-full disabled:cursor-default space-y-0.5"
-          >
-            <h3 className="font-display text-sm font-bold text-white line-clamp-2 leading-snug group-hover:text-amber-200 transition-colors">
-              {item.animeTitle}
-            </h3>
-            <p className="text-[11px] font-mono text-slate-400 truncate">
-              {item.seasonEpisodeLabel}
-            </p>
-          </button>
-        </div>
-
-        <div className="flex items-center justify-between gap-2 pt-1">
-          {item.anilistId ? (
-            <button
-              type="button"
-              onClick={() => onSelectAnimeId(item.anilistId!)}
-              className="text-[11px] font-semibold text-[var(--rx-accent-text)] hover:text-white inline-flex items-center gap-1 transition-colors"
-            >
-              <span>Open Details</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          ) : safeStoryUrl ? (
-            <a
-              href={safeStoryUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[11px] font-semibold text-[var(--rx-accent-text)] hover:text-white inline-flex items-center gap-1 transition-colors"
-            >
-              <span>Read Story</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          ) : (
-            <span />
-          )}
-
-          {item.anilistId && safeSocialUrl && (
-            <a
-              href={safeSocialUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={`Read story for ${item.animeTitle}`}
-              className="text-[11px] font-semibold text-rose-300 hover:text-rose-200 inline-flex items-center gap-0.5 whitespace-nowrap"
-            >
-              <span>Story ↗</span>
-            </a>
-          )}
-        </div>
-      </div>
-    </article>
-  );
-});
-PulseEditorialCard.displayName = 'PulseEditorialCard';
-
 export const HomeView: React.FC<HomeViewProps> = ({
   onSelectAnime,
   onSelectAnimeId,
@@ -265,11 +110,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
     watchlistArray,
     announcement,
     upsertWatchlist,
+    incrementEpisode,
     removeFromWatchlist,
     directLinks,
     preferences,
     spotlightOverride,
-    viralMilestones,
+    friendProfiles,
+    groupWatchlist,
+    openPublicProfile,
   } = useVault();
   const {
     hasUpdate,
@@ -293,25 +141,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [quoteExpanded, setQuoteExpanded] = useState(false);
   const [quoteSpinAngle, setQuoteSpinAngle] = useState(0);
   const [serverVersion, setServerVersion] = useState<string | null>(null);
+  const currentSeasonMeta = useMemo(() => getCurrentAndNextSeason().current, []);
   const [upcoming, setUpcoming] = useState<AnimeMedia[]>(() => initialSwr?.upcoming ?? []);
+  const [topRatedSeasonalRaw, setTopRatedSeasonalRaw] = useState<AnimeMedia[]>(
+    () => initialSwr?.topRatedSeasonal ?? []
+  );
   const [loading, setLoading] = useState(() => !initialSwr);
   const [error, setError] = useState('');
   const [heroIdx, setHeroIdx] = useState(0);
   const [showAllTelegramDrops, setShowAllTelegramDrops] = useState(false);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
-  const [sharingMilestoneId, setSharingMilestoneId] = useState<string | null>(null);
-  const [brokenMilestoneCovers, setBrokenMilestoneCovers] = useState<Record<string, boolean>>({});
-  const [liveMilestones, setLiveMilestones] = useState<ViralMilestoneItem[]>(() => {
-    const cached = readCachedViralMilestonesSync();
-    return cached && cached.length > 0 ? cached : [];
-  });
-  const [pulseLoading, setPulseLoading] = useState<boolean>(() => {
-    const cached = readCachedViralMilestonesSync();
-    return !(cached && cached.length > 0);
-  });
-  const [isOnline, setIsOnline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine !== false : true
-  );
+  const [incrementingId, setIncrementingId] = useState<number | null>(null);
   const touchStartX = useRef<number | null>(null);
   const touchDeltaX = useRef<number>(0);
   const copyTimerRef = useRef<number | null>(null);
@@ -322,49 +162,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
         window.clearTimeout(copyTimerRef.current);
         copyTimerRef.current = null;
       }
-    };
-  }, []);
-
-  useEffect(() => {
-    const onOnline = () => setIsOnline(true);
-    const onOffline = () => setIsOnline(false);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => {
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void fetchRecentViralMilestones({
-        signal: controller.signal,
-        onUpdate: (fresh) => {
-          if (active && !controller.signal.aborted && fresh.length > 0) {
-            setLiveMilestones(fresh);
-            setPulseLoading(false);
-          }
-        },
-      })
-        .then((items) => {
-          if (active && !controller.signal.aborted) {
-            if (items.length > 0) {
-              setLiveMilestones(items);
-            }
-            setPulseLoading(false);
-          }
-        })
-        .catch(() => {
-          if (active) setPulseLoading(false);
-        });
-    }, 150);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-      controller.abort();
     };
   }, []);
 
@@ -380,28 +177,37 @@ export const HomeView: React.FC<HomeViewProps> = ({
     };
   }, []);
 
-  const displayMilestones = useMemo<ViralMilestoneItem[]>(() => {
-    const merged = mergeViralMilestones(
-      viralMilestones,
-      liveMilestones,
-      OFFLINE_HALL_OF_FAME_MILESTONES,
-      !isOnline,
-      10
-    );
-    if (merged.length > 0) return merged;
-    if (pulseLoading && isOnline) return [];
-    return RECENT_SEASONAL_BREAKOUT_SEEDS;
-  }, [viralMilestones, liveMilestones, isOnline, pulseLoading]);
+  const continueItems = useMemo(
+    () => buildContinueMediaItems(watchlistArray, 10),
+    [watchlistArray]
+  );
 
-  const handleMarkMilestoneBroken = useCallback((id: string) => {
-    setBrokenMilestoneCovers((prev) => ({...prev, [id]: true}));
-  }, []);
+  const squadActivityItems = useMemo(
+    () =>
+      buildSquadActivityItems({
+        currentUid: user?.uid ?? null,
+        friendProfiles,
+        groupWatchlist,
+        limit: 12,
+      }),
+    [user?.uid, friendProfiles, groupWatchlist]
+  );
 
-  const handleSelectMilestoneAnime = useCallback(
-    (id: number) => {
-      onSelectAnimeId(id);
+  const topRatedSeasonal = useMemo(
+    () => selectTopRatedSeasonalAnime(topRatedSeasonalRaw, 10000, 12),
+    [topRatedSeasonalRaw]
+  );
+
+  const handleQuickIncrement = useCallback(
+    async (itemEntry: (typeof continueItems)[number]['entry']) => {
+      setIncrementingId(itemEntry.anilistId);
+      try {
+        await incrementEpisode(itemEntry);
+      } finally {
+        setIncrementingId((curr) => (curr === itemEntry.anilistId ? null : curr));
+      }
     },
-    [onSelectAnimeId]
+    [incrementEpisode]
   );
 
   const handleToggleWatchLater = useCallback(
@@ -420,33 +226,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
     [watchlist, removeFromWatchlist, upsertWatchlist, onSelectAnime]
   );
 
-  const handleShareMilestone = useCallback(async (item: ViralMilestoneItem) => {
-    setSharingMilestoneId(item.id);
-    try {
-      const {generateViralMilestoneShareCardBlob, shareOrDownloadCardBlob} = await import(
-        '../services/shareCard'
-      );
-      const blob = await generateViralMilestoneShareCardBlob({
-        animeTitle: item.animeTitle,
-        seasonEpisodeLabel: item.seasonEpisodeLabel,
-        rating: item.rating,
-        ratingSource: 'IMDb',
-        hypeTag: item.hypeTag,
-        coverImage: resolveMilestoneBackdrop(item) || undefined,
-      });
-      await shareOrDownloadCardBlob({
-        blob,
-        fileName: `ryuxy-pulse-${item.animeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`,
-        title: `${item.animeTitle} — ${item.rating.toFixed(1)} IMDb`,
-        text: `${item.animeTitle} (${item.seasonEpisodeLabel}) scored ${item.rating.toFixed(1)} IMDb on Ryuxy!`,
-      });
-    } catch {
-      // ignore cancelled share
-    } finally {
-      setSharingMilestoneId((curr) => (curr === item.id ? null : curr));
-    }
-  }, []);
-
   useEffect(() => {
     let active = true;
     if (!initialSwr) {
@@ -459,13 +238,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
       fetchAiringToday(48),
       fetchUpcomingAnime(1, 12),
       fetchWeeklyAllAiring(),
+      fetchTopRatedSeasonalAnime(currentSeasonMeta.season, currentSeasonMeta.year, 1, 24),
     ])
-      .then(([trendSettled, airingSettled, upSettled, weeklySettled]) => {
+      .then(([trendSettled, airingSettled, upSettled, weeklySettled, seasonalSettled]) => {
         if (!active) return;
         const trendRes = trendSettled.status === 'fulfilled' ? trendSettled.value : [];
         const airingRes = airingSettled.status === 'fulfilled' ? airingSettled.value : [];
         const upRes = upSettled.status === 'fulfilled' ? upSettled.value : [];
         const weeklyAllRes = weeklySettled.status === 'fulfilled' ? weeklySettled.value : [];
+        const seasonalRes = seasonalSettled.status === 'fulfilled' ? seasonalSettled.value : [];
 
         if (
           trendSettled.status === 'rejected' &&
@@ -491,6 +272,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         if (dedupAiring.length > 0) setAiringToday(dedupAiring);
         if (nextWeekly.length > 0) setWeeklyAllAiring(nextWeekly);
         if (upRes.length > 0) setUpcoming(upRes);
+        if (seasonalRes.length > 0) setTopRatedSeasonalRaw(seasonalRes);
 
         try {
           const snapshot: HomeSwrSnapshot = {
@@ -499,6 +281,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
             airingToday: dedupAiring.length > 0 ? dedupAiring : initialSwr?.airingToday ?? [],
             weeklyAllAiring: nextWeekly.length > 0 ? nextWeekly : initialSwr?.weeklyAllAiring ?? [],
             upcoming: upRes.length > 0 ? upRes : initialSwr?.upcoming ?? [],
+            topRatedSeasonal:
+              seasonalRes.length > 0 ? seasonalRes : initialSwr?.topRatedSeasonal ?? [],
           };
           if (snapshot.trending.length > 0 || snapshot.airingToday.length > 0) {
             localStorage.setItem(HOME_SWR_KEY, JSON.stringify(snapshot));
@@ -514,7 +298,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return () => {
       active = false;
     };
-  }, [initialSwr]);
+  }, [initialSwr, currentSeasonMeta.season, currentSeasonMeta.year]);
 
   const watchingIdsKey = useMemo(
     () =>
@@ -1088,56 +872,298 @@ export const HomeView: React.FC<HomeViewProps> = ({
         );
       })()}
 
-      {/* Always-Visible Auto-Updated Ryuxy Pulse & News Board */}
-      <section aria-label="Ryuxy Pulse & News Board" className="w-full max-w-full min-w-0 box-border space-y-3">
-        <div className="flex items-center justify-between gap-2 min-w-0">
+      {/* 1. Continue Watching & Reading */}
+      <section aria-label="Continue Watching and Reading" className="w-full max-w-full min-w-0 box-border space-y-3">
+        <div className="flex items-center justify-between gap-3 min-w-0">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <Flame className="w-4 h-4 text-amber-400 shrink-0" />
-            <h2 className="font-display text-[15px] sm:text-lg font-bold text-[var(--rx-text)] truncate">
-              Ryuxy Pulse &amp; News Board
+            <Play className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
+              Continue Watching &amp; Reading
             </h2>
           </div>
-          <span className="text-[11px] font-mono text-amber-300/90 shrink-0">
-            <span className="sm:hidden">
-              {!isOnline && liveMilestones.length === 0 ? 'Offline' : 'Live Feed'}
+          {continueItems.length > 0 && (
+            <span className="text-xs text-[var(--rx-text-muted)] font-mono tabular-nums shrink-0">
+              {continueItems.length} active
             </span>
-            <span className="hidden sm:inline">
-              {!isOnline && liveMilestones.length === 0
-                ? 'Hall of Fame (Offline)'
-                : 'Live Anime • Cinema • Manga'}
+          )}
+        </div>
+
+        {continueItems.length === 0 ? (
+          <div className="rounded-2xl bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-slate-400">
+              Nothing in your active watching or reading queue yet.
+            </p>
+            <button
+              type="button"
+              onClick={onOpenExploreUpcoming}
+              className="min-h-[34px] px-3 rounded-xl bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/35 text-[var(--rx-accent-text)] text-xs font-semibold inline-flex items-center gap-1 transition-opacity shrink-0"
+            >
+              <span>Browse Explore</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ) : (
+          <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1">
+            {continueItems.map((item) => {
+              const isBusy = incrementingId === item.entry.anilistId;
+              return (
+                <article
+                  key={`continue-${item.entry.anilistId}`}
+                  className="w-[264px] sm:w-[280px] shrink-0 snap-start rounded-2xl bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] p-2.5 flex items-center gap-3"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectAnimeId(item.entry.anilistId)}
+                    className="flex items-center gap-3 min-w-0 flex-1 text-left group"
+                  >
+                    <div className="w-12 h-[72px] rounded-xl overflow-hidden bg-[#070911] ring-1 ring-inset ring-white/[0.08] shrink-0">
+                      {item.entry.coverImage ? (
+                        <img
+                          src={item.entry.coverImage}
+                          alt={item.entry.title}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                        />
+                      ) : null}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--rx-accent-text)] font-semibold block">
+                        {item.mediumLabel}
+                      </span>
+                      <h3 className="font-display text-xs sm:text-[13px] font-semibold text-white line-clamp-1 group-hover:text-[var(--rx-accent-text)] transition-colors">
+                        {item.entry.title}
+                      </h3>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-400">
+                          <span>{item.progressText}</span>
+                        </div>
+                        <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[var(--rx-accent-bright)] transition-all duration-200"
+                            style={{width: `${item.progressPct}%`}}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleQuickIncrement(item.entry)}
+                    aria-label={`Increment progress for ${item.entry.title} by 1 ${item.unitLabel}`}
+                    className="min-h-[34px] px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)]/25 border border-[var(--rx-accent)]/40 text-[11px] font-mono font-bold text-white shrink-0 whitespace-nowrap disabled:opacity-60 transition-colors"
+                  >
+                    +1 {item.unitLabel}
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 2. Squad Activity */}
+      <section aria-label="Squad Activity" className="w-full max-w-full min-w-0 box-border space-y-3">
+        <div className="flex items-center justify-between gap-3 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <Users className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
+            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
+              Squad Activity
+            </h2>
+          </div>
+          {squadActivityItems.length > 0 && (
+            <span className="text-xs text-[var(--rx-text-muted)] font-mono tabular-nums shrink-0">
+              {squadActivityItems.length} recent
             </span>
+          )}
+        </div>
+
+        {squadActivityItems.length === 0 ? (
+          <div className="rounded-2xl bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] px-4 py-3">
+            <p className="text-xs text-slate-400">No recent squad activity yet</p>
+          </div>
+        ) : (
+          <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1">
+            {squadActivityItems.map((act) => (
+              <article
+                key={act.id}
+                className="w-[244px] sm:w-[260px] shrink-0 snap-start rounded-2xl bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] p-3 flex flex-col gap-2.5"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => openPublicProfile(act.uid)}
+                    className="flex items-center gap-2 min-w-0 flex-1 text-left group"
+                  >
+                    {act.avatarUrl ? (
+                      <img
+                        src={act.avatarUrl}
+                        alt={act.displayName}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-7 h-7 rounded-full object-cover ring-1 ring-white/15 shrink-0 bg-[#121624]"
+                      />
+                    ) : (
+                      <span className="w-7 h-7 rounded-full bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[11px] font-bold text-[var(--rx-accent-text)] flex items-center justify-center shrink-0">
+                        {act.displayName.slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold text-white truncate group-hover:text-[var(--rx-accent-text)] transition-colors">
+                        {act.displayName}
+                      </div>
+                      <div className="text-[10.5px] font-mono text-amber-300 tabular-nums truncate">
+                        {act.actionLabel}
+                      </div>
+                    </div>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectAnimeId(act.anilistId)}
+                  className="flex items-center gap-2.5 min-w-0 text-left rounded-xl bg-white/[0.03] hover:bg-white/[0.06] p-1.5 transition-colors group"
+                >
+                  <div className="w-9 h-12 rounded-lg overflow-hidden bg-[#070911] ring-1 ring-inset ring-white/[0.08] shrink-0">
+                    {act.coverImage ? (
+                      <img
+                        src={act.coverImage}
+                        alt={act.title}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : null}
+                  </div>
+                  <span className="font-display text-xs font-semibold text-slate-100 line-clamp-2 leading-snug group-hover:text-white">
+                    {act.title}
+                  </span>
+                </button>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 3. Top Rated This Season */}
+      <section aria-label="Top Rated This Season" className="w-full max-w-full min-w-0 box-border space-y-3">
+        <div className="flex items-center justify-between gap-4 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Award className="w-4 h-4 text-amber-400 shrink-0" />
+            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
+              Top Rated This Season
+            </h2>
+          </div>
+          <span className="text-xs text-[var(--rx-text-muted)] font-mono shrink-0">
+            {currentSeasonMeta.label}
           </span>
         </div>
 
-        <div className="w-full max-w-full min-w-0 box-border flex gap-3.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1.5">
-          {displayMilestones.length === 0 && pulseLoading ? (
-            Array.from({length: 4}).map((_, idx) => (
-              <div
-                key={`pulse-skel-${idx}`}
-                className="w-[264px] shrink-0 snap-start rounded-2xl overflow-hidden bg-[#0D101B] animate-pulse"
-              >
-                <div className="h-[138px] bg-white/[0.05]" />
-                <div className="p-3.5 space-y-2.5">
-                  <div className="h-4 w-28 rounded-md bg-white/[0.06]" />
-                  <div className="h-4 w-full rounded bg-white/[0.07]" />
-                  <div className="h-3.5 w-3/4 rounded bg-white/[0.05]" />
-                </div>
-              </div>
-            ))
-          ) : (
-            displayMilestones.map((item) => (
-              <PulseEditorialCard
-                key={item.id}
-                item={item}
-                isBroken={Boolean(brokenMilestoneCovers[item.id])}
-                isSharing={sharingMilestoneId === item.id}
-                onMarkBroken={handleMarkMilestoneBroken}
-                onSelectAnimeId={handleSelectMilestoneAnime}
-                onShare={handleShareMilestone}
-              />
-            ))
-          )}
-        </div>
+        {loading && topRatedSeasonal.length === 0 ? (
+          <div className="space-y-3">
+            <RyuxyLoader variant="compact" caption="Ranking seasonal leaders…" />
+            <PosterGridSkeleton
+              count={5}
+              density="3col"
+              gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"
+            />
+          </div>
+        ) : topRatedSeasonal.length === 0 ? (
+          <div className="rounded-2xl bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] px-4 py-3">
+            <p className="text-xs text-slate-400">
+              Seasonal scores for {currentSeasonMeta.label} are still accumulating.
+            </p>
+          </div>
+        ) : (
+          <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
+            {topRatedSeasonal.map((anime) => {
+              const title = getPreferredTitle(anime.title);
+              const entryStatus = watchlist[anime.id]?.status;
+              const inLater = entryStatus === 'watch_later';
+              const scoreText =
+                typeof anime.averageScore === 'number' && anime.averageScore > 0
+                  ? `★ ${(anime.averageScore / 10).toFixed(1)}`
+                  : 'Top Pick';
+              const epText = anime.episodes ? `${anime.episodes} ep` : 'Airing';
+              const coverSrc = preferences.dataSaver
+                ? anime.coverImage?.large || anime.coverImage?.extraLarge || ''
+                : anime.coverImage?.extraLarge || anime.coverImage?.large || '';
+              return (
+                <article
+                  key={`top-season-${anime.id}`}
+                  className="w-36 sm:w-44 shrink-0 flex flex-col justify-between gap-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectAnime(anime)}
+                    className="relative aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08] overflow-hidden group text-left active:scale-[0.98] transition-transform duration-150"
+                  >
+                    {coverSrc && (
+                      <img
+                        src={coverSrc}
+                        alt={title}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    )}
+                    <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/35 to-transparent pointer-events-none" />
+                    <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between gap-1 text-[10.5px] font-mono tabular-nums min-w-0">
+                      <span className="text-amber-300 font-bold drop-shadow-sm shrink-0">
+                        {scoreText}
+                      </span>
+                      <span className="text-slate-200 font-medium drop-shadow-sm truncate">
+                        {epText}
+                      </span>
+                    </div>
+                  </button>
+
+                  <div className="px-0.5 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => onSelectAnime(anime)}
+                      className="text-left block w-full"
+                    >
+                      <h3 className="font-display text-xs sm:text-sm font-semibold text-white line-clamp-1 hover:text-[var(--rx-accent-text)]">
+                        {title}
+                      </h3>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleWatchLater(anime)}
+                      className={`w-full min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
+                        inLater || entryStatus === 'watching' || entryStatus === 'completed'
+                          ? 'bg-[var(--rx-secondary-soft)] text-[var(--rx-secondary)] border border-[var(--rx-secondary)]/40'
+                          : 'bg-[var(--rx-accent-soft)] hover:opacity-90 text-[var(--rx-accent-text)] border border-[var(--rx-accent)]/40'
+                      }`}
+                    >
+                      {inLater || entryStatus === 'watching' || entryStatus === 'completed' ? (
+                        <Check className="w-3 h-3 shrink-0" />
+                      ) : (
+                        <Plus className="w-3 h-3 shrink-0" />
+                      )}
+                      <span>
+                        {entryStatus === 'completed'
+                          ? 'Completed'
+                          : entryStatus === 'watching'
+                          ? 'Watching'
+                          : inLater
+                          ? 'Added'
+                          : 'Add'}
+                      </span>
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Airing Today / Next 48h */}

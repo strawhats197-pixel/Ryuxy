@@ -12,8 +12,13 @@ import {
   pickNextRyuPerchCorner,
   readStoredRyuSizePx,
   resolveEquippedRyuStage,
+  resolveRyuPerchBottomOffsetPx,
+  RYU_COMPOSER_EXTRA_PX,
   RYU_DEFAULT_FLIGHT_MODE,
+  RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX,
+  RYU_DESKTOP_BOTTOM_PX,
   RYU_FLIGHT_SPRING,
+  RYU_MOBILE_NAV_GAP_PX,
   RYU_SIZE_CHANGE_EVENT,
   RYU_SIZE_STORAGE_KEY,
   RYU_STAGES,
@@ -117,12 +122,21 @@ function shouldReduceMotion(): boolean {
 }
 
 function readNavHeightPx(): number {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return 72;
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX;
+  }
+  const mobileNav = document.querySelector<HTMLElement>('nav[aria-label="Mobile Navigation"]');
+  if (mobileNav) {
+    const rect = mobileNav.getBoundingClientRect();
+    if (rect.height > 0) {
+      return Math.round(rect.height);
+    }
+  }
   const raw = getComputedStyle(document.documentElement)
     .getPropertyValue('--nav-height')
     .trim();
   const parsed = Number.parseFloat(raw);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 72;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX;
 }
 
 function getViewportBounds(sizePx: number): {
@@ -184,14 +198,6 @@ function detectBottomComposerOpen(): boolean {
   return false;
 }
 
-function detectScrollTopButtonVisible(): boolean {
-  if (typeof document === 'undefined') return false;
-  const btn = document.querySelector<HTMLElement>('button[aria-label="Scroll back to top"]');
-  if (!btn) return false;
-  const rect = btn.getBoundingClientRect();
-  return rect.width > 0 && rect.height > 0;
-}
-
 function computeCornerPositionPx(
   corner: RyuPerchCorner,
   sizePx: number,
@@ -201,14 +207,13 @@ function computeCornerPositionPx(
 ): {x: number; y: number} {
   if (typeof window === 'undefined') return {x: 240, y: 520};
   const isDesktop = window.innerWidth >= 1024;
-  const composerRaisedPx = readNavHeightPx() + 64;
-  const baseOffset =
-    typeof perchBottomOffsetPx === 'number'
-      ? perchBottomOffsetPx
-      : !isDesktop && navVisible
-      ? readNavHeightPx() + 44
-      : 18;
-  const bottomOffset = hasBottomComposer ? Math.max(baseOffset, composerRaisedPx) : baseOffset;
+  const bottomOffset = resolveRyuPerchBottomOffsetPx({
+    navHeightPx: readNavHeightPx(),
+    navVisible,
+    isDesktop,
+    perchBottomOffsetPx,
+    hasBottomComposer,
+  });
   const bounds = getViewportBounds(sizePx);
 
   if (corner === 'bottom-left') {
@@ -609,9 +614,6 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
   const [parachutePuffing, setParachutePuffing] = useState(false);
   const [hasBottomComposer, setHasBottomComposer] = useState<boolean>(() =>
     detectBottomComposerOpen()
-  );
-  const [hasScrollTopBtn, setHasScrollTopBtn] = useState<boolean>(() =>
-    detectScrollTopButtonVisible()
   );
 
   const sizePxRef = useRef(sizePx);
@@ -1126,8 +1128,6 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
         rafId = null;
         const next = detectBottomComposerOpen();
         setHasBottomComposer((prev) => (prev === next ? prev : next));
-        const nextTop = detectScrollTopButtonVisible();
-        setHasScrollTopBtn((prev) => (prev === nextTop ? prev : nextTop));
       });
     };
 
@@ -1609,18 +1609,13 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
   const clampedCorner: RyuPerchCorner =
     perchCorner === 'bottom-left' ? 'bottom-left' : 'bottom-right';
 
-  const avoidBottomRightTopBtn = hasScrollTopBtn && clampedCorner === 'bottom-right';
   const anchoredBottomCss = hasBottomComposer
-    ? 'calc(var(--nav-height, 72px) + 64px)'
+    ? `calc(var(--nav-height, ${RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX}px) + ${RYU_COMPOSER_EXTRA_PX}px + env(safe-area-inset-bottom, 0px))`
     : typeof perchBottomOffsetPx === 'number'
     ? `${perchBottomOffsetPx}px`
     : !isDesktop && navVisible
-    ? avoidBottomRightTopBtn
-      ? 'calc(6.75rem + env(safe-area-inset-bottom, 0px) + 46px)'
-      : 'calc(var(--nav-height, 72px) + 44px)'
-    : avoidBottomRightTopBtn
-    ? '70px'
-    : '18px';
+    ? `calc(var(--nav-height, ${RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX}px) + ${RYU_MOBILE_NAV_GAP_PX}px + env(safe-area-inset-bottom, 0px))`
+    : `${RYU_DESKTOP_BOTTOM_PX}px`;
 
   const cornerAnchorStyle: React.CSSProperties =
     clampedCorner === 'bottom-left'

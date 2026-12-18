@@ -1903,7 +1903,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                               if (!mountedRef.current || activeUidRef.current !== targetUid) return;
                               if (ok) {
                                 setRecommendFeedback(
-                                  `Sent "${unseenPick.title}" dual-watch pick to Lounge!`
+                                  `Sent "${unseenPick.title}" dual-watch recommendation!`
                                 );
                               }
                             } finally {

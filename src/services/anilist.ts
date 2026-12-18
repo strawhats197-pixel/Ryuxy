@@ -697,6 +697,41 @@ export async function fetchSeasonalAnime(
   return data.Page.media;
 }
 
+export async function fetchTopRatedSeasonalAnime(
+  season: MediaSeason,
+  seasonYear: number,
+  page = 1,
+  perPage = 24,
+  signal?: AbortSignal,
+  onUpdate?: (items: AnimeMedia[]) => void
+): Promise<AnimeMedia[]> {
+  const query = `
+    query ($season: MediaSeason, $seasonYear: Int, $page: Int, $perPage: Int) {
+      Page(page: $page, perPage: $perPage) {
+        media(
+          type: ANIME,
+          season: $season,
+          seasonYear: $seasonYear,
+          sort: [SCORE_DESC, POPULARITY_DESC],
+          isAdult: false
+        ) {
+          ${MEDIA_CARD_FRAGMENT}
+        }
+      }
+    }
+  `;
+  const data = await queryAniList<{Page: {media: AnimeMedia[]}}>(
+    query,
+    {season, seasonYear, page, perPage},
+    `seasonal_top_rated_${season}_${seasonYear}_${page}_${perPage}`,
+    {
+      signal,
+      onUpdate: onUpdate ? (fresh) => onUpdate(fresh.Page.media ?? []) : undefined,
+    }
+  );
+  return data.Page.media;
+}
+
 export interface SearchAnimeParams {
   search?: string;
   genre?: string;

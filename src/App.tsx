@@ -1,7 +1,7 @@
 import React, {Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {App as CapApp} from '@capacitor/app';
-import {Capacitor} from '@capacitor/core';
+import {Capacitor, registerPlugin} from '@capacitor/core';
 import {doc, getDoc} from 'firebase/firestore';
 import {
   Check,
@@ -59,11 +59,12 @@ import {
   toggleSpotifyPlayPause,
 } from './services/spotifyAuth';
 import {AnimeMedia, MediaFormat, MediaStatus, MediaType} from './types/anime';
+import {parseMediaDeepLinkParam} from './services/part4Logic';
 import {
-  isSwipeTargetBlocked,
-  parseMediaDeepLinkParam,
-  shouldHandleHorizontalSwipe,
-} from './services/part4Logic';
+  IncomingWallpaperSharePayload,
+  parseIncomingShareEventDetail,
+  parseWebShareTargetParams,
+} from './services/shareImport';
 import {HomeView} from './views/HomeView';
 
 const ExploreView = React.lazy(() =>
@@ -102,6 +103,23 @@ const OnboardingModal = React.lazy(() =>
 const RaphaelAssistantModal = React.lazy(() =>
   import('./components/RaphaelAssistantModal').then((m) => ({default: m.RaphaelAssistantModal}))
 );
+
+interface RyuxyShareNativePlugin {
+  consumePendingShare(): Promise<{
+    hasShare?: boolean;
+    id?: string;
+    type?: 'url' | 'image';
+    value?: string;
+    title?: string;
+    text?: string;
+    url?: string;
+    imageDataUrl?: string;
+  }>;
+}
+
+const RyuxyShareNative = Capacitor.isNativePlatform()
+  ? registerPlugin<RyuxyShareNativePlugin>('RyuxyShare')
+  : null;
 
 type TabKey = 'anime' | 'manga' | 'explore' | 'lists' | 'friends' | 'profile';
 
@@ -238,6 +256,8 @@ const AppShell: React.FC = () => {
   const [ryuSanctuaryOpen, setRyuSanctuaryOpen] = useState(false);
   const [wallpaperStudioOpen, setWallpaperStudioOpen] = useState(false);
   const [deepLinkMediaId, setDeepLinkMediaId] = useState<string | null>(null);
+  const [incomingWallpaperShare, setIncomingWallpaperShare] =
+    useState<IncomingWallpaperSharePayload | null>(null);
   const {hasUpdate, openModal: openUpdateModal} = useAppUpdater();
   const [exitToastVisible, setExitToastVisible] = useState(false);
   const [sharedPreview, setSharedPreview] = useState<SharedListPayload | null>(null);
@@ -1175,18 +1195,67 @@ const AppShell: React.FC = () => {
     };
   }, [customLists, user, watchlist, watchlistLoaded]);
 
-  // Parse ?media= deep link on mount to open Wallpaper Studio detail lightbox
+  // Parse ?media= deep link or PWA ?share-target=1 payload on mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const webShare = parseWebShareTargetParams(window.location.search);
+    if (webShare) {
+      setIncomingWallpaperShare(webShare);
+      setDetailId(null);
+      setRaphaelOpen(false);
+      setWallpaperStudioOpen(true);
+      const url = new URL(window.location.href);
+      for (const key of ['share-target', 'url', 'text', 'title']) {
+        url.searchParams.delete(key);
+      }
+      window.history.replaceState({}, '', url.toString());
+      return;
+    }
+
     const mediaId = parseMediaDeepLinkParam(window.location.search);
     if (!mediaId) return;
     setDeepLinkMediaId(mediaId);
     setWallpaperStudioOpen(true);
   }, []);
 
+  const handledShareIdsRef = useRef<Set<string>>(new Set());
+
+  const applyIncomingSharePayload = useCallback((payload: IncomingWallpaperSharePayload) => {
+    if (!payload.id || handledShareIdsRef.current.has(payload.id)) return;
+    handledShareIdsRef.current.add(payload.id);
+    if (handledShareIdsRef.current.size > 40) {
+      const oldest = handledShareIdsRef.current.values().next().value;
+      if (oldest) handledShareIdsRef.current.delete(oldest);
+    }
+    setIncomingWallpaperShare(payload);
+    setDetailId(null);
+    setRaphaelOpen(false);
+    setWallpaperStudioOpen(true);
+  }, []);
+
+  const consumeNativeSharePayload = useCallback(async () => {
+    if (!RyuxyShareNative) return;
+    try {
+      const res = await RyuxyShareNative.consumePendingShare();
+      if (!res?.hasShare) return;
+      applyIncomingSharePayload({
+        id: res.id || `android_${Date.now()}`,
+        type: res.type,
+        value: res.value,
+        title: res.title,
+        text: res.text,
+        url: res.url,
+        imageDataUrl: res.imageDataUrl,
+      });
+    } catch {
+      // Ignore unavailable share bridge on web or older binaries
+    }
+  }, [applyIncomingSharePayload]);
+
   const closeWallpaperStudio = useCallback(() => {
     setWallpaperStudioOpen(false);
     setDeepLinkMediaId(null);
+    setIncomingWallpaperShare(null);
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       if (url.searchParams.has('media')) {
@@ -1355,12 +1424,24 @@ const AppShell: React.FC = () => {
         }
       }
       void syncPendingWidgetUpdatesRef.current();
+      void consumeNativeSharePayload();
     })
       .then((l) => {
         if (active) handles.push(l);
         else void l.remove();
       })
       .catch(() => undefined);
+
+    void consumeNativeSharePayload();
+    const onNativeAndroidShare = () => {
+      void consumeNativeSharePayload();
+    };
+    window.addEventListener('ryuxy:android-share', onNativeAndroidShare);
+    handles.push({
+      remove: async () => {
+        window.removeEventListener('ryuxy:android-share', onNativeAndroidShare);
+      },
+    });
 
     CapApp.addListener('backButton', () => {
       if (readerCloseRef.current) {
@@ -1428,23 +1509,24 @@ const AppShell: React.FC = () => {
   useEffect(() => {
     const onOpenWallpapersEvent = () => setWallpaperStudioOpen(true);
     const onOpenSanctuaryEvent = () => setRyuSanctuaryOpen(true);
-    const onOpenSquadLounge = () => {
-      setDetailId(null);
-      setRaphaelOpen(false);
-      setWallpaperStudioOpen(false);
-      setActiveTab('friends');
+    const onIncomingShareEvent = (e: Event) => {
+      const detail = (e as CustomEvent<unknown>).detail;
+      const parsed = parseIncomingShareEventDetail(detail);
+      if (parsed) {
+        applyIncomingSharePayload(parsed);
+      }
     };
     window.addEventListener('ryuxy:open-wallpaper-modal', onOpenWallpapersEvent);
     window.addEventListener('ryuxy:open-wallpaper-studio', onOpenWallpapersEvent);
     window.addEventListener('ryuxy:open-ryu-sanctuary', onOpenSanctuaryEvent);
-    window.addEventListener('ryuxy:open-squad-lounge', onOpenSquadLounge);
+    window.addEventListener('ryuxy:incoming-share', onIncomingShareEvent as EventListener);
     return () => {
       window.removeEventListener('ryuxy:open-wallpaper-modal', onOpenWallpapersEvent);
       window.removeEventListener('ryuxy:open-wallpaper-studio', onOpenWallpapersEvent);
       window.removeEventListener('ryuxy:open-ryu-sanctuary', onOpenSanctuaryEvent);
-      window.removeEventListener('ryuxy:open-squad-lounge', onOpenSquadLounge);
+      window.removeEventListener('ryuxy:incoming-share', onIncomingShareEvent as EventListener);
     };
-  }, []);
+  }, [applyIncomingSharePayload]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1576,70 +1658,6 @@ const AppShell: React.FC = () => {
     },
     [switchToTab]
   );
-
-  const mainContainerRef = useRef<HTMLElement | null>(null);
-  const swipeBlockedByModal = Boolean(
-    appLocked || detailId !== null || raphaelOpen || wallpaperStudioOpen || sharedPreview || publicProfileUid
-  );
-  const swipeBlockedRef = useRef(swipeBlockedByModal);
-  swipeBlockedRef.current = swipeBlockedByModal;
-  const handleSelectTabRef = useRef(handleSelectTab);
-  handleSelectTabRef.current = handleSelectTab;
-
-  useEffect(() => {
-    const el = mainContainerRef.current;
-    if (!el) return;
-    let startX = 0;
-    let startY = 0;
-    let tracking = false;
-    let blockedInput = false;
-    let blockedScroller = false;
-
-    const onTouchStart = (ev: TouchEvent) => {
-      if (ev.touches.length !== 1 || swipeBlockedRef.current) {
-        tracking = false;
-        return;
-      }
-      const touch = ev.touches[0];
-      startX = touch.clientX;
-      startY = touch.clientY;
-      const blocked = isSwipeTargetBlocked(ev.target, el);
-      blockedInput = blocked.blockedInput;
-      blockedScroller = blocked.blockedScroller;
-      tracking = !blockedInput && !blockedScroller;
-    };
-
-    const onTouchEnd = (ev: TouchEvent) => {
-      if (!tracking || ev.changedTouches.length !== 1) return;
-      tracking = false;
-      const touch = ev.changedTouches[0];
-      const dir = shouldHandleHorizontalSwipe({
-        dx: touch.clientX - startX,
-        dy: touch.clientY - startY,
-        startedInHorizontalScroller: blockedScroller,
-        startedInInteractiveInput: blockedInput,
-        modalOpen: swipeBlockedRef.current,
-      });
-      if (!dir) return;
-      const currentTab = activeTabRef.current;
-      const currentIdx = PRIMARY_NAV_ITEMS.findIndex((item) => item.key === currentTab);
-      if (currentIdx === -1) return;
-      const nextIdx =
-        dir === 'next'
-          ? Math.min(PRIMARY_NAV_ITEMS.length - 1, currentIdx + 1)
-          : Math.max(0, currentIdx - 1);
-      if (nextIdx !== currentIdx) {
-        handleSelectTabRef.current(PRIMARY_NAV_ITEMS[nextIdx].key);
-      }
-    };
-
-    el.addEventListener('touchstart', onTouchStart, {passive: true});
-    el.addEventListener('touchend', onTouchEnd, {passive: true});
-    return () => {
-      el.removeEventListener('touchstart', onTouchStart);
-      el.removeEventListener('touchend', onTouchEnd);
-    };
-  }, [user, isBanned]);
 
   const activeNav = PRIMARY_NAV_ITEMS.find((n) => n.key === activeTab);
   const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
@@ -1892,7 +1910,6 @@ const AppShell: React.FC = () => {
 
       {/* Main Workspace (active tab only mounted for 60fps mobile WebView performance) */}
       <main
-        ref={mainContainerRef}
         className={`relative z-10 flex-1 w-full max-w-full min-w-0 lg:max-w-7xl box-border overflow-x-clip mx-auto px-3 sm:px-6 lg:px-8 pt-3 lg:pt-7 lg:pb-8 ${
           isKeyboardOpen ? 'pb-8' : 'pb-[calc(7rem+env(safe-area-inset-bottom,0px))]'
         }`}
@@ -2348,6 +2365,8 @@ const AppShell: React.FC = () => {
           <WallpaperStudioView
             onBack={closeWallpaperStudio}
             initialMediaId={deepLinkMediaId}
+            incomingShare={incomingWallpaperShare}
+            onConsumeIncomingShare={() => setIncomingWallpaperShare(null)}
           />
         </Suspense>
       )}

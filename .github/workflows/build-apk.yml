@@ -505,6 +505,28 @@ jobs:
               ET.SubElement(deep_filter, "category", {a("name"): "android.intent.category.BROWSABLE"})
               ET.SubElement(deep_filter, "data", {a("scheme"): "ryuxy"})
 
+          has_send_text = any(
+              any(act.attrib.get(a("name")) == "android.intent.action.SEND" for act in flt.findall("action"))
+              and any(d.attrib.get(a("mimeType")) == "text/plain" for d in flt.findall("data"))
+              for flt in main_activity.findall("intent-filter")
+          )
+          if not has_send_text:
+              send_text_filter = ET.SubElement(main_activity, "intent-filter")
+              ET.SubElement(send_text_filter, "action", {a("name"): "android.intent.action.SEND"})
+              ET.SubElement(send_text_filter, "category", {a("name"): "android.intent.category.DEFAULT"})
+              ET.SubElement(send_text_filter, "data", {a("mimeType"): "text/plain"})
+
+          has_send_image = any(
+              any(act.attrib.get(a("name")) == "android.intent.action.SEND" for act in flt.findall("action"))
+              and any(d.attrib.get(a("mimeType")) == "image/*" for d in flt.findall("data"))
+              for flt in main_activity.findall("intent-filter")
+          )
+          if not has_send_image:
+              send_image_filter = ET.SubElement(main_activity, "intent-filter")
+              ET.SubElement(send_image_filter, "action", {a("name"): "android.intent.action.SEND"})
+              ET.SubElement(send_image_filter, "category", {a("name"): "android.intent.category.DEFAULT"})
+              ET.SubElement(send_image_filter, "data", {a("mimeType"): "image/*"})
+
           managed_receivers = {
               "com.ryuxy.app.RyuxyWidgetProvider",
               "com.ryuxy.app.RyuxyRadarWidgetProvider",

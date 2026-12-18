@@ -12,12 +12,15 @@ import {
   mapAppEventToRyuPose,
   pickAutonomousRyuAntic,
   pickNextRyuPerchCorner,
+  resolveRyuPerchBottomOffsetPx,
   resolveThrowReaction,
   RYU_DEFAULT_FLIGHT_MODE,
+  RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX,
   RYU_DEFAULT_SIZE_PX,
   RYU_FLIGHT_SPRING,
   RYU_MAX_SIZE_PX,
   RYU_MIN_SIZE_PX,
+  RYU_MOBILE_NAV_GAP_PX,
   RYU_STAGES,
   STAGE_EXPRESSIONS,
   stepRyuSpring2D,
@@ -279,3 +282,31 @@ test('throw reactions, contextual poses, app events, and autonomous starlight te
   assert.equal(idleWarp.shouldTeleport, false);
   assert.equal(idleWarp.shouldRoam, false);
 });
+
+test('resolveRyuPerchBottomOffsetPx keeps mobile Ryu snug above 94px navbar unless a composer is open', () => {
+  const mobileSnug = resolveRyuPerchBottomOffsetPx({
+    navHeightPx: RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX,
+    navVisible: true,
+    isDesktop: false,
+    hasBottomComposer: false,
+  });
+  assert.equal(mobileSnug, RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX + RYU_MOBILE_NAV_GAP_PX);
+  assert.equal(mobileSnug, 102);
+
+  const mobileComposer = resolveRyuPerchBottomOffsetPx({
+    navHeightPx: RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX,
+    navVisible: true,
+    isDesktop: false,
+    hasBottomComposer: true,
+  });
+  assert.equal(mobileComposer, 158);
+
+  const desktopDefault = resolveRyuPerchBottomOffsetPx({
+    navHeightPx: RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX,
+    navVisible: true,
+    isDesktop: true,
+    hasBottomComposer: false,
+  });
+  assert.equal(desktopDefault, 18);
+});
+

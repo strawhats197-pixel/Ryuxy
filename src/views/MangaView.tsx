@@ -1844,12 +1844,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             </header>
             <main className="flex-1 min-h-0 overflow-y-auto px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">
               <div className="max-w-4xl mx-auto w-full">
-                <MangaExtensionsManager
-                  onAskInSquadLounge={() => {
-                    setShowExtensions(false);
-                    window.dispatchEvent(new CustomEvent('ryuxy:open-squad-lounge'));
-                  }}
-                />
+                <MangaExtensionsManager />
               </div>
             </main>
           </div>,

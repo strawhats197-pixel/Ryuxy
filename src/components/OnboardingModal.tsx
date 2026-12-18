@@ -100,7 +100,7 @@ const STEPS: OnboardingStep[] = [
         icon: MessageCircle,
         label: 'Need Help Finding Repos?',
         detail:
-          'Open Squad Lounge inside Friends or hop into Discord anytime to ask squad members for working repo links.',
+          'Connect with fellow readers in Friends or hop into Discord anytime to ask members for working repo links.',
       },
     ],
   },
@@ -128,16 +128,16 @@ const STEPS: OnboardingStep[] = [
   },
   {
     icon: Users,
-    title: 'Squad Lounge, Watch Parties & Wrapped',
+    title: 'Watch Parties, Arena & Wrapped',
     description:
-      'Hang out in live Squad Lounge, vote on weekend Watch Parties, battle in Trivia Arena, and export Ryuxy Wrapped.',
+      'Vote on weekend Watch Parties, build Shared Watchlists, battle in Trivia Arena, and export Ryuxy Wrapped.',
     accent: 'from-violet-500/25 to-rose-500/15',
     highlights: [
       {
         icon: MessageCircle,
-        label: 'Squad Lounge & Watch Parties',
+        label: 'Shared Watchlists & Watch Parties',
         detail:
-          'Share Friend IDs to compare Taste Match %, chat with attached titles, vote in Squad Polls, and build Shared Watchlists.',
+          'Share Friend IDs to compare Taste Match %, recommend titles on profiles, vote in Squad Polls, and build Shared Watchlists.',
       },
       {
         icon: Swords,

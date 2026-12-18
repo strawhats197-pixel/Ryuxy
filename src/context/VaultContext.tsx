@@ -399,9 +399,7 @@ interface VaultContextValue {
   mangaExtensions: MangaExtension[];
   customLists: CustomList[];
   sharedWatchlists: SharedWatchlist[];
-  communityMessages: CommunityMessage[];
   arenaScores: ArenaHighScore[];
-  hasMoreChatMessages: boolean;
   staffSettings: StaffSettings;
   deletedUids: string[];
   sentinelUids: string[];
@@ -614,8 +612,6 @@ interface VaultContextValue {
     replyTo?: CommunityMessage | null;
     attachedMedia?: CommunityMessage['attachedMedia'];
   }) => Promise<boolean>;
-  deleteCommunityMessage: (messageId: string) => Promise<void>;
-  loadOlderChatMessages: () => void;
   awardArenaXp: (xpDelta: number) => Promise<void>;
   recalculateXp: () => Promise<{lifetimeXP: number; breakdown: string}>;
   submitArenaScore: (input: {
@@ -1546,10 +1542,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return Array.isArray(parsed) ? parsed : [];
   });
   const [sharedWatchlists, setSharedWatchlists] = useState<SharedWatchlist[]>([]);
-  const [communityMessages, setCommunityMessages] = useState<CommunityMessage[]>([]);
   const [arenaScores, setArenaScores] = useState<ArenaHighScore[]>([]);
-  const [chatLimit, setChatLimit] = useState<number>(50);
-  const [hasMoreChatMessages, setHasMoreChatMessages] = useState<boolean>(false);
 
   const [hasServerAiKey, setHasServerAiKey] = useState(false);
   const [spotifyClientId, setSpotifyClientId] = useState<string>('');
@@ -3567,10 +3560,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     syncedExtsBootUidRef.current = '';
     setCustomLists([]);
     setSharedWatchlists([]);
-    setCommunityMessages([]);
     setArenaScores([]);
-    setChatLimit(50);
-    setHasMoreChatMessages(false);
     setSystemRoles({sentinels: [], updatedBy: ''});
     setDeletedUids([]);
     autoXpReconcileKeyRef.current = '';
@@ -3870,9 +3860,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       linkSubmissions
         .filter((s) => s.uid === uid)
         .forEach((s) => addDeleteRef(doc(db, 'link_submissions', s.id)));
-      communityMessages
-        .filter((m) => m.uid === uid && m.id)
-        .forEach((m) => addDeleteRef(doc(db, 'community_chat', m.id!)));
       addDeleteRef(doc(db, 'referrals', uid));
       if (isOwner) {
         addDeleteRef(doc(db, 'admins', uid));
@@ -3938,7 +3925,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       brokenLinkReports,
       arenaScores,
       linkSubmissions,
-      communityMessages,
       resetAllUserState,
       teardownAuthSubscriptions,
       isOwner,
@@ -4390,26 +4376,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       },
       () => undefined
     );
-    const unsubMilestones = onSnapshot(
-      doc(db, 'config', 'viralMilestones'),
-      (snap) => {
-        if (snap.exists()) {
-          const d = snap.data() as {items?: ViralMilestoneItem[]};
-          const list = toSafeArray<ViralMilestoneItem>(d.items).filter(
-            (m) => m && typeof m.id === 'string' && typeof m.animeTitle === 'string'
-          );
-          setViralMilestones(list);
-          try {
-            localStorage.setItem(LOCAL_VIRAL_MILESTONES_KEY, JSON.stringify(list));
-          } catch {
-            // ignore
-          }
-        } else {
-          setViralMilestones([]);
-        }
-      },
-      () => undefined
-    );
     const unsubIntegrations = onSnapshot(
       doc(db, 'appConfig', 'integrations'),
       (snap) => {
@@ -4425,7 +4391,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return () => {
       unsub();
       unsubSpotlight();
-      unsubMilestones();
       unsubIntegrations();
     };
   }, [authReady]);
@@ -7036,41 +7001,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     if (!authReady || !activeUid || !listsListenersActive) return;
     void ensureOwnCustomListsLoaded(false);
   }, [authReady, activeUid, listsListenersActive, ensureOwnCustomListsLoaded]);
-
-  // Paginated Community Chat listener (lazy while Social scope is active)
-  useEffect(() => {
-    if (!authReady || !activeUid) {
-      setCommunityMessages([]);
-      return;
-    }
-    if (!socialListenersActive) {
-      return;
-    }
-
-    const unsubChat = registerAuthUnsub(
-      onSnapshot(
-        query(
-          collection(db, 'community_chat'),
-          where('visibility', '==', 'friends'),
-          orderBy('createdAt', 'desc'),
-          limit(chatLimit)
-        ),
-        (snap) => {
-          const list: CommunityMessage[] = [];
-          snap.forEach((d) =>
-            list.push({id: d.id, ...(d.data() as Omit<CommunityMessage, 'id'>)})
-          );
-          // Sort ascending for chronological chat stream
-          list.sort((a, b) => getTimestampMillis(a.createdAt) - getTimestampMillis(b.createdAt));
-          setCommunityMessages(list);
-          setHasMoreChatMessages(snap.size >= chatLimit);
-        },
-        () => undefined
-      )
-    );
-
-    return () => unsubChat();
-  }, [authReady, activeUid, socialListenersActive, chatLimit, registerAuthUnsub]);
 
   // Keep localXpStats synchronized upward with Firestore myFriendDoc (e.g. +150 XP admin link award)
   useEffect(() => {
@@ -11473,9 +11403,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       profileReports
         .filter((r) => r.targetUid === cleanUid || r.reporterUid === cleanUid)
         .forEach((r) => refsToDelete.push(doc(db, 'profile_reports', r.id)));
-      communityMessages
-        .filter((m) => m.uid === cleanUid && m.id)
-        .forEach((m) => refsToDelete.push(doc(db, 'community_chat', m.id!)));
       linkSubmissions
         .filter((s) => s.uid === cleanUid)
         .forEach((s) => refsToDelete.push(doc(db, 'link_submissions', s.id)));
@@ -11614,7 +11541,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       );
       setCustomLists((prev) => prev.filter((l) => l.uid !== cleanUid));
       setSharedWatchlists((prev) => prev.filter((s) => s.uid !== cleanUid));
-      setCommunityMessages((prev) => prev.filter((m) => m.uid !== cleanUid));
       setArenaScores((prev) => prev.filter((a) => a.uid !== cleanUid));
       setLinkSubmissions((prev) => prev.filter((s) => s.uid !== cleanUid));
 
@@ -11635,7 +11561,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       polls,
       brokenLinkReports,
       profileReports,
-      communityMessages,
       linkSubmissions,
       systemRoles.sentinels,
       staffSettings.sentinelUids,
@@ -12383,21 +12308,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       staffSettings,
     ]
   );
-
-  const deleteCommunityMessage = useCallback(
-    async (messageId: string) => {
-      if (!user || isBanned) return;
-      await deleteDoc(doc(db, 'community_chat', messageId));
-      if (isStaff) {
-        void writeStaffLog('Deleted community chat message', messageId);
-      }
-    },
-    [user, isBanned, isStaff, writeStaffLog]
-  );
-
-  const loadOlderChatMessages = useCallback(() => {
-    setChatLimit((prev) => Math.min(300, prev + 50));
-  }, []);
 
   const awardArenaXp = useCallback(
     async (xpDelta: number) => {
@@ -13521,9 +13431,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       mangaExtensions,
       customLists,
       sharedWatchlists,
-      communityMessages,
       arenaScores,
-      hasMoreChatMessages,
       staffSettings,
       deletedUids,
       sentinelUids,
@@ -13655,8 +13563,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       removeFromSharedWatchlist,
       deleteSharedWatchlist,
       sendCommunityMessage,
-      deleteCommunityMessage,
-      loadOlderChatMessages,
       awardArenaXp,
       recalculateXp,
       submitArenaScore,
@@ -13702,9 +13608,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       mangaExtensions,
       customLists,
       sharedWatchlists,
-      communityMessages,
       arenaScores,
-      hasMoreChatMessages,
       staffSettings,
       deletedUids,
       sentinelUids,
@@ -13836,8 +13740,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       removeFromSharedWatchlist,
       deleteSharedWatchlist,
       sendCommunityMessage,
-      deleteCommunityMessage,
-      loadOlderChatMessages,
       awardArenaXp,
       recalculateXp,
       submitArenaScore,

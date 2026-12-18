@@ -331,6 +331,7 @@ export function patchAndroidManifestForDynamicIcons(xmlText) {
   }
 
   xml = xml.replace(/\s*<!-- RYUXY_DYNAMIC_ICON_ALIASES_START -->[\s\S]*?<!-- RYUXY_DYNAMIC_ICON_ALIASES_END -->/g, '');
+  xml = xml.replace(/\s*<!-- RYUXY_SHARE_TARGET_START -->[\s\S]*?<!-- RYUXY_SHARE_TARGET_END -->/g, '');
 
   xml = xml.replace(
     /<intent-filter\b[^>]*>(?:(?!<\/intent-filter>)[\s\S])*?<action\s+android:name="android\.intent\.action\.MAIN"\s*\/>(?:(?!<\/intent-filter>)[\s\S])*?<\/intent-filter>\s*/g,
@@ -371,6 +372,48 @@ export function patchAndroidManifestForDynamicIcons(xmlText) {
         updated += ' android:alwaysRetainTaskState="true"';
       }
       return `${updated}${end}`;
+    }
+  );
+
+  xml = xml.replace(
+    /(<activity\b[^>]*android:name="[^"]*MainActivity"[\s\S]*?)(\s*<\/activity>)/,
+    (_full, body, closeTag) => {
+      const hasSendText =
+        /<intent-filter\b[^>]*>(?:(?!<\/intent-filter>)[\s\S])*?android\.intent\.action\.SEND(?:(?!<\/intent-filter>)[\s\S])*?android:mimeType="text\/plain"/i.test(
+          body
+        );
+      const hasSendImage =
+        /<intent-filter\b[^>]*>(?:(?!<\/intent-filter>)[\s\S])*?android\.intent\.action\.SEND(?:(?!<\/intent-filter>)[\s\S])*?android:mimeType="image\/\*"/i.test(
+          body
+        );
+      if (hasSendText && hasSendImage) {
+        return `${body}${closeTag}`;
+      }
+      const missingFilters = [];
+      if (!hasSendText) {
+        missingFilters.push(
+          '            <intent-filter>',
+          '                <action android:name="android.intent.action.SEND" />',
+          '                <category android:name="android.intent.category.DEFAULT" />',
+          '                <data android:mimeType="text/plain" />',
+          '            </intent-filter>'
+        );
+      }
+      if (!hasSendImage) {
+        missingFilters.push(
+          '            <intent-filter>',
+          '                <action android:name="android.intent.action.SEND" />',
+          '                <category android:name="android.intent.category.DEFAULT" />',
+          '                <data android:mimeType="image/*" />',
+          '            </intent-filter>'
+        );
+      }
+      const shareTargetFiltersXml = [
+        '            <!-- RYUXY_SHARE_TARGET_START -->',
+        ...missingFilters,
+        '            <!-- RYUXY_SHARE_TARGET_END -->',
+      ].join('\n');
+      return `${body}\n${shareTargetFiltersXml}${closeTag}`;
     }
   );
 

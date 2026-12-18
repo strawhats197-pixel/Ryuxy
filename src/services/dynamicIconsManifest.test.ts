@@ -43,6 +43,14 @@ test('patchAndroidManifestForDynamicIcons enforces singleTask, full configChange
   assert.match(once, /<activity[\s\S]*?android:exported="true"/);
   assert.match(once, /<activity[\s\S]*?android:alwaysRetainTaskState="true"/);
   assert.match(once, /android:scheme="ryuxy"/);
+  assert.match(
+    once,
+    /<intent-filter>\s*<action android:name="android\.intent\.action\.SEND" \/>\s*<category android:name="android\.intent\.category\.DEFAULT" \/>\s*<data android:mimeType="text\/plain" \/>\s*<\/intent-filter>/
+  );
+  assert.match(
+    once,
+    /<intent-filter>\s*<action android:name="android\.intent\.action\.SEND" \/>\s*<category android:name="android\.intent\.category\.DEFAULT" \/>\s*<data android:mimeType="image\/\*" \/>\s*<\/intent-filter>/
+  );
   assert.match(once, /com\.ryuxy\.app\.LauncherDefault[\s\S]*?android:enabled="true"/);
   for (const alias of ['LauncherSakura', 'LauncherSummer', 'LauncherFall', 'LauncherWinter']) {
     assert.match(once, new RegExp(`com\\.ryuxy\\.app\\.${alias}[\\s\\S]*?android:enabled="false"`));
@@ -54,6 +62,8 @@ test('patchAndroidManifestForDynamicIcons enforces singleTask, full configChange
 
   const twice = patchAndroidManifestForDynamicIcons(once);
   assert.equal(twice.match(/RYUXY_DYNAMIC_ICON_ALIASES_START/g)?.length, 1);
+  assert.equal(twice.match(/RYUXY_SHARE_TARGET_START/g)?.length, 1);
+  assert.equal(twice.match(/android\.intent\.action\.SEND/g)?.length, 2);
   assert.equal(twice.match(/com\.ryuxy\.app\.LauncherDefault/g)?.length, 1);
   assert.equal(twice.match(/com\.ryuxy\.app\.LauncherSakura/g)?.length, 1);
   assert.equal(twice.match(/com\.ryuxy\.app\.LauncherSummer/g)?.length, 1);
@@ -127,4 +137,30 @@ test('runDynamicIconGeneration throws if explicit manifest path is missing', asy
   } finally {
     fs.rmSync(tmpRoot, {recursive: true, force: true});
   }
+});
+
+test('patchAndroidManifestForDynamicIcons does not duplicate pre-existing ACTION_SEND filters added by ElementTree', () => {
+  const prePatchedManifest = `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>`;
+  const patched = patchAndroidManifestForDynamicIcons(prePatchedManifest);
+  assert.equal(patched.match(/android\.intent\.action\.SEND/g)?.length, 2);
 });

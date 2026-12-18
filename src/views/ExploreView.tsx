@@ -1756,7 +1756,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           type="button"
           onClick={() => window.scrollTo({top: 0, behavior: 'smooth'})}
           aria-label="Scroll back to top"
-          className="fixed bottom-[calc(6.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 right-4 z-40 min-h-[36px] px-3.5 rounded-full bg-[#0d111a]/95 border border-amber-400/35 text-xs font-semibold text-amber-200 shadow-lg hover:bg-[#141a26] inline-flex items-center gap-1.5 transition"
+          className="fixed bottom-[calc(12.25rem+env(safe-area-inset-bottom,0px))] lg:bottom-[7.5rem] right-4 z-40 min-h-[36px] px-3.5 rounded-full bg-[#0d111a]/95 border border-amber-400/35 text-xs font-semibold text-amber-200 shadow-lg hover:bg-[#141a26] inline-flex items-center gap-1.5 transition"
         >
           <ArrowUp className="w-3.5 h-3.5 text-amber-300" />
           <span>Top</span>

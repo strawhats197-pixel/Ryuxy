@@ -65,6 +65,10 @@ import {
   WallpaperMediaCategoryFilter,
 } from '../services/wallpapersFeed';
 import {
+  IncomingWallpaperSharePayload,
+  normalizeIncomingWallpaperShare,
+} from '../services/shareImport';
+import {
   CommunityWallpaperRole,
   CommunityWallpaperStatus,
   CommunityWallpaperUpload,
@@ -81,6 +85,8 @@ export interface WallpaperStudioViewProps {
   onBack: () => void;
   initialTab?: WallpaperStudioTab;
   initialMediaId?: string | null;
+  incomingShare?: IncomingWallpaperSharePayload | null;
+  onConsumeIncomingShare?: () => void;
 }
 
 interface StudioGalleryItem {
@@ -451,6 +457,8 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   onBack,
   initialTab = 'gallery',
   initialMediaId = null,
+  incomingShare = null,
+  onConsumeIncomingShare,
 }) => {
   const {
     user,
@@ -544,9 +552,11 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   const [uploadImageUrl, setUploadImageUrl] = useState('');
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [compressingUpload, setCompressingUpload] = useState(false);
+  const [resolvingShareUrl, setResolvingShareUrl] = useState(false);
   const [submittingUpload, setSubmittingUpload] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const handledDeepLinkRef = useRef<string | null>(null);
+  const handledShareIdRef = useRef<string | null>(null);
 
   const activeTheme = getThemeMeta(preferences.theme);
 
@@ -581,6 +591,84 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   useEffect(() => {
     setStudioTab(initialTab);
   }, [initialTab]);
+
+  // Pre-fill and open Upload Wallpaper modal when shared from Android (e.g., Pinterest) or Web Share Target
+  useEffect(() => {
+    if (!incomingShare) return;
+    if (handledShareIdRef.current === incomingShare.id) return;
+    handledShareIdRef.current = incomingShare.id;
+
+    const normalized = normalizeIncomingWallpaperShare(incomingShare);
+    onConsumeIncomingShare?.();
+    if (!normalized) return;
+
+    setStudioTab('gallery');
+    setPreviewItem(null);
+    setShareItem(null);
+    setUploadError(null);
+    setUploadFormat(normalized.format);
+    setUploadCategory(normalized.category);
+    setUploadTitle(normalized.title);
+    setUploadSubtitle(normalized.subtitle);
+    setUploadImageUrl(normalized.directImageUrl || normalized.sourceUrl);
+    setUploadOpen(true);
+
+    if (!normalized.needsPreviewResolve || !normalized.sourceUrl) {
+      return;
+    }
+
+    let active = true;
+    const controller = new AbortController();
+    setResolvingShareUrl(true);
+
+    const apiBase = getBackendApiBaseUrl();
+    const previewEndpoint = `${apiBase}/api/link-preview?url=${encodeURIComponent(
+      normalized.sourceUrl
+    )}`;
+
+    fetch(previewEndpoint, {signal: controller.signal})
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (data: {
+          ok?: boolean;
+          title?: string;
+          description?: string;
+          image?: string;
+        } | null) => {
+          if (!active) return;
+          const resolvedImg = typeof data?.image === 'string' ? data.image.trim() : '';
+          if (resolvedImg && /^https:\/\/\S+$/i.test(resolvedImg)) {
+            setUploadImageUrl(resolvedImg);
+            if (
+              data?.title &&
+              data.title.trim() &&
+              (normalized.title === 'Shared Artwork' || normalized.title.length < 4)
+            ) {
+              setUploadTitle(data.title.trim().slice(0, 120));
+            }
+            showToast('Pinterest artwork imported and ready to publish.', 'success');
+          } else {
+            setUploadError(
+              'Shared link detected, but no direct image preview was returned. Paste a direct HTTPS image URL or choose a downloaded image file.'
+            );
+          }
+        }
+      )
+      .catch(() => {
+        if (!active) return;
+        setUploadError(
+          'Could not extract the artwork image automatically — paste a direct HTTPS image URL or choose a file.'
+        );
+      })
+      .finally(() => {
+        if (active) setResolvingShareUrl(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [incomingShare, onConsumeIncomingShare, showToast]);
 
   // Escape closes modals before returning back
   useEffect(() => {
@@ -2686,11 +2774,19 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   className="w-full min-h-[42px] rounded-xl bg-[#070911] border border-white/15 px-3 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
                 />
 
+                {resolvingShareUrl && (
+                  <div className="rounded-xl bg-[#070911] border border-white/10 px-3 py-2.5 flex items-center gap-2.5 text-xs text-slate-300">
+                    <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
+                    <span>Resolving shared artwork preview…</span>
+                  </div>
+                )}
+
                 {uploadImageUrl && (
                   <div className="rounded-xl bg-[#070911] border border-white/10 p-2.5 flex items-center gap-3">
                     <img
                       src={uploadImageUrl}
                       alt="Upload preview"
+                      referrerPolicy="no-referrer"
                       className="w-16 h-16 rounded-lg object-cover border border-white/10 bg-black shrink-0"
                     />
                     <div className="min-w-0 flex-1">

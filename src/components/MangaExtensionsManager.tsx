@@ -92,13 +92,7 @@ const ExtensionIcon: React.FC<{src?: string; name: string}> = ({src, name}) => {
   );
 };
 
-interface MangaExtensionsManagerProps {
-  onAskInSquadLounge?: () => void;
-}
-
-export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
-  onAskInSquadLounge,
-}) => {
+export const MangaExtensionsManager: React.FC = () => {
   const {
     mangaExtensions,
     addMangaExtension,
@@ -111,6 +105,7 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
     removeExtensionRepo,
     installUserExtension,
     uninstallUserExtension,
+    communityLinks,
   } = useVault();
 
   const [repoName, setRepoName] = useState('');
@@ -340,15 +335,9 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
     setUrlTemplate('https://example.com/search?q={query}');
   };
 
-  const handleAskInSquadLounge = () => {
-    if (onAskInSquadLounge) {
-      onAskInSquadLounge();
-      return;
-    }
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('ryuxy:open-squad-lounge'));
-    }
-  };
+  const discordUrl = isSafeExternalUrl(communityLinks?.discord, false)
+    ? communityLinks.discord
+    : '';
 
   return (
     <div className="space-y-6">
@@ -421,19 +410,22 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
                 <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                 <span>Repo Discovery Guide</span>
               </div>
-              <button
-                type="button"
-                onClick={handleAskInSquadLounge}
-                className="min-h-[30px] px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] inline-flex items-center gap-1.5 shrink-0 transition"
-              >
-                <MessageCircle className="w-3 h-3 shrink-0" />
-                <span>Ask in Squad Lounge</span>
-              </button>
+              {discordUrl && (
+                <a
+                  href={discordUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[30px] px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] inline-flex items-center gap-1.5 shrink-0 transition"
+                >
+                  <MessageCircle className="w-3 h-3 shrink-0" />
+                  <span>Ask on Discord</span>
+                </a>
+              )}
             </div>
             <p className="text-xs text-slate-300 leading-relaxed">
               Paste any valid Mihon, Tachiyomi, or Aniyomi JSON repository link (ending in{' '}
               <span className="font-mono text-amber-200">index.min.json</span> or{' '}
-              <span className="font-mono text-amber-200">owner/repo</span>) from GitHub or ask fellow readers in Squad Lounge.
+              <span className="font-mono text-amber-200">owner/repo</span>) from GitHub or ask fellow readers on Discord or My Friends.
             </p>
           </div>
         )}
