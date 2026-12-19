@@ -93,6 +93,7 @@ import {PWAInstallButton} from '../components/PWAInstallButton';
 import {LauncherMonogramIcon} from '../components/LauncherMonogramIcon';
 import {IconAssemblyStage} from '../components/IconAssemblyStage';
 import {getRyuEvolutionStage} from '../components/RyuCompanion';
+import {HAPTIC_INCREMENT_MS, triggerHaptic} from '../services/haptics';
 import {RyuSpiritAvatar} from '../components/RyuSpiritAvatar';
 import {RyuxyLoader} from '../components/RyuxyLoader';
 import {ShareCardPreviewModal} from '../components/ShareCardPreviewModal';
@@ -226,7 +227,6 @@ import {
   FavoriteSlot,
   MediaType,
   SearchSiteTemplate,
-  ViralMilestoneItem,
 } from '../types/anime';
 
 type ProfileSection = 'account' | 'appearance' | 'extensions' | 'ai' | 'updates' | 'admin';
@@ -239,7 +239,6 @@ type ConsoleDrawer =
   | 'community'
   | 'banner'
   | 'spotlight'
-  | 'milestones'
   | 'spotify';
 const TEMPLATE_QUALITY_PRESETS = ['1080p', '720p', '4K', 'HD', 'HEVC'];
 
@@ -269,56 +268,6 @@ const HELP_TROUBLESHOOTING_FAQS: ReadonlyArray<{question: string; answer: string
 interface ProfileAdminViewProps {
   onSelectMedia?: (media: AnimeMedia) => void;
   onBack?: () => void;
-}
-
-async function compressBackdropImageFile(file: File): Promise<string> {
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read the selected backdrop file.'));
-    reader.onload = () => {
-      if (typeof reader.result !== 'string') {
-        reject(new Error('Invalid backdrop image file.'));
-        return;
-      }
-      resolve(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('Unable to decode the selected backdrop image.'));
-    image.src = dataUrl;
-  });
-
-  const maxW = 960;
-  const maxH = 540;
-  const natW = img.naturalWidth || img.width;
-  const natH = img.naturalHeight || img.height;
-  if (!natW || !natH) {
-    throw new Error('Backdrop image dimensions could not be read.');
-  }
-  const scale = Math.min(1, maxW / natW, maxH / natH);
-  const outW = Math.max(1, Math.round(natW * scale));
-  const outH = Math.max(1, Math.round(natH * scale));
-
-  const canvas = document.createElement('canvas');
-  canvas.width = outW;
-  canvas.height = outH;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas is unavailable in this browser.');
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, 0, 0, outW, outH);
-
-  let quality = 0.82;
-  let compressed = canvas.toDataURL('image/jpeg', quality);
-  while (compressed.length > 140_000 && quality > 0.42) {
-    quality -= 0.08;
-    compressed = canvas.toDataURL('image/jpeg', quality);
-  }
-  return compressed;
 }
 
 function resolveMemberMatch<
@@ -442,8 +391,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     resolveProfileReport,
     pinHeroSpotlight,
     clearHeroSpotlight,
-    viralMilestones,
-    saveViralMilestones,
     fetchMonarchTelemetry,
     spotifyClientId,
     saveSpotifyIntegrationConfig,
@@ -614,25 +561,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [savingSpotlight, setSavingSpotlight] = useState(false);
   const [spotlightMsg, setSpotlightMsg] = useState<{ok: boolean; text: string} | null>(null);
   const spotlightDirtyRef = useRef(false);
-
-  // Viral Milestones Manager state (Monarch & Sentinel)
-  const [milestonesDraft, setMilestonesDraft] = useState<ViralMilestoneItem[]>(viralMilestones);
-  const milestonesDirtyRef = useRef(false);
-  const [vmEditingId, setVmEditingId] = useState<string | null>(null);
-  const [vmSearch, setVmSearch] = useState('');
-  const [vmMatches, setVmMatches] = useState<AnimeMedia[]>([]);
-  const [vmAnilistId, setVmAnilistId] = useState('');
-  const [vmTitle, setVmTitle] = useState('');
-  const [vmSeasonEp, setVmSeasonEp] = useState('');
-  const [vmRating, setVmRating] = useState('9.6');
-  const [vmSource, setVmSource] = useState<'IMDb' | 'MAL'>('IMDb');
-  const [vmHypeTag, setVmHypeTag] = useState('Peak Episode');
-  const [vmCover, setVmCover] = useState('');
-  const [vmBanner, setVmBanner] = useState('');
-  const [vmUploadingBanner, setVmUploadingBanner] = useState(false);
-  const [vmInstagramUrl, setVmInstagramUrl] = useState('');
-  const [vmSaving, setVmSaving] = useState(false);
-  const [vmMsg, setVmMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [sentinelSearch, setSentinelSearch] = useState<[string, string]>(['', '']);
 
   // Unified app & APK update state
@@ -849,36 +777,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       clearTimeout(timer);
     };
   }, [spotlightSearch]);
-
-  useEffect(() => {
-    if (activeConsoleDrawer !== 'milestones') {
-      milestonesDirtyRef.current = false;
-    }
-    if (milestonesDirtyRef.current) return;
-    setMilestonesDraft(viralMilestones);
-  }, [viralMilestones, activeConsoleDrawer]);
-
-  useEffect(() => {
-    const q = vmSearch.trim();
-    if (q.length < 2) {
-      setVmMatches([]);
-      return;
-    }
-    let active = true;
-    const timer = setTimeout(() => {
-      searchAnime({search: q, perPage: 5, sort: 'POPULARITY_DESC'})
-        .then((res) => {
-          if (active) setVmMatches(res);
-        })
-        .catch(() => {
-          if (active) setVmMatches([]);
-        });
-    }, 300);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [vmSearch]);
 
   useEffect(() => {
     if (section !== 'admin' || !isStaff) return;
@@ -3384,6 +3282,47 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     <p className="text-[11px] text-emerald-300 pl-8">{alertsStatusMsg}</p>
                   )}
                 </div>
+
+                {/* Haptic Feedback Toggle */}
+                <div className="px-3.5 py-3.5">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <Smartphone
+                        className={`w-5 h-5 shrink-0 mt-0.5 ${
+                          preferences.hapticsEnabled !== false
+                            ? 'text-[var(--rx-accent-bright)]'
+                            : 'text-slate-400'
+                        }`}
+                      />
+                      <div>
+                        <div className="text-sm font-semibold text-white">Haptic Feedback</div>
+                        <p className="text-xs text-slate-400">
+                          Subtle vibrations on +1 progress taps, swipes, and series completions.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={preferences.hapticsEnabled !== false}
+                      aria-label="Toggle Haptic Feedback"
+                      onClick={() => {
+                        const next = preferences.hapticsEnabled === false;
+                        updatePreferences({hapticsEnabled: next});
+                        if (next) triggerHaptic(HAPTIC_INCREMENT_MS, true);
+                      }}
+                      className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
+                        preferences.hapticsEnabled !== false ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
+                      }`}
+                    >
+                      <span
+                        className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                          preferences.hapticsEnabled !== false ? 'translate-x-6' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {/* Security Credential Actions + Balanced 2-Column Import/Export Row */}
@@ -5592,30 +5531,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setVmMsg(null);
-                  setActiveConsoleDrawer('milestones');
-                }}
-                className="w-full px-1 py-3.5 hover:bg-white/[0.03] flex items-center justify-between gap-3 text-left transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
-                    <Flame className="w-4 h-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-semibold text-white truncate">
-                      Viral Milestones Manager
-                    </div>
-                    <p className="text-[11px] text-slate-400 truncate">
-                      {viralMilestones.length} hype cards · Home feed
-                    </p>
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-              </button>
-
               {isOwner && (
                 <button
                   type="button"
@@ -5691,8 +5606,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         ? 'Community & Support URLs'
                         : activeConsoleDrawer === 'banner'
                         ? 'Active Banner'
-                        : activeConsoleDrawer === 'milestones'
-                        ? 'Viral Milestones Manager'
                         : activeConsoleDrawer === 'spotify'
                         ? 'Spotify Integration (PKCE)'
                         : 'Hero Spotlight'}
@@ -7377,448 +7290,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       </button>
                     </div>
                   </form>
-                )}
-
-                {/* DRAWER 8: VIRAL MILESTONES MANAGER (Monarch & Sentinel) */}
-                {activeConsoleDrawer === 'milestones' && isStaff && (
-                  <div className="space-y-4">
-                    <p className="text-xs text-slate-300">
-                      Pin IMDb / MAL episode milestone cards to the Home feed carousel. Auto-discovered 9.2+ trending anime appear alongside pinned staff cards.
-                    </p>
-
-                    <div className="relative">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={vmSearch}
-                        onChange={(e) => setVmSearch(e.target.value)}
-                        placeholder="Search AniList title to auto-fill cover & ID..."
-                        className="w-full min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 pl-9 pr-3 text-xs text-white"
-                      />
-                    </div>
-
-                    {vmMatches.length > 0 && (
-                      <div className="rounded-xl bg-[var(--rx-surface)] border border-white/10 divide-y divide-white/8 max-h-44 overflow-y-auto">
-                        {vmMatches.map((m) => (
-                          <button
-                            key={`vm-match-${m.id}`}
-                            type="button"
-                            onClick={() => {
-                              setVmAnilistId(String(m.id));
-                              setVmTitle(getPreferredTitle(m.title));
-                              setVmCover(m.coverImage?.extraLarge || m.coverImage?.large || m.bannerImage || '');
-                              if (m.bannerImage) setVmBanner(m.bannerImage);
-                              if (!vmRating && m.averageScore) {
-                                setVmRating((m.averageScore / 10).toFixed(1));
-                              }
-                              setVmSearch('');
-                              setVmMatches([]);
-                            }}
-                            className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-white/5"
-                          >
-                            {m.coverImage?.large && (
-                              <img
-                                src={m.coverImage.large}
-                                alt={getPreferredTitle(m.title)}
-                                referrerPolicy="no-referrer"
-                                className="w-7 h-10 rounded object-cover shrink-0"
-                              />
-                            )}
-                            <span className="text-xs text-white truncate flex-1">
-                              {getPreferredTitle(m.title)}
-                            </span>
-                            <span className="text-[10px] font-mono text-slate-400">#{m.id}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const cleanTitle = vmTitle.trim();
-                        const cleanLabel = vmSeasonEp.trim();
-                        const parsedRating = Math.max(0, Math.min(10, Number(vmRating) || 0));
-                        if (!cleanTitle || !cleanLabel || parsedRating <= 0) {
-                          setVmMsg({
-                            ok: false,
-                            text: 'Please provide an anime title, season/episode label, and valid rating.',
-                          });
-                          return;
-                        }
-                        const parsedId = Number(vmAnilistId);
-                        const cleanBanner = vmBanner.trim();
-                        const nextItem: ViralMilestoneItem = {
-                          id: vmEditingId || `vm_${Date.now()}`,
-                          ...(Number.isFinite(parsedId) && parsedId > 0 ? {anilistId: Math.round(parsedId)} : {}),
-                          animeTitle: cleanTitle,
-                          seasonEpisodeLabel: cleanLabel,
-                          rating: Math.round(parsedRating * 10) / 10,
-                          ratingSource: vmSource,
-                          hypeTag: vmHypeTag.trim() || 'Viral Episode',
-                          ...(vmCover.trim() ? {coverImage: vmCover.trim()} : {}),
-                          ...(cleanBanner
-                            ? {bannerImage: cleanBanner, episodeBanner: cleanBanner}
-                            : {}),
-                          ...(vmInstagramUrl.trim() ? {instagramUrl: vmInstagramUrl.trim()} : {}),
-                          isStaffPinned: true,
-                          createdAt: Date.now(),
-                        };
-                        milestonesDirtyRef.current = true;
-                        setMilestonesDraft((prev) =>
-                          vmEditingId
-                            ? prev.map((it) => (it.id === vmEditingId ? nextItem : it))
-                            : [nextItem, ...prev]
-                        );
-                        setVmEditingId(null);
-                        setVmAnilistId('');
-                        setVmTitle('');
-                        setVmSeasonEp('');
-                        setVmRating('9.6');
-                        setVmSource('IMDb');
-                        setVmHypeTag('Peak Episode');
-                        setVmCover('');
-                        setVmBanner('');
-                        setVmInstagramUrl('');
-                        setVmMsg({ok: true, text: 'Card staged in list — tap Save Milestones to publish.'});
-                      }}
-                      className="rounded-2xl bg-[var(--rx-surface)]/75 border border-white/10 p-3.5 space-y-2.5"
-                    >
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                        <input
-                          type="text"
-                          value={vmTitle}
-                          onChange={(e) => setVmTitle(e.target.value)}
-                          placeholder="Anime Title *"
-                          className="sm:col-span-6 min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
-                        />
-                        <input
-                          type="text"
-                          value={vmSeasonEp}
-                          onChange={(e) => setVmSeasonEp(e.target.value)}
-                          placeholder="Season / Ep (e.g. S2 Ep 11) *"
-                          className="sm:col-span-4 min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
-                        />
-                        <input
-                          type="text"
-                          value={vmAnilistId}
-                          onChange={(e) => setVmAnilistId(e.target.value)}
-                          placeholder="AniList ID"
-                          className="sm:col-span-2 min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                        <input
-                          type="number"
-                          step="0.1"
-                          min="0"
-                          max="10"
-                          value={vmRating}
-                          onChange={(e) => setVmRating(e.target.value)}
-                          placeholder="Rating (e.g. 9.8)"
-                          className="sm:col-span-3 min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white"
-                        />
-                        <select
-                          value={vmSource}
-                          onChange={(e) => setVmSource(e.target.value === 'MAL' ? 'MAL' : 'IMDb')}
-                          aria-label="Rating source"
-                          className="sm:col-span-3 min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-2.5 text-xs text-white"
-                        >
-                          <option value="IMDb">IMDb</option>
-                          <option value="MAL">MAL</option>
-                        </select>
-                        <input
-                          type="text"
-                          value={vmHypeTag}
-                          onChange={(e) => setVmHypeTag(e.target.value)}
-                          placeholder="Hype Tag (e.g. Break the Internet)"
-                          maxLength={80}
-                          className="sm:col-span-6 min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                        <input
-                          type="url"
-                          value={vmCover}
-                          onChange={(e) => setVmCover(e.target.value)}
-                          placeholder="Fallback Poster / Cover URL (optional)"
-                          className="sm:col-span-6 min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
-                        />
-                        <input
-                          type="url"
-                          value={vmInstagramUrl}
-                          onChange={(e) => setVmInstagramUrl(e.target.value)}
-                          placeholder="Reel / Post URL (optional)"
-                          className="sm:col-span-6 min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
-                        />
-                      </div>
-
-                      {/* Custom Episode Backdrop / Banner URL or Compressed Upload */}
-                      <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-2.5 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[11px] font-medium text-slate-300">
-                            Custom Episode Backdrop / Screenshot (overrides fallback poster)
-                          </span>
-                          <label className="min-h-[30px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer">
-                            {vmUploadingBanner ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <Upload className="w-3 h-3 text-[var(--rx-accent-bright)]" />
-                            )}
-                            <span>{vmUploadingBanner ? 'Compressing...' : 'Upload Image'}</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              disabled={vmUploadingBanner}
-                              className="sr-only"
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                e.target.value = '';
-                                if (!file) return;
-                                setVmUploadingBanner(true);
-                                setVmMsg(null);
-                                void compressBackdropImageFile(file)
-                                  .then((compressed) => {
-                                    setVmBanner(compressed);
-                                    setVmMsg({
-                                      ok: true,
-                                      text: 'Backdrop compressed and attached to card draft.',
-                                    });
-                                  })
-                                  .catch((err) => {
-                                    setVmMsg({
-                                      ok: false,
-                                      text:
-                                        err instanceof Error
-                                          ? err.message
-                                          : 'Could not process backdrop image.',
-                                    });
-                                  })
-                                  .finally(() => setVmUploadingBanner(false));
-                              }}
-                            />
-                          </label>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            value={vmBanner.startsWith('data:') ? 'Attached compressed upload (data URL)' : vmBanner}
-                            onChange={(e) => setVmBanner(e.target.value)}
-                            readOnly={vmBanner.startsWith('data:')}
-                            placeholder="Custom Backdrop / Banner URL (optional)"
-                            className="flex-1 min-h-[34px] rounded-xl bg-[var(--rx-surface)] border border-white/10 px-3 text-xs text-white"
-                          />
-                          {vmBanner && (
-                            <button
-                              type="button"
-                              onClick={() => setVmBanner('')}
-                              className="min-h-[34px] px-2.5 rounded-xl bg-white/8 hover:bg-white/15 text-[11px] font-semibold text-slate-300"
-                            >
-                              Clear
-                            </button>
-                          )}
-                        </div>
-                        {vmBanner && (
-                          <div className="relative h-20 w-full rounded-xl overflow-hidden border border-white/10">
-                            <img
-                              src={vmBanner}
-                              alt="Milestone backdrop preview"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                        {vmEditingId && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setVmEditingId(null);
-                              setVmAnilistId('');
-                              setVmTitle('');
-                              setVmSeasonEp('');
-                              setVmRating('9.6');
-                              setVmSource('IMDb');
-                              setVmHypeTag('Peak Episode');
-                              setVmCover('');
-                              setVmBanner('');
-                              setVmInstagramUrl('');
-                            }}
-                            className="min-h-[36px] px-3 rounded-xl bg-white/8 text-xs font-semibold text-slate-300"
-                          >
-                            Cancel Edit
-                          </button>
-                        )}
-                        <button
-                          type="submit"
-                          className="min-h-[36px] px-4 rounded-xl bg-[var(--rx-accent)] hover:opacity-90 text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>{vmEditingId ? 'Update Card' : 'Add Milestone Card'}</span>
-                        </button>
-                      </div>
-                    </form>
-
-                    {/* Existing Staged Cards */}
-                    <div className="space-y-2 max-h-60 overflow-y-auto">
-                      {milestonesDraft.length === 0 ? (
-                        <div className="rounded-xl bg-[var(--rx-surface)]/50 border border-white/8 p-3 text-xs text-slate-400 text-center">
-                          No staff-pinned milestone cards yet. Add one above or publish an empty list to show auto-discovered hits only.
-                        </div>
-                      ) : (
-                        milestonesDraft.map((item, idx) => (
-                          <div
-                            key={item.id}
-                            className="rounded-xl bg-[var(--rx-surface)] border border-white/10 p-2.5 flex items-center justify-between gap-2.5"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                              {(item.episodeBanner || item.bannerImage || item.coverImage) && (
-                                <img
-                                  src={item.episodeBanner || item.bannerImage || item.coverImage}
-                                  alt={item.animeTitle}
-                                  referrerPolicy="no-referrer"
-                                  className="w-9 h-12 rounded-lg object-cover shrink-0 border border-white/10"
-                                />
-                              )}
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-xs font-bold text-white truncate">
-                                    {item.animeTitle}
-                                  </span>
-                                  <span className="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/35 text-[10px] font-mono font-bold text-amber-300 shrink-0">
-                                    ★ {item.rating.toFixed(1)} {item.ratingSource || 'IMDb'}
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-slate-400 truncate">
-                                  {item.seasonEpisodeLabel}
-                                  {item.hypeTag ? ` · ${item.hypeTag}` : ''}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={() => {
-                                  milestonesDirtyRef.current = true;
-                                  setMilestonesDraft((prev) => {
-                                    if (idx <= 0) return prev;
-                                    const copy = [...prev];
-                                    [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
-                                    return copy;
-                                  });
-                                }}
-                                aria-label={`Move ${item.animeTitle} up`}
-                                className="min-h-[30px] min-w-[28px] rounded-lg bg-white/8 hover:bg-white/15 text-slate-300 flex items-center justify-center disabled:opacity-35"
-                              >
-                                <ChevronUp className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === milestonesDraft.length - 1}
-                                onClick={() => {
-                                  milestonesDirtyRef.current = true;
-                                  setMilestonesDraft((prev) => {
-                                    if (idx >= prev.length - 1) return prev;
-                                    const copy = [...prev];
-                                    [copy[idx + 1], copy[idx]] = [copy[idx], copy[idx + 1]];
-                                    return copy;
-                                  });
-                                }}
-                                aria-label={`Move ${item.animeTitle} down`}
-                                className="min-h-[30px] min-w-[28px] rounded-lg bg-white/8 hover:bg-white/15 text-slate-300 flex items-center justify-center disabled:opacity-35"
-                              >
-                                <ChevronDown className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setVmEditingId(item.id);
-                                  setVmAnilistId(item.anilistId ? String(item.anilistId) : '');
-                                  setVmTitle(item.animeTitle);
-                                  setVmSeasonEp(item.seasonEpisodeLabel);
-                                  setVmRating(String(item.rating));
-                                  setVmSource(item.ratingSource === 'MAL' ? 'MAL' : 'IMDb');
-                                  setVmHypeTag(item.hypeTag || '');
-                                  setVmCover(item.coverImage || '');
-                                  setVmBanner(item.episodeBanner || item.bannerImage || '');
-                                  setVmInstagramUrl(item.instagramUrl || '');
-                                }}
-                                aria-label={`Edit ${item.animeTitle}`}
-                                className="min-h-[30px] min-w-[28px] rounded-lg bg-white/8 hover:bg-white/15 text-slate-300 hover:text-white flex items-center justify-center"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  milestonesDirtyRef.current = true;
-                                  setMilestonesDraft((prev) => prev.filter((it) => it.id !== item.id));
-                                }}
-                                aria-label={`Delete ${item.animeTitle}`}
-                                className="min-h-[30px] min-w-[28px] rounded-lg bg-white/8 hover:bg-rose-500/25 text-slate-300 hover:text-rose-300 flex items-center justify-center"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
-                      <div className="min-w-0 flex-1">
-                        {vmMsg && (
-                          <p
-                            className={`text-xs ${
-                              vmMsg.ok ? 'text-emerald-400' : 'text-rose-400'
-                            }`}
-                          >
-                            {vmMsg.text}
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        disabled={vmSaving}
-                        onClick={() => {
-                          setVmSaving(true);
-                          setVmMsg(null);
-                          void saveViralMilestones(milestonesDraft)
-                            .then(() => {
-                              milestonesDirtyRef.current = false;
-                              setVmMsg({
-                                ok: true,
-                                text: `Published ${milestonesDraft.length} viral milestone cards to Home.`,
-                              });
-                            })
-                            .catch((err) => {
-                              const code =
-                                typeof err === 'object' && err !== null && 'code' in err
-                                  ? String((err as {code?: string}).code || '')
-                                  : '';
-                              const msgText =
-                                code.includes('permission-denied')
-                                  ? 'You do not have permission to publish Viral Milestones. Sign in with a Monarch or Sentinel account.'
-                                  : err instanceof Error && !err.message.includes('{')
-                                  ? err.message
-                                  : 'Could not save Viral Milestones right now. Please try again.';
-                              setVmMsg({ok: false, text: msgText});
-                            })
-                            .finally(() => setVmSaving(false));
-                        }}
-                        className="rx-pill-cta min-h-[40px] px-5 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
-                      >
-                        <Save className="w-3.5 h-3.5" />
-                        <span>{vmSaving ? 'Publishing...' : 'Save Milestones'}</span>
-                      </button>
-                    </div>
-                  </div>
                 )}
 
                 {/* DRAWER 9: SPOTIFY INTEGRATION CONFIG (Monarch Only) */}

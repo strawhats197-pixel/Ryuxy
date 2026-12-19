@@ -32,6 +32,7 @@ import {
 import {MediaPosterImage, PosterGridSkeleton} from '../components/MediaPosterImage';
 import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
 import {computeAvailableEpisodeCap, useVault} from '../context/VaultContext';
+import {HAPTIC_INCREMENT_MS, triggerHaptic} from '../services/haptics';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {getOriginLabel, isMangaMedia} from '../services/anilist';
 import {fetchMangaChapters, fetchMangaPages} from '../services/mangaReader';
@@ -157,6 +158,7 @@ interface WatchlistEntryCardProps {
   selectedCustomList: {id: string; name: string} | null;
   onSelectAnime: (id: number) => void;
   onStartEditProgress: (entry: WatchlistEntry) => void;
+  airedCap: number | null;
   onProgressInputChange: (val: string) => void;
   onSaveInlineProgress: (entry: WatchlistEntry) => void;
   onSelectTag: (tag: string) => void;
@@ -164,6 +166,7 @@ interface WatchlistEntryCardProps {
   onIncrement: (entry: WatchlistEntry, isOngoing: boolean) => void;
   onOpenMenu: (entry: WatchlistEntry) => void;
   onSwipeFlash: (id: number) => void;
+  hapticsEnabled: boolean;
 }
 
 const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
@@ -173,6 +176,7 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
     isEditingProgress,
     progressInput,
     selectedCustomList,
+    airedCap,
     onSelectAnime,
     onStartEditProgress,
     onProgressInputChange,
@@ -182,8 +186,13 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
     onIncrement,
     onOpenMenu,
     onSwipeFlash,
+    hapticsEnabled,
   }) => {
-    const touchRef = useRef<{x: number; y: number} | null>(null);
+    const touchRef = useRef<{x: number; y: number; locked: 'h' | 'v' | null; buzzed: boolean} | null>(
+      null
+    );
+    const [dragOffset, setDragOffset] = useState(0);
+    const [isDragging, setIsDragging] = useState(false);
     const isBook = isEntryBook(entry);
     const isManga = isEntryManga(entry);
     const isCinema = isEntryCinema(entry);
@@ -211,6 +220,12 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
     const remaining = total && total > 0 ? Math.max(0, total - watchedCount) : 0;
     const unit = isBook ? 'Pg' : isManga ? 'Ch' : isMovie ? 'Movie' : 'Eps';
     const tags = entry.customTags ?? [];
+    const hasNewEp = isOngoing && airedCap !== null && airedCap > watchedCount;
+    const rewatchCount =
+      typeof entry.rewatchCount === 'number' && entry.rewatchCount > 0 ? entry.rewatchCount : 0;
+    const canSwipeRight = entry.status === 'watching' && !isDone && !isUnreleased;
+    const swipeBadgeLabel = isMovie ? 'Done' : isBook ? '+1 Pg' : isManga ? '+1 Ch' : '+1 Ep';
+    const swipeReady = dragOffset >= 61;
 
     const statusMeta =
       entry.mediaStatus === 'RELEASING'
@@ -240,31 +255,89 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
       : '0%';
 
     return (
-      <div
-        onTouchStart={(e) => {
-          const t = e.touches[0];
-          if (t) touchRef.current = {x: t.clientX, y: t.clientY};
-        }}
-        onTouchEnd={(e) => {
-          const start = touchRef.current;
-          touchRef.current = null;
-          const t = e.changedTouches[0];
-          if (!start || !t) return;
-          const dx = t.clientX - start.x;
-          const dy = t.clientY - start.y;
-          if (Math.abs(dy) > 48 || Math.abs(dx) < 64) return;
-          if (dx > 0) {
-            onSwipeFlash(entry.anilistId);
-            onIncrement(entry, isOngoing);
-          } else {
-            onOpenMenu(entry);
-          }
-        }}
-        className={`w-full max-w-full min-w-0 overflow-x-hidden box-border py-3 px-1 transition-colors hover:bg-white/[0.02] ${
-          isFlashed ? 'bg-emerald-500/10' : ''
-        }`}
-      >
-        <div className="flex items-center gap-2.5 sm:gap-3 w-full max-w-full min-w-0">
+      <div className="relative w-full max-w-full min-w-0 overflow-hidden box-border">
+        {canSwipeRight && dragOffset > 4 && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-y-0 left-0 flex items-center pl-3.5 pointer-events-none"
+            style={{
+              opacity: Math.min(1, dragOffset / 56),
+            }}
+          >
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold transition-transform duration-150 ${
+                swipeReady
+                  ? 'bg-emerald-500/25 border-emerald-400/60 text-emerald-200 scale-105'
+                  : 'bg-emerald-500/12 border-emerald-400/30 text-emerald-300 scale-95'
+              }`}
+            >
+              <Check className="w-3 h-3" />
+              <span>{swipeBadgeLabel}</span>
+            </span>
+          </div>
+        )}
+        <div
+          onTouchStart={(e) => {
+            const t = e.touches[0];
+            if (!t) return;
+            touchRef.current = {x: t.clientX, y: t.clientY, locked: null, buzzed: false};
+            setIsDragging(true);
+          }}
+          onTouchMove={(e) => {
+            const start = touchRef.current;
+            const t = e.touches[0];
+            if (!start || !t) return;
+            const dx = t.clientX - start.x;
+            const dy = t.clientY - start.y;
+            if (start.locked === null) {
+              if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+              start.locked = Math.abs(dy) > Math.abs(dx) ? 'v' : 'h';
+            }
+            if (start.locked === 'v') {
+              if (dragOffset !== 0) setDragOffset(0);
+              return;
+            }
+            if (canSwipeRight && dx > 0) {
+              if (dx >= 72 && !start.buzzed) {
+                start.buzzed = true;
+                triggerHaptic(HAPTIC_INCREMENT_MS, hapticsEnabled);
+              }
+              setDragOffset(Math.min(112, Math.round(dx * 0.85)));
+            } else if (dragOffset !== 0) {
+              setDragOffset(0);
+            }
+          }}
+          onTouchEnd={(e) => {
+            const start = touchRef.current;
+            touchRef.current = null;
+            setIsDragging(false);
+            setDragOffset(0);
+            const t = e.changedTouches[0];
+            if (!start || !t) return;
+            const dx = t.clientX - start.x;
+            const dy = t.clientY - start.y;
+            if (start.locked === 'v' || Math.abs(dy) > Math.abs(dx)) return;
+            if (canSwipeRight && dx >= 72) {
+              onSwipeFlash(entry.anilistId);
+              onIncrement(entry, isOngoing);
+            } else if (dx <= -64) {
+              onOpenMenu(entry);
+            }
+          }}
+          onTouchCancel={() => {
+            touchRef.current = null;
+            setIsDragging(false);
+            setDragOffset(0);
+          }}
+          style={{
+            touchAction: 'pan-y',
+            transform: dragOffset > 0 ? `translate3d(${dragOffset}px, 0, 0)` : undefined,
+          }}
+          className={`relative w-full max-w-full min-w-0 overflow-x-hidden box-border py-3 px-1 bg-[var(--rx-bg)] hover:bg-white/[0.02] ${
+            isDragging ? '' : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+          } ${isFlashed ? 'bg-emerald-500/10' : ''}`}
+        >
+          <div className="flex items-center gap-2.5 sm:gap-3 w-full max-w-full min-w-0">
           <button
             type="button"
             onClick={() => onSelectAnime(entry.anilistId)}
@@ -373,6 +446,18 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
                 </span>
               )}
 
+              {hasNewEp && (
+                <span className="px-1.5 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/35 text-sky-300 text-[9.5px] font-semibold leading-none whitespace-nowrap">
+                  New Ep
+                </span>
+              )}
+
+              {rewatchCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/30 text-amber-300 text-[9.5px] font-semibold leading-none whitespace-nowrap">
+                  {isManga || isBook ? `Reread #${rewatchCount}` : `Rewatch #${rewatchCount}`}
+                </span>
+              )}
+
               <WatchlistImdbScoreBadge entry={entry} />
 
               {entry.mustWatch && (
@@ -418,7 +503,10 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
                 ) : !isDone ? (
                   <button
                     type="button"
-                    onClick={() => onIncrement(entry, isOngoing)}
+                    onClick={() => {
+                      triggerHaptic(HAPTIC_INCREMENT_MS, hapticsEnabled);
+                      onIncrement(entry, isOngoing);
+                    }}
                     className="h-7 px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap"
                   >
                     {isMovie ? (
@@ -479,6 +567,7 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
             )}
           </div>
         )}
+        </div>
       </div>
     );
   }
@@ -490,6 +579,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     authReady,
     currentUserProfile,
     watchlistArray,
+    airedEpisodeCaps,
     customLists,
     preferences,
     incrementEpisode,
@@ -516,8 +606,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const [mergingDuplicates, setMergingDuplicates] = useState(false);
   const [swipeFlashId, setSwipeFlashId] = useState<number | null>(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
-  const [visibleLimit, setVisibleLimit] = useState(30);
+  const [visibleLimit, setVisibleLimit] = useState(36);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [newEpsOnly, setNewEpsOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [selectedTag, setSelectedTag] = useState<string>('');
@@ -581,8 +672,17 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   );
 
   useEffect(() => {
-    setVisibleLimit(30);
-  }, [activeTab, mediaFilter, sortBy, searchQuery, selectedTag, selectedCustomListId, franchiseView]);
+    setVisibleLimit(36);
+  }, [
+    activeTab,
+    mediaFilter,
+    sortBy,
+    searchQuery,
+    selectedTag,
+    selectedCustomListId,
+    franchiseView,
+    newEpsOnly,
+  ]);
 
   const mediaTypeCounts = useMemo<Record<MediaFilter, number>>(() => {
     let anime = 0;
@@ -625,6 +725,42 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     }
     return Array.from(tagSet).sort((a, b) => a.localeCompare(b));
   }, [scopedList]);
+
+  const getKnownAiredCap = useCallback(
+    (entry: WatchlistEntry): number | null => {
+      if (entry.mediaStatus !== 'RELEASING' || entry.format === 'MOVIE') return null;
+      const liveCap = airedEpisodeCaps[entry.anilistId];
+      if (typeof liveCap === 'number' && liveCap > 0) return liveCap;
+      const fallbackCap = computeAvailableEpisodeCap({
+        type: entry.mediaType,
+        mediaType: entry.mediaType,
+        format: entry.format,
+        totalEpisodes: entry.totalEpisodes,
+        mediaStatus: entry.mediaStatus,
+      });
+      return typeof fallbackCap === 'number' && fallbackCap > 0 ? fallbackCap : null;
+    },
+    [airedEpisodeCaps]
+  );
+
+  const newEpsCount = useMemo(() => {
+    let total = 0;
+    for (const item of scopedList) {
+      if (item.status !== 'watching') continue;
+      if (selectedTag && !(item.customTags ?? []).includes(selectedTag)) continue;
+      const cap = getKnownAiredCap(item);
+      if (cap !== null && cap > (item.episodesWatched || 0)) {
+        total += 1;
+      }
+    }
+    return total;
+  }, [scopedList, selectedTag, getKnownAiredCap]);
+
+  useEffect(() => {
+    if (newEpsOnly && (activeTab !== 'watching' || selectedCustomList || newEpsCount === 0)) {
+      setNewEpsOnly(false);
+    }
+  }, [newEpsOnly, activeTab, selectedCustomList, newEpsCount]);
 
   const counts = useMemo(() => {
     const map: Record<WatchStatus, number> = {
@@ -681,6 +817,10 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       list = scopedList.filter((item) => {
         if (item.status !== activeTab) return false;
         if (selectedTag && !(item.customTags ?? []).includes(selectedTag)) return false;
+        if (newEpsOnly && activeTab === 'watching') {
+          const cap = getKnownAiredCap(item);
+          if (cap === null || cap <= (item.episodesWatched || 0)) return false;
+        }
         return true;
       });
     }
@@ -700,6 +840,8 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     mediaFilter,
     searchQuery,
     sortBy,
+    newEpsOnly,
+    getKnownAiredCap,
   ]);
 
   const franchiseScopeEntries = useMemo(() => {
@@ -781,7 +923,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     const obs = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
-          setVisibleLimit((prev) => prev + 30);
+          setVisibleLimit((prev) => prev + 36);
         }
       },
       {rootMargin: '240px'}
@@ -1061,7 +1203,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   };
 
   return (
-    <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-2.5 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8">
+    <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-2.5 pb-[calc(9.5rem+env(safe-area-inset-bottom,0px))] lg:pb-12">
       {authReady && !user && (
         <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border border-b border-white/[0.06] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -1286,6 +1428,20 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               </button>
             );
           })}
+
+          {!selectedCustomList && activeTab === 'watching' && newEpsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setNewEpsOnly((prev) => !prev)}
+              className={`min-h-[30px] px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap border transition-colors ${
+                newEpsOnly
+                  ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                  : 'bg-sky-500/10 border-sky-400/30 text-sky-300 hover:bg-sky-500/15'
+              }`}
+            >
+              <span>New Eps ({newEpsCount})</span>
+            </button>
+          )}
 
           {customLists.map((list) => {
             const isSelected = selectedCustomListId === list.id;
@@ -1549,9 +1705,10 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
-                                void incrementEpisode(sub, {isReleasing: subIsOngoing})
-                              }
+                              onClick={() => {
+                                triggerHaptic(HAPTIC_INCREMENT_MS, preferences.hapticsEnabled !== false);
+                                void incrementEpisode(sub, {isReleasing: subIsOngoing});
+                              }}
                               className="min-h-[28px] px-2 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-[var(--rx-accent-text)] shrink-0"
                             >
                               +1 {subUnit}
@@ -1566,10 +1723,14 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             })}
           </div>
           {hasMoreItems && (
-            <div ref={loadMoreSentinelRef} className="h-6 flex items-center justify-center">
-              <span className="text-[11px] font-mono text-[var(--rx-text-muted)]">
-                Loading more...
-              </span>
+            <div ref={loadMoreSentinelRef} className="pt-3 pb-2 flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((prev) => prev + 36)}
+                className="min-h-[34px] px-4 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[11.5px] font-semibold text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] transition-colors"
+              >
+                Load more ({totalDisplayedCount - visibleLimit} left)
+              </button>
             </div>
           )}
           </>
@@ -1610,6 +1771,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 isEditingProgress={editingProgressId === entry.anilistId}
                 progressInput={editingProgressId === entry.anilistId ? progressInput : ''}
                 selectedCustomList={selectedCustomList}
+                airedCap={getKnownAiredCap(entry)}
                 onSelectAnime={onSelectAnimeId}
                 onStartEditProgress={handleStartEditProgress}
                 onProgressInputChange={setProgressInput}
@@ -1619,14 +1781,19 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 onIncrement={handleIncrementCard}
                 onOpenMenu={handleOpenCardMenu}
                 onSwipeFlash={handleSwipeFlashCard}
+                hapticsEnabled={preferences.hapticsEnabled !== false}
               />
             ))}
           </div>
           {hasMoreItems && (
-            <div ref={loadMoreSentinelRef} className="h-6 flex items-center justify-center">
-              <span className="text-[11px] font-mono text-[var(--rx-text-muted)]">
-                Loading more...
-              </span>
+            <div ref={loadMoreSentinelRef} className="pt-3 pb-2 flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((prev) => prev + 36)}
+                className="min-h-[34px] px-4 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[11.5px] font-semibold text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] transition-colors"
+              >
+                Load more ({totalDisplayedCount - visibleLimit} left)
+              </button>
             </div>
           )}
         </>
@@ -1891,6 +2058,35 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               </div>
 
               <div className="flex flex-col gap-2 pt-2 border-t border-[var(--rx-border)]">
+                {menuEntry.status === 'completed' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextRewatch = Math.min(999, (menuEntry.rewatchCount ?? 0) + 1);
+                      const isReading = isEntryManga(menuEntry) || isEntryBook(menuEntry);
+                      void upsertWatchlist(entryToMedia(menuEntry), {
+                        rewatchCount: nextRewatch,
+                        episodesWatched: 0,
+                        watchedEpisodeNumbers: [],
+                        status: 'watching',
+                      });
+                      showToast(
+                        `Started ${isReading ? 'Reread' : 'Rewatch'} #${nextRewatch} of ${menuEntry.title}`,
+                        'info'
+                      );
+                      setMenuEntry(null);
+                    }}
+                    className="min-h-[42px] px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-xs font-semibold text-amber-200 flex items-center justify-center gap-2"
+                  >
+                    <RotateCcw className="w-4 h-4 text-amber-300" />
+                    <span>
+                      {isEntryManga(menuEntry) || isEntryBook(menuEntry)
+                        ? 'Start Reread'
+                        : 'Start Rewatch'}
+                    </span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   disabled={menuEntry.mediaStatus === 'NOT_YET_RELEASED'}

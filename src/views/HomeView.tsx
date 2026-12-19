@@ -29,6 +29,7 @@ import {RyuxyLoader} from '../components/RyuxyLoader';
 import {useVault} from '../context/VaultContext';
 import {ANIME_QUOTES, getDailyAnimeQuoteIndex} from '../data/animeQuotes';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
+import {usePullToRefresh} from '../hooks/usePullToRefresh';
 import {
   fetchAiringToday,
   fetchMediaDetail,
@@ -118,6 +119,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     friendProfiles,
     groupWatchlist,
     openPublicProfile,
+    refreshSocialDirectory,
   } = useVault();
   const {
     hasUpdate,
@@ -226,22 +228,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
     [watchlist, removeFromWatchlist, upsertWatchlist, onSelectAnime]
   );
 
-  useEffect(() => {
-    let active = true;
-    if (!initialSwr) {
-      setLoading(true);
-    }
-    setError('');
+  const loadHomeFeeds = useCallback(
+    async (options?: {isPullRefresh?: boolean; isActive?: () => boolean}) => {
+      const checkActive = options?.isActive ?? (() => true);
+      if (!options?.isPullRefresh && !initialSwr) {
+        setLoading(true);
+      }
+      if (!options?.isPullRefresh) {
+        setError('');
+      }
 
-    Promise.allSettled([
-      fetchTrendingAnime(1, 14),
-      fetchAiringToday(48),
-      fetchUpcomingAnime(1, 12),
-      fetchWeeklyAllAiring(),
-      fetchTopRatedSeasonalAnime(currentSeasonMeta.season, currentSeasonMeta.year, 1, 24),
-    ])
-      .then(([trendSettled, airingSettled, upSettled, weeklySettled, seasonalSettled]) => {
-        if (!active) return;
+      try {
+        const [trendSettled, airingSettled, upSettled, weeklySettled, seasonalSettled] =
+          await Promise.allSettled([
+            fetchTrendingAnime(1, 14),
+            fetchAiringToday(48),
+            fetchUpcomingAnime(1, 12),
+            fetchWeeklyAllAiring(),
+            fetchTopRatedSeasonalAnime(currentSeasonMeta.season, currentSeasonMeta.year, 1, 24),
+          ]);
+        if (!checkActive()) return;
+
         const trendRes = trendSettled.status === 'fulfilled' ? trendSettled.value : [];
         const airingRes = airingSettled.status === 'fulfilled' ? airingSettled.value : [];
         const upRes = upSettled.status === 'fulfilled' ? upSettled.value : [];
@@ -252,7 +259,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           trendSettled.status === 'rejected' &&
           airingSettled.status === 'rejected' &&
           upSettled.status === 'rejected' &&
-          !initialSwr
+          !initialSwr &&
+          !options?.isPullRefresh
         ) {
           setError('Unable to reach AniList.');
           return;
@@ -290,15 +298,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
         } catch {
           // ignore quota errors
         }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      } finally {
+        if (checkActive() && !options?.isPullRefresh) {
+          setLoading(false);
+        }
+      }
+    },
+    [initialSwr, currentSeasonMeta.season, currentSeasonMeta.year]
+  );
 
+  useEffect(() => {
+    let active = true;
+    void loadHomeFeeds({isActive: () => active});
     return () => {
       active = false;
     };
-  }, [initialSwr, currentSeasonMeta.season, currentSeasonMeta.year]);
+  }, [loadHomeFeeds]);
 
   const watchingIdsKey = useMemo(
     () =>
@@ -506,8 +521,63 @@ export const HomeView: React.FC<HomeViewProps> = ({
   );
   const dailyQuote = ANIME_QUOTES[getDailyAnimeQuoteIndex(quoteOffset)];
 
+  const handlePullRefresh = useCallback(async () => {
+    const ids = watchingIdsKey ? watchingIdsKey.split(',').map(Number).filter(Boolean) : [];
+    const tasks: Array<Promise<unknown>> = [
+      loadHomeFeeds({isPullRefresh: true}),
+      refreshSocialDirectory(true),
+    ];
+    if (ids.length > 0) {
+      tasks.push(
+        fetchWeeklyAiringForIds(ids)
+          .then((items) => setWeeklySchedule(items))
+          .catch(() => undefined)
+      );
+    }
+    await Promise.allSettled(tasks);
+  }, [loadHomeFeeds, refreshSocialDirectory, watchingIdsKey]);
+
+  const {
+    pullOffset,
+    isPulling,
+    isReady: isPullReady,
+    isRefreshing: isPullRefreshing,
+    handlers: pullHandlers,
+  } = usePullToRefresh(handlePullRefresh);
+
   return (
-    <div className="w-full max-w-full min-w-0 box-border space-y-4 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8">
+    <div
+      {...pullHandlers}
+      className="w-full max-w-full min-w-0 box-border space-y-4 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8"
+    >
+      {(isPulling || isPullRefreshing) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex justify-center overflow-hidden transition-[height,opacity] duration-150"
+          style={{height: isPullRefreshing ? 40 : Math.min(48, Math.max(24, pullOffset))}}
+        >
+          <div className="inline-flex items-center gap-1.5 self-center rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3 py-1 text-[11px] font-semibold text-[var(--rx-text-muted)] shadow-lg">
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-[var(--rx-accent-bright)] ${
+                isPullRefreshing ? 'animate-spin' : ''
+              }`}
+              style={
+                !isPullRefreshing
+                  ? {transform: `rotate(${Math.min(180, pullOffset * 2.6)}deg)`}
+                  : undefined
+              }
+            />
+            <span>
+              {isPullRefreshing
+                ? 'Refreshing…'
+                : isPullReady
+                ? 'Release to refresh'
+                : 'Pull to refresh'}
+            </span>
+          </div>
+        </div>
+      )}
       {/* Unified Smart Priority Top Banner (1. App Update → 2. Monarch/Sentinel Broadcast → 3. Daily Anime Quote) */}
       {showUpdateBanner ? (
         <section

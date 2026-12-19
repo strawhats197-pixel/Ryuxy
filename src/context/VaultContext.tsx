@@ -31,6 +31,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {syncAiringNotifications} from '../services/notifications';
+import {HAPTIC_COMPLETE_PATTERN, triggerHaptic} from '../services/haptics';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {
   ADMIN_OWNER_EMAIL,
@@ -199,7 +200,6 @@ import {
   TriviaDailyState,
   UserPreferences,
   UserWatchlistSummaryItem,
-  ViralMilestoneItem,
   WatchPoll,
   WatchPollOption,
   WatchStatus,
@@ -368,6 +368,7 @@ interface VaultContextValue {
   globalTop5Badges: GlobalPrestigeBadge[];
   isOnline: boolean;
   pendingSyncCount: number;
+  pendingOfflineCount: number;
   userRole: StaffRole;
   isOwner: boolean;
   isAdmin: boolean;
@@ -378,6 +379,7 @@ interface VaultContextValue {
   watchlist: Record<number, WatchlistEntry>;
   watchlistArray: WatchlistEntry[];
   watchlistLoaded: boolean;
+  airedEpisodeCaps: Record<number, number>;
   groupWatchlist: GroupWatchlistEntry[];
   friendProfiles: FriendProfile[];
   activities: ActivityItem[];
@@ -414,6 +416,7 @@ interface VaultContextValue {
   referralCount: number;
   referralXpEarned: number;
   redeemReferralCode: (code: string) => Promise<{referrerName: string}>;
+  refreshReferrals: () => Promise<void>;
   contentMix: ContentMix;
   isListPublic: boolean;
   setIsListPublic: (isPublic: boolean) => Promise<void>;
@@ -428,8 +431,6 @@ interface VaultContextValue {
   yearlyWrappedStats: MonthlyWrappedStats;
   allTimeWrappedStats: MonthlyWrappedStats;
   spotlightOverride: HeroSpotlightOverride | null;
-  viralMilestones: ViralMilestoneItem[];
-  saveViralMilestones: (items: ViralMilestoneItem[]) => Promise<void>;
   onboardingDone: boolean;
   publicProfileUid: string | null;
   openPublicProfile: (uid: string) => void;
@@ -487,6 +488,7 @@ interface VaultContextValue {
         | 'lastUsedSiteUrl'
         | 'notes'
         | 'episodeJournal'
+        | 'rewatchCount'
       >
     >,
     logActivity?: boolean
@@ -506,8 +508,17 @@ interface VaultContextValue {
   refreshWatchlistMetadata: (anilistId: number, freshMedia: AnimeMedia) => Promise<boolean>;
   spotifyClientId: string;
   saveSpotifyIntegrationConfig: (clientId: string) => Promise<void>;
-  toastNotification: {id: number; message: string; tone: 'error' | 'info' | 'success'} | null;
-  showToast: (message: string, tone?: 'error' | 'info' | 'success') => void;
+  toastNotification: {
+    id: number;
+    message: string;
+    tone: 'error' | 'info' | 'success';
+    action?: {label: string; onClick: () => void};
+  } | null;
+  showToast: (
+    message: string,
+    tone?: 'error' | 'info' | 'success',
+    options?: {durationMs?: number; action?: {label: string; onClick: () => void}}
+  ) => void;
   dismissToast: () => void;
   syncPendingWidgetUpdates: () => Promise<void>;
   postReviewActivity: (
@@ -540,6 +551,7 @@ interface VaultContextValue {
     mediaType?: MediaType;
     audioTracks?: AudioTrackOption[];
   }) => Promise<boolean>;
+  refreshLinkSubmissions: () => Promise<void>;
   approveCommunityLink: (submissionId: string, linkInput: DirectLinkInput) => Promise<void>;
   rejectCommunityLink: (submissionId: string) => Promise<void>;
   saveAdminSettings: (
@@ -637,7 +649,6 @@ const LOCAL_ONBOARDING_KEY = 'ryuxy_onboarding_seen';
 const LOCAL_FRIEND_PROFILES_CACHE_KEY = 'ryuxy_friend_profiles_v1';
 const LOCAL_FRIENDSHIPS_CACHE_KEY = 'ryuxy_friendships_v1';
 const LAST_UID_STORAGE_KEY = 'ryuxy_last_uid_v1';
-const LOCAL_VIRAL_MILESTONES_KEY = 'ryuxy_viral_milestones_v1';
 const LOCAL_DIRECT_LINKS_CACHE_KEY = 'ryuxy_direct_links_cache_v1';
 const LOCAL_DIRECT_LINKS_TS_KEY = 'ryuxy_direct_links_ts_v1';
 const LOCAL_CUSTOM_LISTS_CACHE_KEY = 'ryuxy_custom_lists_v1';
@@ -942,6 +953,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   ryuAnticsEnabled: true,
   ryuAuraTheme: 'cyan',
   ryuPreferredStage: null,
+  hapticsEnabled: true,
 };
 
 const DEFAULT_XP_STATS = (): XpStats => ({
@@ -1268,6 +1280,9 @@ function sanitizeWatchlistCacheMap(
         genres: toSafeArray<string>(v.genres),
         customTags: toSafeArray<string>(v.customTags),
         watchedEpisodeNumbers: safeWatchedNums,
+        ...(typeof v.rewatchCount === 'number' && v.rewatchCount > 0
+          ? {rewatchCount: Math.min(999, Math.round(v.rewatchCount))}
+          : {}),
       };
     }
   }
@@ -1420,6 +1435,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             parsed.ryuPreferredStage === 3
               ? parsed.ryuPreferredStage
               : null,
+          hapticsEnabled: parsed.hapticsEnabled !== false,
         };
       }
     } catch {
@@ -1429,6 +1445,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       ...DEFAULT_PREFERENCES,
     };
   });
+  const preferencesRef = useRef(preferences);
+  preferencesRef.current = preferences;
 
   const [localAvatarUrl, setLocalAvatarUrl] = useState<string>(() => {
     if (!bootUid) return '';
@@ -1517,10 +1535,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [communityLinks, setCommunityLinks] = useState<CommunityLinks>(DEFAULT_COMMUNITY_LINKS);
   const [announcement, setAnnouncement] = useState<GlobalAnnouncement | null>(null);
   const [spotlightOverride, setSpotlightOverride] = useState<HeroSpotlightOverride | null>(null);
-  const [viralMilestones, setViralMilestones] = useState<ViralMilestoneItem[]>(() => {
-    const parsed = safeReadLocalJson<ViralMilestoneItem[] | null>(LOCAL_VIRAL_MILESTONES_KEY, null);
-    return Array.isArray(parsed) ? parsed : [];
-  });
+  const publicConfigLoadedRef = useRef(false);
+  const roleConfigLoadedUidRef = useRef<string | null>(null);
   const [allDirectLinks, setAllDirectLinks] = useState<DirectLink[]>(() => {
     const parsed = safeReadLocalJson<DirectLink[] | null>(LOCAL_DIRECT_LINKS_CACHE_KEY, null);
     return Array.isArray(parsed) ? parsed : [];
@@ -1624,6 +1640,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   arenaScoresRef.current = arenaScores;
   const releasingIdsRef = useRef<Set<number>>(new Set());
   const airedCapsRef = useRef<Map<number, number>>(new Map());
+  const [airedEpisodeCaps, setAiredEpisodeCaps] = useState<Record<number, number>>({});
+  const recordAiredCap = useCallback((anilistId: number, cap: number) => {
+    const cleanCap = Math.max(0, Math.round(cap));
+    if (airedCapsRef.current.get(anilistId) === cleanCap) return;
+    airedCapsRef.current.set(anilistId, cleanCap);
+    setAiredEpisodeCaps((prev) =>
+      prev[anilistId] === cleanCap ? prev : {...prev, [anilistId]: cleanCap}
+    );
+  }, []);
   const authSubsRef = useRef<Set<() => void>>(new Set());
   const isSigningOutRef = useRef<boolean>(false);
   const syncedExtsBootUidRef = useRef<string>('');
@@ -1739,6 +1764,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     id: number;
     message: string;
     tone: 'error' | 'info' | 'success';
+    action?: {label: string; onClick: () => void};
   } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -1751,16 +1777,25 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   }, []);
 
   const showToast = useCallback(
-    (message: string, tone: 'error' | 'info' | 'success' = 'info') => {
+    (
+      message: string,
+      tone: 'error' | 'info' | 'success' = 'info',
+      options?: {durationMs?: number; action?: {label: string; onClick: () => void}}
+    ) => {
       if (!message.trim()) return;
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
-      setToastNotification({id: Date.now(), message: message.trim(), tone});
+      setToastNotification({
+        id: Date.now(),
+        message: message.trim(),
+        tone,
+        ...(options?.action ? {action: options.action} : {}),
+      });
       toastTimerRef.current = window.setTimeout(() => {
         setToastNotification(null);
         toastTimerRef.current = null;
-      }, 3600);
+      }, options?.durationMs ?? 3600);
     },
     []
   );
@@ -3556,6 +3591,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     claimedSubIdsRef.current.clear();
     releasingIdsRef.current.clear();
     airedCapsRef.current.clear();
+    setAiredEpisodeCaps({});
     optimisticLocksRef.current.clear();
     syncedExtsBootUidRef.current = '';
     setCustomLists([]);
@@ -4286,13 +4322,24 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     };
   }, [resetAllUserState, teardownAuthSubscriptions]);
 
-  // Public settings + global announcement listener
+  // Public settings + global announcement + spotlight + integrations (one-time cached session fetch)
   useEffect(() => {
-    if (!authReady) return;
+    if (!authReady || publicConfigLoadedRef.current) return;
+    let cancelled = false;
     const settingsPath = 'settings/public';
-    const unsub = onSnapshot(
-      doc(db, 'settings', 'public'),
-      (snap) => {
+
+    const loadPublicConfigs = async () => {
+      const [publicRes, spotlightRes, integrationsRes] = await Promise.allSettled([
+        getDoc(doc(db, 'settings', 'public')),
+        getDoc(doc(db, 'systemConfig', 'spotlight')),
+        getDoc(doc(db, 'appConfig', 'integrations')),
+      ]);
+      if (cancelled) return;
+
+      let hadTransientFailure = false;
+
+      if (publicRes.status === 'fulfilled') {
+        const snap = publicRes.value;
         if (snap.exists()) {
           const data = snap.data() as {
             searchTemplates?: SearchSiteTemplate[];
@@ -4358,52 +4405,62 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         } else {
           setAnnouncement(null);
         }
-      },
-      (err) => {
-        if (isTransientSyncError(err) || isPermissionDeniedError(err)) return;
-        handleFirestoreError(err, OperationType.GET, settingsPath);
+      } else {
+        const err = publicRes.reason;
+        if (isTransientSyncError(err) || isPermissionDeniedError(err)) {
+          hadTransientFailure = true;
+        } else {
+          handleFirestoreError(err, OperationType.GET, settingsPath);
+        }
       }
-    );
-    const unsubSpotlight = onSnapshot(
-      doc(db, 'systemConfig', 'spotlight'),
-      (snap) => {
+
+      if (spotlightRes.status === 'fulfilled') {
+        const snap = spotlightRes.value;
         if (snap.exists()) {
           const d = snap.data() as HeroSpotlightOverride;
           setSpotlightOverride(d && d.active !== false ? d : null);
         } else {
           setSpotlightOverride(null);
         }
-      },
-      () => undefined
-    );
-    const unsubIntegrations = onSnapshot(
-      doc(db, 'appConfig', 'integrations'),
-      (snap) => {
+      } else if (isTransientSyncError(spotlightRes.reason)) {
+        hadTransientFailure = true;
+      }
+
+      if (integrationsRes.status === 'fulfilled') {
+        const snap = integrationsRes.value;
         if (snap.exists()) {
           const d = snap.data() as {spotifyClientId?: string};
           const clean = typeof d.spotifyClientId === 'string' ? d.spotifyClientId.trim() : '';
           setSpotifyClientId(clean);
           setSyncedSpotifyClientId(clean);
         }
-      },
-      () => undefined
-    );
-    return () => {
-      unsub();
-      unsubSpotlight();
-      unsubIntegrations();
-    };
-  }, [authReady]);
+      } else if (isTransientSyncError(integrationsRes.reason)) {
+        hadTransientFailure = true;
+      }
 
-  // Staff settings, system roles, private user role doc & admin record listeners (when signed in)
+      if (!hadTransientFailure) {
+        publicConfigLoadedRef.current = true;
+      }
+    };
+
+    void loadPublicConfigs();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, isOnline]);
+
+  // Private user role doc + admin record listeners, plus one-time cached session fetch for roles/staff/deleted_users
   // Error callbacks never downgrade Owner role state.
   useEffect(() => {
     if (!authReady || !activeUid) {
+      roleConfigLoadedUidRef.current = null;
       setSystemRoles({sentinels: [], updatedBy: ''});
       setSystemRolesLoaded(false);
       setMyAdminLoaded(false);
       return;
     }
+    let cancelled = false;
+
     const unsubUserPrivate = registerAuthUnsub(
       onSnapshot(
         doc(db, 'users', activeUid),
@@ -4438,10 +4495,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       )
     );
 
-    const unsubSystemRoles = registerAuthUnsub(
-      onSnapshot(
-        doc(db, 'systemConfig', 'roles'),
-        (snap) => {
+    if (roleConfigLoadedUidRef.current !== activeUid) {
+      void (async () => {
+        const [rolesRes, staffRes, deletedRes] = await Promise.allSettled([
+          getDoc(doc(db, 'systemConfig', 'roles')),
+          getDoc(doc(db, 'settings', 'staff')),
+          getDoc(doc(db, 'system', 'deleted_users')),
+        ]);
+        if (cancelled) return;
+
+        let hadTransientFailure = false;
+
+        if (rolesRes.status === 'fulfilled') {
+          const snap = rolesRes.value;
           if (snap.exists()) {
             const d = snap.data() as Partial<SystemRolesConfig>;
             setSystemRoles({
@@ -4452,18 +4518,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           } else {
             setSystemRoles({sentinels: [], updatedBy: ''});
           }
-          setSystemRolesLoaded(true);
-        },
-        () => {
-          setSystemRolesLoaded(true);
+        } else {
+          if (isTransientSyncError(rolesRes.reason)) hadTransientFailure = true;
+          setSystemRoles({sentinels: [], updatedBy: ''});
         }
-      )
-    );
+        setSystemRolesLoaded(true);
 
-    const unsubStaff = registerAuthUnsub(
-      onSnapshot(
-        doc(db, 'settings', 'staff'),
-        (snap) => {
+        if (staffRes.status === 'fulfilled') {
+          const snap = staffRes.value;
           if (snap.exists()) {
             const d = snap.data() as Partial<StaffSettings>;
             setStaffSettings({
@@ -4476,25 +4538,27 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           } else {
             setStaffSettings({sentinelUid: '', sentinelUids: [], bannedUids: [], updatedBy: ''});
           }
-        },
-        () => undefined
-      )
-    );
+        } else if (isTransientSyncError(staffRes.reason)) {
+          hadTransientFailure = true;
+        }
 
-    const unsubDeletedUsers = registerAuthUnsub(
-      onSnapshot(
-        doc(db, 'system', 'deleted_users'),
-        (snap) => {
+        if (deletedRes.status === 'fulfilled') {
+          const snap = deletedRes.value;
           if (snap.exists()) {
             const d = snap.data() as {deletedUids?: unknown};
             setDeletedUids(toSafeArray<string>(d.deletedUids).filter(Boolean));
           } else {
             setDeletedUids([]);
           }
-        },
-        () => undefined
-      )
-    );
+        } else if (isTransientSyncError(deletedRes.reason)) {
+          hadTransientFailure = true;
+        }
+
+        if (!hadTransientFailure) {
+          roleConfigLoadedUidRef.current = activeUid;
+        }
+      })();
+    }
 
     const unsubMyAdmin = registerAuthUnsub(
       onSnapshot(
@@ -4514,17 +4578,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     );
 
     return () => {
+      cancelled = true;
       unsubUserPrivate();
-      unsubSystemRoles();
-      unsubStaff();
-      unsubDeletedUsers();
       unsubMyAdmin();
     };
-  }, [authReady, activeUid, registerAuthUnsub]);
+  }, [authReady, activeUid, isOnline, registerAuthUnsub]);
 
-  // Staff-only collections (admins list + staff_logs) — lazy when Profile/Admin scope is active
+  // Staff-only collections (admins list + staff_logs) — strictly verified Monarch/Sentinel only & lazy in Admin scope
   useEffect(() => {
-    if (!authReady || !activeUid || !isStaff) {
+    const isVerifiedStaff = isOwner || isSentinelVerifiedInDb;
+    if (!authReady || !activeUid || !isStaff || !isVerifiedStaff || isBanned) {
       setAdminRecords([]);
       setStaffLogs([]);
       return;
@@ -4562,7 +4625,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       unsubAdmins();
       unsubLogs();
     };
-  }, [authReady, activeUid, isStaff, adminListenersActive, registerAuthUnsub]);
+  }, [
+    authReady,
+    activeUid,
+    isStaff,
+    isOwner,
+    isSentinelVerifiedInDb,
+    isBanned,
+    adminListenersActive,
+    registerAuthUnsub,
+  ]);
 
   const syncFriendProfileStats = useCallback(
     async (
@@ -6665,7 +6737,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const now = Date.now();
           const nextMap: Record<number, WatchlistEntry> = {};
           snapshot.forEach((docSnap) => {
-            const raw = docSnap.data() as WatchlistEntry;
+            const raw = docSnap.data({serverTimestamps: 'estimate'}) as WatchlistEntry;
             const isReleasingRow = raw.mediaStatus === 'RELEASING';
             if (isReleasingRow) {
               releasingIdsRef.current.add(raw.anilistId);
@@ -6684,6 +6756,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               effectiveCap !== null
                 ? Math.min(Math.max(0, raw.episodesWatched || 0), effectiveCap)
                 : Math.max(0, Math.min(20000, raw.episodesWatched || 0));
+            const lock = optimisticLocksRef.current.get(raw.anilistId);
+            const rawUpdatedAtMs = getTimestampMillis(raw.updatedAt);
+            const lockUpdatedAtMs = lock?.entry ? getTimestampMillis(lock.entry.updatedAt) : 0;
+            const fallbackUpdatedAt = lockUpdatedAtMs > 0 ? lock!.entry!.updatedAt : now;
+            const resolvedUpdatedAt =
+              rawUpdatedAtMs === 0
+                ? fallbackUpdatedAt
+                : docSnap.metadata.hasPendingWrites &&
+                  lock?.entry &&
+                  lockUpdatedAtMs > rawUpdatedAtMs
+                ? lock.entry.updatedAt
+                : raw.updatedAt;
             const item: WatchlistEntry = {
               ...raw,
               totalEpisodes: isReleasingRow
@@ -6701,8 +6785,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               normalizedKey:
                 raw.normalizedKey ||
                 normalizeWatchlistDedupeKey(raw.title, raw.format, raw.mediaType),
+              updatedAt: resolvedUpdatedAt,
             };
-            const lock = optimisticLocksRef.current.get(item.anilistId);
             if (lock && now < lock.expiresAt) {
               if (lock.entry === null) {
                 return;
@@ -6712,6 +6796,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 item.status === lock.entry.status &&
                 (item.rating ?? null) === (lock.entry.rating ?? null);
               if (syncedMatched) {
+                if (
+                  getTimestampMillis(item.updatedAt) === 0 ||
+                  (docSnap.metadata.hasPendingWrites &&
+                    lockUpdatedAtMs > getTimestampMillis(item.updatedAt))
+                ) {
+                  item.updatedAt = fallbackUpdatedAt;
+                }
                 optimisticLocksRef.current.delete(item.anilistId);
                 nextMap[item.anilistId] = item;
               } else {
@@ -7129,134 +7220,133 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     };
   }, [authReady, activeUid, isBanned, isOnline]);
 
-  // Community link_submissions listener (lazy while Social or Admin scope is active)
+  // Community link_submissions one-time fetch on sign-in + refresh helper (no permanent socket)
+  const refreshLinkSubmissions = useCallback(async () => {
+    if (!authReady || !activeUid) {
+      setLinkSubmissions([]);
+      return;
+    }
+    const q = isAdmin
+      ? query(collection(db, 'link_submissions'), where('visibility', '==', 'friends'))
+      : query(collection(db, 'link_submissions'), where('uid', '==', activeUid));
+
+    try {
+      const snap = await getDocs(q);
+      const list: LinkSubmission[] = [];
+      snap.forEach((d) => {
+        list.push({id: d.id, ...(d.data() as Omit<LinkSubmission, 'id'>)});
+      });
+      list.sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
+      setLinkSubmissions(list);
+
+      const activeUser = userRef.current;
+      // Fallback XP claim if admin approved while member had no friendProfile doc yet
+      for (const sub of list) {
+        if (
+          activeUser &&
+          sub.uid === activeUid &&
+          sub.status === 'approved' &&
+          !sub.xpAwarded &&
+          !claimedSubIdsRef.current.has(sub.id)
+        ) {
+          claimedSubIdsRef.current.add(sub.id);
+          const nextStats = computeNextXpStatsRef.current(150);
+          void syncFriendProfileStatsRef
+            .current(activeUser, Object.values(watchlistRef.current), nextStats)
+            .then(() =>
+              setDoc(
+                doc(db, 'link_submissions', sub.id),
+                {
+                  xpAwarded: true,
+                  updatedAt: serverTimestamp(),
+                },
+                {merge: true}
+              ).catch(() => undefined)
+            )
+            .catch(() => undefined);
+        }
+      }
+    } catch {
+      // Keep existing state when offline or transient failure
+    }
+  }, [authReady, activeUid, isAdmin]);
+
   useEffect(() => {
     if (!authReady || !activeUid) {
       setLinkSubmissions([]);
       return;
     }
-    if (!socialListenersActive && !adminListenersActive) {
+    void refreshLinkSubmissions();
+  }, [authReady, activeUid, isAdmin, refreshLinkSubmissions]);
+
+  // Referral one-time fetches on sign-in + refresh helper (no permanent sockets)
+  const refreshReferrals = useCallback(async () => {
+    if (!authReady || !activeUid) {
+      setReferrals([]);
+      setMyReferralRecord(null);
       return;
     }
+    try {
+      const [ownRes, invitedRes] = await Promise.allSettled([
+        getDoc(doc(db, 'referrals', activeUid)),
+        getDocs(
+          query(
+            collection(db, 'referrals'),
+            where('referrerUid', '==', activeUid),
+            orderBy('createdAt', 'desc'),
+            limit(200)
+          )
+        ),
+      ]);
 
-    const q = isAdmin
-      ? query(collection(db, 'link_submissions'), where('visibility', '==', 'friends'))
-      : query(collection(db, 'link_submissions'), where('uid', '==', activeUid));
+      if (ownRes.status === 'fulfilled') {
+        const snap = ownRes.value;
+        if (snap.exists()) {
+          setMyReferralRecord({id: snap.id, ...(snap.data() as Omit<ReferralRecord, 'id'>)});
+        } else {
+          setMyReferralRecord(null);
+        }
+      }
 
-    const unsub = registerAuthUnsub(
-      onSnapshot(
-        q,
-        (snap) => {
-          const list: LinkSubmission[] = [];
-          snap.forEach((d) => {
-            list.push({id: d.id, ...(d.data() as Omit<LinkSubmission, 'id'>)});
-          });
-          list.sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
-          setLinkSubmissions(list);
+      if (invitedRes.status === 'fulfilled') {
+        const list: ReferralRecord[] = [];
+        invitedRes.value.forEach((d) => {
+          list.push({id: d.id, ...(d.data() as Omit<ReferralRecord, 'id'>)});
+        });
+        list.sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
+        setReferrals(list);
 
-          const activeUser = userRef.current;
-          // Fallback XP claim if admin approved while member had no friendProfile doc yet
-          for (const sub of list) {
-            if (
-              activeUser &&
-              sub.uid === activeUid &&
-              sub.status === 'approved' &&
-              !sub.xpAwarded &&
-              !claimedSubIdsRef.current.has(sub.id)
-            ) {
-              claimedSubIdsRef.current.add(sub.id);
-              const nextStats = computeNextXpStatsRef.current(150);
-              void syncFriendProfileStatsRef
-                .current(activeUser, Object.values(watchlistRef.current), nextStats)
-                .then(() =>
-                  setDoc(
-                    doc(db, 'link_submissions', sub.id),
-                    {
-                      xpAwarded: true,
-                      updatedAt: serverTimestamp(),
-                    },
-                    {merge: true}
-                  ).catch(() => undefined)
-                )
-                .catch(() => undefined);
-            }
+        for (const item of list) {
+          if (!item.notifiedReferrer && !notifiedReferralIdsRef.current.has(item.id)) {
+            notifiedReferralIdsRef.current.add(item.id);
+            showToast(
+              `+200 XP Referral Bonus! ${item.inviteeName || 'A friend'} joined using your code.`,
+              'success'
+            );
+            void setDoc(
+              doc(db, 'referrals', item.id),
+              {
+                notifiedReferrer: true,
+                updatedAt: serverTimestamp(),
+              },
+              {merge: true}
+            ).catch(() => undefined);
           }
-        },
-        () => undefined
-      )
-    );
+        }
+      }
+    } catch {
+      // Keep existing state when offline or transient failure
+    }
+  }, [authReady, activeUid, showToast]);
 
-    return () => unsub();
-  }, [authReady, activeUid, isAdmin, socialListenersActive, adminListenersActive, registerAuthUnsub]);
-
-  // Referral listeners (lazy while Social or Admin scope is active)
   useEffect(() => {
     if (!authReady || !activeUid) {
       setReferrals([]);
       setMyReferralRecord(null);
       return;
     }
-    if (!socialListenersActive && !adminListenersActive) {
-      return;
-    }
-
-    const unsubOwnReferral = registerAuthUnsub(
-      onSnapshot(
-        doc(db, 'referrals', activeUid),
-        (snap) => {
-          if (snap.exists()) {
-            setMyReferralRecord({id: snap.id, ...(snap.data() as Omit<ReferralRecord, 'id'>)});
-          } else {
-            setMyReferralRecord(null);
-          }
-        },
-        () => undefined
-      )
-    );
-
-    const unsubInvitedReferrals = registerAuthUnsub(
-      onSnapshot(
-        query(
-          collection(db, 'referrals'),
-          where('referrerUid', '==', activeUid),
-          orderBy('createdAt', 'desc'),
-          limit(200)
-        ),
-        (snap) => {
-          const list: ReferralRecord[] = [];
-          snap.forEach((d) => {
-            list.push({id: d.id, ...(d.data() as Omit<ReferralRecord, 'id'>)});
-          });
-          list.sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
-          setReferrals(list);
-
-          for (const item of list) {
-            if (!item.notifiedReferrer && !notifiedReferralIdsRef.current.has(item.id)) {
-              notifiedReferralIdsRef.current.add(item.id);
-              showToast(
-                `+200 XP Referral Bonus! ${item.inviteeName || 'A friend'} joined using your code.`,
-                'success'
-              );
-              void setDoc(
-                doc(db, 'referrals', item.id),
-                {
-                  notifiedReferrer: true,
-                  updatedAt: serverTimestamp(),
-                },
-                {merge: true}
-              ).catch(() => undefined);
-            }
-          }
-        },
-        () => undefined
-      )
-    );
-
-    return () => {
-      unsubOwnReferral();
-      unsubInvitedReferrals();
-    };
-  }, [authReady, activeUid, socialListenersActive, adminListenersActive, registerAuthUnsub, showToast]);
+    void refreshReferrals();
+  }, [authReady, activeUid, refreshReferrals]);
 
   const directLinks = useMemo(() => {
     return allDirectLinks.filter((link) => !link.status || link.status === 'approved');
@@ -7439,7 +7529,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         typeof anime.nextAiringEpisode?.episode === 'number' &&
         anime.nextAiringEpisode.episode > 0
       ) {
-        airedCapsRef.current.set(anime.id, Math.max(0, anime.nextAiringEpisode.episode - 1));
+        recordAiredCap(anime.id, Math.max(0, anime.nextAiringEpisode.episode - 1));
       }
       const isReleasing =
         resolvedMediaStatus === 'RELEASING' || releasingIdsRef.current.has(anime.id);
@@ -7539,10 +7629,22 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         prevStatus: existing?.status ?? null,
         nextStatus,
       });
-      const xpDelta = ledgerEval.xpDelta;
-      const nextCompletionAwarded =
-        Boolean(existing?.completionXpAwarded) ||
-        ledgerEval.nextLedger.completedRewardedKeys.includes(ledgerEval.titleKey);
+      const prevRewatchCount =
+        typeof existing?.rewatchCount === 'number' && existing.rewatchCount > 0
+          ? Math.min(999, Math.round(existing.rewatchCount))
+          : 0;
+      const nextRewatchCount =
+        patch.rewatchCount !== undefined
+          ? Math.max(0, Math.min(999, Math.round(patch.rewatchCount)))
+          : existing?.rewatchCount;
+      const isStartingRewatch =
+        patch.rewatchCount !== undefined && (nextRewatchCount ?? 0) > prevRewatchCount;
+
+      const xpDelta = isStartingRewatch ? 0 : ledgerEval.xpDelta;
+      const nextCompletionAwarded = isStartingRewatch
+        ? Boolean(existing?.completionXpAwarded)
+        : Boolean(existing?.completionXpAwarded) ||
+          ledgerEval.nextLedger.completedRewardedKeys.includes(ledgerEval.titleKey);
 
       const unitDelta = Math.max(0, nextEps - (existing?.episodesWatched ?? 0));
       const newlyCompleted = nextStatus === 'completed' && existing?.status !== 'completed';
@@ -7584,8 +7686,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         mustWatch: Boolean(nextMustWatch),
         ...(nextCompletionAwarded
           ? {completionXpAwarded: true}
-          : ledgerEval.rolledBackCompletion
+          : !isStartingRewatch && ledgerEval.rolledBackCompletion
           ? {completionXpAwarded: false}
+          : {}),
+        ...(typeof nextRewatchCount === 'number' && (nextRewatchCount > 0 || patch.rewatchCount !== undefined)
+          ? {rewatchCount: nextRewatchCount}
           : {}),
         genres: nextGenres,
         customTags: nextCustomTags,
@@ -7798,6 +7903,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           | 'lastUsedSiteUrl'
           | 'notes'
           | 'episodeJournal'
+          | 'rewatchCount'
         >
       >,
       logActivity = false
@@ -7852,7 +7958,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         typeof targetAnime.nextAiringEpisode?.episode === 'number' &&
         targetAnime.nextAiringEpisode.episode > 0
       ) {
-        airedCapsRef.current.set(
+        recordAiredCap(
           targetAnime.id,
           Math.max(0, targetAnime.nextAiringEpisode.episode - 1)
         );
@@ -7931,6 +8037,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         lastUsedSiteUrl: patch.lastUsedSiteUrl ?? existing?.lastUsedSiteUrl,
         notes: patch.notes !== undefined ? patch.notes || '' : existing?.notes ?? '',
         ...(nextJournal.length > 0 ? {episodeJournal: nextJournal} : {}),
+        ...(patch.rewatchCount !== undefined
+          ? {rewatchCount: Math.max(0, Math.min(999, Math.round(patch.rewatchCount)))}
+          : typeof existing?.rewatchCount === 'number' && existing.rewatchCount > 0
+          ? {rewatchCount: existing.rewatchCount}
+          : {}),
         updatedAt: Date.now(),
       };
 
@@ -8295,7 +8406,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             liveDetail.nextAiringEpisode.episode > 0
           ) {
             airedCap = Math.max(0, liveDetail.nextAiringEpisode.episode - 1);
-            airedCapsRef.current.set(currentEntry.anilistId, airedCap);
+            recordAiredCap(currentEntry.anilistId, airedCap);
           }
         }
       }
@@ -8544,6 +8655,51 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           Object.values({...watchlistRef.current, [currentEntry.anilistId]: optimisticEntry}),
           nextXp
         );
+        const toastMsg =
+          newlyCompleted || isCinemaMovie
+            ? `Completed ${currentEntry.title}!`
+            : isBook
+            ? `${currentEntry.title} · Pg ${nextCount}`
+            : isManga
+            ? `${currentEntry.title} · Ch ${nextCount}`
+            : `${currentEntry.title} · Ep ${nextCount}`;
+        const undoTargetId = currentEntry.anilistId;
+        const undoUid = user.uid;
+        const undoSnapshot: WatchlistEntry = {
+          ...previousEntry,
+          episodesWatched: previousEntry.episodesWatched,
+          status: previousEntry.status,
+          watchedEpisodeNumbers: toSafeArray<number>(previousEntry.watchedEpisodeNumbers),
+          updatedAt: Date.now(),
+        };
+        if (newlyCompleted || isCinemaMovie) {
+          triggerHaptic(HAPTIC_COMPLETE_PATTERN, preferencesRef.current.hapticsEnabled !== false);
+        }
+        showToast(toastMsg, newlyCompleted ? 'success' : 'info', {
+          durationMs: 4000,
+          action: {
+            label: 'Undo',
+            onClick: () => {
+              setOptimisticWatchlistLock(undoTargetId, undoSnapshot);
+              setWatchlist((prev) => {
+                const next = {...prev, [undoTargetId]: undoSnapshot};
+                watchlistRef.current = next;
+                persistWatchlistCache(next, undoUid);
+                return next;
+              });
+              void setDoc(
+                doc(db, 'users', undoUid, 'watchlist', String(undoTargetId)),
+                {
+                  episodesWatched: undoSnapshot.episodesWatched,
+                  status: undoSnapshot.status,
+                  watchedEpisodeNumbers: undoSnapshot.watchedEpisodeNumbers ?? [],
+                  updatedAt: serverTimestamp(),
+                },
+                {merge: true}
+              ).catch(() => undefined);
+            },
+          },
+        });
         if (delta > 0 || nextStatus !== currentEntry.status) {
           const actId = makeReverseChronoId('act', user.uid);
           const autoActionType: ActivityItem['actionType'] =
@@ -8653,6 +8809,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       enqueueOfflineMutation,
       setOptimisticWatchlistLock,
       syncFriendProfileStats,
+      recordAiredCap,
       showToast,
     ]
   );
@@ -9320,6 +9477,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       void syncFriendProfileStats(user, Object.values(watchlistRef.current), nextXp).catch(
         () => undefined
       );
+      void refreshReferrals();
       showToast(
         `Referral applied! +100 XP welcome bonus unlocked (${referrer.displayName || 'Friend'} earned +200 XP).`,
         'success'
@@ -9338,6 +9496,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       requestSignIn,
       computeNextXpStats,
       syncFriendProfileStats,
+      refreshReferrals,
       showToast,
     ]
   );
@@ -10369,13 +10528,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           },
           ...prev.filter((s) => s.id !== id),
         ]);
+        void refreshLinkSubmissions();
         return true;
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, path);
         return false;
       }
     },
-    [user, isBanned, requestSignIn, currentUserProfile.displayName]
+    [user, isBanned, requestSignIn, currentUserProfile.displayName, refreshLinkSubmissions]
   );
 
   const approveCommunityLink = useCallback(
@@ -10721,6 +10881,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             updatedAt: serverTimestamp(),
           });
         }
+        setSearchTemplates(sanitizeActiveSearchTemplates(sanitizedTemplates));
+        setCinemaSearchTemplates(sanitizedCinemaTemplates);
+        if (isOwner && extensions !== undefined) {
+          setMangaExtensions(sanitizedExtensions);
+        }
         void writeStaffLog('Updated source templates');
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, path);
@@ -10801,6 +10966,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             updatedAt: serverTimestamp(),
           });
         }
+        setAnnouncement(payload.message ? {...payload, updatedAt: Date.now()} : null);
         void writeStaffLog(
           payload.active ? 'Published global announcement' : 'Cleared global announcement',
           cleanMsg.slice(0, 80)
@@ -10897,6 +11063,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             updatedAt: serverTimestamp(),
           });
         }
+        setCommunityLinks(cleanLinks);
         void writeStaffLog('Updated Community & Support URLs');
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, 'settings/public');
@@ -11928,6 +12095,20 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         updatedBy: user.uid,
         updatedAt: serverTimestamp(),
       });
+      const nextSpotlight: HeroSpotlightOverride = {
+        anilistId: cleanId,
+        title: cleanTitle,
+        mediaType: input.mediaType,
+        ...(input.coverImage ? {coverImage: input.coverImage.slice(0, 500)} : {}),
+        ...(input.bannerImage ? {bannerImage: input.bannerImage.slice(0, 500)} : {}),
+        ...(input.customTagline?.trim()
+          ? {customTagline: input.customTagline.trim().slice(0, 200)}
+          : {}),
+        active: true,
+        updatedBy: user.uid,
+        updatedAt: Date.now(),
+      };
+      setSpotlightOverride(nextSpotlight);
       void writeStaffLog('Pinned Featured Hero Spotlight', cleanTitle);
     },
     [user, isOwner, writeStaffLog]
@@ -11938,52 +12119,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       throw new Error('Only the Monarch can clear the Featured Hero Spotlight.');
     }
     await deleteDoc(doc(db, 'systemConfig', 'spotlight')).catch(() => undefined);
+    setSpotlightOverride(null);
     void writeStaffLog('Cleared Featured Hero Spotlight');
   }, [user, isOwner, writeStaffLog]);
-
-  const saveViralMilestones = useCallback(
-    async (items: ViralMilestoneItem[]) => {
-      if (!user || !isStaff) {
-        throw new Error('Only Ryuxy Monarch or Sentinel staff can update Viral Milestones.');
-      }
-      const cleaned: ViralMilestoneItem[] = items
-        .slice(0, 50)
-        .map((m) => ({
-          id: String(m.id || `vm_${Date.now()}`).slice(0, 80),
-          ...(typeof m.anilistId === 'number' && m.anilistId > 0 ? {anilistId: Math.round(m.anilistId)} : {}),
-          animeTitle: String(m.animeTitle || '').trim().slice(0, 200),
-          ...(m.coverImage?.trim() ? {coverImage: m.coverImage.trim().slice(0, 500)} : {}),
-          ...(m.bannerImage?.trim() ? {bannerImage: m.bannerImage.trim().slice(0, 180000)} : {}),
-          ...(m.episodeBanner?.trim() ? {episodeBanner: m.episodeBanner.trim().slice(0, 180000)} : {}),
-          rating: Math.max(0, Math.min(10, Math.round((Number(m.rating) || 0) * 10) / 10)),
-          ratingSource: (m.ratingSource === 'MAL' ? 'MAL' : 'IMDb') as 'IMDb' | 'MAL',
-          seasonEpisodeLabel: String(m.seasonEpisodeLabel || '').trim().slice(0, 80),
-          ...(m.hypeTag?.trim() ? {hypeTag: m.hypeTag.trim().slice(0, 80)} : {}),
-          ...(m.categoryLabel?.trim() ? {categoryLabel: m.categoryLabel.trim().slice(0, 48)} : {}),
-          ...(m.platformBadge?.trim() ? {platformBadge: m.platformBadge.trim().slice(0, 40)} : {}),
-          ...(m.postMode ? {postMode: m.postMode} : {}),
-          ...(m.storyUrl?.trim() ? {storyUrl: m.storyUrl.trim().slice(0, 500)} : {}),
-          ...(m.instagramUrl?.trim() ? {instagramUrl: m.instagramUrl.trim().slice(0, 500)} : {}),
-          isStaffPinned: m.isStaffPinned !== false,
-          ...(typeof m.createdAt === 'number' ? {createdAt: m.createdAt} : {createdAt: Date.now()}),
-        }))
-        .filter((m) => m.animeTitle && m.seasonEpisodeLabel);
-
-      await setDoc(doc(db, 'config', 'viralMilestones'), {
-        items: cleaned,
-        updatedBy: user.uid,
-        updatedAt: serverTimestamp(),
-      });
-      setViralMilestones(cleaned);
-      try {
-        localStorage.setItem(LOCAL_VIRAL_MILESTONES_KEY, JSON.stringify(cleaned));
-      } catch {
-        // ignore
-      }
-      void writeStaffLog('Updated Viral Episode Milestones', `${cleaned.length} items`);
-    },
-    [user, isStaff, writeStaffLog]
-  );
 
   const fetchMonarchTelemetry = useCallback(async (): Promise<MonarchTelemetry> => {
     const pendingBrokenLinks = brokenLinkReports.filter((r) => r.status === 'Open').length;
@@ -13400,6 +13538,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       globalTop5Badges,
       isOnline,
       pendingSyncCount,
+      pendingOfflineCount: pendingSyncCount,
       userRole,
       isOwner,
       isAdmin,
@@ -13410,6 +13549,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       watchlist,
       watchlistArray,
       watchlistLoaded,
+      airedEpisodeCaps,
       groupWatchlist,
       friendProfiles,
       activities,
@@ -13446,6 +13586,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       referralCount,
       referralXpEarned,
       redeemReferralCode,
+      refreshReferrals,
       contentMix,
       isListPublic,
       setIsListPublic,
@@ -13460,8 +13601,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       yearlyWrappedStats,
       allTimeWrappedStats,
       spotlightOverride,
-      viralMilestones,
-      saveViralMilestones,
       onboardingDone: userSettings.onboardingDone,
       publicProfileUid,
       openPublicProfile,
@@ -13536,6 +13675,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       updateDirectLink,
       deleteDirectLink,
       submitCommunityLink,
+      refreshLinkSubmissions,
       approveCommunityLink,
       rejectCommunityLink,
       saveAdminSettings,
@@ -13587,6 +13727,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       watchlist,
       watchlistArray,
       watchlistLoaded,
+      airedEpisodeCaps,
       groupWatchlist,
       friendProfiles,
       activities,
@@ -13623,6 +13764,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       referralCount,
       referralXpEarned,
       redeemReferralCode,
+      refreshReferrals,
       contentMix,
       isListPublic,
       setIsListPublic,
@@ -13638,8 +13780,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       yearlyWrappedStats,
       allTimeWrappedStats,
       spotlightOverride,
-      viralMilestones,
-      saveViralMilestones,
       publicProfileUid,
       openPublicProfile,
       closePublicProfile,
@@ -13713,6 +13853,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       updateDirectLink,
       deleteDirectLink,
       submitCommunityLink,
+      refreshLinkSubmissions,
       approveCommunityLink,
       rejectCommunityLink,
       saveAdminSettings,

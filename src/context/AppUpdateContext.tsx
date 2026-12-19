@@ -24,6 +24,7 @@ import {
   isVersionSkipped,
   normalizeVersionLabel,
   prewarmRenderBackend,
+  RYUXY_WEBSITE_URL,
   RyuxyUpdater,
   sanitizeUpdateErrorMessage,
   skipVersionTag,
@@ -334,17 +335,17 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
 
     const apk = release?.apkAsset;
     if (!apk?.downloadUrl) {
-      if (release?.htmlUrl) {
-        if (Capacitor.isNativePlatform()) {
-          await Browser.open({url: release.htmlUrl}).catch(() => undefined);
-        } else {
-          const anchor = document.createElement('a');
-          anchor.href = release.htmlUrl;
-          anchor.rel = 'noopener noreferrer';
-          document.body.appendChild(anchor);
-          anchor.click();
-          document.body.removeChild(anchor);
-        }
+      const fallbackUrl = RYUXY_WEBSITE_URL;
+      if (Capacitor.isNativePlatform()) {
+        await Browser.open({url: fallbackUrl}).catch(() => undefined);
+      } else {
+        const anchor = document.createElement('a');
+        anchor.href = fallbackUrl;
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        document.body.appendChild(anchor);
+        anchor.click();
+        document.body.removeChild(anchor);
       }
       return;
     }

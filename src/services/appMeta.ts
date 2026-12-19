@@ -37,6 +37,7 @@ import {
 } from '../types/anime';
 
 export const GITHUB_RELEASE_REPO = 'strawhats197-pixel/Ryuxy-Releases';
+export const RYUXY_WEBSITE_URL = 'https://ryuxyapp.vercel.app/';
 const RAW_APP_VERSION = (import.meta.env?.VITE_APP_VERSION || 'v3.3.3').trim();
 const CLEAN_APP_VERSION = RAW_APP_VERSION.replace(/^v/i, '');
 export const APP_VERSION = CLEAN_APP_VERSION ? `v${CLEAN_APP_VERSION}` : 'v3.3.3';
@@ -2207,7 +2208,7 @@ async function fetchLatestManifestFromCdn(
   return {
     tagName,
     name: cleanName,
-    htmlUrl: `https://github.com/${cleanRepo}/releases/tag/${encodeURIComponent(tagName)}`,
+    htmlUrl: RYUXY_WEBSITE_URL,
     publishedAt: raw.publishedAt || raw.published_at || '',
     body: cleanBody,
     hasUpdate: compareSemver(tagName, installedVersion) > 0,
@@ -2287,7 +2288,7 @@ export async function fetchLatestGithubRelease(
     return {
       tagName: installedVersion,
       name: installedVersion,
-      htmlUrl: `https://github.com/${cleanRepo}/releases`,
+      htmlUrl: RYUXY_WEBSITE_URL,
       publishedAt: '',
       body: '',
       hasUpdate: false,
@@ -2331,7 +2332,6 @@ export async function fetchLatestGithubRelease(
       const entryMatch = atomXml.match(/<entry>([\s\S]*?)<\/entry>/i);
       const entryXml = entryMatch ? entryMatch[1] : '';
       const idMatch = entryXml.match(/<id>[^<]*\/([^/<]+)<\/id>/i);
-      const hrefMatch = entryXml.match(/<link[^>]+href=["']([^"']+)["']/i);
       const titleMatch = entryXml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
       const updatedMatch = entryXml.match(/<updated>([\s\S]*?)<\/updated>/i);
       const tagRaw = (idMatch?.[1] || '').trim();
@@ -2344,7 +2344,7 @@ export async function fetchLatestGithubRelease(
         return {
           tagName,
           name: sanitizeUpdateErrorMessage(cleanTitle || tagName, tagName),
-          htmlUrl: hrefMatch?.[1] || `https://github.com/${cleanRepo}/releases/tag/${encodeURIComponent(tagName)}`,
+          htmlUrl: RYUXY_WEBSITE_URL,
           publishedAt: (updatedMatch?.[1] || '').trim(),
           body: '',
           hasUpdate: compareSemver(tagName, installedVersion) > 0,
@@ -2375,7 +2375,7 @@ export async function fetchLatestGithubRelease(
     return {
       tagName: installedVersion,
       name: installedVersion,
-      htmlUrl: `https://github.com/${cleanRepo}/releases`,
+      htmlUrl: RYUXY_WEBSITE_URL,
       publishedAt: '',
       body: '',
       hasUpdate: false,
@@ -2405,7 +2405,7 @@ export async function fetchLatestGithubRelease(
   return {
     tagName,
     name: cleanName,
-    htmlUrl: data.html_url || `https://github.com/${cleanRepo}/releases`,
+    htmlUrl: RYUXY_WEBSITE_URL,
     publishedAt: data.published_at || data.created_at || '',
     body: cleanBody,
     hasUpdate: compareSemver(tagName, installedVersion) > 0,

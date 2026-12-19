@@ -366,7 +366,7 @@ service cloud.firestore {
     // Validation blueprint: WatchlistEntry
     function isValidWatchlistEntry(data, userId) {
       return data.keys().hasAll(['uid', 'anilistId', 'title', 'format', 'status', 'episodesWatched', 'mustWatch', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'anilistId', 'malId', 'tmdbId', 'imdbId', 'imdbRating', 'seasonsCount', 'runtimeMinutes', 'title', 'coverImage', 'format', 'mediaType', 'mediaStatus', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'completionXpAwarded', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'normalizedKey', 'episodeJournal', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'anilistId', 'malId', 'tmdbId', 'imdbId', 'imdbRating', 'seasonsCount', 'runtimeMinutes', 'title', 'coverImage', 'format', 'mediaType', 'mediaStatus', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'completionXpAwarded', 'rewatchCount', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'normalizedKey', 'episodeJournal', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.anilistId is number && data.anilistId > 0
         && (!('malId' in data) || data.malId == null || (data.malId is number && data.malId > 0))
@@ -392,6 +392,7 @@ service cloud.firestore {
         && (!('rating' in data) || data.rating == null || (data.rating is number && data.rating >= 1 && data.rating <= 10))
         && data.mustWatch is bool
         && (!('completionXpAwarded' in data) || data.completionXpAwarded is bool)
+        && (!('rewatchCount' in data) || (data.rewatchCount is int && data.rewatchCount >= 0 && data.rewatchCount <= 999))
         && (!('genres' in data) || (
           data.genres is list &&
           data.genres.size() <= 10 &&
@@ -1224,7 +1225,7 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().anilistId == existing().anilistId
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['malId', 'tmdbId', 'imdbId', 'imdbRating', 'seasonsCount', 'runtimeMinutes', 'title', 'coverImage', 'format', 'mediaType', 'mediaStatus', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'completionXpAwarded', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'normalizedKey', 'episodeJournal', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['malId', 'tmdbId', 'imdbId', 'imdbRating', 'seasonsCount', 'runtimeMinutes', 'title', 'coverImage', 'format', 'mediaType', 'mediaStatus', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'completionXpAwarded', 'rewatchCount', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'normalizedKey', 'episodeJournal', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(anilistId) && (isOwner(userId) || isMonarch());
       }
 

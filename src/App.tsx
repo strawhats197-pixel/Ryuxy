@@ -15,6 +15,7 @@ import {
   ShieldBan,
   ShieldCheck,
   Sparkles,
+  WifiOff,
   X,
 } from 'lucide-react';
 import {LuxuryFrameKey} from './components/SovereignRoleBadge';
@@ -243,6 +244,8 @@ const AppShell: React.FC = () => {
     pendingLevelMilestone,
     isAuthResolved,
     isCloudProfileSynced,
+    isOnline,
+    pendingOfflineCount,
     onboardingDone,
   } = useVault();
   const [activeTab, setActiveTab] = useState<TabKey>('anime');
@@ -1915,35 +1918,51 @@ const AppShell: React.FC = () => {
         }`}
       >
         {activeTab === 'anime' && (
-          <HomeView
-            onSelectAnime={openMedia}
-            onSelectAnimeId={openMediaById}
-            onOpenExploreUpcoming={handleOpenExploreUpcoming}
-            onOpenWallpapers={handleOpenWallpapers}
-          />
+          <ErrorBoundary compact label="Home" resetKey={activeTab}>
+            <HomeView
+              onSelectAnime={openMedia}
+              onSelectAnimeId={openMediaById}
+              onOpenExploreUpcoming={handleOpenExploreUpcoming}
+              onOpenWallpapers={handleOpenWallpapers}
+            />
+          </ErrorBoundary>
         )}
         {activeTab !== 'anime' && (
           <Suspense fallback={<RyuxyLoader variant="section" caption="Loading view…" />}>
-            {activeTab === 'manga' && <MangaView onSelectMedia={openMedia} />}
+            {activeTab === 'manga' && (
+              <ErrorBoundary compact label="Manga" resetKey={activeTab}>
+                <MangaView onSelectMedia={openMedia} />
+              </ErrorBoundary>
+            )}
             {activeTab === 'explore' && (
-              <ExploreView
-                onSelectAnime={openMedia}
-                initialStatusFilter={exploreStatusFilter}
-                initialPanel={exploreAiPanel}
-              />
+              <ErrorBoundary compact label="Explore" resetKey={activeTab}>
+                <ExploreView
+                  onSelectAnime={openMedia}
+                  initialStatusFilter={exploreStatusFilter}
+                  initialPanel={exploreAiPanel}
+                />
+              </ErrorBoundary>
             )}
             {activeTab === 'lists' && (
-              <MyListsView
-                onSelectAnimeId={openMediaById}
-                onGoExplore={() => handleSelectTab('explore')}
-              />
+              <ErrorBoundary compact label="My Lists" resetKey={activeTab}>
+                <MyListsView
+                  onSelectAnimeId={openMediaById}
+                  onGoExplore={() => handleSelectTab('explore')}
+                />
+              </ErrorBoundary>
             )}
-            {activeTab === 'friends' && <FriendsView onSelectAnimeId={openMediaById} />}
+            {activeTab === 'friends' && (
+              <ErrorBoundary compact label="Friends" resetKey={activeTab}>
+                <FriendsView onSelectAnimeId={openMediaById} />
+              </ErrorBoundary>
+            )}
             {activeTab === 'profile' && (
-              <ProfileAdminView
-                onSelectMedia={openMedia}
-                onBack={() => handleSelectTab(lastNonProfileTabRef.current || 'anime')}
-              />
+              <ErrorBoundary compact label="Profile" resetKey={activeTab}>
+                <ProfileAdminView
+                  onSelectMedia={openMedia}
+                  onBack={() => handleSelectTab(lastNonProfileTabRef.current || 'anime')}
+                />
+              </ErrorBoundary>
             )}
           </Suspense>
         )}
@@ -2187,7 +2206,7 @@ const AppShell: React.FC = () => {
           key={toastNotification.id}
           role="status"
           onClick={dismissToast}
-          className={`fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-[130] max-w-[90vw] sm:max-w-md px-4 py-2.5 rounded-2xl border shadow-2xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition-all ${
+          className={`fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-[130] max-w-[90vw] sm:max-w-md px-4 py-2.5 rounded-2xl border shadow-2xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer transition-all ${
             toastNotification.tone === 'error'
               ? 'bg-rose-950 border-rose-400/50 text-rose-100'
               : toastNotification.tone === 'success'
@@ -2195,7 +2214,20 @@ const AppShell: React.FC = () => {
               : 'bg-[#0D101B] border-white/20 text-white'
           }`}
         >
-          <span className="line-clamp-2">{toastNotification.message}</span>
+          <span className="line-clamp-2 min-w-0">{toastNotification.message}</span>
+          {toastNotification.action && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toastNotification.action?.onClick();
+                dismissToast();
+              }}
+              className="shrink-0 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-bold tracking-wide transition-colors"
+            >
+              {toastNotification.action.label}
+            </button>
+          )}
         </div>
       )}
 
@@ -2301,17 +2333,19 @@ const AppShell: React.FC = () => {
             </div>
           }
         >
-          <AnimeDetailSheet
-            animeId={detailId}
-            initialMedia={detailInitial}
-            initialScrollTarget={detailScrollTarget}
-            onClose={() => {
-              setDetailId(null);
-              setDetailScrollTarget(null);
-            }}
-            onNavigateAnime={openMediaById}
-            onRegisterReaderClose={registerReaderClose}
-          />
+          <ErrorBoundary compact label="Details" resetKey={detailId}>
+            <AnimeDetailSheet
+              animeId={detailId}
+              initialMedia={detailInitial}
+              initialScrollTarget={detailScrollTarget}
+              onClose={() => {
+                setDetailId(null);
+                setDetailScrollTarget(null);
+              }}
+              onNavigateAnime={openMediaById}
+              onRegisterReaderClose={registerReaderClose}
+            />
+          </ErrorBoundary>
         </Suspense>
       )}
       {raphaelOpen && (
@@ -2362,12 +2396,14 @@ const AppShell: React.FC = () => {
             </div>
           }
         >
-          <WallpaperStudioView
-            onBack={closeWallpaperStudio}
-            initialMediaId={deepLinkMediaId}
-            incomingShare={incomingWallpaperShare}
-            onConsumeIncomingShare={() => setIncomingWallpaperShare(null)}
-          />
+          <ErrorBoundary compact label="Wallpapers" resetKey={deepLinkMediaId ?? 'studio'}>
+            <WallpaperStudioView
+              onBack={closeWallpaperStudio}
+              initialMediaId={deepLinkMediaId}
+              incomingShare={incomingWallpaperShare}
+              onConsumeIncomingShare={() => setIncomingWallpaperShare(null)}
+            />
+          </ErrorBoundary>
         </Suspense>
       )}
       {Boolean(pendingLevelMilestone) && (
@@ -2393,6 +2429,18 @@ const AppShell: React.FC = () => {
         )}
       <SignInModal />
       <UpdateAvailableModal />
+      {!isOnline && pendingOfflineCount > 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-[calc(3.6rem+env(safe-area-inset-top,0px))] lg:top-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none inline-flex items-center gap-1.5 rounded-full bg-amber-500/95 text-slate-950 px-3 py-1.5 text-[11px] font-bold shadow-lg shadow-black/40 border border-amber-300/40 whitespace-nowrap"
+        >
+          <WifiOff className="w-3 h-3 shrink-0" />
+          <span>
+            Offline · {pendingOfflineCount} {pendingOfflineCount === 1 ? 'update' : 'updates'} queued
+          </span>
+        </div>
+      )}
       <OfflineIndicator />
       <RyuCompanionOverlay
         enabled={preferences.ryuCompanionEnabled !== false}
@@ -2424,18 +2472,20 @@ const AppShell: React.FC = () => {
             </div>
           }
         >
-          <RyuSanctuaryView
-            open={ryuSanctuaryOpen}
-            onClose={() => setRyuSanctuaryOpen(false)}
-            level={ryuLevel}
-            rank={levelTitleMeta.title}
-            name={preferences.ryuCompanionName || 'Ryu'}
-            enabled={preferences.ryuCompanionEnabled !== false}
-            flightMode={preferences.ryuFlightMode || 'perch'}
-            anticsEnabled={preferences.ryuAnticsEnabled !== false}
-            preferredStage={preferences.ryuPreferredStage ?? null}
-            onUpdatePreferences={updatePreferences}
-          />
+          <ErrorBoundary compact label="Sanctuary" resetKey={ryuSanctuaryOpen ? 'open' : 'closed'}>
+            <RyuSanctuaryView
+              open={ryuSanctuaryOpen}
+              onClose={() => setRyuSanctuaryOpen(false)}
+              level={ryuLevel}
+              rank={levelTitleMeta.title}
+              name={preferences.ryuCompanionName || 'Ryu'}
+              enabled={preferences.ryuCompanionEnabled !== false}
+              flightMode={preferences.ryuFlightMode || 'perch'}
+              anticsEnabled={preferences.ryuAnticsEnabled !== false}
+              preferredStage={preferences.ryuPreferredStage ?? null}
+              onUpdatePreferences={updatePreferences}
+            />
+          </ErrorBoundary>
         </Suspense>
       )}
       <WaterRippleOverlay />

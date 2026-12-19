@@ -20,6 +20,7 @@ import {
   Loader2,
   MessageSquarePlus,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Share2,
@@ -43,6 +44,7 @@ import {
   StaffRoleBadge,
   Top5GlobalBadgePill,
 } from '../components/SovereignRoleBadge';
+import {usePullToRefresh} from '../hooks/usePullToRefresh';
 import {
   AvatarEnergyWaveFrame,
   resolveUserWaveCoatKey,
@@ -268,6 +270,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     currentUserProfile,
     isOwner,
     acquireScope,
+    refreshSocialDirectory,
+    refreshReferrals,
   } = useVault();
 
   useEffect(() => acquireScope('social'), [acquireScope]);
@@ -964,7 +968,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     const text = `Add me on Ryuxy! Friend ID: ${code}`;
     try {
       if (typeof navigator.share === 'function') {
-        await navigator.share({title: 'Add me on Ryuxy', text, url: window.location.origin});
+        await navigator.share({title: 'Add me on Ryuxy', text, url: 'https://ryuxyapp.vercel.app/'});
       } else {
         await navigator.clipboard.writeText(text);
         setCopiedFriendCode(true);
@@ -984,7 +988,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   const handleShareReferralInvite = async () => {
     const code = friendCode || (user ? deriveFriendCode(user.uid) : '');
     if (!code) return;
-    const shareUrl = 'https://github.com/strawhats197-pixel/Ryuxy-Releases/releases/latest';
+    const shareUrl = 'https://ryuxyapp.vercel.app/';
     const shareText = `Join me on Ryuxy to track anime, manga & movies! Use my referral code ${code} to claim +100 XP welcome bonus: ${shareUrl}`;
     try {
       const inviteBlob = preloadedVipInviteBlob ?? (await getOrPreloadVipInviteBlob());
@@ -1062,8 +1066,51 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
   const myFriendCode = friendCode || deriveFriendCode(user.uid);
 
+  const handlePullRefresh = useCallback(async () => {
+    await Promise.allSettled([refreshSocialDirectory(true), refreshReferrals()]);
+  }, [refreshSocialDirectory, refreshReferrals]);
+
+  const {
+    pullOffset,
+    isPulling,
+    isReady: isPullReady,
+    isRefreshing: isPullRefreshing,
+    handlers: pullHandlers,
+  } = usePullToRefresh(handlePullRefresh);
+
   return (
-    <div className="w-full max-w-full min-w-0 box-border space-y-6 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8">
+    <div
+      {...pullHandlers}
+      className="w-full max-w-full min-w-0 box-border space-y-6 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8"
+    >
+      {(isPulling || isPullRefreshing) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex justify-center overflow-hidden transition-[height,opacity] duration-150 -mb-2"
+          style={{height: isPullRefreshing ? 40 : Math.min(48, Math.max(24, pullOffset))}}
+        >
+          <div className="inline-flex items-center gap-1.5 self-center rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3 py-1 text-[11px] font-semibold text-[var(--rx-text-muted)] shadow-lg">
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-[var(--rx-accent-bright)] ${
+                isPullRefreshing ? 'animate-spin' : ''
+              }`}
+              style={
+                !isPullRefreshing
+                  ? {transform: `rotate(${Math.min(180, pullOffset * 2.6)}deg)`}
+                  : undefined
+              }
+            />
+            <span>
+              {isPullRefreshing
+                ? 'Refreshing…'
+                : isPullReady
+                ? 'Release to refresh'
+                : 'Pull to refresh'}
+            </span>
+          </div>
+        </div>
+      )}
       {/* Sleek borderless horizontal underline sub-tabs with right-edge scroll fade */}
       <div className="w-full max-w-full min-w-0 box-border border-b border-white/[0.07]">
         <div

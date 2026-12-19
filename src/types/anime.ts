@@ -405,6 +405,7 @@ export interface WatchlistEntry {
   normalizedKey?: string;
   episodeJournal?: EpisodeJournalEntry[];
   completionXpAwarded?: boolean;
+  rewatchCount?: number;
   updatedAt?: unknown;
 }
 
@@ -901,6 +902,7 @@ export interface UserPreferences {
   ryuAnticsEnabled?: boolean;
   ryuAuraTheme?: 'monarch' | 'cyan' | 'violet';
   ryuPreferredStage?: 1 | 2 | 3 | null;
+  hapticsEnabled?: boolean;
 }
 
 export interface HeroSpotlightOverride {

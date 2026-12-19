@@ -94,17 +94,13 @@ export const OfflineIndicator: React.FC = () => {
   if (isOnline && pendingSyncCount === 0) return null;
 
   if (!isOnline) {
+    if (pendingSyncCount > 0) return null;
     return (
       <div className="fixed top-14 lg:top-4 right-4 left-4 sm:left-auto z-50 flex items-center justify-between gap-2 rounded-2xl bg-amber-500 text-slate-950 px-3.5 py-2 text-xs font-bold shadow-xl">
         <div className="flex items-center gap-2 min-w-0">
           <WifiOff className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">Offline Mode — Changes will sync when back online</span>
         </div>
-        {pendingSyncCount > 0 && (
-          <span className="px-2 py-0.5 rounded-full bg-slate-950/15 font-mono text-[10px] shrink-0">
-            {pendingSyncCount} queued
-          </span>
-        )}
       </div>
     );
   }

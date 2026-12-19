@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  ExternalLink,
   Loader2,
   PackageCheck,
   RefreshCw,
@@ -15,6 +16,7 @@ import {useAppUpdater} from '../context/AppUpdateContext';
 import {
   isNativeAndroidUpdaterAvailable,
   parseStructuredReleaseNotes,
+  RYUXY_WEBSITE_URL,
 } from '../services/appMeta';
 
 function formatBytesMb(bytes: number): string {
@@ -304,8 +306,12 @@ export const UpdateAvailableModal: React.FC = () => {
                     </>
                   ) : (
                     <>
-                      <Download className="w-4 h-4" />
-                      <span>{hasApk ? 'Download Update' : 'Open Release'}</span>
+                      {hasApk ? (
+                        <Download className="w-4 h-4" />
+                      ) : (
+                        <ExternalLink className="w-4 h-4" />
+                      )}
+                      <span>{hasApk ? 'Download Update' : 'Visit Ryuxy'}</span>
                     </>
                   )}
                 </button>
@@ -315,7 +321,16 @@ export const UpdateAvailableModal: React.FC = () => {
           {release?.hasUpdate &&
             downloadPhase !== 'downloading' &&
             downloadPhase !== 'installing' && (
-              <div className="pt-1 flex justify-center">
+              <div className="pt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+                <a
+                  href={RYUXY_WEBSITE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[11px] font-medium text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] underline underline-offset-4 decoration-white/20 hover:decoration-white/50 transition-colors py-1 px-2 inline-flex items-center gap-1"
+                >
+                  <span>ryuxyapp.vercel.app</span>
+                  <ExternalLink className="w-3 h-3 opacity-70" />
+                </a>
                 <button
                   type="button"
                   onClick={skipThisVersion}
