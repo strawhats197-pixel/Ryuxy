@@ -584,7 +584,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [fillerRanges, setFillerRanges] = useState<FillerRange[]>([]);
   const [cinemaCollectionParts, setCinemaCollectionParts] = useState<AnimeMedia[]>([]);
   const [cinemaRelated, setCinemaRelated] = useState<AnimeMedia[]>([]);
-  const [cinemaDiscoveryTab, setCinemaDiscoveryTab] = useState<'collection' | 'similar'>('collection');
   const [watchedUpToDraft, setWatchedUpToDraft] = useState<number>(0);
   const [editingInlineProgress, setEditingInlineProgress] = useState(false);
 
@@ -728,7 +727,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setFillerRanges([]);
     setCinemaCollectionParts([]);
     setCinemaRelated([]);
-    setCinemaDiscoveryTab('collection');
     catchUpReqIdRef.current += 1;
     saveReviewReqIdRef.current += 1;
     saveJournalReqIdRef.current += 1;
@@ -5313,12 +5311,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             }
             const moreLikeThis = Array.from(mergedSimilarMap.values()).slice(0, 16);
             const hasMoreLikeThis = moreLikeThis.length > 0;
-            const activeCinemaDiscoveryTab: 'collection' | 'similar' =
-              hasCollection && hasMoreLikeThis
-                ? cinemaDiscoveryTab
-                : hasCollection
-                  ? 'collection'
-                  : 'similar';
+            const totalDiscoveryCount =
+              (hasCollection ? cinemaCollectionParts.length : 0) + moreLikeThis.length;
+            const discoveryHeaderTitle = hasCollection
+              ? hasMoreLikeThis
+                ? `${detail.cinemaCollection?.name || 'Franchise Collection'} & More`
+                : detail.cinemaCollection?.name || 'Franchise Collection'
+              : 'More Like This';
 
             return (
               <div className="space-y-5">
@@ -5556,88 +5555,21 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 {/* 4. Unified Franchise Collection & More Like This */}
                 {(hasCollection || hasMoreLikeThis) && (
                   <section className="border-t border-white/[0.06] pt-5 space-y-3">
-                    {hasCollection && hasMoreLikeThis ? (
-                      <div
-                        role="tablist"
-                        aria-label="Collection and similar titles"
-                        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1 rounded-xl bg-white/[0.04] border border-white/[0.08] w-fit max-w-full"
-                      >
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={activeCinemaDiscoveryTab === 'collection'}
-                          onClick={() => setCinemaDiscoveryTab('collection')}
-                          className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors shrink-0 max-w-[68vw] sm:max-w-none ${
-                            activeCinemaDiscoveryTab === 'collection'
-                              ? 'bg-[var(--rx-accent)] text-white shadow-sm'
-                              : 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
-                          }`}
-                        >
-                          <span className="truncate">
-                            {detail.cinemaCollection?.name || 'Franchise Collection'}
-                          </span>
-                          <span
-                            className={`text-[10.5px] font-mono tabular-nums px-1.5 py-0.5 rounded-md shrink-0 ${
-                              activeCinemaDiscoveryTab === 'collection'
-                                ? 'bg-white/20 text-white'
-                                : 'bg-white/10 text-slate-300'
-                            }`}
-                          >
-                            {cinemaCollectionParts.length}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={activeCinemaDiscoveryTab === 'similar'}
-                          onClick={() => setCinemaDiscoveryTab('similar')}
-                          className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors shrink-0 ${
-                            activeCinemaDiscoveryTab === 'similar'
-                              ? 'bg-[var(--rx-accent)] text-white shadow-sm'
-                              : 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
-                          }`}
-                        >
-                          <span>More Like This</span>
-                          <span
-                            className={`text-[10.5px] font-mono tabular-nums px-1.5 py-0.5 rounded-md shrink-0 ${
-                              activeCinemaDiscoveryTab === 'similar'
-                                ? 'bg-white/20 text-white'
-                                : 'bg-white/10 text-slate-300'
-                            }`}
-                          >
-                            {moreLikeThis.length}
-                          </span>
-                        </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Layers className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                        <h2 className="font-display text-base font-semibold text-white truncate">
+                          {discoveryHeaderTitle}
+                        </h2>
                       </div>
-                    ) : hasCollection ? (
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Layers className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                          <h2 className="font-display text-base font-semibold text-white truncate">
-                            {detail.cinemaCollection?.name || 'Franchise Collection'}
-                          </h2>
-                        </div>
-                        <span className="text-xs font-mono text-[var(--rx-accent-text)] tabular-nums shrink-0">
-                          {cinemaCollectionParts.length} Titles
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Layers className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                          <h2 className="font-display text-base font-semibold text-white">
-                            More Like This
-                          </h2>
-                        </div>
-                        <span className="text-xs font-mono text-[var(--rx-accent-text)] tabular-nums shrink-0">
-                          {moreLikeThis.length}
-                        </span>
-                      </div>
-                    )}
+                      <span className="text-xs font-mono text-[var(--rx-accent-text)] tabular-nums shrink-0">
+                        {totalDiscoveryCount} {totalDiscoveryCount === 1 ? 'Title' : 'Titles'}
+                      </span>
+                    </div>
 
-                    {activeCinemaDiscoveryTab === 'collection' && hasCollection ? (
-                      <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-                        {cinemaCollectionParts.map((part, idx) => {
+                    <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                      {hasCollection &&
+                        cinemaCollectionParts.map((part, idx) => {
                           const isCurrent = part.id === detail.id;
                           const partTitle = getPreferredTitle(part.title);
                           const partCover =
@@ -5645,7 +5577,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           const partYear = part.startDate?.year || part.seasonYear || null;
                           return (
                             <button
-                              key={part.id}
+                              key={`col-${part.id}`}
                               type="button"
                               onClick={() => {
                                 if (!isCurrent) onNavigateAnime(part.id);
@@ -5686,57 +5618,54 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             </button>
                           );
                         })}
-                      </div>
-                    ) : (
-                      <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-                        {moreLikeThis.map((item) => {
-                          const relTitle = getPreferredTitle(item.title);
-                          const relCover =
-                            item.coverImage?.extraLarge || item.coverImage?.large || '';
-                          const relYear = item.startDate?.year || item.seasonYear || null;
-                          const relType = item.format === 'MOVIE' ? 'Movie' : 'TV Series';
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => onNavigateAnime(item.id)}
-                              className="w-36 shrink-0 text-left group rounded-xl bg-white/[0.04] hover:bg-white/[0.08] overflow-hidden transition-all duration-150 active:scale-[0.98]"
-                            >
-                              <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] ring-1 ring-inset ring-white/[0.08] overflow-hidden">
-                                {relCover ? (
-                                  <img
-                                    src={relCover}
-                                    alt={relTitle}
-                                    loading="lazy"
-                                    decoding="async"
-                                    referrerPolicy="no-referrer"
-                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                                  />
-                                ) : (
-                                  <div className="w-full h-full flex items-center justify-center">
-                                    <Film className="w-6 h-6 text-slate-600" />
-                                  </div>
-                                )}
+
+                      {moreLikeThis.map((item) => {
+                        const relTitle = getPreferredTitle(item.title);
+                        const relCover =
+                          item.coverImage?.extraLarge || item.coverImage?.large || '';
+                        const relYear = item.startDate?.year || item.seasonYear || null;
+                        const relType = item.format === 'MOVIE' ? 'Movie' : 'TV Series';
+                        return (
+                          <button
+                            key={`sim-${item.id}`}
+                            type="button"
+                            onClick={() => onNavigateAnime(item.id)}
+                            className="w-36 shrink-0 text-left group rounded-xl bg-white/[0.04] hover:bg-white/[0.08] overflow-hidden transition-all duration-150 active:scale-[0.98]"
+                          >
+                            <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] ring-1 ring-inset ring-white/[0.08] overflow-hidden">
+                              {relCover ? (
+                                <img
+                                  src={relCover}
+                                  alt={relTitle}
+                                  loading="lazy"
+                                  decoding="async"
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center">
+                                  <Film className="w-6 h-6 text-slate-600" />
+                                </div>
+                              )}
+                            </div>
+                            <div className="p-2.5 space-y-1">
+                              <div className="text-[11px] font-medium text-[var(--rx-secondary)] truncate">
+                                {relType}
                               </div>
-                              <div className="p-2.5 space-y-1">
-                                <div className="text-[11px] font-medium text-[var(--rx-secondary)] truncate">
-                                  {relType}
-                                </div>
-                                <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
-                                  {relTitle}
-                                </div>
-                                <div className="text-[11px] text-slate-400 truncate tabular-nums">
-                                  {relYear || relType}
-                                  {item.tmdbRating && item.tmdbRating > 0
-                                    ? ` · ★ ${item.tmdbRating.toFixed(1)}`
-                                    : ''}
-                                </div>
+                              <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
+                                {relTitle}
                               </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
+                              <div className="text-[11px] text-slate-400 truncate tabular-nums">
+                                {relYear || relType}
+                                {item.tmdbRating && item.tmdbRating > 0
+                                  ? ` · ★ ${item.tmdbRating.toFixed(1)}`
+                                  : ''}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </section>
                 )}
               </div>
