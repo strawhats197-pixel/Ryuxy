@@ -3,7 +3,6 @@ import {
   BookmarkCheck,
   Check,
   ChevronDown,
-  Globe,
   Headphones,
   Plus,
   Subtitles,
@@ -19,7 +18,7 @@ import {
   resolveKnownEpisodeCount,
 } from '../services/anilist';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
-import {useAnimeAudioCounts} from '../services/dubMetadata';
+import {buildGroupedAudioPills, useAnimeAudioCounts} from '../services/dubMetadata';
 import {
   getConciseMediaStatusLabel,
   isBookMedia,
@@ -67,43 +66,6 @@ const STATUS_PILL_STYLE: Record<WatchStatus, string> = {
 };
 
 const STATUS_ORDER: WatchStatus[] = ['watching', 'watch_later', 'completed', 'dropped'];
-
-type AudioTrackKind = 'sub' | 'eng' | 'hindi';
-
-interface GroupedAudioBadge {
-  count: number | null;
-  tracks: AudioTrackKind[];
-}
-
-function buildGroupedAudioPills(counts: {
-  sub: number;
-  hasEng?: boolean;
-  eng: number;
-  hasHindi: boolean;
-  hindi: number;
-}): GroupedAudioBadge[] {
-  const entries: {kind: AudioTrackKind; count: number}[] = [];
-  if (counts.sub > 0) entries.push({kind: 'sub', count: counts.sub});
-  if (counts.eng > 0) entries.push({kind: 'eng', count: counts.eng});
-  if (counts.hasHindi && counts.hindi > 0) entries.push({kind: 'hindi', count: counts.hindi});
-
-  const groups: GroupedAudioBadge[] = [];
-  for (const entry of entries) {
-    const existing = groups.find((g) => g.count === entry.count);
-    if (existing) {
-      existing.tracks.push(entry.kind);
-    } else {
-      groups.push({count: entry.count, tracks: [entry.kind]});
-    }
-  }
-  if (counts.hasEng && counts.eng <= 0) {
-    groups.push({count: null, tracks: ['eng']});
-  }
-  if (counts.hasHindi && counts.hindi <= 0) {
-    groups.push({count: null, tracks: ['hindi']});
-  }
-  return groups;
-}
 
 const AnimeCardInner: React.FC<AnimeCardProps> = ({
   anime,
@@ -510,52 +472,58 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
 
           {groupedAudioPills.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
-              {groupedAudioPills.map((group) => (
-                <span
-                  key={`${group.tracks.join('-')}-${group.count ?? 'na'}`}
-                  className="inline-flex items-center gap-1 px-1.5 py-[3px] rounded-md text-[9.5px] leading-none font-bold tracking-wider bg-[#0b0f18]/90 backdrop-blur-sm border border-white/[0.12] whitespace-nowrap"
-                >
-                  {group.tracks.map((track) =>
-                    track === 'sub' ? (
-                      <span
-                        key={track}
-                        aria-label="Subbed"
-                        className="inline-flex items-center gap-0.5 text-emerald-300"
-                      >
-                        <Subtitles className="w-2.5 h-2.5 stroke-[2.2] shrink-0" />
-                        <span>SUB</span>
+              {groupedAudioPills.map((group) => {
+                const trackLabel = group.tracks
+                  .map((t) => (t === 'sub' ? 'Sub' : t === 'eng' ? 'English Dub' : 'Hindi Dub'))
+                  .join(' · ');
+                const pillTitle = group.count !== null ? `${trackLabel} (${group.count})` : trackLabel;
+                return (
+                  <span
+                    key={`${group.tracks.join('-')}-${group.count ?? 'na'}`}
+                    title={pillTitle}
+                    className="inline-flex items-center gap-1 px-1.5 py-[3px] rounded-md text-[10px] leading-none font-bold bg-[#0b0f18]/90 backdrop-blur-sm border border-white/[0.12] whitespace-nowrap"
+                  >
+                    {group.tracks.map((track) =>
+                      track === 'sub' ? (
+                        <span
+                          key={track}
+                          aria-label="Subbed"
+                          className="inline-flex items-center text-emerald-300"
+                        >
+                          <Subtitles className="w-3 h-3 stroke-[2.2] shrink-0" />
+                        </span>
+                      ) : track === 'eng' ? (
+                        <span
+                          key={track}
+                          aria-label="English Dub"
+                          className="inline-flex items-center text-sky-300"
+                        >
+                          <Headphones className="w-3 h-3 stroke-[2.2] shrink-0" />
+                        </span>
+                      ) : (
+                        <span
+                          key={track}
+                          aria-label="Hindi Dub"
+                          title={hasSavedHindiLink ? 'Hindi link saved in Ryuxy' : 'Hindi Dub'}
+                          className="inline-flex items-center gap-0.5 text-amber-300"
+                        >
+                          <span aria-hidden="true" className="text-[10.5px] font-bold leading-none">
+                            हि
+                          </span>
+                          {hasSavedHindiLink && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)] shrink-0" />
+                          )}
+                        </span>
+                      )
+                    )}
+                    {group.count !== null && (
+                      <span className="text-white/90 font-mono tabular-nums leading-none tracking-normal">
+                        {group.count}
                       </span>
-                    ) : track === 'eng' ? (
-                      <span
-                        key={track}
-                        aria-label="English Dub"
-                        className="inline-flex items-center gap-0.5 text-sky-300"
-                      >
-                        <Headphones className="w-2.5 h-2.5 stroke-[2.2] shrink-0" />
-                        <span>ENG</span>
-                      </span>
-                    ) : (
-                      <span
-                        key={track}
-                        aria-label="Hindi Dub"
-                        title={hasSavedHindiLink ? 'Hindi link saved in Ryuxy' : 'Hindi Dub'}
-                        className="inline-flex items-center gap-0.5 text-amber-300"
-                      >
-                        <Globe className="w-2.5 h-2.5 stroke-[2.2] shrink-0" />
-                        <span>HIN</span>
-                        {hasSavedHindiLink && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)] ml-0.5 shrink-0" />
-                        )}
-                      </span>
-                    )
-                  )}
-                  {group.count !== null && (
-                    <span className="text-white/80 font-mono tabular-nums leading-none tracking-normal">
-                      {group.count}
-                    </span>
-                  )}
-                </span>
-              ))}
+                    )}
+                  </span>
+                );
+              })}
             </div>
           )}
         </div>
@@ -707,52 +675,59 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
           <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between gap-1 pointer-events-none">
             {groupedAudioPills.length > 0 ? (
               <div className="flex items-center gap-[3px] flex-nowrap min-w-0 overflow-hidden">
-                {groupedAudioPills.map((group) => (
-                  <span
-                    key={`${group.tracks.join('-')}-${group.count ?? 'na'}`}
-                    className="inline-flex items-center gap-[3px] px-1.5 py-[2.5px] rounded-md text-[8px] leading-none font-bold tracking-wider bg-[#0b0f18]/88 backdrop-blur-sm border border-white/[0.12] whitespace-nowrap shrink-0"
-                  >
-                    {group.tracks.map((track) =>
-                      track === 'sub' ? (
-                        <span
-                          key={track}
-                          aria-label="Subbed"
-                          className="inline-flex items-center gap-[2px] text-emerald-300"
-                        >
-                          <Subtitles className="w-2.5 h-2.5 stroke-[2.1] shrink-0" />
-                          <span>SUB</span>
+                {groupedAudioPills.map((group) => {
+                  const trackLabel = group.tracks
+                    .map((t) => (t === 'sub' ? 'Sub' : t === 'eng' ? 'English Dub' : 'Hindi Dub'))
+                    .join(' · ');
+                  const showCount = anime.format !== 'MOVIE' && group.count !== null;
+                  const pillTitle = showCount ? `${trackLabel} (${group.count})` : trackLabel;
+                  return (
+                    <span
+                      key={`${group.tracks.join('-')}-${group.count ?? 'na'}`}
+                      title={pillTitle}
+                      className="inline-flex items-center gap-[3px] px-1.5 py-[2.5px] rounded-md text-[9px] leading-none font-bold bg-[#0b0f18]/88 backdrop-blur-sm border border-white/[0.12] whitespace-nowrap shrink-0"
+                    >
+                      {group.tracks.map((track) =>
+                        track === 'sub' ? (
+                          <span
+                            key={track}
+                            aria-label="Subbed"
+                            className="inline-flex items-center text-emerald-300"
+                          >
+                            <Subtitles className="w-2.5 h-2.5 stroke-[2.2] shrink-0" />
+                          </span>
+                        ) : track === 'eng' ? (
+                          <span
+                            key={track}
+                            aria-label="English Dub"
+                            className="inline-flex items-center text-sky-300"
+                          >
+                            <Headphones className="w-2.5 h-2.5 stroke-[2.2] shrink-0" />
+                          </span>
+                        ) : (
+                          <span
+                            key={track}
+                            aria-label="Hindi Dub"
+                            title={hasSavedHindiLink ? 'Hindi link saved in Ryuxy' : 'Hindi Dub'}
+                            className="inline-flex items-center gap-[2px] text-amber-300"
+                          >
+                            <span aria-hidden="true" className="text-[9.5px] font-bold leading-none">
+                              हि
+                            </span>
+                            {hasSavedHindiLink && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)] shrink-0" />
+                            )}
+                          </span>
+                        )
+                      )}
+                      {showCount && (
+                        <span className="text-white/90 font-mono tabular-nums leading-none tracking-normal">
+                          {group.count}
                         </span>
-                      ) : track === 'eng' ? (
-                        <span
-                          key={track}
-                          aria-label="English Dub"
-                          className="inline-flex items-center gap-[2px] text-sky-300"
-                        >
-                          <Headphones className="w-2.5 h-2.5 stroke-[2.1] shrink-0" />
-                          <span>ENG</span>
-                        </span>
-                      ) : (
-                        <span
-                          key={track}
-                          aria-label="Hindi Dub"
-                          title={hasSavedHindiLink ? 'Hindi link saved in Ryuxy' : 'Hindi Dub'}
-                          className="inline-flex items-center gap-[2px] text-amber-300"
-                        >
-                          <Globe className="w-2.5 h-2.5 stroke-[2.1] shrink-0" />
-                          <span>HIN</span>
-                          {hasSavedHindiLink && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)] ml-[1px] shrink-0" />
-                          )}
-                        </span>
-                      )
-                    )}
-                    {anime.format !== 'MOVIE' && group.count !== null && (
-                      <span className="text-white/80 font-mono tabular-nums leading-none tracking-normal">
-                        {group.count}
-                      </span>
-                    )}
-                  </span>
-                ))}
+                      )}
+                    </span>
+                  );
+                })}
               </div>
             ) : (
               <span />

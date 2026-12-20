@@ -1,7 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
-  ArrowUp,
   BookmarkCheck,
   BookOpen,
   Check,
@@ -31,6 +30,7 @@ import {
 } from 'lucide-react';
 import {MediaPosterImage, PosterGridSkeleton} from '../components/MediaPosterImage';
 import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
+import {ScrollTopPill} from '../components/ScrollTopPill';
 import {computeAvailableEpisodeCap, useVault} from '../context/VaultContext';
 import {HAPTIC_INCREMENT_MS, triggerHaptic} from '../services/haptics';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
@@ -653,7 +653,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   }, []);
 
   useEffect(() => {
-    const onScroll = () => setShowScrollTop(window.scrollY > 360);
+    const onScroll = () => setShowScrollTop(window.scrollY > 600);
     onScroll();
     window.addEventListener('scroll', onScroll, {passive: true});
     return () => window.removeEventListener('scroll', onScroll);
@@ -2332,17 +2332,10 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           </div>,
           document.body
         )}
-      {showScrollTop && (
-        <button
-          type="button"
-          onClick={() => window.scrollTo({top: 0, behavior: 'smooth'})}
-          aria-label="Scroll back to top"
-          className="fixed bottom-[calc(10.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-[7.5rem] right-4 z-40 min-h-[36px] px-3.5 rounded-full bg-[#0d111a]/95 border border-amber-400/35 text-xs font-semibold text-amber-200 shadow-lg hover:bg-[#141a26] inline-flex items-center gap-1.5 transition"
-        >
-          <ArrowUp className="w-3.5 h-3.5 text-amber-300" />
-          <span>Top</span>
-        </button>
-      )}
+      <ScrollTopPill
+        visible={showScrollTop}
+        onClick={() => window.scrollTo({top: 0, behavior: 'smooth'})}
+      />
     </div>
   );
 };

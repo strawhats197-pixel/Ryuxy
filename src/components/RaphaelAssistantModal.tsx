@@ -24,7 +24,6 @@ import {
   Volume2,
   VolumeX,
   Wand2,
-  X,
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {RaphaelSigilIcon} from './RaphaelSigilIcon';
@@ -186,239 +185,6 @@ function buildModelHistory(messages: RaphaelChatMessage[]): RaphaelHistoryTurn[]
     });
 }
 
-const RAPHAEL_SNOW_STORAGE_KEY = 'ryuxy_raphael_snow_enabled_v1';
-const RAPHAEL_SNOW_SYNC_EVENT = 'ryuxy:winter-frost-changed';
-
-function readStoredRaphaelSnow(): boolean {
-  try {
-    const raw = localStorage.getItem(RAPHAEL_SNOW_STORAGE_KEY);
-    if (raw === '0' || raw === 'false') return false;
-    return true;
-  } catch {
-    return true;
-  }
-}
-
-function writeStoredRaphaelSnow(enabled: boolean): void {
-  try {
-    localStorage.setItem(RAPHAEL_SNOW_STORAGE_KEY, enabled ? '1' : '0');
-  } catch {
-    // ignore storage errors
-  }
-  try {
-    window.dispatchEvent(new CustomEvent(RAPHAEL_SNOW_SYNC_EVENT, {detail: {enabled}}));
-  } catch {
-    // ignore event errors
-  }
-}
-
-/**
- * Clean, crisp white snowfall canvas (0.8px–2.2px, opacity 0.25–0.72).
- * Zero blurry bokeh circles, zero radial glow blobs, zero blue/cyan tint.
- */
-const RaphaelCleanSnowfall: React.FC<{
-  active: boolean;
-  onAccumulationChange?: (pct: number) => void;
-}> = ({active, onAccumulationChange}) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  useEffect(() => {
-    if (!active) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const motionQuery =
-      typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : null;
-    let prefersReduced = Boolean(motionQuery?.matches);
-
-    let rafId = 0;
-    let width = 0;
-    let height = 0;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-    type CleanFlake = {
-      x: number;
-      y: number;
-      r: number;
-      vy: number;
-      vx: number;
-      alpha: number;
-      phase: number;
-      swaySpeed: number;
-    };
-
-    const resize = () => {
-      const rect = canvas.parentElement?.getBoundingClientRect();
-      width = Math.max(240, Math.round(rect?.width || window.innerWidth));
-      height = Math.max(320, Math.round(rect?.height || window.innerHeight));
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    resize();
-
-    const count = width < 640 ? 44 : 64;
-    const flakes: CleanFlake[] = Array.from({length: count}, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      r: 0.8 + Math.random() * 1.4, // 0.8px to 2.2px crisp white flakes
-      vy: 0.42 + Math.random() * 0.92,
-      vx: (Math.random() - 0.5) * 0.28,
-      alpha: 0.25 + Math.random() * 0.47, // 0.25 to 0.72 subtle opacity
-      phase: Math.random() * Math.PI * 2,
-      swaySpeed: 0.009 + Math.random() * 0.015,
-    }));
-
-    const startMs = performance.now();
-    let lastReportedStep = -1;
-    let pausedAt = 0;
-    let totalPausedMs = 0;
-
-    const draw = (now: number, advance: boolean) => {
-      ctx.clearRect(0, 0, width, height);
-
-      if (advance) {
-        const elapsedSec = Math.max(0, (now - startMs - totalPausedMs) / 1000);
-        const pct = Math.min(1, elapsedSec / 18); // smoothly grows over ~18s
-        const step = Math.round(pct * 36);
-        if (step !== lastReportedStep) {
-          lastReportedStep = step;
-          onAccumulationChange?.(pct);
-        }
-      }
-
-      for (const f of flakes) {
-        if (advance) {
-          f.phase += f.swaySpeed;
-          f.x += f.vx + Math.sin(f.phase) * 0.26;
-          f.y += f.vy;
-          if (f.y > height + 4) {
-            f.y = -4;
-            f.x = Math.random() * width;
-          }
-          if (f.x < -4) f.x = width + 4;
-          if (f.x > width + 4) f.x = -4;
-        }
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha.toFixed(3)})`;
-        ctx.fill();
-      }
-    };
-
-    const stopLoop = () => {
-      if (rafId) {
-        window.cancelAnimationFrame(rafId);
-        rafId = 0;
-      }
-    };
-
-    const tick = (now: number) => {
-      if (document.hidden || prefersReduced) {
-        rafId = 0;
-        return;
-      }
-      draw(now, true);
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    const startLoop = () => {
-      stopLoop();
-      if (prefersReduced) {
-        onAccumulationChange?.(0.8);
-        draw(performance.now(), false);
-        return;
-      }
-      if (!document.hidden) {
-        rafId = window.requestAnimationFrame(tick);
-      }
-    };
-
-    const onVisibility = () => {
-      if (document.hidden) {
-        pausedAt = performance.now();
-        stopLoop();
-      } else {
-        if (pausedAt > 0) {
-          totalPausedMs += performance.now() - pausedAt;
-          pausedAt = 0;
-        }
-        startLoop();
-      }
-    };
-
-    const onMotion = (ev: MediaQueryListEvent) => {
-      prefersReduced = ev.matches;
-      startLoop();
-    };
-
-    onAccumulationChange?.(0);
-    startLoop();
-
-    window.addEventListener('resize', resize);
-    document.addEventListener('visibilitychange', onVisibility);
-    motionQuery?.addEventListener?.('change', onMotion);
-
-    return () => {
-      stopLoop();
-      window.removeEventListener('resize', resize);
-      document.removeEventListener('visibilitychange', onVisibility);
-      motionQuery?.removeEventListener?.('change', onMotion);
-    };
-  }, [active, onAccumulationChange]);
-
-  if (!active) return null;
-  return (
-    <canvas
-      ref={canvasRef}
-      aria-hidden="true"
-      className="pointer-events-none select-none absolute inset-0 z-[15] w-full h-full"
-    />
-  );
-};
-
-/**
- * Delicate pure-white / off-white (#F1F5F9 -> #FFFFFF) organic wavy snowdrift
- * resting strictly along the OUTER top rim of the rounded composer box.
- * Starts invisible and grows smoothly to a thin 4px–7px cap over ~18 seconds.
- */
-const ComposerSnowcapRim: React.FC<{accumulation: number}> = ({accumulation}) => {
-  const clamped = Math.max(0, Math.min(1, accumulation));
-  if (clamped <= 0.005) return null;
-  const maxHeightPx = 7;
-  const currentScaleY = Math.max(0.05, clamped);
-
-  return (
-    <svg
-      viewBox="0 0 600 10"
-      preserveAspectRatio="none"
-      aria-hidden="true"
-      className="pointer-events-none select-none absolute left-3 right-3 bottom-[calc(100%-1px)] w-[calc(100%-1.5rem)] z-[16] transition-opacity duration-500"
-      style={{
-        height: `${maxHeightPx}px`,
-        opacity: Math.min(0.96, clamped * 1.15),
-        transform: `scaleY(${currentScaleY})`,
-        transformOrigin: 'bottom center',
-      }}
-    >
-      <defs>
-        <linearGradient id="rx-clean-snowcap-grad" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="100%" stopColor="#F1F5F9" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M0 10 Q16 8 36 7 Q68 3 102 6 Q142 1.5 186 5.5 Q228 2 276 6 Q320 1 368 5.5 Q416 2.5 462 6 Q506 2.5 546 6 Q576 7.5 600 10 Z"
-        fill="url(#rx-clean-snowcap-grad)"
-      />
-    </svg>
-  );
-};
-
 const CelestialSigilStage: React.FC<{
   state: RaphaelVisualState;
   compact?: boolean;
@@ -501,37 +267,6 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   const [isToolOrAudioLoading, setIsToolOrAudioLoading] = useState(false);
   const [listeningVoice, setListeningVoice] = useState(false);
   const [addedIds, setAddedIds] = useState<Record<number, boolean>>({});
-  const [snowEnabled, setSnowEnabled] = useState<boolean>(() => readStoredRaphaelSnow());
-  const [snowAccumulation, setSnowAccumulation] = useState(0);
-
-  useEffect(() => {
-    setSnowEnabled(readStoredRaphaelSnow());
-    const onSync = (event: Event) => {
-      const detail = (event as CustomEvent<{enabled?: boolean}>).detail;
-      if (typeof detail?.enabled === 'boolean') {
-        setSnowEnabled(detail.enabled);
-      } else {
-        setSnowEnabled(readStoredRaphaelSnow());
-      }
-    };
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === RAPHAEL_SNOW_STORAGE_KEY) {
-        setSnowEnabled(readStoredRaphaelSnow());
-      }
-    };
-    window.addEventListener(RAPHAEL_SNOW_SYNC_EVENT, onSync);
-    window.addEventListener('storage', onStorage);
-    return () => {
-      window.removeEventListener(RAPHAEL_SNOW_SYNC_EVENT, onSync);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!snowEnabled || !open) {
-      setSnowAccumulation(0);
-    }
-  }, [snowEnabled, open]);
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const speechRecRef = useRef<{
@@ -1389,10 +1124,6 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       aria-label="Raphael Page"
       className="fixed inset-0 z-[100] w-full max-w-full min-w-0 box-border overflow-x-hidden bg-[#09090d] text-white flex flex-col"
     >
-      <RaphaelCleanSnowfall
-        active={open && snowEnabled}
-        onAccumulationChange={setSnowAccumulation}
-      />
       {/* Top App Bar */}
       <header className="relative z-10 shrink-0 w-full max-w-full min-w-0 box-border border-b border-white/10 bg-[#09090d]/92 backdrop-blur-xl pt-[calc(env(safe-area-inset-top)+0.75rem)] px-3 sm:px-4 pb-3">
         <div className="max-w-3xl mx-auto w-full max-w-full min-w-0 box-border flex items-center justify-between gap-2">
@@ -1788,25 +1519,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             </div>
           )}
 
-          {snowEnabled && (
-            <div className="flex justify-end pr-1 pb-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setSnowEnabled(false);
-                  setSnowAccumulation(0);
-                  writeStoredRaphaelSnow(false);
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/60 hover:bg-black/80 border border-white/12 text-[10.5px] font-medium text-slate-300 hover:text-white backdrop-blur-sm transition"
-              >
-                <span>Hide snow</span>
-                <X className="w-3 h-3 opacity-80" />
-              </button>
-            </div>
-          )}
-
           <div className="relative w-full max-w-full min-w-0 box-border rounded-2xl bg-[#101218] p-3 space-y-2.5 border border-white/12 shadow-[0_14px_34px_-16px_rgba(0,0,0,0.85)]">
-            {snowEnabled && <ComposerSnowcapRim accumulation={snowAccumulation} />}
             <textarea
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}

@@ -10613,7 +10613,7 @@ async function startServer() {
       return;
     }
 
-    const cacheKey = `v7_true_${anilistId || 0}_${malId || 0}_${airedEps}_${status}_${normalizeDubTitle(clientTitle)}`;
+    const cacheKey = `v8_dubcount_${anilistId || 0}_${malId || 0}_${airedEps}_${status}_${normalizeDubTitle(clientTitle)}`;
     const cached = dubInfoCache.get(cacheKey);
     const cacheMaxAge = cached?.source === 'none' ? 5 * 60 * 1000 : 24 * 3600 * 1000;
     if (cached && Date.now() - cached.ts < cacheMaxAge) {
@@ -10631,7 +10631,7 @@ async function startServer() {
     let hasEnglishDub = false;
     let dubEpisodes = 0;
     let hasHindiDub = false;
-    const hindiEpisodes = 0;
+    let hindiEpisodes = 0;
     const sources: string[] = [];
     const candidateTitles: string[] = clientTitle ? [clientTitle] : [];
 
@@ -10688,8 +10688,12 @@ async function startServer() {
         } | null,
       ];
 
+      let mediaEpisodes = 0;
       const media = aniJson?.data?.Media;
       if (media) {
+        if (typeof media.episodes === 'number' && media.episodes > 0) {
+          mediaEpisodes = Math.round(media.episodes);
+        }
         if (!malId && media.idMal) {
           malId = Number(media.idMal) || 0;
         }
@@ -10836,6 +10840,19 @@ async function startServer() {
 
       if (resolverTasks.length > 0) {
         await Promise.all(resolverTasks);
+      }
+
+      // Completed shows confirmed dubbed without a separate dub counter default to total episodes
+      const completedTotalEps = airedEps > 0 ? airedEps : mediaEpisodes;
+      if (status === 'FINISHED' && completedTotalEps > 0) {
+        if (hasEnglishDub && dubEpisodes <= 0) {
+          dubEpisodes = completedTotalEps;
+          sources.push('finished_full_dub');
+        }
+        if (hasHindiDub && hindiEpisodes <= 0) {
+          hindiEpisodes = completedTotalEps;
+          sources.push('finished_full_hindi');
+        }
       }
     } catch {
       // keep verified results only

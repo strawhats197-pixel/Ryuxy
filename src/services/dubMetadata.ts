@@ -20,7 +20,7 @@ export interface DubLookupResult {
 
 const CACHE_TTL_MS = 24 * 3600 * 1000;
 const NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000;
-const CACHE_KEY_PREFIX = 'v7_true';
+const CACHE_KEY_PREFIX = 'v8_dubcount';
 const MAX_MEM_CACHE = 400;
 const memCache = new Map<string, DubLookupResult>();
 const inFlight = new Map<string, Promise<DubLookupResult | null>>();
@@ -98,6 +98,101 @@ export function inferLocalDubMetadata(anime: AnimeMedia, _airedEps: number): Dub
     hindiEpisodes: 0,
     cachedAt: Date.now(),
   };
+}
+
+export type AudioTrackKind = 'sub' | 'eng' | 'hindi';
+
+export interface GroupedAudioBadge {
+  count: number | null;
+  tracks: AudioTrackKind[];
+}
+
+export interface AudioCounts {
+  sub: number;
+  hasEng: boolean;
+  eng: number;
+  hasHindi: boolean;
+  hindi: number;
+}
+
+/**
+ * Resolves display counts for Sub, English Dub, and Hindi Dub.
+ * For completed shows (status === 'FINISHED') confirmed dubbed in full with no separate counter,
+ * falls back to total released episodes; airing shows omit unknown dub counts.
+ */
+export function resolveDisplayAudioCounts(params: {
+  status?: string | null;
+  airedSubCount: number;
+  linkSub: number;
+  hasEng: boolean;
+  dubEpisodes: number;
+  hasHindi: boolean;
+  hindiEpisodes: number;
+}): AudioCounts {
+  const isFinished = String(params.status || '').toUpperCase() === 'FINISHED';
+  const airedSub = Math.max(0, Math.round(Number(params.airedSubCount) || 0));
+  const linkSub = Math.max(0, Math.round(Number(params.linkSub) || 0));
+  const sub = airedSub > 0 ? airedSub : linkSub > 0 ? linkSub : 0;
+
+  const rawEng = Math.max(0, Math.round(Number(params.dubEpisodes) || 0));
+  const rawHindi = Math.max(0, Math.round(Number(params.hindiEpisodes) || 0));
+
+  const eng = params.hasEng
+    ? rawEng > 0
+      ? rawEng
+      : isFinished && airedSub > 0
+      ? airedSub
+      : 0
+    : 0;
+  const hindi = params.hasHindi
+    ? rawHindi > 0
+      ? rawHindi
+      : isFinished && airedSub > 0
+      ? airedSub
+      : 0
+    : 0;
+
+  return {
+    sub,
+    hasEng: Boolean(params.hasEng),
+    eng,
+    hasHindi: Boolean(params.hasHindi),
+    hindi,
+  };
+}
+
+/**
+ * Merges Sub / English Dub / Hindi Dub icons into one compact pill whenever their verified
+ * episode counts match (> 0), keeping differing or unknown counts separate.
+ */
+export function buildGroupedAudioPills(counts: {
+  sub: number;
+  hasEng?: boolean;
+  eng: number;
+  hasHindi: boolean;
+  hindi: number;
+}): GroupedAudioBadge[] {
+  const entries: {kind: AudioTrackKind; count: number}[] = [];
+  if (counts.sub > 0) entries.push({kind: 'sub', count: counts.sub});
+  if (counts.eng > 0) entries.push({kind: 'eng', count: counts.eng});
+  if (counts.hasHindi && counts.hindi > 0) entries.push({kind: 'hindi', count: counts.hindi});
+
+  const groups: GroupedAudioBadge[] = [];
+  for (const entry of entries) {
+    const existing = groups.find((g) => g.count === entry.count);
+    if (existing) {
+      existing.tracks.push(entry.kind);
+    } else {
+      groups.push({count: entry.count, tracks: [entry.kind]});
+    }
+  }
+  if (counts.hasEng && counts.eng <= 0) {
+    groups.push({count: null, tracks: ['eng']});
+  }
+  if (counts.hasHindi && counts.hindi <= 0) {
+    groups.push({count: null, tracks: ['hindi']});
+  }
+  return groups;
 }
 
 export function getReleasedSubEpisodeCount(anime: AnimeMedia): number {
@@ -432,14 +527,15 @@ export function useAnimeAudioCounts(
     const hasHindi =
       Boolean(dubResult?.hasHindiDub) || Boolean(localFallback?.hasHindiDub) || linkHindi > 0;
 
-    // Strict verified episode counts only — never fabricate dub/Hindi episode numbers
-    const sub = airedSubCount > 0 ? airedSubCount : linkSub > 0 ? linkSub : 0;
-    const eng = hasEng ? Math.max(dubResult?.dubEpisodes ?? 0, localFallback?.dubEpisodes ?? 0) : 0;
-    const hindi = hasHindi
-      ? Math.max(dubResult?.hindiEpisodes ?? 0, localFallback?.hindiEpisodes ?? 0)
-      : 0;
-
-    return {sub, hasEng, eng, hasHindi, hindi};
+    return resolveDisplayAudioCounts({
+      status: anime.status,
+      airedSubCount,
+      linkSub,
+      hasEng,
+      dubEpisodes: Math.max(dubResult?.dubEpisodes ?? 0, localFallback?.dubEpisodes ?? 0),
+      hasHindi,
+      hindiEpisodes: Math.max(dubResult?.hindiEpisodes ?? 0, localFallback?.hindiEpisodes ?? 0),
+    });
   }, [
     enabled,
     isManga,
