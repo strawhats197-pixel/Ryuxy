@@ -15,7 +15,6 @@ import {
   Loader2,
   Lock,
   RotateCcw,
-  Send,
   Shuffle,
   Sparkles,
   Trophy,
@@ -217,7 +216,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     removeFriend,
     requestSignIn,
     reportUserProfile,
-    sendCommunityMessage,
     deletedUids,
     staffSettings,
     sentinelUids,
@@ -245,14 +243,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
+  const [profileTab, setProfileTab] = useState<'overview' | 'lists'>('overview');
   const [reportMsg, setReportMsg] = useState<string | null>(null);
-
-  const [recommendOpen, setRecommendOpen] = useState(false);
-  const [recommendQuery, setRecommendQuery] = useState('');
-  const [recommendResults, setRecommendResults] = useState<AnimeMedia[]>([]);
-  const [searchingRecommend, setSearchingRecommend] = useState(false);
-  const [sendingRecommend, setSendingRecommend] = useState(false);
-  const [recommendFeedback, setRecommendFeedback] = useState<string | null>(null);
 
   const [unseenPool, setUnseenPool] = useState<UnseenRecommendationCandidate[]>([]);
   const [pickingUnseen, setPickingUnseen] = useState(false);
@@ -319,16 +311,12 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     setShelfFilter('all');
     setReportOpen(false);
     setReportReason('');
+    setProfileTab('overview');
     setReportMsg(null);
-    setRecommendOpen(false);
-    setRecommendQuery('');
-    setRecommendResults([]);
-    setRecommendFeedback(null);
     setUnseenPick(null);
     setUnseenExcludeIds([]);
     setUnseenError(null);
     setPickingUnseen(false);
-    setSendingRecommend(false);
     setSubmittingReport(false);
     if (!publicProfileUid) {
       setUserProfileDoc(null);
@@ -354,34 +342,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
       cancelled = true;
     };
   }, [publicProfileUid, forceRefreshVersion]);
-
-  useEffect(() => {
-    if (!recommendOpen) return;
-    const q = recommendQuery.trim();
-    if (q.length < 2) {
-      setRecommendResults([]);
-      setSearchingRecommend(false);
-      return;
-    }
-    let active = true;
-    setSearchingRecommend(true);
-    const timer = setTimeout(() => {
-      searchAnime({search: q, perPage: 5, sort: 'POPULARITY_DESC'})
-        .then((res) => {
-          if (active) setRecommendResults(res);
-        })
-        .catch(() => {
-          if (active) setRecommendResults([]);
-        })
-        .finally(() => {
-          if (active) setSearchingRecommend(false);
-        });
-    }, 300);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [recommendOpen, recommendQuery]);
 
   const profile = useMemo(
     () =>
@@ -550,14 +510,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
       .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
       .slice(0, 10);
   }, [isListPublic, userEntries]);
-
-  const myQuickRecommendPicks = useMemo(
-    () =>
-      [...watchlistArray]
-        .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.episodesWatched - a.episodesWatched)
-        .slice(0, 5),
-    [watchlistArray]
-  );
 
   const userGroupRawEntries = useMemo(
     () =>
@@ -1221,8 +1173,34 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               )}
             </div>
 
+            {/* 2-Tab Switcher below compact hero header */}
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.08]">
+              <button
+                type="button"
+                onClick={() => setProfileTab('overview')}
+                className={`min-h-[34px] rounded-lg text-xs font-semibold transition-colors ${
+                  profileTab === 'overview'
+                    ? 'bg-[var(--rx-accent)] text-white shadow-sm'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Overview
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileTab('lists')}
+                className={`min-h-[34px] rounded-lg text-xs font-semibold transition-colors ${
+                  profileTab === 'lists'
+                    ? 'bg-[var(--rx-accent)] text-white shadow-sm'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Lists{isListPublic ? ` (${userEntries.length})` : ''}
+              </button>
+            </div>
+
             {/* Dedicated Sovereign Role Card for Monarch & Sentinel profiles (tap to inspect emblem & aura) */}
-            {isSovereignRoleProfile && roleEmblemMeta && (
+            {profileTab === 'overview' && isSovereignRoleProfile && roleEmblemMeta && (
               <button
                 type="button"
                 data-testid="public-profile-sovereign-role-card"
@@ -1283,6 +1261,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             )}
 
             {/* Dynamic Named-Level Tinted Level & XP Card (tap to inspect emblem & aura) */}
+            {profileTab === 'overview' && (
             <button
               type="button"
               data-testid="public-profile-level-card"
@@ -1343,6 +1322,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                 />
               </div>
             </button>
+            )}
 
             <div>
 
@@ -1387,33 +1367,11 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       )}
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!user) {
-                          requestSignIn('Sign in to recommend titles in Ryuxy.');
-                          return;
-                        }
-                        setRecommendOpen((v) => !v);
-                        setReportOpen(false);
-                        setRecommendFeedback(null);
-                      }}
-                      className={`min-h-[34px] px-3 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                        recommendOpen
-                          ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                          : 'bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border-[var(--rx-accent)]/35 text-white'
-                      }`}
-                    >
-                      <Send className="w-3 h-3" />
-                      <span>Recommend Title</span>
-                    </button>
-
                     {effectiveRole !== 'monarch' && (
                       <button
                         type="button"
                         onClick={() => {
                           setReportOpen((v) => !v);
-                          setRecommendOpen(false);
                           setReportMsg(null);
                         }}
                         className="min-h-[34px] px-2.5 rounded-xl bg-white/6 hover:bg-rose-500/15 border border-white/10 hover:border-rose-400/35 text-[11px] font-semibold text-slate-300 hover:text-rose-200 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
@@ -1424,169 +1382,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       </button>
                     )}
                   </div>
-
-                  {recommendOpen && (
-                    <div className="rounded-xl bg-[var(--rx-bg)]/85 border border-[var(--rx-accent)]/30 p-2.5 space-y-2">
-                      <input
-                        type="text"
-                        value={recommendQuery}
-                        onChange={(e) => setRecommendQuery(e.target.value)}
-                        placeholder={`Search anime to recommend to ${displayName}...`}
-                        className="w-full min-h-[34px] rounded-lg bg-[var(--rx-surface)] border border-white/12 px-2.5 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                      />
-                      <div className="space-y-1 max-h-40 overflow-y-auto">
-                        {searchingRecommend ? (
-                          <div className="text-[11px] text-slate-400 px-1 py-2">Searching titles...</div>
-                        ) : recommendQuery.trim().length >= 2 ? (
-                          recommendResults.length === 0 ? (
-                            <div className="text-[11px] text-slate-400 px-1 py-2">No matching titles found.</div>
-                          ) : (
-                            recommendResults.map((media) => {
-                              const mediaTitle = getPreferredTitle(media.title);
-                              const cover = media.coverImage?.large || media.coverImage?.extraLarge || '';
-                              return (
-                                <button
-                                  key={media.id}
-                                  type="button"
-                                  disabled={sendingRecommend}
-                                  onClick={async () => {
-                                    const targetUid = publicProfileUid;
-                                    setSendingRecommend(true);
-                                    try {
-                                      const handle = usernameHandle ? `@${usernameHandle}` : displayName;
-                                      const ok = await sendCommunityMessage({
-                                        text: `Recommended ${mediaTitle} for ${handle}`,
-                                        attachedMedia: {
-                                          anilistId: media.id,
-                                          title: mediaTitle,
-                                          coverImage: cover || undefined,
-                                          mediaType: media.type || 'ANIME',
-                                          format: media.format || undefined,
-                                          averageScore:
-                                            typeof media.averageScore === 'number'
-                                              ? media.averageScore
-                                              : undefined,
-                                        },
-                                      });
-                                      if (!mountedRef.current || activeUidRef.current !== targetUid) return;
-                                      if (ok) {
-                                        setRecommendOpen(false);
-                                        setRecommendQuery('');
-                                        setRecommendFeedback(`Recommended "${mediaTitle}" to ${displayName}!`);
-                                      }
-                                    } catch (err) {
-                                      if (!mountedRef.current || activeUidRef.current !== targetUid) return;
-                                      setRecommendFeedback(
-                                        err instanceof Error && err.message
-                                          ? err.message
-                                          : 'Could not send recommendation right now.'
-                                      );
-                                    } finally {
-                                      if (mountedRef.current && activeUidRef.current === targetUid) {
-                                        setSendingRecommend(false);
-                                      }
-                                    }
-                                  }}
-                                  className="w-full rounded-lg bg-white/5 hover:bg-white/12 px-2.5 py-1.5 flex items-center gap-2 text-left disabled:opacity-50"
-                                >
-                                  {cover ? (
-                                    <img
-                                      src={cover}
-                                      alt={mediaTitle}
-                                      className="w-7 h-10 rounded object-cover shrink-0"
-                                    />
-                                  ) : (
-                                    <div className="w-7 h-10 rounded bg-white/10 shrink-0" />
-                                  )}
-                                  <span className="text-xs font-medium text-white truncate flex-1">
-                                    {mediaTitle}
-                                  </span>
-                                  <span className="text-[10px] font-semibold text-[var(--rx-accent-text)] shrink-0">
-                                    Send
-                                  </span>
-                                </button>
-                              );
-                            })
-                          )
-                        ) : myQuickRecommendPicks.length > 0 ? (
-                          <>
-                            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1 pt-0.5">
-                              Quick pick from your list
-                            </div>
-                            {myQuickRecommendPicks.map((item) => (
-                              <button
-                                key={item.anilistId}
-                                type="button"
-                                disabled={sendingRecommend}
-                                onClick={async () => {
-                                  const targetUid = publicProfileUid;
-                                  setSendingRecommend(true);
-                                  try {
-                                    const handle = usernameHandle ? `@${usernameHandle}` : displayName;
-                                    const ok = await sendCommunityMessage({
-                                      text: `Recommended ${item.title} for ${handle}`,
-                                      attachedMedia: {
-                                        anilistId: item.anilistId,
-                                        title: item.title,
-                                        coverImage: item.coverImage || undefined,
-                                        mediaType: item.mediaType,
-                                        format: item.format || undefined,
-                                        averageScore:
-                                          typeof item.rating === 'number' && item.rating > 0
-                                            ? Math.round(item.rating * 10)
-                                            : undefined,
-                                      },
-                                    });
-                                    if (!mountedRef.current || activeUidRef.current !== targetUid) return;
-                                    if (ok) {
-                                      setRecommendOpen(false);
-                                      setRecommendFeedback(`Recommended "${item.title}" to ${displayName}!`);
-                                    }
-                                  } catch (err) {
-                                    if (!mountedRef.current || activeUidRef.current !== targetUid) return;
-                                    setRecommendFeedback(
-                                      err instanceof Error && err.message
-                                        ? err.message
-                                        : 'Could not send recommendation right now.'
-                                    );
-                                  } finally {
-                                    if (mountedRef.current && activeUidRef.current === targetUid) {
-                                      setSendingRecommend(false);
-                                    }
-                                  }
-                                }}
-                                className="w-full rounded-lg bg-white/5 hover:bg-white/12 px-2.5 py-1.5 flex items-center gap-2 text-left disabled:opacity-50"
-                              >
-                                {item.coverImage ? (
-                                  <img
-                                    src={item.coverImage}
-                                    alt={item.title}
-                                    className="w-7 h-10 rounded object-cover shrink-0"
-                                  />
-                                ) : (
-                                  <div className="w-7 h-10 rounded bg-white/10 shrink-0" />
-                                )}
-                                <span className="text-xs font-medium text-white truncate flex-1">
-                                  {item.title}
-                                </span>
-                                <span className="text-[10px] font-semibold text-[var(--rx-accent-text)] shrink-0">
-                                  Send
-                                </span>
-                              </button>
-                            ))}
-                          </>
-                        ) : (
-                          <div className="text-[11px] text-slate-400 px-1 py-1">
-                            Type 2+ characters above to search anime to recommend.
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {recommendFeedback && (
-                    <p className="text-[11px] text-emerald-300">{recommendFeedback}</p>
-                  )}
 
                   {reportOpen && (
                     <form
@@ -1657,6 +1452,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             </div>
           </div>
 
+          {profileTab === 'overview' && (
+          <>
           {/* Borderless 4-Column Typographic Stat Strip */}
           <div className="grid grid-cols-4 divide-x divide-white/[0.08] py-1">
             <div className="px-2 first:pl-0 text-center space-y-0.5">
@@ -1880,43 +1677,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       >
                         Open Details
                       </button>
-                      {user && (
-                        <button
-                          type="button"
-                          disabled={sendingRecommend}
-                          onClick={async () => {
-                            const targetUid = publicProfileUid;
-                            setSendingRecommend(true);
-                            try {
-                              const handle = usernameHandle ? `@${usernameHandle}` : displayName;
-                              const ok = await sendCommunityMessage({
-                                text: `Dual-watch pick for ${handle}: ${unseenPick.title}`,
-                                attachedMedia: {
-                                  anilistId: unseenPick.id,
-                                  title: unseenPick.title,
-                                  coverImage: unseenPick.coverImage,
-                                  mediaType: (unseenPick.mediaType as AnimeMedia['type']) || 'ANIME',
-                                  format: (unseenPick.format as AnimeMedia['format']) || undefined,
-                                  averageScore: unseenPick.averageScore,
-                                },
-                              });
-                              if (!mountedRef.current || activeUidRef.current !== targetUid) return;
-                              if (ok) {
-                                setRecommendFeedback(
-                                  `Sent "${unseenPick.title}" dual-watch recommendation!`
-                                );
-                              }
-                            } finally {
-                              if (mountedRef.current && activeUidRef.current === targetUid) {
-                                setSendingRecommend(false);
-                              }
-                            }
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/35 text-[10.5px] font-semibold text-white"
-                        >
-                          Send Pick
-                        </button>
-                      )}
                     </div>
                   </div>
                 </div>
@@ -1972,7 +1732,11 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               )}
             </div>
           )}
+          </>
+          )}
 
+          {profileTab === 'lists' && (
+          <>
           {/* Top Rated / Favorites Horizontal Strip */}
           {isListPublic && topRatedEntries.length > 0 && (
             <div className="space-y-2">
@@ -2036,7 +1800,21 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               </div>
               <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
                 {sharedTitles.map(({friendEntry, myEntry}) => {
+                  const isSharedMovie =
+                    friendEntry.format === 'MOVIE' ||
+                    (friendEntry.mediaType === 'CINEMA' &&
+                      ((friendEntry as {totalEpisodes?: number | null}).totalEpisodes ?? 0) <= 1);
                   const unit = friendEntry.mediaType === 'MANGA' ? 'Ch' : 'Ep';
+                  const myLabel = isSharedMovie
+                    ? myEntry.episodesWatched >= 1 || myEntry.status === 'completed'
+                      ? 'Watched'
+                      : 'Unwatched'
+                    : `${unit} ${myEntry.episodesWatched}`;
+                  const friendLabel = isSharedMovie
+                    ? friendEntry.episodesWatched >= 1 || friendEntry.status === 'completed'
+                      ? 'Watched'
+                      : 'Unwatched'
+                    : `${unit} ${friendEntry.episodesWatched}`;
                   return (
                     <button
                       key={`shared-${friendEntry.anilistId}`}
@@ -2068,14 +1846,14 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                         <div className="flex items-center justify-between gap-1 truncate">
                           <span className="text-slate-400">You:</span>
                           <span>
-                            {unit} {myEntry.episodesWatched}
+                            {myLabel}
                             {typeof myEntry.rating === 'number' ? ` · ★${myEntry.rating}` : ''}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-1 truncate text-[var(--rx-accent-text)]">
                           <span className="text-slate-400">Them:</span>
                           <span>
-                            {unit} {friendEntry.episodesWatched}
+                            {friendLabel}
                             {typeof friendEntry.rating === 'number' ? ` · ★${friendEntry.rating}` : ''}
                           </span>
                         </div>
@@ -2159,7 +1937,13 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                             <span className="capitalize">{item.status.replace('_', ' ')}</span>
                             <span>·</span>
                             <span className="font-mono">
-                              {item.mediaType === 'MANGA'
+                              {item.format === 'MOVIE' ||
+                              (item.mediaType === 'CINEMA' &&
+                                ((item as {totalEpisodes?: number | null}).totalEpisodes ?? 0) <= 1)
+                                ? item.episodesWatched >= 1 || item.status === 'completed'
+                                  ? 'Watched'
+                                  : 'Unwatched'
+                                : item.mediaType === 'MANGA'
                                 ? `Ch ${item.episodesWatched}`
                                 : `Ep ${item.episodesWatched}`}
                             </span>
@@ -2180,6 +1964,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               </>
             )}
           </div>
+          </>
+          )}
         </div>
       </div>
 

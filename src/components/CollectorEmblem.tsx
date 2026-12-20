@@ -1,9 +1,11 @@
-import React, {useEffect, useId, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
+import {RotateCcw} from 'lucide-react';
 import {
   COLLECTOR_EMBLEMS,
   CollectorEmblemKey,
   getCollectorEmblemMeta,
 } from '../services/collectorEmblems';
+import {HAPTIC_INCREMENT_MS, triggerHaptic} from '../services/haptics';
 
 export interface CollectorEmblemProps {
   emblemKey: CollectorEmblemKey;
@@ -585,30 +587,21 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
 export interface CollectorEmblemAssemblyStageProps {
   emblemKey: CollectorEmblemKey;
   sizePx?: number;
-  /** Incrementing playKey cleanly remounts & replays the 3-beat forging sequence */
+  /** Incrementing playKey cleanly remounts & replays the 3D Forge Assembly sequence */
   playKey?: number;
   reducedMotion?: boolean;
+  /** Show a compact inline Replay button inside the stage (off when parent modal provides one) */
+  showReplayButton?: boolean;
   className?: string;
 }
 
-const CONVERGENCE_THREADS = [
-  {angleDeg: 0, delay: '0ms', length: 34},
-  {angleDeg: 45, delay: '18ms', length: 28},
-  {angleDeg: 90, delay: '8ms', length: 34},
-  {angleDeg: 135, delay: '26ms', length: 28},
-  {angleDeg: 180, delay: '12ms', length: 34},
-  {angleDeg: 225, delay: '32ms', length: 28},
-  {angleDeg: 270, delay: '16ms', length: 34},
-  {angleDeg: 315, delay: '22ms', length: 28},
-] as const;
-
 const AMBIENT_PARTICLE_SEEDS = [
-  {left: '16%', top: '78%', dx: '-6px', dy: '-38px', size: 6, delay: '780ms', dur: '3.2s'},
-  {left: '84%', top: '74%', dx: '7px', dy: '-42px', size: 5, delay: '1120ms', dur: '3.6s'},
-  {left: '26%', top: '22%', dx: '-8px', dy: '-26px', size: 7, delay: '920ms', dur: '4.0s'},
-  {left: '76%', top: '24%', dx: '8px', dy: '-28px', size: 6, delay: '1480ms', dur: '3.5s'},
-  {left: '50%', top: '86%', dx: '3px', dy: '-48px', size: 5.5, delay: '1320ms', dur: '3.8s'},
-  {left: '12%', top: '48%', dx: '-10px', dy: '-30px', size: 6.5, delay: '1680ms', dur: '4.2s'},
+  {left: '16%', top: '78%', dx: '-6px', dy: '-38px', size: 6, delay: '880ms', dur: '3.2s'},
+  {left: '84%', top: '74%', dx: '7px', dy: '-42px', size: 5, delay: '1220ms', dur: '3.6s'},
+  {left: '26%', top: '22%', dx: '-8px', dy: '-26px', size: 7, delay: '1020ms', dur: '4.0s'},
+  {left: '76%', top: '24%', dx: '8px', dy: '-28px', size: 6, delay: '1580ms', dur: '3.5s'},
+  {left: '50%', top: '86%', dx: '3px', dy: '-48px', size: 5.5, delay: '1420ms', dur: '3.8s'},
+  {left: '12%', top: '48%', dx: '-10px', dy: '-30px', size: 6.5, delay: '1780ms', dur: '4.2s'},
 ] as const;
 
 type LivingAmbientMode =
@@ -642,22 +635,29 @@ function getLivingAmbientMode(key: CollectorEmblemKey): LivingAmbientMode {
 }
 
 /**
- * Game-Grade 3-Beat Forging Reveal Sequence for all 9 Collector Emblems.
+ * 3-Stage 3D Forge Assembly & Interactive Physical Medal for all 9 Collector Emblems.
  * Strictly GPU-composited (transform + opacity) and prefers-reduced-motion compliant:
- *   Beat 1 — Energy Convergence (0–320ms): fine tier-colored light threads/motes pull inward to a tight core ignition flash
- *   Beat 2 — Forge Lock-In (320–720ms): 3D perspective spring settle (scale(1.16) rotateX(16deg) -> scale(1) rotateX(0deg))
- *            + sharp diagonal metallic sheen sweep + one razor-thin shockwave ring
- *   Beat 3 — Living Idle State (720ms+): periodic diagonal metallic glint (~4.5s) + tier-scaled ambient particles
+ *   (a) Blueprint Laser Etch (0–0.3s): deep obsidian radial stage dims in + wireframe stroke-dashoffset draw-in
+ *   (b) Staggered 3D Mechanical Assembly + Impact Lock (0.3–0.8s): outer bezel rotates into place,
+ *       lateral crest/wings slide in symmetrically and slam-lock with brief 2px recoil + 12ms haptic thud,
+ *       center medallion core drops along Z-depth with single tier-colored shockwave flash
+ *   (c) Interactive Multi-Layer 3D Physical Medal (post-assembly): pointer/touch drag tilts in true 3D
+ *       perspective with distinct translateZ layers + live specular metallic sheen tracking drag angle
  */
 export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStageProps> = ({
   emblemKey,
   sizePx = 128,
   playKey = 0,
   reducedMotion = false,
+  showReplayButton = false,
   className = '',
 }) => {
+  const uid = useId().replace(/:/g, '');
   const meta = COLLECTOR_EMBLEMS[emblemKey] ?? COLLECTOR_EMBLEMS.newbie;
   const ambientMode = getLivingAmbientMode(emblemKey);
+  const [localReplayKey, setLocalReplayKey] = useState(0);
+
+  const combinedPlayKey = `${emblemKey}-${playKey}-${localReplayKey}`;
 
   const systemReducedMotion = useMemo(() => {
     if (reducedMotion) return true;
@@ -667,9 +667,96 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
     return false;
   }, [reducedMotion]);
 
-  const stageSize = Math.round(sizePx * 1.56);
-  const startRadiusPx = Math.round(sizePx * 0.72);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const tiltRef = useRef<HTMLDivElement | null>(null);
+  const sheenRef = useRef<HTMLDivElement | null>(null);
+  const draggingRef = useRef(false);
 
+  // Subtle 12ms Android haptic thud synced to the mechanical slam-lock (~610ms)
+  useEffect(() => {
+    if (systemReducedMotion) return;
+    const timer = window.setTimeout(() => {
+      triggerHaptic(HAPTIC_INCREMENT_MS, true);
+    }, 610);
+    return () => window.clearTimeout(timer);
+  }, [combinedPlayKey, systemReducedMotion]);
+
+  const applyTiltFromPointer = useCallback((clientX: number, clientY: number) => {
+    const el = stageRef.current;
+    const tiltEl = tiltRef.current;
+    if (!el || !tiltEl) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const nx = Math.max(-1, Math.min(1, ((clientX - rect.left) / rect.width) * 2 - 1));
+    const ny = Math.max(-1, Math.min(1, ((clientY - rect.top) / rect.height) * 2 - 1));
+
+    const rotateY = nx * 24;
+    const rotateX = -ny * 22;
+
+    tiltEl.style.transition = 'none';
+    tiltEl.style.transform = `rotateX(${rotateX.toFixed(2)}deg) rotateY(${rotateY.toFixed(2)}deg)`;
+
+    if (sheenRef.current) {
+      const sheenX = 50 + nx * 38;
+      const sheenY = 50 + ny * 38;
+      sheenRef.current.style.transition = 'opacity 140ms ease';
+      sheenRef.current.style.opacity = '0.92';
+      sheenRef.current.style.background = `radial-gradient(circle at ${sheenX.toFixed(1)}% ${sheenY.toFixed(1)}%, rgba(255,255,255,0.62) 0%, ${meta.lightHex}55 24%, ${meta.midHex}1c 48%, transparent 72%)`;
+    }
+  }, [meta.lightHex, meta.midHex]);
+
+  const resetTilt = useCallback(() => {
+    draggingRef.current = false;
+    const tiltEl = tiltRef.current;
+    if (tiltEl) {
+      tiltEl.style.transition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)';
+      tiltEl.style.transform = 'rotateX(0deg) rotateY(0deg)';
+    }
+    if (sheenRef.current) {
+      sheenRef.current.style.transition = 'opacity 320ms ease';
+      sheenRef.current.style.opacity = '0';
+    }
+  }, []);
+
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (systemReducedMotion) return;
+      draggingRef.current = true;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore unsupported pointer capture
+      }
+      applyTiltFromPointer(e.clientX, e.clientY);
+    },
+    [applyTiltFromPointer, systemReducedMotion]
+  );
+
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (systemReducedMotion) return;
+      if (!draggingRef.current && e.pointerType !== 'mouse') return;
+      applyTiltFromPointer(e.clientX, e.clientY);
+    },
+    [applyTiltFromPointer, systemReducedMotion]
+  );
+
+  const handlePointerUp = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+      resetTilt();
+    },
+    [resetTilt]
+  );
+
+  const stageSize = Math.round(sizePx * 1.56);
   const particleCount =
     ambientMode === 'minimal' || ambientMode === 'aura_breath'
       ? 0
@@ -677,196 +764,376 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
       ? 4
       : 6;
 
+  // Tier blueprint silhouette polygon path
+  const isHexTier = emblemKey === 'sentinel';
+  const isOctTier = emblemKey === 'elite';
+
   return (
-    <div
-      key={`${emblemKey}-${playKey}`}
-      data-emblem-assembly={emblemKey}
-      className={`relative flex items-center justify-center select-none overflow-visible ${className}`}
-      style={{width: stageSize, height: stageSize}}
-    >
-      {/* Tier-scaled Ambient Halo Glow (living breath on Awakened+ tiers) */}
+    <div className={`relative flex flex-col items-center gap-2.5 overflow-visible ${className}`}>
       <div
-        aria-hidden="true"
-        className={`absolute inset-1 rounded-full pointer-events-none ${
-          systemReducedMotion
-            ? 'opacity-50'
-            : ambientMode === 'minimal'
-            ? 'opacity-35'
-            : 'rx-forge-aura-breath'
+        ref={stageRef}
+        key={combinedPlayKey}
+        data-emblem-assembly={emblemKey}
+        data-emblem-interactive="true"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onPointerLeave={resetTilt}
+        className={`relative flex items-center justify-center select-none overflow-visible ${
+          systemReducedMotion ? '' : 'cursor-grab active:cursor-grabbing touch-none'
         }`}
         style={{
-          background:
-            emblemKey === 'transcended'
-              ? 'radial-gradient(circle, rgba(254,243,199,0.34) 0%, rgba(165,243,252,0.26) 36%, rgba(245,208,254,0.18) 58%, transparent 74%)'
-              : `radial-gradient(circle, ${meta.glowRgba} 0%, transparent 72%)`,
+          width: stageSize,
+          height: stageSize,
+          perspective: '720px',
+          WebkitTapHighlightColor: 'transparent',
         }}
-      />
-
-      {/* Beat 1 (0–320ms): Fine tier-colored light threads & motes converging inward */}
-      {!systemReducedMotion && (
+      >
+        {/* Recoil wrapper: brief 2px impact recoil when lateral wings + core slam-lock (~610ms) */}
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-visible"
+          className={`relative w-full h-full flex items-center justify-center overflow-visible ${
+            systemReducedMotion ? '' : 'rx-forge-recoil'
+          }`}
+          style={{transformStyle: 'preserve-3d'}}
         >
-          {CONVERGENCE_THREADS.map((thread, idx) => {
-            const color = idx % 2 === 0 ? meta.lightHex : meta.midHex;
-            return (
-              <span
-                key={idx}
-                className="absolute left-1/2 top-1/2"
-                style={{
-                  transform: `translate(-50%, -50%) rotate(${thread.angleDeg}deg)`,
-                }}
-              >
-                <span
-                  className="rx-forge-thread block rounded-full"
-                  style={
-                    {
-                      width: thread.length,
-                      height: 1.75,
-                      background: `linear-gradient(90deg, transparent 0%, ${color} 68%, #ffffff 100%)`,
-                      boxShadow: `0 0 8px ${meta.glowRgba}`,
-                      animationDelay: thread.delay,
-                      '--rx-forge-r': `${startRadiusPx}px`,
-                    } as React.CSSProperties
-                  }
-                />
-              </span>
-            );
-          })}
-
-          {/* Tight Core Ignition Flash at end of Beat 1 (~270–350ms) */}
-          <span
-            className="rx-forge-ignition absolute rounded-full"
+          {/* True 3D Interactive Tilt Group */}
+          <div
+            ref={tiltRef}
+            className="relative w-full h-full flex items-center justify-center overflow-visible"
             style={{
-              width: Math.round(sizePx * 0.72),
-              height: Math.round(sizePx * 0.72),
-              background: `radial-gradient(circle, #ffffff 0%, ${meta.lightHex} 34%, ${meta.midHex}88 64%, transparent 78%)`,
+              transformStyle: 'preserve-3d',
+              transform: 'rotateX(0deg) rotateY(0deg)',
             }}
-          />
-        </div>
-      )}
+          >
+            {/* Stage (a) Layer 0: Deep obsidian radial stage backing dimming in at translateZ(-16px) */}
+            <div
+              aria-hidden="true"
+              className={`absolute inset-0 rounded-full pointer-events-none ${
+                systemReducedMotion ? 'opacity-95' : 'rx-forge-stage-dim'
+              }`}
+              style={{
+                transform: 'translateZ(-16px)',
+                background: `radial-gradient(circle at 50% 42%, rgba(16,20,32,0.92) 0%, rgba(7,9,15,0.96) 56%, rgba(4,6,11,0.0) 76%)`,
+              }}
+            />
 
-      {/* Beat 2 (320–720ms): Single razor-thin expanding shockwave ring */}
-      {!systemReducedMotion && (
-        <div
-          aria-hidden="true"
-          className="rx-forge-shockwave absolute rounded-full pointer-events-none"
-          style={{
-            width: sizePx,
-            height: sizePx,
-            border: `1.25px solid ${meta.lightHex}`,
-            boxShadow: `0 0 14px ${meta.glowRgba}`,
-          }}
-        />
-      )}
+            {/* Tier-scaled Ambient Halo Glow (living breath on Awakened+ tiers) */}
+            <div
+              aria-hidden="true"
+              className={`absolute inset-2 rounded-full pointer-events-none ${
+                systemReducedMotion
+                  ? 'opacity-50'
+                  : ambientMode === 'minimal'
+                  ? 'opacity-35'
+                  : 'rx-forge-aura-breath'
+              }`}
+              style={{
+                transform: 'translateZ(-12px)',
+                background:
+                  emblemKey === 'transcended'
+                    ? 'radial-gradient(circle, rgba(254,243,199,0.34) 0%, rgba(165,243,252,0.26) 36%, rgba(245,208,254,0.18) 58%, transparent 74%)'
+                    : `radial-gradient(circle, ${meta.glowRgba} 0%, transparent 72%)`,
+              }}
+            />
 
-      {/* Beat 3 (720ms+): Tier-scaled living ambient particles */}
-      {!systemReducedMotion && particleCount > 0 && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 overflow-visible"
-        >
-          {AMBIENT_PARTICLE_SEEDS.slice(0, particleCount).map((p, idx) => {
-            const color =
-              emblemKey === 'emperor'
-                ? idx % 2 === 0
-                  ? '#fef08a'
-                  : '#fb923c'
-                : emblemKey === 'monarch'
-                ? idx % 3 === 0
-                  ? '#f2c9bc'
-                  : idx % 3 === 1
-                  ? '#dda698'
-                  : '#e11d48'
-                : emblemKey === 'transcended'
-                ? idx % 3 === 0
-                  ? '#fef3c7'
-                  : idx % 3 === 1
-                  ? '#a5f3fc'
-                  : '#f5d0fe'
-                : idx % 2 === 0
-                ? meta.lightHex
-                : meta.midHex;
-
-            const isRisingEmber =
-              ambientMode === 'solar_embers' || ambientMode === 'royal_sparks';
-            const isStar =
-              ambientMode === 'prismatic_stars' ||
-              ambientMode === 'amethyst_glints' ||
-              ambientMode === 'sapphire_glints';
-
-            return (
-              <span
-                key={idx}
-                className={`absolute ${
-                  isRisingEmber ? 'rx-forge-ambient-ember' : 'rx-forge-ambient-star'
-                }`}
-                style={
-                  {
-                    left: p.left,
-                    top: p.top,
-                    width: isStar ? p.size + 4 : p.size,
-                    height: isStar ? p.size + 4 : p.size,
-                    animationDelay: p.delay,
-                    animationDuration: p.dur,
-                    '--rx-amb-x': p.dx,
-                    '--rx-amb-y': p.dy,
-                  } as React.CSSProperties
-                }
+            {/* Stage (a) Blueprint Laser Etch (0–0.3s): crisp wireframe ring & silhouette trace */}
+            {!systemReducedMotion && (
+              <svg
+                viewBox="0 0 160 160"
+                fill="none"
+                aria-hidden="true"
+                className="rx-forge-bp-fade pointer-events-none absolute inset-0 w-full h-full overflow-visible"
+                style={{transform: 'translateZ(4px)'}}
               >
-                {isStar ? (
-                  <svg viewBox="0 0 16 16" fill="none" className="w-full h-full">
-                    <path
-                      d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z"
-                      fill={color}
-                    />
-                  </svg>
+                <defs>
+                  <linearGradient id={`rx-bp-grad-${uid}`} x1="16" y1="16" x2="144" y2="144" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor={meta.lightHex} stopOpacity="0.95" />
+                    <stop offset="50%" stopColor="#ffffff" stopOpacity="0.9" />
+                    <stop offset="100%" stopColor={meta.midHex} stopOpacity="0.85" />
+                  </linearGradient>
+                </defs>
+                {/* Cardinal laser crosshairs */}
+                <line x1="80" y1="4" x2="80" y2="156" stroke={meta.lightHex} strokeOpacity="0.3" strokeWidth="0.8" strokeDasharray="3 5" />
+                <line x1="4" y1="80" x2="156" y2="80" stroke={meta.lightHex} strokeOpacity="0.3" strokeWidth="0.8" strokeDasharray="3 5" />
+                {/* Outer drawn wireframe ring */}
+                <circle
+                  cx="80"
+                  cy="80"
+                  r="64"
+                  stroke={`url(#rx-bp-grad-${uid})`}
+                  strokeWidth="1.2"
+                  className="rx-forge-bp-draw"
+                  style={{'--rx-bp-len': 405} as React.CSSProperties}
+                />
+                {/* Inner blueprint geometry matching tier silhouette */}
+                {isHexTier ? (
+                  <polygon
+                    points="80,22 130,51 130,109 80,138 30,109 30,51"
+                    stroke={meta.lightHex}
+                    strokeWidth="1.1"
+                    className="rx-forge-bp-draw"
+                    style={{'--rx-bp-len': 360, animationDelay: '40ms'} as React.CSSProperties}
+                  />
+                ) : isOctTier ? (
+                  <polygon
+                    points="80,20 122,38 140,80 122,122 80,140 38,122 20,80 38,38"
+                    stroke={meta.lightHex}
+                    strokeWidth="1.1"
+                    className="rx-forge-bp-draw"
+                    style={{'--rx-bp-len': 375, animationDelay: '40ms'} as React.CSSProperties}
+                  />
                 ) : (
-                  <span
-                    className="block w-full h-full rounded-full"
-                    style={{
-                      backgroundColor: color,
-                      boxShadow: `0 0 8px ${color}`,
-                    }}
+                  <circle
+                    cx="80"
+                    cy="80"
+                    r="50"
+                    stroke={meta.lightHex}
+                    strokeWidth="1"
+                    strokeDasharray="18 8"
+                    className="rx-forge-bp-draw"
+                    style={{'--rx-bp-len': 316, animationDelay: '45ms'} as React.CSSProperties}
                   />
                 )}
-              </span>
-            );
-          })}
-        </div>
-      )}
+                {/* Center laser reticle */}
+                <circle
+                  cx="80"
+                  cy="80"
+                  r="14"
+                  stroke="#ffffff"
+                  strokeOpacity="0.7"
+                  strokeWidth="0.9"
+                  className="rx-forge-bp-draw"
+                  style={{'--rx-bp-len': 90, animationDelay: '80ms'} as React.CSSProperties}
+                />
+              </svg>
+            )}
 
-      {/* Beat 2 Forge Lock-In + Beat 3 Living Emblem Assembly (overflow-visible for breakout silhouettes!) */}
-      <div
-        className={`relative z-10 overflow-visible ${
-          systemReducedMotion ? '' : 'rx-forge-lockin'
-        }`}
-        style={{width: sizePx, height: sizePx}}
-      >
-        <CollectorEmblem emblemKey={emblemKey} sizePx={sizePx} />
+            {/* Stage (b) Single tier-colored shockwave flash on mechanical lock-in (~600ms) */}
+            {!systemReducedMotion && (
+              <div
+                aria-hidden="true"
+                className="rx-forge-impact-ring absolute rounded-full pointer-events-none"
+                style={{
+                  width: sizePx,
+                  height: sizePx,
+                  border: `1.5px solid ${meta.lightHex}`,
+                  boxShadow: `0 0 18px ${meta.glowRgba}`,
+                  transform: 'translateZ(16px)',
+                }}
+              />
+            )}
 
-        {/* Sharp diagonal metallic sheen sweep (Beat 2) + periodic 4.5s glint (Beat 3), clipped cleanly to face */}
-        {!systemReducedMotion && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 rounded-full overflow-hidden z-30"
-          >
+            {/* Stage (b) Symmetrical Lateral Crest / Wing Clasps sliding in at translateZ(8px) */}
             <div
-              className="rx-forge-sheen absolute -inset-8"
-              style={{
-                background: `linear-gradient(90deg, transparent 22%, ${meta.lightHex}66 44%, rgba(255,255,255,0.88) 50%, ${meta.midHex}48 56%, transparent 78%)`,
-              }}
-            />
+              aria-hidden="true"
+              className="pointer-events-none absolute flex items-center justify-center overflow-visible"
+              style={{width: sizePx, height: sizePx, transformStyle: 'preserve-3d'}}
+            >
+              {/* Left sculpted wing clasp */}
+              <svg
+                viewBox="0 0 36 80"
+                fill="none"
+                className={`absolute -left-3.5 top-1/2 -translate-y-1/2 w-[30%] h-[68%] overflow-visible ${
+                  systemReducedMotion ? 'opacity-70' : 'rx-forge-wing-left'
+                }`}
+                style={{transform: 'translate3d(0, 0, 8px)'}}
+              >
+                <defs>
+                  <linearGradient id={`rx-wg-l-${uid}`} x1="0" y1="10" x2="36" y2="70" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor={meta.lightHex} />
+                    <stop offset="55%" stopColor={meta.midHex} />
+                    <stop offset="100%" stopColor={meta.deepHex} />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M28 12 C14 20, 7 31, 6 40 C7 49, 14 60, 28 68 L23 61 C15 54, 12 46, 12 40 C12 34, 15 26, 23 19 Z"
+                  fill={`url(#rx-wg-l-${uid})`}
+                  stroke={meta.lightHex}
+                  strokeOpacity="0.65"
+                  strokeWidth="0.8"
+                  strokeLinejoin="round"
+                />
+                <path d="M19 25 L2 40 L19 55 L14 40 Z" fill={meta.lightHex} fillOpacity="0.26" />
+              </svg>
+
+              {/* Right sculpted wing clasp */}
+              <svg
+                viewBox="0 0 36 80"
+                fill="none"
+                className={`absolute -right-3.5 top-1/2 -translate-y-1/2 w-[30%] h-[68%] overflow-visible ${
+                  systemReducedMotion ? 'opacity-70' : 'rx-forge-wing-right'
+                }`}
+                style={{transform: 'translate3d(0, 0, 8px)'}}
+              >
+                <defs>
+                  <linearGradient id={`rx-wg-r-${uid}`} x1="36" y1="10" x2="0" y2="70" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor={meta.lightHex} />
+                    <stop offset="55%" stopColor={meta.midHex} />
+                    <stop offset="100%" stopColor={meta.deepHex} />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M8 12 C22 20, 29 31, 30 40 C29 49, 22 60, 8 68 L13 61 C21 54, 24 46, 24 40 C24 34, 21 26, 13 19 Z"
+                  fill={`url(#rx-wg-r-${uid})`}
+                  stroke={meta.lightHex}
+                  strokeOpacity="0.65"
+                  strokeWidth="0.8"
+                  strokeLinejoin="round"
+                />
+                <path d="M17 25 L34 40 L17 55 L22 40 Z" fill={meta.lightHex} fillOpacity="0.26" />
+              </svg>
+            </div>
+
+            {/* Stage (b) Center Medallion Core dropping along Z-depth to translateZ(18px) */}
             <div
-              className="rx-forge-idle-glint absolute -inset-8"
+              className={`relative flex items-center justify-center ${
+                systemReducedMotion ? '' : 'rx-forge-core-drop'
+              }`}
               style={{
-                background: `linear-gradient(90deg, transparent 30%, ${meta.lightHex}44 46%, rgba(255,255,255,0.52) 50%, transparent 70%)`,
+                width: sizePx,
+                height: sizePx,
+                transform: 'translate3d(0, 0, 18px)',
+                transformStyle: 'preserve-3d',
               }}
-            />
+            >
+              <CollectorEmblem emblemKey={emblemKey} sizePx={sizePx} hideBezel crisp={false} />
+
+              {/* Specular metallic sheen clipped cleanly to medallion face (tracks drag angle) */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-full overflow-hidden z-30"
+              >
+                <div
+                  ref={sheenRef}
+                  className="absolute inset-0 opacity-0 mix-blend-screen"
+                />
+                {!systemReducedMotion && (
+                  <>
+                    <div
+                      className="rx-forge-sheen absolute -inset-8"
+                      style={{
+                        background: `linear-gradient(90deg, transparent 22%, ${meta.lightHex}66 44%, rgba(255,255,255,0.88) 50%, ${meta.midHex}48 56%, transparent 78%)`,
+                        animationDelay: '640ms',
+                      }}
+                    />
+                    <div
+                      className="rx-forge-idle-glint absolute -inset-8"
+                      style={{
+                        background: `linear-gradient(90deg, transparent 30%, ${meta.lightHex}44 46%, rgba(255,255,255,0.52) 50%, transparent 70%)`,
+                      }}
+                    />
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Stage (b) Outer Architectural Bezel Ring rotating into place at translateZ(26px) */}
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute overflow-visible ${
+                systemReducedMotion ? '' : 'rx-forge-ring-lock'
+              }`}
+              style={{
+                width: sizePx,
+                height: sizePx,
+                transform: 'translate3d(0, 0, 26px)',
+              }}
+            >
+              <TierBezelArchitecture emblemKey={emblemKey} compact={sizePx <= 28} />
+            </div>
+
+            {/* Stage (c) Living ambient particles (drifting gently behind/around bezel plane) */}
+            {!systemReducedMotion && particleCount > 0 && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 overflow-visible"
+                style={{transform: 'translateZ(30px)'}}
+              >
+                {AMBIENT_PARTICLE_SEEDS.slice(0, particleCount).map((p, idx) => {
+                  const color =
+                    emblemKey === 'emperor'
+                      ? idx % 2 === 0
+                        ? '#fef08a'
+                        : '#fb923c'
+                      : emblemKey === 'monarch'
+                      ? idx % 3 === 0
+                        ? '#f2c9bc'
+                        : idx % 3 === 1
+                        ? '#dda698'
+                        : '#e11d48'
+                      : emblemKey === 'transcended'
+                      ? idx % 3 === 0
+                        ? '#fef3c7'
+                        : idx % 3 === 1
+                        ? '#a5f3fc'
+                        : '#f5d0fe'
+                      : idx % 2 === 0
+                      ? meta.lightHex
+                      : meta.midHex;
+
+                  const isRisingEmber =
+                    ambientMode === 'solar_embers' || ambientMode === 'royal_sparks';
+                  const isStar =
+                    ambientMode === 'prismatic_stars' ||
+                    ambientMode === 'amethyst_glints' ||
+                    ambientMode === 'sapphire_glints';
+
+                  return (
+                    <span
+                      key={idx}
+                      className={`absolute ${
+                        isRisingEmber ? 'rx-forge-ambient-ember' : 'rx-forge-ambient-star'
+                      }`}
+                      style={
+                        {
+                          left: p.left,
+                          top: p.top,
+                          width: isStar ? p.size + 4 : p.size,
+                          height: isStar ? p.size + 4 : p.size,
+                          animationDelay: p.delay,
+                          animationDuration: p.dur,
+                          '--rx-amb-x': p.dx,
+                          '--rx-amb-y': p.dy,
+                        } as React.CSSProperties
+                      }
+                    >
+                      {isStar ? (
+                        <svg viewBox="0 0 16 16" fill="none" className="w-full h-full">
+                          <path
+                            d="M8 1 L9.4 6.6 L15 8 L9.4 9.4 L8 15 L6.6 9.4 L1 8 L6.6 6.6 Z"
+                            fill={color}
+                          />
+                        </svg>
+                      ) : (
+                        <span
+                          className="block w-full h-full rounded-full"
+                          style={{
+                            backgroundColor: color,
+                            boxShadow: `0 0 8px ${color}`,
+                          }}
+                        />
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
+
+      {showReplayButton && (
+        <button
+          type="button"
+          onClick={() => setLocalReplayKey((k) => k + 1)}
+          aria-label="Replay emblem assembly"
+          className="min-h-[30px] px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+        >
+          <RotateCcw className="w-3 h-3" />
+          <span>Replay</span>
+        </button>
+      )}
     </div>
   );
 };

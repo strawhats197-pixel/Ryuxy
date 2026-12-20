@@ -37,6 +37,32 @@ export function setTitleAiringAlertSubscribed(anilistId: number, subscribed: boo
 }
 
 const AIRING_NOTIFICATION_SOURCE = 'ryuxy_airing';
+export const AIRING_CHANNEL_ID = 'ryuxy_airing_alerts';
+const AIRING_CHANNEL_NAME = 'Airing & Episode Alerts';
+
+let channelReady = false;
+
+export async function ensureAiringNotificationChannel(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || channelReady) return;
+  if (Capacitor.getPlatform() !== 'android') {
+    channelReady = true;
+    return;
+  }
+  try {
+    await LocalNotifications.createChannel({
+      id: AIRING_CHANNEL_ID,
+      name: AIRING_CHANNEL_NAME,
+      description: 'Local alerts when a new episode drops for shows you track.',
+      importance: 4,
+      vibration: true,
+      visibility: 1,
+      lights: true,
+    });
+    channelReady = true;
+  } catch {
+    // Allow subsequent attempts to retry channel creation
+  }
+}
 
 export function makeNotificationId(anilistId: number, episode = 0): number {
   const cleanId = Number.isFinite(anilistId) ? Math.abs(Math.round(anilistId)) : 0;
@@ -54,8 +80,10 @@ export function makeNotificationId(anilistId: number, episode = 0): number {
 export async function requestAiringNotificationPermission(): Promise<boolean> {
   if (Capacitor.isNativePlatform()) {
     try {
+      await ensureAiringNotificationChannel();
       const check = await LocalNotifications.checkPermissions();
       if (check.display === 'granted') return true;
+      if (check.display === 'denied') return false;
       const req = await LocalNotifications.requestPermissions();
       return req.display === 'granted';
     } catch {
@@ -75,6 +103,78 @@ export async function requestAiringNotificationPermission(): Promise<boolean> {
   return false;
 }
 
+async function scheduleNotificationsWithFallback(
+  notifications: Parameters<typeof LocalNotifications.schedule>[0]['notifications']
+): Promise<void> {
+  await ensureAiringNotificationChannel();
+  const withChannel = notifications.map((n) => ({
+    ...n,
+    channelId: AIRING_CHANNEL_ID,
+  }));
+  try {
+    await LocalNotifications.schedule({notifications: withChannel});
+  } catch {
+    // Android 12+ may restrict exact alarms (allowWhileIdle); retry inexact so alert still fires
+    const relaxed = withChannel.map((n) => ({
+      ...n,
+      schedule:
+        n.schedule && 'at' in n.schedule
+          ? {at: n.schedule.at, allowWhileIdle: false}
+          : n.schedule,
+    }));
+    await LocalNotifications.schedule({notifications: relaxed});
+  }
+}
+
+export async function sendTestAiringNotification(): Promise<{
+  ok: boolean;
+  reason?: 'denied' | 'unsupported' | 'error';
+}> {
+  if (Capacitor.isNativePlatform()) {
+    const granted = await requestAiringNotificationPermission();
+    if (!granted) return {ok: false, reason: 'denied'};
+    try {
+      const testId = makeNotificationId(999999, 1);
+      await LocalNotifications.cancel({notifications: [{id: testId}]}).catch(() => {});
+      await scheduleNotificationsWithFallback([
+        {
+          id: testId,
+          title: 'Ryuxy Airing Alert Test',
+          body: 'Notifications are working! New episode alerts will arrive right here.',
+          schedule: {at: new Date(Date.now() + 3000), allowWhileIdle: true},
+          extra: {
+            source: 'ryuxy_test',
+          },
+        },
+      ]);
+      return {ok: true};
+    } catch {
+      return {ok: false, reason: 'error'};
+    }
+  }
+
+  if (typeof window !== 'undefined' && 'Notification' in window) {
+    const granted = await requestAiringNotificationPermission();
+    if (!granted) return {ok: false, reason: 'denied'};
+    try {
+      window.setTimeout(() => {
+        try {
+          new Notification('Ryuxy Airing Alert Test', {
+            body: 'Notifications are working! New episode alerts will arrive right here.',
+          });
+        } catch {
+          // ignore browser notification dispatch error
+        }
+      }, 3000);
+      return {ok: true};
+    } catch {
+      return {ok: false, reason: 'error'};
+    }
+  }
+
+  return {ok: false, reason: 'unsupported'};
+}
+
 export async function scheduleSingleAiringNotification(params: {
   anilistId: number;
   title: string;
@@ -92,21 +192,19 @@ export async function scheduleSingleAiringNotification(params: {
     try {
       const notifId = makeNotificationId(params.anilistId, params.episode);
       await LocalNotifications.cancel({notifications: [{id: notifId}]}).catch(() => {});
-      await LocalNotifications.schedule({
-        notifications: [
-          {
-            id: notifId,
-            title: `Episode ${params.episode} Airing Now`,
-            body: `${params.title} just dropped a new episode. Open Ryuxy to track it!`,
-            schedule: {at: new Date(fireMs), allowWhileIdle: true},
-            extra: {
-              anilistId: params.anilistId,
-              episode: params.episode,
-              source: AIRING_NOTIFICATION_SOURCE,
-            },
+      await scheduleNotificationsWithFallback([
+        {
+          id: notifId,
+          title: `Episode ${params.episode} Airing Now`,
+          body: `${params.title} just dropped a new episode. Open Ryuxy to track it!`,
+          schedule: {at: new Date(fireMs), allowWhileIdle: true},
+          extra: {
+            anilistId: params.anilistId,
+            episode: params.episode,
+            source: AIRING_NOTIFICATION_SOURCE,
           },
-        ],
-      });
+        },
+      ]);
       return true;
     } catch {
       return false;
@@ -213,8 +311,9 @@ export async function syncAiringNotifications(params: {
 
     if (toSchedule.length === 0) return 0;
 
-    await LocalNotifications.schedule({
-      notifications: toSchedule.slice(0, 25).map((item) => ({
+    const batch = toSchedule.slice(0, 25);
+    await scheduleNotificationsWithFallback(
+      batch.map((item) => ({
         id: makeNotificationId(item.media.id, item.episode),
         title: `Episode ${item.episode} Airing Now`,
         body: `${
@@ -226,10 +325,10 @@ export async function syncAiringNotifications(params: {
           episode: item.episode,
           source: AIRING_NOTIFICATION_SOURCE,
         },
-      })),
-    });
+      }))
+    );
 
-    return toSchedule.slice(0, 25).length;
+    return batch.length;
   } catch {
     return 0;
   }

@@ -26,7 +26,8 @@ export function pickNextRyuPerchCorner(
 }
 
 export const RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX = 94;
-export const RYU_MOBILE_NAV_GAP_PX = 8;
+export const RYU_MOBILE_NAV_TOP_PAD_PX = 30;
+export const RYU_MOBILE_NAV_GAP_PX = 6;
 export const RYU_DESKTOP_BOTTOM_PX = 18;
 export const RYU_COMPOSER_EXTRA_PX = 64;
 
@@ -42,11 +43,12 @@ export function resolveRyuPerchBottomOffsetPx(opts: {
       ? opts.navHeightPx
       : RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX;
   const composerRaisedPx = safeNavHeight + RYU_COMPOSER_EXTRA_PX;
+  const pillTopFromBottomPx = Math.max(0, safeNavHeight - RYU_MOBILE_NAV_TOP_PAD_PX);
   const baseOffset =
     typeof opts.perchBottomOffsetPx === 'number'
       ? opts.perchBottomOffsetPx
       : !opts.isDesktop && opts.navVisible
-      ? safeNavHeight + RYU_MOBILE_NAV_GAP_PX
+      ? pillTopFromBottomPx + RYU_MOBILE_NAV_GAP_PX
       : RYU_DESKTOP_BOTTOM_PX;
   return opts.hasBottomComposer ? Math.max(baseOffset, composerRaisedPx) : baseOffset;
 }

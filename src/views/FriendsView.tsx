@@ -1060,10 +1060,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     }
   };
 
-  const handleRecommendFriend = (fp: FriendProfile) => {
-    openPublicProfile(fp.uid);
-  };
-
   const myFriendCode = friendCode || deriveFriendCode(user.uid);
 
   const handlePullRefresh = useCallback(async () => {
@@ -1608,14 +1604,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                         >
                           <Eye className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
                           <span>View Lists</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRecommendFriend(fp)}
-                          className="min-h-[34px] px-3 rounded-lg bg-white/[0.06] hover:bg-[#f43f5e]/20 text-xs font-medium text-rose-300 hover:text-white inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors cursor-pointer"
-                        >
-                          <Send className="w-3.5 h-3.5 shrink-0" />
-                          <span>Recommend</span>
                         </button>
                         <button
                           type="button"

@@ -369,6 +369,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return map;
   }, [scheduleScope, weeklySchedule, weeklyAllAiring]);
 
+  // If "My Watching" has 0 shows on the selected weekday and user didn't manually lock it, show "All Airing"
+  useEffect(() => {
+    if (userToggledScheduleRef.current || scheduleScope !== 'watching') return;
+    if (weeklySchedule.length === 0 && weeklyAllAiring.length > 0) {
+      setScheduleScope('all');
+      return;
+    }
+    const watchingOnDay = weeklySchedule.some(
+      (item) => new Date(item.airingAt * 1000).getDay() === selectedWeekday
+    );
+    if (!watchingOnDay && weeklyAllAiring.some((item) => new Date(item.airingAt * 1000).getDay() === selectedWeekday)) {
+      setScheduleScope('all');
+    }
+  }, [scheduleScope, selectedWeekday, weeklySchedule, weeklyAllAiring]);
+
   useEffect(() => {
     if (!spotlightOverride?.anilistId) {
       setSpotlightMedia(null);
@@ -548,7 +563,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   return (
     <div
       {...pullHandlers}
-      className="w-full max-w-full min-w-0 box-border space-y-4 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8"
+      className="w-full max-w-full min-w-0 box-border space-y-6 pb-[calc(9.5rem+env(safe-area-inset-bottom,0px))] lg:pb-12"
     >
       {(isPulling || isPullRefreshing) && (
         <div
@@ -641,59 +656,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             className="h-7 w-7 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0 text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
           >
             <X className="w-3.5 h-3.5" />
-          </button>
-        </section>
-      ) : dailyQuote ? (
-        <section
-          aria-label="Daily Anime Quote"
-          className="flex items-center gap-2.5 rounded-xl bg-white/[0.035] py-2 px-3 min-w-0"
-        >
-          <span
-            aria-hidden="true"
-            className="w-[2.5px] self-stretch rounded-full bg-[var(--rx-accent)]/75 shrink-0"
-          />
-          <button
-            type="button"
-            onClick={() => setQuoteExpanded((prev) => !prev)}
-            aria-expanded={quoteExpanded}
-            className="min-w-0 flex-1 text-left cursor-pointer focus:outline-none group"
-          >
-            <blockquote
-              className={`text-[12px] sm:text-[13px] italic leading-snug text-slate-100/95 transition-colors group-hover:text-white ${
-                quoteExpanded ? '' : 'line-clamp-2'
-              }`}
-            >
-              “{dailyQuote.quote}”
-            </blockquote>
-            <div className="mt-0.5 flex items-center gap-1 text-[10.5px] text-slate-400 min-w-0">
-              <span className="font-medium text-[var(--rx-accent-text)]/90 truncate">
-                — {dailyQuote.character}
-              </span>
-              {dailyQuote.anime && (
-                <>
-                  <span aria-hidden="true" className="opacity-50 shrink-0">
-                    ·
-                  </span>
-                  <span className="truncate">{dailyQuote.anime}</span>
-                </>
-              )}
-            </div>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setQuoteOffset((n) => n + 1);
-              setQuoteExpanded(false);
-              setQuoteSpinAngle((deg) => deg + 360);
-            }}
-            aria-label="Another quote"
-            title="Another quote"
-            className="h-7 w-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] active:scale-95 text-[var(--rx-accent-bright)] flex items-center justify-center shrink-0 transition-all cursor-pointer"
-          >
-            <RefreshCw
-              className="w-3.5 h-3.5 transition-transform duration-300 ease-out"
-              style={{transform: `rotate(${quoteSpinAngle}deg)`}}
-            />
           </button>
         </section>
       ) : null}
@@ -866,83 +828,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
-      {onOpenWallpapers && (() => {
-        const previewPrimary =
-          heroSlides[0]?.coverImage?.large ||
-          trending[0]?.coverImage?.large ||
-          FALLBACK_HERO;
-        const previewSecondary =
-          heroSlides[1]?.coverImage?.large ||
-          trending[1]?.coverImage?.large ||
-          previewPrimary;
-        return (
-          <button
-            type="button"
-            onClick={onOpenWallpapers}
-            className="w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-[#0B0E18] hover:bg-[#101524] border border-white/12 hover:border-[var(--rx-accent)]/50 px-3.5 py-3 flex items-center justify-between gap-3 transition-all duration-150 active:scale-[0.98] text-left group"
-          >
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              {/* Overlapping 9:16 Wallpaper + 1:1 PFP Thumbnails */}
-              <div className="relative w-14 h-12 shrink-0">
-                <div className="absolute left-0 top-0 w-8 h-12 rounded-lg overflow-hidden ring-1 ring-inset ring-white/[0.08] border border-slate-300/45 bg-[#121624] -rotate-3">
-                  <img
-                    src={previewPrimary}
-                    alt=""
-                    aria-hidden="true"
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      e.currentTarget.onerror = null;
-                      if (FALLBACK_HERO) {
-                        e.currentTarget.src = FALLBACK_HERO;
-                      } else {
-                        e.currentTarget.style.display = 'none';
-                      }
-                    }}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="absolute right-0 bottom-0 w-8 h-8 rounded-full overflow-hidden border-2 border-amber-300/75 bg-[#121624] shadow-md">
-                  <img
-                    src={previewSecondary}
-                    alt=""
-                    aria-hidden="true"
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      e.currentTarget.onerror = null;
-                      if (FALLBACK_HERO) {
-                        e.currentTarget.src = FALLBACK_HERO;
-                      } else {
-                        e.currentTarget.style.display = 'none';
-                      }
-                    }}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <div className="font-display text-sm sm:text-base font-bold text-white truncate group-hover:text-[var(--rx-accent-text)] transition-colors">
-                  Wallpapers &amp; PFPs
-                </div>
-                <div className="text-[11px] text-slate-400 truncate">
-                  4K Wallpapers • Character PFPs • Community Vault
-                </div>
-              </div>
-            </div>
-
-            <span className="rx-pill-cta min-h-[34px] px-3.5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0">
-              <span>Explore</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </span>
-          </button>
-        );
-      })()}
-
-      {/* 1. Continue Watching & Reading */}
+      {/* 2. Continue Watching & Reading */}
       <section aria-label="Continue Watching and Reading" className="w-full max-w-full min-w-0 box-border space-y-3">
         <div className="flex items-center justify-between gap-3 min-w-0">
           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1035,27 +921,133 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
-      {/* 2. Squad Activity */}
-      <section aria-label="Squad Activity" className="w-full max-w-full min-w-0 box-border space-y-3">
-        <div className="flex items-center justify-between gap-3 min-w-0">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <Users className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
+      {/* 3. Top Rated This Season (Unified poster cards with corner + / ✓ quick-action badge) */}
+      <section aria-label="Top Rated This Season" className="w-full max-w-full min-w-0 box-border space-y-3">
+        <div className="flex items-center justify-between gap-4 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Award className="w-4 h-4 text-amber-400 shrink-0" />
             <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
-              Squad Activity
+              Top Rated This Season
             </h2>
           </div>
-          {squadActivityItems.length > 0 && (
+          <span className="text-xs text-[var(--rx-text-muted)] font-mono shrink-0">
+            {currentSeasonMeta.label}
+          </span>
+        </div>
+
+        {loading && topRatedSeasonal.length === 0 ? (
+          <div className="space-y-3">
+            <RyuxyLoader variant="compact" caption="Ranking seasonal leaders…" />
+            <PosterGridSkeleton
+              count={5}
+              density="3col"
+              gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"
+            />
+          </div>
+        ) : topRatedSeasonal.length === 0 ? (
+          <div className="rounded-2xl bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] px-4 py-3">
+            <p className="text-xs text-slate-400">
+              Seasonal scores for {currentSeasonMeta.label} are still accumulating.
+            </p>
+          </div>
+        ) : (
+          <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
+            {topRatedSeasonal.map((anime) => {
+              const title = getPreferredTitle(anime.title);
+              const entryStatus = watchlist[anime.id]?.status;
+              const isSaved =
+                entryStatus === 'watch_later' ||
+                entryStatus === 'watching' ||
+                entryStatus === 'completed';
+              const scoreText =
+                typeof anime.averageScore === 'number' && anime.averageScore > 0
+                  ? `★ ${(anime.averageScore / 10).toFixed(1)}`
+                  : 'Top Pick';
+              const epText = anime.episodes ? `${anime.episodes} ep` : 'Airing';
+              const coverSrc = preferences.dataSaver
+                ? anime.coverImage?.large || anime.coverImage?.extraLarge || ''
+                : anime.coverImage?.extraLarge || anime.coverImage?.large || '';
+              return (
+                <article
+                  key={`top-season-${anime.id}`}
+                  className="w-36 sm:w-40 shrink-0 flex flex-col gap-2"
+                >
+                  <div className="relative aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08] overflow-hidden group">
+                    <button
+                      type="button"
+                      onClick={() => onSelectAnime(anime)}
+                      className="block w-full h-full text-left active:scale-[0.98] transition-transform duration-150"
+                    >
+                      {coverSrc && (
+                        <img
+                          src={coverSrc}
+                          alt={title}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      )}
+                      <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/90 via-black/35 to-transparent pointer-events-none" />
+                      <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between gap-1 text-[10.5px] font-mono tabular-nums min-w-0">
+                        <span className="text-amber-300 font-bold drop-shadow-sm shrink-0">
+                          {scoreText}
+                        </span>
+                        <span className="text-slate-200 font-medium drop-shadow-sm truncate">
+                          {epText}
+                        </span>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleWatchLater(anime)}
+                      aria-label={isSaved ? `${title} saved` : `Add ${title} to Watch Later`}
+                      title={isSaved ? 'Saved in your list' : 'Quick add to Watch Later'}
+                      className={`absolute top-2 right-2 w-7 h-7 rounded-lg backdrop-blur-md border flex items-center justify-center transition active:scale-95 ${
+                        isSaved
+                          ? 'bg-emerald-500/85 border-emerald-300/60 text-white'
+                          : 'bg-black/75 hover:bg-[var(--rx-accent)] border-white/20 text-white'
+                      }`}
+                    >
+                      {isSaved ? (
+                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                      )}
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onSelectAnime(anime)}
+                    className="text-left block w-full px-0.5"
+                  >
+                    <h3 className="font-display text-xs sm:text-[13px] font-semibold text-white line-clamp-2 leading-snug hover:text-[var(--rx-accent-text)] transition-colors">
+                      {title}
+                    </h3>
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 4. Squad Activity — auto-hidden when empty */}
+      {squadActivityItems.length > 0 && (
+        <section aria-label="Squad Activity" className="w-full max-w-full min-w-0 box-border space-y-3">
+          <div className="flex items-center justify-between gap-3 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <Users className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
+              <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
+                Squad Activity
+              </h2>
+            </div>
             <span className="text-xs text-[var(--rx-text-muted)] font-mono tabular-nums shrink-0">
               {squadActivityItems.length} recent
             </span>
-          )}
-        </div>
-
-        {squadActivityItems.length === 0 ? (
-          <div className="rounded-2xl bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] px-4 py-3">
-            <p className="text-xs text-slate-400">No recent squad activity yet</p>
           </div>
-        ) : (
+
           <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1">
             {squadActivityItems.map((act) => (
               <article
@@ -1117,209 +1109,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </article>
             ))}
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
-      {/* 3. Top Rated This Season */}
-      <section aria-label="Top Rated This Season" className="w-full max-w-full min-w-0 box-border space-y-3">
-        <div className="flex items-center justify-between gap-4 min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <Award className="w-4 h-4 text-amber-400 shrink-0" />
-            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
-              Top Rated This Season
-            </h2>
-          </div>
-          <span className="text-xs text-[var(--rx-text-muted)] font-mono shrink-0">
-            {currentSeasonMeta.label}
-          </span>
-        </div>
-
-        {loading && topRatedSeasonal.length === 0 ? (
-          <div className="space-y-3">
-            <RyuxyLoader variant="compact" caption="Ranking seasonal leaders…" />
-            <PosterGridSkeleton
-              count={5}
-              density="3col"
-              gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"
-            />
-          </div>
-        ) : topRatedSeasonal.length === 0 ? (
-          <div className="rounded-2xl bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] px-4 py-3">
-            <p className="text-xs text-slate-400">
-              Seasonal scores for {currentSeasonMeta.label} are still accumulating.
-            </p>
-          </div>
-        ) : (
-          <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
-            {topRatedSeasonal.map((anime) => {
-              const title = getPreferredTitle(anime.title);
-              const entryStatus = watchlist[anime.id]?.status;
-              const inLater = entryStatus === 'watch_later';
-              const scoreText =
-                typeof anime.averageScore === 'number' && anime.averageScore > 0
-                  ? `★ ${(anime.averageScore / 10).toFixed(1)}`
-                  : 'Top Pick';
-              const epText = anime.episodes ? `${anime.episodes} ep` : 'Airing';
-              const coverSrc = preferences.dataSaver
-                ? anime.coverImage?.large || anime.coverImage?.extraLarge || ''
-                : anime.coverImage?.extraLarge || anime.coverImage?.large || '';
-              return (
-                <article
-                  key={`top-season-${anime.id}`}
-                  className="w-36 sm:w-44 shrink-0 flex flex-col justify-between gap-2"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSelectAnime(anime)}
-                    className="relative aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08] overflow-hidden group text-left active:scale-[0.98] transition-transform duration-150"
-                  >
-                    {coverSrc && (
-                      <img
-                        src={coverSrc}
-                        alt={title}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    )}
-                    <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/35 to-transparent pointer-events-none" />
-                    <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between gap-1 text-[10.5px] font-mono tabular-nums min-w-0">
-                      <span className="text-amber-300 font-bold drop-shadow-sm shrink-0">
-                        {scoreText}
-                      </span>
-                      <span className="text-slate-200 font-medium drop-shadow-sm truncate">
-                        {epText}
-                      </span>
-                    </div>
-                  </button>
-
-                  <div className="px-0.5 space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => onSelectAnime(anime)}
-                      className="text-left block w-full"
-                    >
-                      <h3 className="font-display text-xs sm:text-sm font-semibold text-white line-clamp-1 hover:text-[var(--rx-accent-text)]">
-                        {title}
-                      </h3>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleWatchLater(anime)}
-                      className={`w-full min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
-                        inLater || entryStatus === 'watching' || entryStatus === 'completed'
-                          ? 'bg-[var(--rx-secondary-soft)] text-[var(--rx-secondary)] border border-[var(--rx-secondary)]/40'
-                          : 'bg-[var(--rx-accent-soft)] hover:opacity-90 text-[var(--rx-accent-text)] border border-[var(--rx-accent)]/40'
-                      }`}
-                    >
-                      {inLater || entryStatus === 'watching' || entryStatus === 'completed' ? (
-                        <Check className="w-3 h-3 shrink-0" />
-                      ) : (
-                        <Plus className="w-3 h-3 shrink-0" />
-                      )}
-                      <span>
-                        {entryStatus === 'completed'
-                          ? 'Completed'
-                          : entryStatus === 'watching'
-                          ? 'Watching'
-                          : inLater
-                          ? 'Added'
-                          : 'Add'}
-                      </span>
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Airing Today / Next 48h */}
-      <section className="w-full max-w-full min-w-0 box-border space-y-3">
-        <div className="flex items-center justify-between gap-4 min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <Clock className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
-            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
-              New Episodes Airing Today
-            </h2>
-          </div>
-          <span className="text-xs text-[var(--rx-text-muted)] font-mono tabular-nums shrink-0">
-            {airingToday.length} drops
-          </span>
-        </div>
-
-        {loading ? (
-          <div className="space-y-3">
-            <RyuxyLoader variant="compact" caption="Syncing today's drops…" />
-            <PosterGridSkeleton
-              count={6}
-              density="3col"
-              gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5"
-            />
-          </div>
-        ) : (
-          <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
-            {airingToday.map((slot) => {
-              const m = slot.media;
-              const title = getPreferredTitle(m.title);
-              const cover = preferences.dataSaver
-                ? m.coverImage?.large || m.coverImage?.extraLarge || ''
-                : m.coverImage?.extraLarge || m.coverImage?.large || '';
-              return (
-                <button
-                  key={slot.id}
-                  onClick={() => onSelectAnime(m)}
-                  className="w-36 sm:w-44 shrink-0 text-left group transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
-                >
-                  <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08]">
-                    {cover ? (
-                      <img
-                        src={cover}
-                        alt={title}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                      />
-                    ) : null}
-                    <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/85 via-black/30 to-transparent pointer-events-none" />
-                    <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center gap-1 text-[10.5px] sm:text-[11px] font-mono tabular-nums min-w-0">
-                      <span className="text-white font-semibold drop-shadow-sm shrink-0">
-                        Ep {slot.episode}
-                      </span>
-                      <span aria-hidden="true" className="text-white/55 shrink-0">
-                        ·
-                      </span>
-                      <span className="text-[var(--rx-secondary)] font-semibold drop-shadow-sm truncate">
-                        {formatCountdown(slot.airingAt)}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="pt-2 px-0.5">
-                    <h3 className="font-display text-xs sm:text-sm font-semibold text-[var(--rx-text)] line-clamp-2 leading-snug group-hover:text-[var(--rx-accent-text)] transition-colors">
-                      {title}
-                    </h3>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Weekly Airing Schedule (Mon–Sun) */}
-      <section className="w-full max-w-full min-w-0 box-border border-t border-white/[0.06] pt-5 space-y-4">
+      {/* 5. Unified Airing Schedule (Merges Dropping Today + Weekly Mon–Sun Schedule) */}
+      <section aria-label="Airing Schedule" className="w-full max-w-full min-w-0 box-border border-t border-white/[0.06] pt-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <CalendarDays className="w-4 h-4 text-[var(--rx-accent-bright)]" />
             <div>
               <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)]">
-                Weekly Airing Schedule
+                Airing Schedule
               </h2>
               <p className="text-[11px] text-[var(--rx-text-muted)]">
-                Local broadcast times · includes episodes that aired earlier today
+                {airingToday.length > 0
+                  ? `${airingToday.length} drops today · local broadcast times`
+                  : 'Local broadcast times · includes episodes aired earlier today'}
               </p>
             </div>
           </div>
@@ -1364,6 +1169,62 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
 
+        {/* Quick Dropping Next strip */}
+        {loading ? (
+          <div className="space-y-3">
+            <RyuxyLoader variant="compact" caption="Syncing today's drops…" />
+            <PosterGridSkeleton
+              count={5}
+              density="3col"
+              gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"
+            />
+          </div>
+        ) : (
+          airingToday.length > 0 && (
+            <div className="w-full max-w-full min-w-0 box-border flex gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
+              {airingToday.slice(0, 12).map((slot) => {
+                const m = slot.media;
+                const title = getPreferredTitle(m.title);
+                const cover = preferences.dataSaver
+                  ? m.coverImage?.large || m.coverImage?.extraLarge || ''
+                  : m.coverImage?.extraLarge || m.coverImage?.large || '';
+                return (
+                  <button
+                    key={slot.id}
+                    type="button"
+                    onClick={() => onSelectAnime(m)}
+                    className="w-32 sm:w-36 shrink-0 text-left group transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
+                  >
+                    <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08]">
+                      {cover ? (
+                        <img
+                          src={cover}
+                          alt={title}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                        />
+                      ) : null}
+                      <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/90 via-black/35 to-transparent pointer-events-none" />
+                      <div className="absolute bottom-1.5 left-2 right-2 flex items-center gap-1 text-[10px] font-mono tabular-nums min-w-0">
+                        <span className="text-white font-semibold shrink-0">Ep {slot.episode}</span>
+                        <span aria-hidden="true" className="text-white/50 shrink-0">·</span>
+                        <span className="text-[var(--rx-secondary)] font-semibold truncate">
+                          {formatCountdown(slot.airingAt)}
+                        </span>
+                      </div>
+                    </div>
+                    <h3 className="pt-1.5 px-0.5 font-display text-[11.5px] font-semibold text-[var(--rx-text)] line-clamp-2 leading-snug group-hover:text-[var(--rx-accent-text)] transition-colors">
+                      {title}
+                    </h3>
+                  </button>
+                );
+              })}
+            </div>
+          )
+        )}
+
         <div className="w-full max-w-full min-w-0 box-border flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
           {DISPLAY_WEEKDAYS.map((dayIdx) => {
             const count = weeklyByDay[dayIdx]?.length ?? 0;
@@ -1374,7 +1235,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 key={dayIdx}
                 type="button"
                 onClick={() => setSelectedWeekday(dayIdx)}
-                className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 transition ${
+                className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 transition ${
                   active
                     ? 'rx-pill-cta text-white'
                     : 'bg-white/[0.04] hover:bg-white/[0.08] text-[var(--rx-text-muted)]'
@@ -1451,7 +1312,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
-      {/* Recently Added Telegram Drops (Compact Single-Row Layout) */}
+      {/* 6. Recently Added Telegram Drops */}
       <section className="w-full max-w-full min-w-0 box-border space-y-3">
         <div className="flex items-center justify-between gap-3 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -1473,21 +1334,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </p>
         ) : (
           <div className="space-y-2.5">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
               {visibleTelegramLinks.map((link) => {
                 const isCopied = copiedLinkId === link.id;
                 return (
                   <div
                     key={link.id}
-                    className="rounded-xl bg-[#0D101B] hover:border-sky-400/40 border border-white/10 px-3 py-2 flex items-center justify-between gap-2.5 transition-colors"
+                    className="rounded-xl bg-[#0D101B] hover:border-sky-400/40 border border-white/10 px-3 py-2.5 flex items-center justify-between gap-3 min-w-0 transition-colors"
                   >
                     <button
                       type="button"
                       onClick={() => link.anilistId > 0 && onSelectAnimeId(link.anilistId)}
                       disabled={link.anilistId <= 0}
-                      className="min-w-0 flex-1 text-left flex items-center gap-2 disabled:cursor-default"
+                      className="min-w-0 flex-1 text-left flex items-center gap-2 disabled:cursor-default overflow-hidden"
                     >
-                      <span className="font-display text-xs sm:text-sm font-semibold text-white truncate">
+                      <span className="font-display text-xs sm:text-sm font-semibold text-white truncate min-w-0">
                         {link.animeTitle}
                       </span>
                       <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[10px] font-mono text-sky-300 shrink-0 whitespace-nowrap">
@@ -1502,14 +1363,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         rel="noopener noreferrer"
                         className="min-h-[32px] px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-300 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
                       >
-                        <Send className="w-3 h-3" />
+                        <Send className="w-3 h-3 shrink-0" />
                         <span>Open</span>
                       </a>
                       <button
                         type="button"
                         onClick={() => void handleCopyTelegramLink(link.id, link.url)}
                         aria-label={`Copy link for ${link.animeTitle}`}
-                        className="min-h-[32px] min-w-[32px] rounded-lg bg-black/50 hover:bg-white/10 border border-white/10 text-[var(--rx-text)] flex items-center justify-center transition-colors"
+                        className="min-h-[32px] min-w-[32px] rounded-lg bg-black/50 hover:bg-white/10 border border-white/10 text-[var(--rx-text)] flex items-center justify-center shrink-0 transition-colors"
                       >
                         {isCopied ? (
                           <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -1547,7 +1408,83 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
-      {/* Upcoming / Coming Soon (Horizontal 2:3 Poster Shelf, Deduplicated) */}
+      {/* 7. Wallpapers & PFPs Promo Banner */}
+      {onOpenWallpapers && (() => {
+        const previewPrimary =
+          heroSlides[0]?.coverImage?.large ||
+          trending[0]?.coverImage?.large ||
+          FALLBACK_HERO;
+        const previewSecondary =
+          heroSlides[1]?.coverImage?.large ||
+          trending[1]?.coverImage?.large ||
+          previewPrimary;
+        return (
+          <button
+            type="button"
+            onClick={onOpenWallpapers}
+            className="w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-[#0B0E18] hover:bg-[#101524] border border-white/12 hover:border-[var(--rx-accent)]/50 px-3.5 py-3 flex items-center justify-between gap-3 transition-all duration-150 active:scale-[0.98] text-left group"
+          >
+            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+              <div className="relative w-14 h-12 shrink-0">
+                <div className="absolute left-0 top-0 w-8 h-12 rounded-lg overflow-hidden ring-1 ring-inset ring-white/[0.08] border border-slate-300/45 bg-[#121624] -rotate-3">
+                  <img
+                    src={previewPrimary}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      if (FALLBACK_HERO) {
+                        e.currentTarget.src = FALLBACK_HERO;
+                      } else {
+                        e.currentTarget.style.display = 'none';
+                      }
+                    }}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="absolute right-0 bottom-0 w-8 h-8 rounded-full overflow-hidden border-2 border-amber-300/75 bg-[#121624] shadow-md">
+                  <img
+                    src={previewSecondary}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      if (FALLBACK_HERO) {
+                        e.currentTarget.src = FALLBACK_HERO;
+                      } else {
+                        e.currentTarget.style.display = 'none';
+                      }
+                    }}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="font-display text-sm sm:text-base font-bold text-white truncate group-hover:text-[var(--rx-accent-text)] transition-colors">
+                  Wallpapers &amp; PFPs
+                </div>
+                <div className="text-[11px] text-slate-400 truncate">
+                  4K Wallpapers · Character PFPs
+                </div>
+              </div>
+            </div>
+
+            <span className="rx-pill-cta min-h-[34px] px-3.5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+              <span>Explore</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </span>
+          </button>
+        );
+      })()}
+
+      {/* 8. Upcoming & Coming Soon */}
       <section className="w-full max-w-full min-w-0 box-border space-y-3">
         <div className="flex items-center justify-between gap-4 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -1613,7 +1550,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       onClick={() => onSelectAnime(anime)}
                       className="text-left block w-full"
                     >
-                      <h3 className="font-display text-xs sm:text-sm font-semibold text-white line-clamp-1 hover:text-[var(--rx-accent-text)]">
+                      <h3 className="font-display text-xs sm:text-sm font-semibold text-white line-clamp-2 leading-snug hover:text-[var(--rx-accent-text)]">
                         {title}
                       </h3>
                     </button>
@@ -1648,6 +1585,62 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         )}
       </section>
+
+      {/* 9. Daily Anime Quote (Bottom of Home) */}
+      {dailyQuote && (
+        <section
+          aria-label="Daily Anime Quote"
+          className="flex items-center gap-2.5 rounded-xl bg-white/[0.035] py-2.5 px-3 min-w-0"
+        >
+          <span
+            aria-hidden="true"
+            className="w-[2.5px] self-stretch rounded-full bg-[var(--rx-accent)]/75 shrink-0"
+          />
+          <button
+            type="button"
+            onClick={() => setQuoteExpanded((prev) => !prev)}
+            aria-expanded={quoteExpanded}
+            className="min-w-0 flex-1 text-left cursor-pointer focus:outline-none group"
+          >
+            <blockquote
+              className={`text-[12px] sm:text-[13px] italic leading-snug text-slate-100/95 transition-colors group-hover:text-white ${
+                quoteExpanded ? '' : 'line-clamp-2'
+              }`}
+            >
+              “{dailyQuote.quote}”
+            </blockquote>
+            <div className="mt-0.5 flex items-center gap-1 text-[10.5px] text-slate-400 min-w-0">
+              <span className="font-medium text-[var(--rx-accent-text)]/90 truncate">
+                — {dailyQuote.character}
+              </span>
+              {dailyQuote.anime && (
+                <>
+                  <span aria-hidden="true" className="opacity-50 shrink-0">
+                    ·
+                  </span>
+                  <span className="truncate">{dailyQuote.anime}</span>
+                </>
+              )}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuoteOffset((n) => n + 1);
+              setQuoteExpanded(false);
+              setQuoteSpinAngle((deg) => deg + 360);
+            }}
+            aria-label="Another quote"
+            title="Another quote"
+            className="h-7 w-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] active:scale-95 text-[var(--rx-accent-bright)] flex items-center justify-center shrink-0 transition-all cursor-pointer"
+          >
+            <RefreshCw
+              className="w-3.5 h-3.5 transition-transform duration-300 ease-out"
+              style={{transform: `rotate(${quoteSpinAngle}deg)`}}
+            />
+          </button>
+        </section>
+      )}
     </div>
   );
 };

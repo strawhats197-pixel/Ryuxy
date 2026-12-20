@@ -29,6 +29,7 @@ import {
 } from './components/NavEnergyWave';
 import {NavTabIcon, NavTabKey} from './components/NavTabIcon';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
+import {RaphaelHeaderSigil} from './components/RaphaelHeaderSigil';
 import {RyuCompanionOverlay} from './components/RyuCompanionOverlay';
 import {RyuxyLoader} from './components/RyuxyLoader';
 import {SignInModal} from './components/SignInModal';
@@ -1720,12 +1721,12 @@ const AppShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setRaphaelOpen(true)}
-              className={`min-h-[40px] px-3 rounded-xl text-xs font-bold bg-gradient-to-r from-[#13182b] via-[#1c1b3a] to-[#112438] border border-cyan-400/35 text-cyan-50 shadow-[0_0_16px_-4px_rgba(56,189,248,0.45)] hover:brightness-110 flex items-center justify-center gap-1.5 shrink-0 transition-all ${
+              className={`rx-raphael-pill min-h-[38px] px-3 rounded-full text-xs font-semibold tracking-wide text-[#f2dfb0] hover:brightness-110 active:scale-[0.98] flex items-center justify-center gap-1.5 shrink-0 transition-all backdrop-blur-md ${
                 ['explore', 'manga', 'lists'].includes(activeTab) ? 'flex-1' : ''
               }`}
               title="Open Raphael"
             >
-              <Sparkles className="w-3.5 h-3.5 text-cyan-300 drop-shadow-[0_0_6px_rgba(56,189,248,0.85)] shrink-0" />
+              <RaphaelHeaderSigil size={24} />
               <span>Raphael</span>
             </button>
           </div>
@@ -1871,10 +1872,10 @@ const AppShell: React.FC = () => {
                 }
                 setRaphaelOpen(true);
               }}
-              className="min-h-[34px] px-2.5 rounded-full text-xs font-bold bg-gradient-to-r from-[#13182b] via-[#1c1b3a] to-[#112438] border border-cyan-400/35 text-cyan-50 shadow-[0_0_16px_-4px_rgba(56,189,248,0.45)] hover:brightness-110 inline-flex items-center gap-1.5 shrink-0 transition-all"
+              className="rx-raphael-pill min-h-[32px] px-2.5 rounded-full text-[11.5px] font-semibold tracking-wide text-[#f2dfb0] hover:brightness-110 active:scale-[0.97] inline-flex items-center gap-1.5 shrink-0 transition-all backdrop-blur-md"
               aria-label="Open Raphael"
             >
-              <Sparkles className="w-3.5 h-3.5 text-cyan-300 drop-shadow-[0_0_6px_rgba(56,189,248,0.85)] shrink-0" />
+              <RaphaelHeaderSigil size={22} />
               <span>Raphael</span>
             </button>
             <button
@@ -2444,7 +2445,13 @@ const AppShell: React.FC = () => {
       <OfflineIndicator />
       <RyuCompanionOverlay
         enabled={preferences.ryuCompanionEnabled !== false}
-        hidden={ryuSanctuaryOpen || isKeyboardOpen}
+        hidden={
+          ryuSanctuaryOpen ||
+          isKeyboardOpen ||
+          raphaelOpen ||
+          detailId !== null ||
+          Boolean(publicProfileUid)
+        }
         navVisible={
           activeTab !== 'profile' &&
           !isKeyboardOpen &&

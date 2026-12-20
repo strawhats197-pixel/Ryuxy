@@ -61,6 +61,7 @@ import {
   ShieldAlert,
   SlidersHorizontal,
   Smartphone,
+  Snowflake,
   Sparkles,
   Star,
   Sun,
@@ -168,6 +169,11 @@ import {
   wakeAdminServers,
   wakeServerProgressive,
 } from '../services/appMeta';
+import {
+  readStoredWinterFrostEnabled,
+  setStoredWinterFrostEnabled,
+  subscribeWinterFrostChange,
+} from '../services/winterFrost';
 import {exportWatchlistToImdbCsv} from '../services/imdbImport';
 import {openExternalReaderUrl} from '../services/mangaReader';
 import {isSafeExternalUrl} from '../services/urlSafety';
@@ -196,7 +202,10 @@ import {
   SpotifyTokenSession,
 } from '../services/spotifyAuth';
 import {pingSuwayomiServer} from '../services/suwayomi';
-import {requestAiringNotificationPermission} from '../services/notifications';
+import {
+  requestAiringNotificationPermission,
+  sendTestAiringNotification,
+} from '../services/notifications';
 import {
   AUDIO_TRACK_ORDER,
   CINEMA_SEARCH_TEMPLATES,
@@ -423,6 +432,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [copiedDiagnostics, setCopiedDiagnostics] = useState(false);
   const [signInMethodsExpanded, setSignInMethodsExpanded] = useState(false);
   const [securitySectionExpanded, setSecuritySectionExpanded] = useState(false);
+  const [winterFrostEnabled, setWinterFrostEnabled] = useState<boolean>(() =>
+    readStoredWinterFrostEnabled()
+  );
+
+  useEffect(() => subscribeWinterFrostChange(setWinterFrostEnabled), []);
 
   const filteredGuideFeatures = useMemo(() => {
     const q = guideQuery.trim().toLowerCase();
@@ -1221,6 +1235,21 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       );
     } else {
       setAlertsStatusMsg('Airing episode alerts paused.');
+    }
+  };
+
+  const handleSendTestNotification = async () => {
+    const res = await sendTestAiringNotification();
+    if (res.ok) {
+      setAlertsStatusMsg('Test notification scheduled — arrives in 3 seconds.');
+    } else if (res.reason === 'denied') {
+      setAlertsStatusMsg(
+        'Notification permission is denied. Enable it in Android App Settings to receive alerts.'
+      );
+    } else if (res.reason === 'unsupported') {
+      setAlertsStatusMsg('Local notifications are not supported on this browser.');
+    } else {
+      setAlertsStatusMsg('Could not schedule test notification. Check device notification settings.');
     }
   };
 
@@ -3278,6 +3307,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       />
                     </button>
                   </div>
+                  <div className="pl-8 pt-0.5 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleSendTestNotification()}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-[11px] font-semibold text-slate-200 transition"
+                    >
+                      <BellRing className="w-3 h-3 text-[var(--rx-secondary)]" />
+                      <span>Send Test Notification</span>
+                    </button>
+                  </div>
                   {alertsStatusMsg && (
                     <p className="text-[11px] text-emerald-300 pl-8">{alertsStatusMsg}</p>
                   )}
@@ -4591,6 +4630,39 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <span
                     className={`block w-5 h-5 rounded-full bg-white transition-transform ${
                       preferences.dataSaver ? 'translate-x-6' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Winter Frost Overlay Toggle (tucked inside Settings / Appearance) */}
+              <div className="flex items-center justify-between gap-4 pt-4">
+                <div className="flex items-start gap-3">
+                  <Snowflake className="w-5 h-5 text-sky-200 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="text-sm font-semibold text-white">Winter Frost Overlay</div>
+                    <p className="text-xs text-slate-400">
+                      Show multi-depth bokeh snowfall and subtle crystalline frost glow inside Raphael.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={winterFrostEnabled}
+                  aria-label="Toggle Winter Frost Overlay"
+                  onClick={() => {
+                    const next = !winterFrostEnabled;
+                    setWinterFrostEnabled(next);
+                    setStoredWinterFrostEnabled(next);
+                  }}
+                  className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
+                    winterFrostEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                      winterFrostEnabled ? 'translate-x-6' : 'translate-x-0'
                     }`}
                   />
                 </button>

@@ -454,7 +454,11 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
 
               {rewatchCount > 0 && (
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/30 text-amber-300 text-[9.5px] font-semibold leading-none whitespace-nowrap">
-                  {isManga || isBook ? `Reread #${rewatchCount}` : `Rewatch #${rewatchCount}`}
+                  {isMovie
+                    ? `Rewatched ×${rewatchCount}`
+                    : isManga || isBook
+                    ? `Reread #${rewatchCount}`
+                    : `Rewatch #${rewatchCount}`}
                 </span>
               )}
 
@@ -2058,34 +2062,51 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               </div>
 
               <div className="flex flex-col gap-2 pt-2 border-t border-[var(--rx-border)]">
-                {menuEntry.status === 'completed' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextRewatch = Math.min(999, (menuEntry.rewatchCount ?? 0) + 1);
-                      const isReading = isEntryManga(menuEntry) || isEntryBook(menuEntry);
-                      void upsertWatchlist(entryToMedia(menuEntry), {
-                        rewatchCount: nextRewatch,
-                        episodesWatched: 0,
-                        watchedEpisodeNumbers: [],
-                        status: 'watching',
-                      });
-                      showToast(
-                        `Started ${isReading ? 'Reread' : 'Rewatch'} #${nextRewatch} of ${menuEntry.title}`,
-                        'info'
-                      );
-                      setMenuEntry(null);
-                    }}
-                    className="min-h-[42px] px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-xs font-semibold text-amber-200 flex items-center justify-center gap-2"
-                  >
-                    <RotateCcw className="w-4 h-4 text-amber-300" />
-                    <span>
-                      {isEntryManga(menuEntry) || isEntryBook(menuEntry)
-                        ? 'Start Reread'
-                        : 'Start Rewatch'}
-                    </span>
-                  </button>
-                )}
+                {menuEntry.status === 'completed' && (() => {
+                  const isMovieMenu =
+                    menuEntry.format === 'MOVIE' ||
+                    (isEntryCinema(menuEntry) && (menuEntry.totalEpisodes ?? 0) <= 1);
+                  const isReading = isEntryManga(menuEntry) || isEntryBook(menuEntry);
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextRewatch = Math.min(999, (menuEntry.rewatchCount ?? 0) + 1);
+                        if (isMovieMenu) {
+                          void upsertWatchlist(entryToMedia(menuEntry), {
+                            rewatchCount: nextRewatch,
+                          });
+                          showToast(
+                            `Marked ${menuEntry.title} rewatched (×${nextRewatch})`,
+                            'info'
+                          );
+                        } else {
+                          void upsertWatchlist(entryToMedia(menuEntry), {
+                            rewatchCount: nextRewatch,
+                            episodesWatched: 0,
+                            watchedEpisodeNumbers: [],
+                            status: 'watching',
+                          });
+                          showToast(
+                            `Started ${isReading ? 'Reread' : 'Rewatch'} #${nextRewatch} of ${menuEntry.title}`,
+                            'info'
+                          );
+                        }
+                        setMenuEntry(null);
+                      }}
+                      className="min-h-[42px] px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-xs font-semibold text-amber-200 flex items-center justify-center gap-2"
+                    >
+                      <RotateCcw className="w-4 h-4 text-amber-300" />
+                      <span>
+                        {isMovieMenu
+                          ? 'Mark Rewatched (+1)'
+                          : isReading
+                          ? 'Start Reread'
+                          : 'Start Rewatch'}
+                      </span>
+                    </button>
+                  );
+                })()}
 
                 <button
                   type="button"
@@ -2316,7 +2337,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           type="button"
           onClick={() => window.scrollTo({top: 0, behavior: 'smooth'})}
           aria-label="Scroll back to top"
-          className="fixed bottom-20 lg:bottom-6 right-4 z-30 min-h-[36px] px-3.5 rounded-full bg-[#0d111a]/95 border border-amber-400/35 text-xs font-semibold text-amber-200 shadow-lg hover:bg-[#141a26] inline-flex items-center gap-1.5 transition"
+          className="fixed bottom-[calc(10.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-[7.5rem] right-4 z-40 min-h-[36px] px-3.5 rounded-full bg-[#0d111a]/95 border border-amber-400/35 text-xs font-semibold text-amber-200 shadow-lg hover:bg-[#141a26] inline-flex items-center gap-1.5 transition"
         >
           <ArrowUp className="w-3.5 h-3.5 text-amber-300" />
           <span>Top</span>

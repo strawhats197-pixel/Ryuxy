@@ -27,12 +27,12 @@ import {
   Flag,
   Flame,
   Globe,
+  Headphones,
   Image as ImageIcon,
   Layers,
   ListOrdered,
   Loader2,
   MessageSquarePlus,
-  Mic,
   Music2,
   Pause,
   Pencil,
@@ -44,6 +44,7 @@ import {
   Share2,
   Shield,
   Star,
+  Subtitles,
   Tag,
   Trash2,
   Tv,
@@ -592,6 +593,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   const [themes, setThemes] = useState<AnimeThemesResult>({openings: [], endings: []});
   const [loadingThemes, setLoadingThemes] = useState(false);
+  const [themesError, setThemesError] = useState(false);
+  const [themesRetryKey, setThemesRetryKey] = useState(0);
   const [themeTab, setThemeTab] = useState<'OP' | 'ED'>('OP');
   const [showAllThemes, setShowAllThemes] = useState(false);
   const [activeThemeTrack, setActiveThemeTrack] = useState<AnimeThemeTrack | null>(null);
@@ -1405,13 +1408,19 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   useEffect(() => {
     if (!detail?.id || isBook || isManga || isCinema) {
       setLoadingThemes(false);
+      setThemesError(false);
       return;
     }
 
     let active = true;
+    let settled = false;
     setLoadingThemes(true);
+    setThemesError(false);
     const safetyTimer = setTimeout(() => {
-      if (active) setLoadingThemes(false);
+      if (active && !settled) {
+        setLoadingThemes(false);
+        setThemesError(true);
+      }
     }, 7000);
 
     const altTitles = [
@@ -1428,11 +1437,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     )
       .then((res) => {
         if (!active) return;
+        settled = true;
         setThemes(res);
+        setThemesError(false);
         if (res.openings.length > 0) setThemeTab('OP');
         else if (res.endings.length > 0) setThemeTab('ED');
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (!active) return;
+        settled = true;
+        setThemesError(true);
+      })
       .finally(() => {
         clearTimeout(safetyTimer);
         if (active) setLoadingThemes(false);
@@ -1442,7 +1457,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       active = false;
       clearTimeout(safetyTimer);
     };
-  }, [detail?.id, detail?.title?.romaji, detail?.title?.english, detail?.synonyms, effectiveMalId, title, isBook, isManga, isCinema]);
+  }, [detail?.id, detail?.title?.romaji, detail?.title?.english, detail?.synonyms, effectiveMalId, title, isBook, isManga, isCinema, themesRetryKey]);
 
   // Cinema Franchise Collection & Related Movies/Series Loader
   useEffect(() => {
@@ -3224,42 +3239,73 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       );
                     })()}
 
-                    {!isBook && !isManga && !isStrictlyUnreleasedMedia(detail) && audioAvailability.hasSub && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.06] text-[10px] font-bold text-[var(--rx-text)] tabular-nums">
-                        <Captions className="w-3 h-3 text-emerald-400" />
-                        <span>
-                          {isCinema
-                            ? 'Eng Sub'
-                            : (fetchedEpisodeMax > 0 ? fetchedEpisodeMax : totalCount)
-                            ? `CC ${fetchedEpisodeMax > 0 ? fetchedEpisodeMax : totalCount}`
-                            : 'CC Sub'}
-                        </span>
-                      </span>
-                    )}
-                    {!isBook &&
-                      !isManga &&
-                      !isStrictlyUnreleasedMedia(detail) &&
-                      (isCinema
-                        ? audioAvailability.hasEng
-                        : Boolean(dubLookup?.dubEpisodes && dubLookup.dubEpisodes > 0)) && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] text-[10px] font-bold text-[var(--rx-accent-text)] tabular-nums">
-                          <Mic className="w-3 h-3 text-sky-400" />
-                          <span>{isCinema ? 'English' : `Dub ${dubLookup!.dubEpisodes}`}</span>
-                        </span>
-                      )}
-                    {!isBook &&
-                      !isManga &&
-                      !isStrictlyUnreleasedMedia(detail) &&
-                      (isCinema ? audioAvailability.hasHindi : Boolean(dubLookup?.hasHindiDub)) && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-secondary-soft)] text-[10px] font-bold text-amber-300 tabular-nums">
-                          <span className="font-mono font-extrabold text-amber-400">HI</span>
-                          {!isCinema && dubLookup?.hindiEpisodes && dubLookup.hindiEpisodes > 0 ? (
-                            <span>Hindi {dubLookup.hindiEpisodes}</span>
-                          ) : (
-                            <span>Hindi</span>
+                    {(() => {
+                      const originCountry = String(detail?.countryOfOrigin || '').toUpperCase();
+                      const isEnglishOriginalCinema =
+                        isCinema &&
+                        (originCountry === 'US' ||
+                          originCountry === 'GB' ||
+                          originCountry === 'CA' ||
+                          originCountry === 'AU' ||
+                          originCountry === 'NZ' ||
+                          originCountry === 'IE');
+                      const showSubBadge =
+                        !isBook &&
+                        !isManga &&
+                        !isStrictlyUnreleasedMedia(detail) &&
+                        audioAvailability.hasSub &&
+                        !isEnglishOriginalCinema;
+                      const showEngBadge =
+                        !isBook &&
+                        !isManga &&
+                        !isStrictlyUnreleasedMedia(detail) &&
+                        audioAvailability.hasEng;
+                      const showHindiBadge =
+                        !isBook &&
+                        !isManga &&
+                        !isStrictlyUnreleasedMedia(detail) &&
+                        (isCinema ? audioAvailability.hasHindi : Boolean(dubLookup?.hasHindiDub || audioAvailability.hasHindi));
+                      return (
+                        <>
+                          {showSubBadge && (
+                            <span className="inline-flex items-center gap-1 px-2 py-[3px] rounded-md bg-[#0b0f18]/90 backdrop-blur-sm border border-emerald-400/25 text-[10px] font-bold tracking-wide text-emerald-300 tabular-nums">
+                              <Subtitles className="w-3 h-3 shrink-0" />
+                              <span>
+                                {isCinema
+                                  ? 'SUB'
+                                  : (fetchedEpisodeMax > 0 ? fetchedEpisodeMax : totalCount)
+                                  ? `SUB ${fetchedEpisodeMax > 0 ? fetchedEpisodeMax : totalCount}`
+                                  : 'SUB'}
+                              </span>
+                            </span>
                           )}
-                        </span>
-                      )}
+                          {showEngBadge && (
+                            <span className="inline-flex items-center gap-1 px-2 py-[3px] rounded-md bg-[#0b0f18]/90 backdrop-blur-sm border border-sky-400/25 text-[10px] font-bold tracking-wide text-sky-300 tabular-nums">
+                              <Headphones className="w-3 h-3 shrink-0" />
+                              <span>
+                                {isCinema
+                                  ? 'English'
+                                  : dubLookup?.dubEpisodes && dubLookup.dubEpisodes > 0
+                                  ? `ENG ${dubLookup.dubEpisodes}`
+                                  : 'ENG Dub'}
+                              </span>
+                            </span>
+                          )}
+                          {showHindiBadge && (
+                            <span className="inline-flex items-center gap-1 px-2 py-[3px] rounded-md bg-[#0b0f18]/90 backdrop-blur-sm border border-amber-400/25 text-[10px] font-bold tracking-wide text-amber-300 tabular-nums">
+                              <Globe className="w-3 h-3 shrink-0" />
+                              <span>
+                                {!isCinema && dubLookup?.hindiEpisodes && dubLookup.hindiEpisodes > 0
+                                  ? `HIN ${dubLookup.hindiEpisodes}`
+                                  : isCinema
+                                  ? 'Hindi Dub'
+                                  : 'HIN'}
+                              </span>
+                            </span>
+                          )}
+                        </>
+                      );
+                    })()}
 
                     {studioOrAuthor && (
                       <button
@@ -3282,10 +3328,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       <button
                         type="button"
                         onClick={() => setWatchOrderOpen(true)}
-                        className="inline-flex min-h-[26px] px-2.5 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-[11px] font-semibold text-white items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                        className="inline-flex min-h-[28px] px-3 py-1 rounded-full bg-[var(--rx-accent)]/15 hover:bg-[var(--rx-accent)]/25 border border-[var(--rx-accent)]/55 shadow-[0_0_16px_-4px_rgba(99,102,241,0.55)] text-[11px] font-bold text-white items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.98]"
                       >
-                        <ListOrdered className="w-3 h-3 text-[var(--rx-accent-bright)]" />
-                        <span>Watch Order · {watchOrderCount}</span>
+                        <ListOrdered className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                        <span>Watch Order · {watchOrderCount} Parts</span>
+                        <ChevronRight className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] -mr-0.5 shrink-0" />
                       </button>
                     )}
                   </div>
@@ -4632,27 +4679,36 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               return (
                 <section
                   ref={launcherSectionRef}
-                  className="scroll-mt-24 border-t border-white/[0.06] pt-5 space-y-3"
+                  className="scroll-mt-24 relative overflow-hidden rounded-2xl bg-[#0c111d]/95 border border-white/[0.1] shadow-[0_14px_38px_-16px_rgba(0,0,0,0.8)] p-3.5 sm:p-4 space-y-3"
                 >
-                  {/* Header Row with borderless soft-filled Copy Title chip */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[var(--rx-accent-bright)]/65 to-transparent"
+                  />
+                  {/* Header Row with play badge & soft-filled Copy Title chip */}
                   <div className="flex items-start justify-between gap-2.5">
-                    <div className="min-w-0">
-                      <h2 className="font-display text-base font-semibold text-white leading-snug">
-                        Watch &amp; Stream Launcher
-                      </h2>
-                      <p className="text-[11px] sm:text-xs text-slate-400">
-                        {isCinema ? (
-                          'Direct drops & streaming mirrors organized by language'
-                        ) : (
-                          <>
-                            Direct Telegram drops &amp; active mirrors ·{' '}
-                            <span className="text-[var(--rx-accent-text)] font-medium">
-                              {LANGUAGE_CATEGORY_LABEL[preferences.defaultAudio]}
-                            </span>{' '}
-                            prioritized
-                          </>
-                        )}
-                      </p>
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-xl bg-[var(--rx-accent)]/20 border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center shrink-0 mt-0.5">
+                        <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <h2 className="font-display text-base font-semibold text-white leading-snug">
+                          Watch &amp; Stream Launcher
+                        </h2>
+                        <p className="text-[11px] sm:text-xs text-slate-400">
+                          {isCinema ? (
+                            'Direct drops & streaming mirrors organized by language'
+                          ) : (
+                            <>
+                              Direct Telegram drops &amp; active mirrors ·{' '}
+                              <span className="text-[var(--rx-accent-text)] font-medium">
+                                {LANGUAGE_CATEGORY_LABEL[preferences.defaultAudio]}
+                              </span>{' '}
+                              prioritized
+                            </>
+                          )}
+                        </p>
+                      </div>
                     </div>
 
                     <button
@@ -5598,7 +5654,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             !isBook &&
             !isManga &&
             !isCinema &&
-            (loadingThemes || themes.openings.length > 0 || themes.endings.length > 0) && (() => {
+            (loadingThemes || themesError || themes.openings.length > 0 || themes.endings.length > 0) && (() => {
               const activeTracks = themeTab === 'OP' ? themes.openings : themes.endings;
               const visibleTracks = showAllThemes ? activeTracks : activeTracks.slice(0, 5);
               return (
@@ -5751,6 +5807,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     <div className="space-y-2">
                       <div className="h-12 rounded-xl rx-skeleton" />
                       <div className="h-12 rounded-xl rx-skeleton" />
+                    </div>
+                  ) : themesError && themes.openings.length === 0 && themes.endings.length === 0 ? (
+                    <div className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.04] border border-white/[0.08] px-3 py-2.5">
+                      <span className="text-xs text-slate-400">
+                        Could not load OP &amp; ED themes right now.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setThemesRetryKey((k) => k + 1)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-semibold text-white shrink-0 transition"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        <span>Retry Themes</span>
+                      </button>
                     </div>
                   ) : activeTracks.length === 0 ? (
                     <div className="py-2 text-xs text-slate-400">
@@ -6176,23 +6246,23 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           }
                           className={`relative min-h-[36px] rounded-lg font-mono text-xs font-semibold border transition flex items-center justify-center disabled:opacity-35 disabled:cursor-not-allowed ${
                             ep.kind === 'filler'
-                              ? 'bg-amber-500/15 border-amber-400/35 text-amber-300 hover:border-amber-400'
+                              ? checked
+                                ? 'bg-amber-500/30 border-amber-400/55 text-amber-100'
+                                : 'bg-amber-500/8 border-amber-400/25 text-amber-300/70 hover:border-amber-400/60'
                               : ep.kind === 'anime_canon'
-                              ? 'bg-violet-500/15 border-violet-400/35 text-violet-300 hover:border-violet-400'
+                              ? checked
+                                ? 'bg-violet-500/32 border-violet-400/55 text-violet-100'
+                                : 'bg-violet-500/8 border-violet-400/25 text-violet-300/70 hover:border-violet-400/60'
                               : ep.kind === 'mixed'
-                              ? 'bg-cyan-500/15 border-cyan-400/35 text-cyan-300 hover:border-cyan-400'
-                              : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200 hover:border-emerald-400'
-                          } ${checked ? 'ring-1 ring-emerald-400/80' : ''}`}
+                              ? checked
+                                ? 'bg-cyan-500/32 border-cyan-400/55 text-cyan-100'
+                                : 'bg-cyan-500/8 border-cyan-400/25 text-cyan-300/70 hover:border-cyan-400/60'
+                              : checked
+                              ? 'bg-emerald-500/28 border-emerald-500/50 text-emerald-50'
+                              : 'bg-emerald-500/6 border-emerald-500/20 text-emerald-200/65 hover:border-emerald-400/55'
+                          }`}
                         >
                           {ep.mal_id}
-                          {checked && (
-                            <span
-                              className="absolute top-1 right-1 w-3 h-3 rounded-full bg-emerald-500 text-[8px] font-bold text-black flex items-center justify-center"
-                              aria-label="Watched"
-                            >
-                              ✓
-                            </span>
-                          )}
                         </button>
                       );
                     })}

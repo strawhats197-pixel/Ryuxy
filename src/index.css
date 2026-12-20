@@ -5693,3 +5693,312 @@ html[data-display-scale="large"] {
   }
 }
 
+@keyframes rx-raphael-sheen {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.rx-raphael-pill {
+  position: relative;
+  background: linear-gradient(135deg, rgba(14, 18, 24, 0.96), rgba(9, 14, 16, 0.98));
+  border: 1px solid transparent;
+  box-shadow: 0 6px 20px -10px rgba(229, 200, 128, 0.45), inset 0 1px 0 rgba(248, 232, 182, 0.14);
+}
+
+.rx-raphael-pill::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    115deg,
+    rgba(229, 200, 128, 0.65),
+    rgba(52, 211, 153, 0.55),
+    rgba(243, 223, 162, 0.42),
+    rgba(16, 185, 129, 0.6)
+  );
+  background-size: 240% 240%;
+  animation: rx-raphael-sheen 7s ease-in-out infinite;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-raphael-pill::before {
+    animation: none;
+  }
+}
+
+/* ============================================================
+   3D Forge Assembly Sequence for Collector Emblem Inspect Stage
+   (a) 0–0.30s Blueprint Laser Etch (stroke-dashoffset draw-in)
+   (b) 0.30–0.80s Staggered 3D Mechanical Assembly + Impact Lock
+   ============================================================ */
+@keyframes rx-forge-stage-dim-kf {
+  0% {
+    opacity: 0;
+    transform: translateZ(-16px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translateZ(-16px) scale(1);
+  }
+}
+
+@keyframes rx-forge-bp-draw-kf {
+  0% {
+    stroke-dashoffset: var(--rx-bp-len, 380);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.95;
+  }
+  72% {
+    stroke-dashoffset: 0;
+    opacity: 0.92;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes rx-forge-bp-fade-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  28% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  68% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes rx-forge-ring-lock-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 108px) rotateZ(-58deg) scale(1.24);
+  }
+  32% {
+    opacity: 1;
+    transform: translate3d(0, 0, 56px) rotateZ(-16deg) scale(1.08);
+  }
+  72% {
+    opacity: 1;
+    transform: translate3d(0, 0, 22px) rotateZ(2.5deg) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 26px) rotateZ(0deg) scale(1);
+  }
+}
+
+@keyframes rx-forge-wing-left-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(-46px, 0, 8px) rotateY(-28deg) scale(0.92);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(2px, 0, 8px) rotateY(4deg) scale(1.01);
+  }
+  78% {
+    opacity: 0.95;
+    transform: translate3d(-1px, 0, 8px) rotateY(0deg) scale(1);
+  }
+  100% {
+    opacity: 0.72;
+    transform: translate3d(0, 0, 8px) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes rx-forge-wing-right-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(46px, 0, 8px) rotateY(28deg) scale(0.92);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(-2px, 0, 8px) rotateY(-4deg) scale(1.01);
+  }
+  78% {
+    opacity: 0.95;
+    transform: translate3d(1px, 0, 8px) rotateY(0deg) scale(1);
+  }
+  100% {
+    opacity: 0.72;
+    transform: translate3d(0, 0, 8px) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes rx-forge-core-drop-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 165px) scale(1.28);
+  }
+  42% {
+    opacity: 1;
+    transform: translate3d(0, 0, 62px) scale(1.08);
+  }
+  74% {
+    opacity: 1;
+    transform: translate3d(0, 2px, 16px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 18px) scale(1);
+  }
+}
+
+@keyframes rx-forge-recoil-kf {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  30% {
+    transform: translate3d(0, 2px, 0) scale(0.988);
+  }
+  65% {
+    transform: translate3d(0, -1px, 0) scale(1.005);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes rx-forge-impact-ring-kf {
+  0% {
+    opacity: 0;
+    transform: translateZ(16px) scale(0.86);
+  }
+  16% {
+    opacity: 0.95;
+    transform: translateZ(16px) scale(0.98);
+  }
+  100% {
+    opacity: 0;
+    transform: translateZ(16px) scale(1.56);
+  }
+}
+
+.rx-forge-stage-dim {
+  animation: rx-forge-stage-dim-kf 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rx-forge-bp-fade {
+  animation: rx-forge-bp-fade-kf 540ms ease-out both;
+}
+
+.rx-forge-bp-draw {
+  stroke-dasharray: var(--rx-bp-len, 380);
+  animation: rx-forge-bp-draw-kf 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rx-forge-ring-lock {
+  will-change: transform, opacity;
+  animation: rx-forge-ring-lock-kf 360ms cubic-bezier(0.16, 1, 0.3, 1) 290ms both;
+}
+
+.rx-forge-wing-left {
+  will-change: transform, opacity;
+  animation: rx-forge-wing-left-kf 320ms cubic-bezier(0.16, 1, 0.3, 1) 310ms both;
+}
+
+.rx-forge-wing-right {
+  will-change: transform, opacity;
+  animation: rx-forge-wing-right-kf 320ms cubic-bezier(0.16, 1, 0.3, 1) 310ms both;
+}
+
+.rx-forge-core-drop {
+  will-change: transform, opacity;
+  animation: rx-forge-core-drop-kf 380ms cubic-bezier(0.16, 1, 0.3, 1) 360ms both;
+}
+
+.rx-forge-recoil {
+  will-change: transform;
+  animation: rx-forge-recoil-kf 190ms cubic-bezier(0.22, 1, 0.36, 1) 610ms both;
+}
+
+.rx-forge-impact-ring {
+  will-change: transform, opacity;
+  animation: rx-forge-impact-ring-kf 440ms cubic-bezier(0.16, 1, 0.3, 1) 600ms both;
+}
+
+[data-data-saver="true"] .rx-forge-stage-dim,
+[data-data-saver="true"] .rx-forge-bp-fade,
+[data-data-saver="true"] .rx-forge-bp-draw,
+[data-data-saver="true"] .rx-forge-ring-lock,
+[data-data-saver="true"] .rx-forge-wing-left,
+[data-data-saver="true"] .rx-forge-wing-right,
+[data-data-saver="true"] .rx-forge-core-drop,
+[data-data-saver="true"] .rx-forge-recoil,
+[data-data-saver="true"] .rx-forge-impact-ring {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-forge-stage-dim,
+  .rx-forge-bp-fade,
+  .rx-forge-bp-draw,
+  .rx-forge-ring-lock,
+  .rx-forge-wing-left,
+  .rx-forge-wing-right,
+  .rx-forge-core-drop,
+  .rx-forge-recoil,
+  .rx-forge-impact-ring {
+    animation: none !important;
+  }
+}
+
+/* ============================================================
+   Atmospheric Winter Frost Glass Rim & Ambient Composer Glow
+   ============================================================ */
+.rx-frost-active .rx-frost-header {
+  border-bottom-color: rgba(186, 230, 253, 0.14);
+  box-shadow: inset 0 -1px 0 rgba(186, 230, 253, 0.08);
+}
+
+.rx-frost-active .rx-glass-card {
+  border-color: rgba(186, 230, 253, 0.14);
+  border-top-color: rgba(232, 247, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.16),
+    inset 0 0 0 1px rgba(186, 230, 253, 0.05),
+    0 14px 36px -14px rgba(2, 12, 24, 0.72);
+}
+
+.rx-frost-active .rx-frost-composer {
+  border-top-color: rgba(186, 230, 253, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.14),
+    0 -18px 46px -18px rgba(125, 211, 252, 0.16);
+}
+
+.rx-frost-active .rx-frost-composer-glow {
+  background: radial-gradient(
+    ellipse 78% 120% at 50% 100%,
+    rgba(186, 230, 253, 0.11) 0%,
+    rgba(125, 211, 252, 0.045) 52%,
+    transparent 82%
+  );
+}
+
+

@@ -1,11 +1,12 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   BookmarkCheck,
-  Captions,
   Check,
   ChevronDown,
-  Mic,
+  Globe,
+  Headphones,
   Plus,
+  Subtitles,
   Trash2,
 } from 'lucide-react';
 import {MediaPosterImage} from './MediaPosterImage';
@@ -94,6 +95,9 @@ function buildGroupedAudioPills(counts: {
     } else {
       groups.push({count: entry.count, tracks: [entry.kind]});
     }
+  }
+  if (counts.hasEng && counts.eng <= 0) {
+    groups.push({count: null, tracks: ['eng']});
   }
   if (counts.hasHindi && counts.hindi <= 0) {
     groups.push({count: null, tracks: ['hindi']});
@@ -509,29 +513,36 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
               {groupedAudioPills.map((group) => (
                 <span
                   key={`${group.tracks.join('-')}-${group.count ?? 'na'}`}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] leading-none font-semibold tracking-tight bg-black/85 border border-white/15 whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-1.5 py-[3px] rounded-md text-[9.5px] leading-none font-bold tracking-wider bg-[#0b0f18]/90 backdrop-blur-sm border border-white/[0.12] whitespace-nowrap"
                 >
                   {group.tracks.map((track) =>
                     track === 'sub' ? (
-                      <Captions
+                      <span
                         key={track}
                         aria-label="Subbed"
-                        className="w-3 h-3 stroke-[2.25] text-emerald-400 shrink-0"
-                      />
+                        className="inline-flex items-center gap-0.5 text-emerald-300"
+                      >
+                        <Subtitles className="w-2.5 h-2.5 stroke-[2.2] shrink-0" />
+                        <span>SUB</span>
+                      </span>
                     ) : track === 'eng' ? (
-                      <Mic
+                      <span
                         key={track}
                         aria-label="English Dub"
-                        className="w-3 h-3 stroke-[2.25] text-sky-400 shrink-0"
-                      />
+                        className="inline-flex items-center gap-0.5 text-sky-300"
+                      >
+                        <Headphones className="w-2.5 h-2.5 stroke-[2.2] shrink-0" />
+                        <span>ENG</span>
+                      </span>
                     ) : (
                       <span
                         key={track}
                         aria-label="Hindi Dub"
                         title={hasSavedHindiLink ? 'Hindi link saved in Ryuxy' : 'Hindi Dub'}
-                        className="inline-flex items-center h-3 text-[10px] font-extrabold text-amber-400 leading-none"
+                        className="inline-flex items-center gap-0.5 text-amber-300"
                       >
-                        HI
+                        <Globe className="w-2.5 h-2.5 stroke-[2.2] shrink-0" />
+                        <span>HIN</span>
                         {hasSavedHindiLink && (
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)] ml-0.5 shrink-0" />
                         )}
@@ -539,7 +550,7 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
                     )
                   )}
                   {group.count !== null && (
-                    <span className="text-white/95 font-mono tabular-nums leading-none">
+                    <span className="text-white/80 font-mono tabular-nums leading-none tracking-normal">
                       {group.count}
                     </span>
                   )}
@@ -695,41 +706,48 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
         {(groupedAudioPills.length > 0 || watchedProgress > 0) && (
           <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between gap-1 pointer-events-none">
             {groupedAudioPills.length > 0 ? (
-              <div className="flex items-center gap-[2px] flex-nowrap min-w-0 overflow-hidden">
+              <div className="flex items-center gap-[3px] flex-nowrap min-w-0 overflow-hidden">
                 {groupedAudioPills.map((group) => (
                   <span
                     key={`${group.tracks.join('-')}-${group.count ?? 'na'}`}
-                    className="inline-flex items-center gap-[2px] px-1 py-[2px] rounded text-[8.5px] leading-none font-semibold tracking-tight bg-black/85 border border-white/15 whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-[3px] px-1.5 py-[2.5px] rounded-md text-[8px] leading-none font-bold tracking-wider bg-[#0b0f18]/88 backdrop-blur-sm border border-white/[0.12] whitespace-nowrap shrink-0"
                   >
                     {group.tracks.map((track) =>
                       track === 'sub' ? (
-                        <Captions
+                        <span
                           key={track}
                           aria-label="Subbed"
-                          className="w-2.5 h-2.5 stroke-[2.25] text-emerald-400 shrink-0"
-                        />
+                          className="inline-flex items-center gap-[2px] text-emerald-300"
+                        >
+                          <Subtitles className="w-2.5 h-2.5 stroke-[2.1] shrink-0" />
+                          <span>SUB</span>
+                        </span>
                       ) : track === 'eng' ? (
-                        <Mic
+                        <span
                           key={track}
                           aria-label="English Dub"
-                          className="w-2.5 h-2.5 stroke-[2.25] text-sky-400 shrink-0"
-                        />
+                          className="inline-flex items-center gap-[2px] text-sky-300"
+                        >
+                          <Headphones className="w-2.5 h-2.5 stroke-[2.1] shrink-0" />
+                          <span>ENG</span>
+                        </span>
                       ) : (
                         <span
                           key={track}
                           aria-label="Hindi Dub"
                           title={hasSavedHindiLink ? 'Hindi link saved in Ryuxy' : 'Hindi Dub'}
-                          className="inline-flex items-center h-2.5 text-[8.5px] font-extrabold text-amber-400 leading-none"
+                          className="inline-flex items-center gap-[2px] text-amber-300"
                         >
-                          HI
+                          <Globe className="w-2.5 h-2.5 stroke-[2.1] shrink-0" />
+                          <span>HIN</span>
                           {hasSavedHindiLink && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)] ml-0.5 shrink-0" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)] ml-[1px] shrink-0" />
                           )}
                         </span>
                       )
                     )}
                     {anime.format !== 'MOVIE' && group.count !== null && (
-                      <span className="text-white/95 font-mono tabular-nums leading-none">
+                      <span className="text-white/80 font-mono tabular-nums leading-none tracking-normal">
                         {group.count}
                       </span>
                     )}

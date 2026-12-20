@@ -1854,7 +1854,7 @@ export async function fetchFullFranchiseTree(
   }
 
   const cached = readFranchiseCache(rootAnime.id);
-  if (cached && cached.length > 1) {
+  if (cached && cached.length > 2) {
     return cached;
   }
 

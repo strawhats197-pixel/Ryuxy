@@ -169,7 +169,7 @@ function mergeDubResults(base: DubLookupResult, local: DubLookupResult): DubLook
   };
 }
 
-async function fetchDirectJson(url: string, timeoutMs = 6500): Promise<Record<string, unknown> | null> {
+async function fetchDirectJson(url: string, timeoutMs = 3800): Promise<Record<string, unknown> | null> {
   try {
     if (Capacitor.isNativePlatform()) {
       const res = await CapacitorHttp.get({
@@ -223,9 +223,9 @@ async function verifyNativeConsumetDubCount(
 
   const [hiSearch, metaDub] = await Promise.all([
     cleanTitle
-      ? fetchDirectJson(`${base}/anime/animekai/${encodeURIComponent(cleanTitle)}`)
+      ? fetchDirectJson(`${base}/anime/animekai/${encodeURIComponent(cleanTitle)}`, 3500)
       : Promise.resolve(null),
-    fetchDirectJson(`${base}/meta/anilist/info/${anime.id}?provider=allanime&dub=true`),
+    fetchDirectJson(`${base}/meta/anilist/info/${anime.id}?provider=allanime&dub=true`, 3500),
   ]);
 
   let bestDub = 0;
@@ -293,9 +293,9 @@ export async function fetchAnimeDubInfo(anime: AnimeMedia): Promise<DubLookupRes
           ...(anime.format ? {format: anime.format} : {}),
         });
         const resp = await fetch(apiUrl(`/api/anime/dub-info?${params.toString()}`), {
-          signal: AbortSignal.timeout(7000),
-        });
-        if (resp.ok) {
+          signal: AbortSignal.timeout(6500),
+        }).catch(() => null);
+        if (resp?.ok) {
           const json = (await resp.json()) as {
             ok?: boolean;
             hasEnglishDub?: boolean;
@@ -404,7 +404,7 @@ export function useAnimeAudioCounts(
     const links = directLinks.filter((l) =>
       l.exactSeasonOnly === true
         ? (l.targetAnilistId || l.anilistId) === anime.id
-        : l.anilistId === anime.id
+        : l.anilistId === anime.id || l.targetAnilistId === anime.id
     );
     let linkSub = 0;
     let linkEng = 0;
@@ -412,9 +412,9 @@ export function useAnimeAudioCounts(
     for (const l of links) {
       if (l.platformType === 'website') continue;
       const tracks = deriveLinkAudioTracks(l);
-      if (tracks.includes('sub')) linkSub += 1;
-      if (tracks.includes('eng_dub')) linkEng += 1;
-      if (tracks.includes('hindi_dub')) linkHindi += 1;
+      if (tracks.includes('sub') || l.languageCategory === 'sub') linkSub += 1;
+      if (tracks.includes('eng_dub') || l.languageCategory === 'eng_dub') linkEng += 1;
+      if (tracks.includes('hindi_dub') || l.languageCategory === 'hindi_dub') linkHindi += 1;
     }
 
     if (isCinema) {

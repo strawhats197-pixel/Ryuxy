@@ -19,6 +19,7 @@ import {
   RYU_DESKTOP_BOTTOM_PX,
   RYU_FLIGHT_SPRING,
   RYU_MOBILE_NAV_GAP_PX,
+  RYU_MOBILE_NAV_TOP_PAD_PX,
   RYU_SIZE_CHANGE_EVENT,
   RYU_SIZE_STORAGE_KEY,
   RYU_STAGES,
@@ -1614,7 +1615,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
     : typeof perchBottomOffsetPx === 'number'
     ? `${perchBottomOffsetPx}px`
     : !isDesktop && navVisible
-    ? `calc(var(--nav-height, ${RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX}px) + ${RYU_MOBILE_NAV_GAP_PX}px + env(safe-area-inset-bottom, 0px))`
+    ? `calc(var(--nav-height, ${RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX}px) - ${RYU_MOBILE_NAV_TOP_PAD_PX}px + ${RYU_MOBILE_NAV_GAP_PX}px + env(safe-area-inset-bottom, 0px))`
     : `${RYU_DESKTOP_BOTTOM_PX}px`;
 
   const cornerAnchorStyle: React.CSSProperties =
