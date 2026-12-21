@@ -133,7 +133,7 @@ export const SubmitLinkModal: React.FC<SubmitLinkModalProps> = ({
                 Submit Watch / Telegram Link
               </h2>
               <p className="text-[11px] text-emerald-300 font-medium truncate">
-                Earn +150 XP once approved by Monarch or Sentinel
+                Earn +400 XP once approved by Monarch or Sentinel
               </p>
             </div>
           </div>
@@ -152,7 +152,7 @@ export const SubmitLinkModal: React.FC<SubmitLinkModalProps> = ({
             <CheckCircle2 className="w-7 h-7 text-emerald-300 mx-auto" />
             <p className="text-sm font-semibold text-white">Submitted for Review!</p>
             <p className="text-xs text-slate-300">
-              Your +150 XP reward will credit automatically when Monarch or Sentinel approves it.
+              Your +400 XP reward will credit automatically when Monarch or Sentinel approves it.
             </p>
           </div>
         ) : (

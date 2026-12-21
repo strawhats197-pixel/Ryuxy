@@ -32,6 +32,7 @@ import {
   Layers,
   ListOrdered,
   Loader2,
+  Lock,
   MessageSquarePlus,
   Music2,
   Pause,
@@ -55,9 +56,22 @@ import {
 } from 'lucide-react';
 import {MediaPosterImage} from './MediaPosterImage';
 import {DirectLinkModal} from './DirectLinkModal';
+import {MiniSkeletonLoader} from './MiniSkeletonLoader';
 import {RyuxyLoader} from './RyuxyLoader';
 import {ShareCardPreviewModal} from './ShareCardPreviewModal';
 import {SubmitLinkModal} from './SubmitLinkModal';
+import {EpisodeGuideModal, EpisodeGuideSeasonOption} from './EpisodeGuideModal';
+import {inferAnimeSeasonNumber} from '../services/episodeGuideMeta';
+import {CommunityCommentsSection} from './CommunityCommentsSection';
+import {
+  fetchMediaCommunityData,
+  getMediaKey,
+  MediaComment,
+  MediaRatingsDoc,
+  submitEpisodeVote,
+  submitTitleVote,
+  UserMediaVoteDoc,
+} from '../services/communityRatings';
 const MangaReaderOverlay = React.lazy(() =>
   import('./MangaReaderOverlay').then((m) => ({default: m.MangaReaderOverlay}))
 );
@@ -94,7 +108,13 @@ import {
   getLevelTitle,
   isUnreleasedMedia,
 } from '../services/appMeta';
-import {DubLookupResult, fetchAnimeDubInfo} from '../services/dubMetadata';
+import {
+  DubLookupResult,
+  fetchAnimeDubInfo,
+  getReleasedSubEpisodeCount,
+  inferLocalDubMetadata,
+  resolveDisplayAudioCounts,
+} from '../services/dubMetadata';
 import {
   fetchAnimeEpisodes,
   fetchKitsuEpisodeTitleMap,
@@ -494,6 +514,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const {
     user,
     isAdmin,
+    isOwner,
+    userRole,
+    activeAvatarUrl,
+    requestSignIn,
     xpStats,
     currentUserProfile,
     watchlist,
@@ -523,6 +547,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     updateDirectLink,
     deleteDirectLink,
     acquireScope,
+    awardTitleRatingXp,
+    awardEpisodeRatingXp,
+    setEpisodeRating,
   } = useVault();
 
   const mountedRef = useRef(true);
@@ -556,6 +583,18 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [expandSynopsis, setExpandSynopsis] = useState(false);
   const [revealSpoiler, setRevealSpoiler] = useState(false);
+  const [episodeGuideOpen, setEpisodeGuideOpen] = useState(false);
+  const [communityAggregate, setCommunityAggregate] = useState<MediaRatingsDoc>({
+    titleSum: 0,
+    titleCount: 0,
+    titleAvg: 0,
+    episodes: {},
+  });
+  const [communityUserVote, setCommunityUserVote] = useState<UserMediaVoteDoc>({
+    titleRating: null,
+    episodeRatings: {},
+  });
+  const [communityComments, setCommunityComments] = useState<MediaComment[]>([]);
   const [showTrailer, setShowTrailer] = useState(false);
   const [activeTrailerVideo, setActiveTrailerVideo] = useState<{key: string; name: string} | null>(
     null
@@ -627,6 +666,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [savedBanner, setSavedBanner] = useState('');
   const [newTagInput, setNewTagInput] = useState('');
   const [customListPickerOpen, setCustomListPickerOpen] = useState(false);
+  const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const statusMenuRef = useRef<HTMLDivElement | null>(null);
   const [showReviewPanel, setShowReviewPanel] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
 
@@ -741,6 +782,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setActiveTrailerVideo(null);
     setExpandSynopsis(false);
     setRevealSpoiler(false);
+    setStatusMenuOpen(false);
     setRequestOpen(false);
     setRequestSent(false);
     setSavingReview(false);
@@ -1827,6 +1869,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     [directLinks]
   );
 
+  const localDubMeta = useMemo(
+    () =>
+      !isBook && !isManga && !isCinema && detail
+        ? inferLocalDubMetadata(detail, getReleasedSubEpisodeCount(detail))
+        : null,
+    [detail, isBook, isManga, isCinema]
+  );
+
   const audioAvailability = useMemo(() => {
     const directTracks = new Set(directLinks.flatMap((l) => deriveLinkAudioTracks(l)));
     return {
@@ -1834,12 +1884,25 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       hasEng:
         isCinema ||
         directTracks.has('eng_dub') ||
-        Boolean(dubLookup?.hasEnglishDub),
+        Boolean(dubLookup?.hasEnglishDub) ||
+        Boolean(localDubMeta?.hasEnglishDub),
       hasHindi:
         directTracks.has('hindi_dub') ||
-        Boolean(dubLookup?.hasHindiDub),
+        Boolean(dubLookup?.hasHindiDub) ||
+        Boolean(localDubMeta?.hasHindiDub),
     };
-  }, [isManga, isCinema, directLinks, dubLookup]);
+  }, [isManga, isCinema, directLinks, dubLookup, localDubMeta]);
+
+  useEffect(() => {
+    if (!statusMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (statusMenuRef.current && !statusMenuRef.current.contains(event.target as Node)) {
+        setStatusMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [statusMenuOpen]);
 
   // Keep Watch & Stream Launcher default audio tab aligned with user preference & verified tracks (Cinema defaults to English)
   useEffect(() => {
@@ -2423,6 +2486,26 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         },
         true
       );
+      if (ok && typeof ratingInput === 'number' && ratingInput >= 1 && ratingInput <= 10) {
+        const mKey = getMediaKey({
+          id: detail.id,
+          tmdbId: detail.tmdbId,
+          cinemaKind: detail.cinemaKind,
+          mediaType: detail.type,
+          format: detail.format,
+        });
+        void awardTitleRatingXp(mKey);
+        if (user?.uid) {
+          submitTitleVote(mKey, user.uid, ratingInput)
+            .then((res) => {
+              if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+                setCommunityAggregate(res.aggregate);
+                setCommunityUserVote(res.userVote);
+              }
+            })
+            .catch(() => undefined);
+        }
+      }
       if (
         ok &&
         mountedRef.current &&
@@ -2522,6 +2605,98 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     : detail?.studios?.nodes?.[0]?.name || null;
 
   const watchedSet = new Set(entry?.watchedEpisodeNumbers ?? []);
+  const activeMediaKey = useMemo(
+    () =>
+      detail
+        ? getMediaKey({
+            id: detail.id,
+            tmdbId: detail.tmdbId,
+            cinemaKind: detail.cinemaKind,
+            mediaType: detail.type,
+            format: detail.format,
+          })
+        : '',
+    [detail]
+  );
+
+  // Lazy fetch community ratings & comments ONLY when Media Details is open
+  useEffect(() => {
+    if (!activeMediaKey) return;
+    let cancelled = false;
+    fetchMediaCommunityData(activeMediaKey, user?.uid).then((snap) => {
+      if (cancelled || !mountedRef.current) return;
+      setCommunityAggregate(snap.aggregate);
+      setCommunityUserVote(snap.userVote);
+      setCommunityComments(snap.comments);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMediaKey, user?.uid]);
+
+  const handleRateEpisodeFromGuide = useCallback(
+    async (epKey: string, score: number | null) => {
+      if (!detail || !activeMediaKey || !user?.uid) return;
+      try {
+        const res = await submitEpisodeVote(activeMediaKey, user.uid, epKey, score);
+        if (mountedRef.current) {
+          setCommunityAggregate(res.aggregate);
+          setCommunityUserVote(res.userVote);
+        }
+        await setEpisodeRating(detail.id, epKey, score);
+        if (score !== null) {
+          await awardEpisodeRatingXp(activeMediaKey, epKey);
+        }
+      } catch {
+        showToast('Could not save episode rating right now.', 'error');
+      }
+    },
+    [detail, activeMediaKey, user?.uid, setEpisodeRating, awardEpisodeRatingXp, showToast]
+  );
+
+  const episodeGuideEpisodes = useMemo<AnimeEpisodeInfo[]>(
+    () =>
+      mergedEpisodes.map((ep) => ({
+        number: ep.mal_id,
+        title: ep.title || ep.title_romanji || `Episode ${ep.mal_id}`,
+        filler: ep.filler,
+        recap: ep.recap,
+        kind: ep.kind,
+        rawType: ep.rawType,
+        aired: ep.aired,
+        score: typeof ep.score === 'number' ? ep.score : null,
+      })),
+    [mergedEpisodes]
+  );
+
+  const detectedAnimeSeason = useMemo(() => {
+    if (isCinema || !detail) return 1;
+    return inferAnimeSeasonNumber(
+      title,
+      detail.title?.english && detail.title.english !== title
+        ? detail.title.english
+        : detail.title?.romaji && detail.title.romaji !== title
+        ? detail.title.romaji
+        : ''
+    );
+  }, [isCinema, detail, title]);
+  const episodeGuideSeasons = useMemo<EpisodeGuideSeasonOption[]>(() => {
+    if (detail?.cinemaSeasons && detail.cinemaSeasons.length > 0) {
+      return detail.cinemaSeasons.map((cs) => ({
+        seasonNumber: cs.seasonNumber,
+        label: cs.name || `Season ${cs.seasonNumber}`,
+        episodeCount: cs.episodeCount,
+      }));
+    }
+    return [
+      {
+        seasonNumber: detectedAnimeSeason,
+        label: `Season ${detectedAnimeSeason}`,
+        anilistId: detail?.id,
+        episodeCount: resolvedTotalCount ?? undefined,
+      },
+    ];
+  }, [detail?.cinemaSeasons, detail?.id, resolvedTotalCount, detectedAnimeSeason]);
   const fetchedMaxChapter = isManga
     ? chapters.reduce((m, c) => Math.max(m, Math.round(c.numericChapter ?? 0)), 0)
     : 0;
@@ -3239,6 +3414,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       );
                     })()}
 
+                    {communityAggregate.titleCount > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/12 border border-sky-400/25 text-sky-300 font-mono font-bold text-[11px]">
+                        <Star className="w-2.5 h-2.5 fill-sky-300 text-sky-300" />
+                        {communityAggregate.titleAvg.toFixed(1)} Ryuxy ({communityAggregate.titleCount})
+                      </span>
+                    )}
+
+                    {(communityUserVote.titleRating ?? entry?.rating) ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-400/25 text-emerald-300 font-mono font-bold text-[11px]">
+                        <Check className="w-2.5 h-2.5" />
+                        Your Rating: {communityUserVote.titleRating ?? entry?.rating}/10
+                      </span>
+                    ) : null}
+
                     {(() => {
                       const originCountry = String(detail?.countryOfOrigin || '').toUpperCase();
                       const isEnglishOriginalCinema =
@@ -3249,22 +3438,35 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           originCountry === 'AU' ||
                           originCountry === 'NZ' ||
                           originCountry === 'IE');
+                      const strictlyUnreleased = isStrictlyUnreleasedMedia(detail);
                       const showSubBadge =
                         !isBook &&
                         !isManga &&
-                        !isStrictlyUnreleasedMedia(detail) &&
+                        !strictlyUnreleased &&
                         audioAvailability.hasSub &&
                         !isEnglishOriginalCinema;
                       const showEngBadge =
                         !isBook &&
                         !isManga &&
-                        !isStrictlyUnreleasedMedia(detail) &&
+                        !strictlyUnreleased &&
                         audioAvailability.hasEng;
                       const showHindiBadge =
                         !isBook &&
                         !isManga &&
-                        !isStrictlyUnreleasedMedia(detail) &&
-                        (isCinema ? audioAvailability.hasHindi : Boolean(dubLookup?.hasHindiDub || audioAvailability.hasHindi));
+                        !strictlyUnreleased &&
+                        audioAvailability.hasHindi;
+                      const airedSubCount =
+                        !isCinema && detail ? getReleasedSubEpisodeCount(detail) : 0;
+                      const fallbackSubCount = fetchedEpisodeMax > 0 ? fetchedEpisodeMax : totalCount || 0;
+                      const resolvedCounts = resolveDisplayAudioCounts({
+                        status: detail?.status,
+                        airedSubCount: airedSubCount > 0 ? airedSubCount : fallbackSubCount,
+                        linkSub: fallbackSubCount,
+                        hasEng: showEngBadge,
+                        dubEpisodes: dubLookup?.dubEpisodes || 0,
+                        hasHindi: showHindiBadge,
+                        hindiEpisodes: dubLookup?.hindiEpisodes || 0,
+                      });
                       return (
                         <>
                           {showSubBadge && (
@@ -3273,8 +3475,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                               <span>
                                 {isCinema
                                   ? 'SUB'
-                                  : (fetchedEpisodeMax > 0 ? fetchedEpisodeMax : totalCount)
-                                  ? `SUB ${fetchedEpisodeMax > 0 ? fetchedEpisodeMax : totalCount}`
+                                  : resolvedCounts.sub > 0
+                                  ? `SUB ${resolvedCounts.sub}`
                                   : 'SUB'}
                               </span>
                             </span>
@@ -3285,8 +3487,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                               <span>
                                 {isCinema
                                   ? 'English'
-                                  : dubLookup?.dubEpisodes && dubLookup.dubEpisodes > 0
-                                  ? `ENG ${dubLookup.dubEpisodes}`
+                                  : resolvedCounts.eng > 0
+                                  ? `ENG ${resolvedCounts.eng}`
                                   : 'ENG Dub'}
                               </span>
                             </span>
@@ -3295,8 +3497,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             <span className="inline-flex items-center gap-1 px-2 py-[3px] rounded-md bg-[#0b0f18]/90 backdrop-blur-sm border border-amber-400/25 text-[10px] font-bold tracking-wide text-amber-300 tabular-nums">
                               <Globe className="w-3 h-3 shrink-0" />
                               <span>
-                                {!isCinema && dubLookup?.hindiEpisodes && dubLookup.hindiEpisodes > 0
-                                  ? `HIN ${dubLookup.hindiEpisodes}`
+                                {!isCinema && resolvedCounts.hindi > 0
+                                  ? `HIN ${resolvedCounts.hindi}`
                                   : isCinema
                                   ? 'Hindi Dub'
                                   : 'HIN'}
@@ -3321,6 +3523,18 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       >
                         <span aria-hidden="true" className="text-[var(--rx-text-muted)]">·</span>
                         <span>{studioOrAuthor}</span>
+                      </button>
+                    )}
+
+                    {detail && !isBook && !isManga && detail.format !== 'MOVIE' && (
+                      <button
+                        type="button"
+                        onClick={() => setEpisodeGuideOpen(true)}
+                        className="inline-flex min-h-[28px] px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14] text-[11px] font-bold text-white items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.98]"
+                      >
+                        <BookOpen className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                        <span>Episode Guide</span>
+                        <ChevronRight className="w-3.5 h-3.5 text-zinc-300 -mr-0.5 shrink-0" />
                       </button>
                     )}
 
@@ -3517,7 +3731,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
           {/* Compact Elevated Progress Tracking Section */}
           {detail && (
-            <section className="rounded-2xl bg-white/[0.04] border border-white/[0.07] p-3.5 sm:p-4 space-y-3">
+            <section className="rounded-2xl bg-white/[0.04] border border-white/[0.07] p-3 sm:p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                   <h2 className="font-display text-sm font-semibold text-white">
@@ -3533,173 +3747,242 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {!isBook && detail.format !== 'MOVIE' && currentProgress > 0 && (
-                    <button
-                      type="button"
-                      disabled={catchUpLoading}
-                      onClick={() => void handleCatchMeUp()}
-                      className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition whitespace-nowrap"
-                    >
-                      {catchUpLoading ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <span>✨</span>
-                      )}
-                      <span>Catch Me Up</span>
-                    </button>
-                  )}
-                  {user && (
-                    <div className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setCustomListPickerOpen((v) => !v)}
-                        className="min-h-[30px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
-                      >
-                        <Plus className="w-3 h-3 text-[var(--rx-accent-bright)]" />
-                        <span>Custom List</span>
-                      </button>
-                      {customListPickerOpen && (
-                        <div className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-2rem)] rounded-2xl bg-[#12151E] border border-white/15 p-2 shadow-2xl z-30 space-y-1">
-                          {customLists.filter((l) => l.uid === user.uid).length === 0 ? (
-                            <p className="text-[11px] text-slate-400 p-2">
-                              Create a custom folder in My Lists first.
-                            </p>
+              </div>
+
+              {/* Compact Status Dropdown Pill + Inline Quick Actions */}
+              {(() => {
+                const isUnreleased = isStrictlyUnreleasedMedia(detail);
+                const activeOption = statusOptions.find((o) => o.value === entry?.status);
+                const activeLabel = activeOption
+                  ? activeOption.value === 'watch_later'
+                    ? 'Later'
+                    : activeOption.label
+                  : 'Add to List';
+                const statusDotClass = (value?: string) => {
+                  switch (value) {
+                    case 'watching':
+                      return 'bg-[var(--rx-accent-bright)]';
+                    case 'watch_later':
+                      return 'bg-amber-400';
+                    case 'completed':
+                      return 'bg-emerald-400';
+                    case 'dropped':
+                      return 'bg-rose-400';
+                    default:
+                      return 'bg-slate-400/70';
+                  }
+                };
+                return (
+                  <>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <div ref={statusMenuRef} className="relative">
+                        <button
+                          type="button"
+                          aria-haspopup="menu"
+                          aria-expanded={statusMenuOpen}
+                          onClick={() => setStatusMenuOpen((v) => !v)}
+                          className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors border ${
+                            activeOption
+                              ? 'bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)]/35 border-[var(--rx-accent)]/45 text-white'
+                              : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.12] text-slate-200'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass(entry?.status)}`}
+                          />
+                          <span>{activeLabel}</span>
+                          <ChevronDown
+                            className={`w-3 h-3 text-slate-300 transition-transform ${
+                              statusMenuOpen ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+
+                        {statusMenuOpen && (
+                          <div
+                            role="menu"
+                            className="absolute left-0 mt-1.5 w-48 max-w-[calc(100vw-2rem)] rounded-xl bg-[#11131B] border border-white/15 p-1.5 shadow-2xl z-30 space-y-0.5"
+                          >
+                            {statusOptions.map((opt) => {
+                              const active = entry?.status === opt.value;
+                              const lockedUnreleased =
+                                isUnreleased &&
+                                (opt.value === 'watching' ||
+                                  opt.value === 'completed' ||
+                                  opt.value === 'dropped');
+                              const lockedReleasing =
+                                opt.value === 'completed' && detail.status === 'RELEASING';
+                              const isLocked = lockedUnreleased || lockedReleasing;
+                              const shortLabel = opt.value === 'watch_later' ? 'Later' : opt.label;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  role="menuitem"
+                                  disabled={isLocked}
+                                  title={
+                                    lockedUnreleased
+                                      ? 'Upcoming title — stays in Later until it premieres'
+                                      : lockedReleasing
+                                      ? 'Ongoing titles cannot be marked Completed until finished'
+                                      : opt.label
+                                  }
+                                  onClick={() => {
+                                    if (isLocked) return;
+                                    setStatusMenuOpen(false);
+                                    void handleStatusChange(opt.value);
+                                  }}
+                                  className={`w-full min-h-[34px] px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 text-left transition-colors ${
+                                    active
+                                      ? 'bg-[var(--rx-accent-soft)] text-white'
+                                      : isLocked
+                                      ? 'text-slate-500 opacity-60 cursor-not-allowed'
+                                      : 'text-slate-200 hover:bg-white/[0.08] hover:text-white'
+                                  }`}
+                                >
+                                  <span className="inline-flex items-center gap-2 min-w-0">
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass(opt.value)}`}
+                                    />
+                                    <span className="truncate">{shortLabel}</span>
+                                  </span>
+                                  {isLocked ? (
+                                    <Lock className="w-3 h-3 shrink-0 text-slate-500" />
+                                  ) : active ? (
+                                    <Check className="w-3.5 h-3.5 shrink-0 text-[var(--rx-accent-bright)]" />
+                                  ) : null}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {!isBook && detail.format !== 'MOVIE' && currentProgress > 0 && (
+                        <button
+                          type="button"
+                          disabled={catchUpLoading}
+                          onClick={() => void handleCatchMeUp()}
+                          className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition whitespace-nowrap"
+                        >
+                          {catchUpLoading ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
                           ) : (
-                            customLists
-                              .filter((l) => l.uid === user.uid)
-                              .map((list) => {
-                                const savedInList = list.anilistIds.includes(trackedEntryId);
-                                return (
-                                  <button
-                                    key={list.id}
-                                    type="button"
-                                    onClick={() => void toggleItemInCustomList(list.id, trackedEntryId)}
-                                    className="w-full px-2.5 py-2 rounded-xl hover:bg-white/8 flex items-center justify-between gap-2 text-xs text-left text-white"
-                                  >
-                                    <span className="truncate">
-                                      {list.emoji} {list.name}
-                                    </span>
-                                    {savedInList && (
-                                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                                    )}
-                                  </button>
-                                );
-                              })
+                            <span>✨</span>
+                          )}
+                          <span>Catch Me Up</span>
+                        </button>
+                      )}
+
+                      {user && (
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => setCustomListPickerOpen((v) => !v)}
+                            className="min-h-[30px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                          >
+                            <Plus className="w-3 h-3 text-[var(--rx-accent-bright)]" />
+                            <span>Custom List</span>
+                          </button>
+                          {customListPickerOpen && (
+                            <div className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-2rem)] rounded-2xl bg-[#12151E] border border-white/15 p-2 shadow-2xl z-30 space-y-1">
+                              {customLists.filter((l) => l.uid === user.uid).length === 0 ? (
+                                <p className="text-[11px] text-slate-400 p-2">
+                                  Create a custom folder in My Lists first.
+                                </p>
+                              ) : (
+                                customLists
+                                  .filter((l) => l.uid === user.uid)
+                                  .map((list) => {
+                                    const savedInList = list.anilistIds.includes(trackedEntryId);
+                                    return (
+                                      <button
+                                        key={list.id}
+                                        type="button"
+                                        onClick={() => void toggleItemInCustomList(list.id, trackedEntryId)}
+                                        className="w-full px-2.5 py-2 rounded-xl hover:bg-white/8 flex items-center justify-between gap-2 text-xs text-left text-white"
+                                      >
+                                        <span className="truncate">
+                                          {list.emoji} {list.name}
+                                        </span>
+                                        {savedInList && (
+                                          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                        )}
+                                      </button>
+                                    );
+                                  })
+                              )}
+                            </div>
                           )}
                         </div>
                       )}
-                    </div>
-                  )}
-                  {entry?.status === 'completed' && (
-                    <button
-                      type="button"
-                      disabled={sharingCard}
-                      onClick={() => {
-                        const reqAnimeId = detail.id;
-                        setSharingCard(true);
-                        void import('../services/shareCard')
-                          .then(({generateCompletionShareCardBlob}) =>
-                            generateCompletionShareCardBlob({
-                              title: displayTitle,
-                              formatLabel: isBook
-                                ? 'Book'
-                                : isManga
-                                ? getOriginLabel(detail.countryOfOrigin, detail.format)
-                                : detail.format?.replace('_', ' ') || 'Anime',
-                              progressText: totalCount
-                                ? `${currentProgress} / ${totalCount} ${unitLabel}`
-                                : `${currentProgress} ${unitLabel}`,
-                              rating: entry.rating,
-                              genres: detail.genres,
-                              coverImage: coverSrc || undefined,
-                              userName:
-                                currentUserProfile.displayName || user?.displayName || 'Hunter',
-                              rankTitle: getLevelTitle(computeLifetimeLevel(xpStats.lifetimeXP).level).title,
-                            }).then((blob) => {
-                              if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) {
-                                return;
-                              }
-                              setCompletionCardPreview({
-                                blob,
-                                fileName: `${displayTitle}-completed-ryuxy.png`,
-                                title: `${displayTitle} — Completed on Ryuxy`,
-                                shareText: `Completed ${displayTitle} on Ryuxy!`,
-                              });
-                            })
-                          )
-                          .catch(() => undefined)
-                          .finally(() => {
-                            if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
-                              setSharingCard(false);
-                            }
-                          });
-                      }}
-                      className="min-h-[28px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition"
-                    >
-                      {sharingCard ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <ImageIcon className="w-3 h-3" />
-                      )}
-                      <span>Share Card</span>
-                    </button>
-                  )}
-                  {entry && (
-                    <button
-                      type="button"
-                      onClick={() => void removeFromWatchlist(trackedEntryId)}
-                      className="min-h-[28px] px-1.5 flex items-center gap-1 text-[11px] text-slate-400 hover:text-[var(--rx-secondary)] transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Remove</span>
-                    </button>
-                  )}
-                </div>
-              </div>
 
-              {/* Slim Single-Row Status Pill Bar (borderless soft-filled chips, active highlight only) */}
-              {(() => {
-                const isUnreleased = isStrictlyUnreleasedMedia(detail);
-                return (
-                  <>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {statusOptions.map((opt) => {
-                        const active = entry?.status === opt.value;
-                        const lockedUnreleased =
-                          isUnreleased &&
-                          (opt.value === 'watching' ||
-                            opt.value === 'completed' ||
-                            opt.value === 'dropped');
-                        const lockedReleasing =
-                          opt.value === 'completed' && detail.status === 'RELEASING';
-                        const isLocked = lockedUnreleased || lockedReleasing;
-                        const shortLabel = opt.value === 'watch_later' ? 'Later' : opt.label;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            disabled={isLocked}
-                            title={
-                              lockedUnreleased
-                                ? 'Upcoming title — stays in Later until it premieres'
-                                : lockedReleasing
-                                ? 'Ongoing titles cannot be marked Completed until finished'
-                                : opt.label
-                            }
-                            onClick={() => void handleStatusChange(opt.value)}
-                            className={`min-h-[34px] px-1 sm:px-2.5 rounded-xl text-[10.5px] sm:text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center ${
-                              active
-                                ? 'bg-[var(--rx-accent)] text-white shadow-sm ring-1 ring-[var(--rx-accent-bright)]/40'
-                                : isLocked
-                                ? 'bg-white/[0.025] text-slate-500 opacity-50 cursor-not-allowed'
-                                : 'bg-white/[0.06] text-slate-300 hover:bg-white/[0.11] hover:text-white'
-                            }`}
-                          >
-                            {shortLabel}
-                          </button>
-                        );
-                      })}
+                      {entry?.status === 'completed' && (
+                        <button
+                          type="button"
+                          disabled={sharingCard}
+                          onClick={() => {
+                            const reqAnimeId = detail.id;
+                            setSharingCard(true);
+                            void import('../services/shareCard')
+                              .then(({generateCompletionShareCardBlob}) =>
+                                generateCompletionShareCardBlob({
+                                  title: displayTitle,
+                                  formatLabel: isBook
+                                    ? 'Book'
+                                    : isManga
+                                    ? getOriginLabel(detail.countryOfOrigin, detail.format)
+                                    : detail.format?.replace('_', ' ') || 'Anime',
+                                  progressText: totalCount
+                                    ? `${currentProgress} / ${totalCount} ${unitLabel}`
+                                    : `${currentProgress} ${unitLabel}`,
+                                  rating: entry.rating,
+                                  genres: detail.genres,
+                                  coverImage: coverSrc || undefined,
+                                  userName:
+                                    currentUserProfile.displayName || user?.displayName || 'Hunter',
+                                  rankTitle: getLevelTitle(computeLifetimeLevel(xpStats.lifetimeXP).level).title,
+                                }).then((blob) => {
+                                  if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) {
+                                    return;
+                                  }
+                                  setCompletionCardPreview({
+                                    blob,
+                                    fileName: `${displayTitle}-completed-ryuxy.png`,
+                                    title: `${displayTitle} — Completed on Ryuxy`,
+                                    shareText: `Completed ${displayTitle} on Ryuxy!`,
+                                  });
+                                })
+                              )
+                              .catch(() => undefined)
+                              .finally(() => {
+                                if (mountedRef.current && activeAnimeIdRef.current === reqAnimeId) {
+                                  setSharingCard(false);
+                                }
+                              });
+                          }}
+                          className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition whitespace-nowrap"
+                        >
+                          {sharingCard ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <ImageIcon className="w-3 h-3" />
+                          )}
+                          <span>Share Card</span>
+                        </button>
+                      )}
+
+                      {entry && (
+                        <button
+                          type="button"
+                          onClick={() => void removeFromWatchlist(trackedEntryId)}
+                          aria-label="Remove from list"
+                          title="Remove from list"
+                          className="ml-auto min-h-[30px] min-w-[30px] px-1.5 rounded-lg flex items-center justify-center gap-1 text-[11px] text-slate-400 hover:bg-white/[0.06] hover:text-[var(--rx-secondary)] transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
 
                     {isUnreleased && (
@@ -4679,29 +4962,25 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               return (
                 <section
                   ref={launcherSectionRef}
-                  className="scroll-mt-24 relative overflow-hidden rounded-2xl bg-[#0c111d]/95 border border-white/[0.1] shadow-[0_14px_38px_-16px_rgba(0,0,0,0.8)] p-3.5 sm:p-4 space-y-3"
+                  className="scroll-mt-24 relative overflow-hidden rounded-2xl bg-[#101014] bg-[linear-gradient(180deg,#17171C_0%,#101014_55%,#0C0C10_100%)] border border-white/10 shadow-[0_18px_42px_-18px_rgba(0,0,0,0.85)] p-3.5 sm:p-4 space-y-3"
                 >
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[var(--rx-accent-bright)]/65 to-transparent"
-                  />
-                  {/* Header Row with play badge & soft-filled Copy Title chip */}
-                  <div className="flex items-start justify-between gap-2.5">
+                  {/* Header Row with matte obsidian play badge & Copy Title button */}
+                  <div className="relative flex items-start justify-between gap-2.5">
                     <div className="flex items-start gap-2.5 min-w-0">
-                      <span className="w-8 h-8 rounded-xl bg-[var(--rx-accent)]/20 border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center shrink-0 mt-0.5">
+                      <span className="w-8 h-8 rounded-xl bg-white/[0.06] border border-white/10 text-zinc-100 flex items-center justify-center shrink-0 mt-0.5">
                         <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                       </span>
                       <div className="min-w-0">
-                        <h2 className="font-display text-base font-semibold text-white leading-snug">
+                        <h2 className="font-display text-[15px] sm:text-base font-semibold text-white leading-snug">
                           Watch &amp; Stream Launcher
                         </h2>
-                        <p className="text-[11px] sm:text-xs text-slate-400">
+                        <p className="text-[11px] sm:text-xs text-zinc-400">
                           {isCinema ? (
                             'Direct drops & streaming mirrors organized by language'
                           ) : (
                             <>
                               Direct Telegram drops &amp; active mirrors ·{' '}
-                              <span className="text-[var(--rx-accent-text)] font-medium">
+                              <span className="text-zinc-200 font-medium">
                                 {LANGUAGE_CATEGORY_LABEL[preferences.defaultAudio]}
                               </span>{' '}
                               prioritized
@@ -4714,7 +4993,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     <button
                       type="button"
                       onClick={() => void copyText(title, 'title')}
-                      className="min-h-[30px] px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                      className="min-h-[30px] px-2.5 sm:px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
                     >
                       {copiedKey === 'title' ? (
                         <Check className="w-3 h-3 text-emerald-400" />
@@ -4725,8 +5004,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </button>
                   </div>
 
-                  {/* Primary Action: Soft-Filled Segmented Audio Tab Bar */}
-                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.04] p-1">
+                  {/* Primary Action: Matte Dark Obsidian Segmented Audio Tab Bar */}
+                  <div className="relative grid grid-cols-3 gap-1 rounded-xl bg-white/[0.05] border border-white/[0.08] p-1">
                     {mirrorTabs.map((tab) => {
                       const active = watchMirrorTab === tab.track;
                       return (
@@ -4736,8 +5015,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           onClick={() => setWatchMirrorTab(tab.track)}
                           className={`min-h-[34px] px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
                             active
-                              ? 'bg-[var(--rx-accent)] text-white shadow-sm ring-1 ring-[var(--rx-accent-bright)]/40'
-                              : 'text-slate-300 hover:text-white hover:bg-white/[0.05]'
+                              ? 'bg-white text-[#0B0B0E] shadow-sm'
+                              : 'text-zinc-300 hover:text-white hover:bg-white/[0.07]'
                           }`}
                         >
                           <span>{tab.label}</span>
@@ -4748,12 +5027,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   </div>
 
                   {checkingGlobalSites && activeTabDirect.length === 0 && activeTabSites.length === 0 ? (
-                    <div className="rounded-xl bg-white/[0.03] p-4 flex items-center justify-center gap-2 text-xs text-slate-300">
-                      <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)]" />
+                    <div className="relative rounded-xl bg-white/[0.04] border border-white/[0.08] p-4 flex items-center justify-center gap-2 text-xs text-slate-300">
+                      <Loader2 className="w-4 h-4 animate-spin text-white" />
                       <span>Checking streaming mirrors for {title}...</span>
                     </div>
                   ) : activeTabDirect.length === 0 && activeTabSites.length === 0 ? (
-                    <div className="rounded-xl bg-white/[0.03] p-4 text-xs text-slate-400 text-center">
+                    <div className="relative rounded-xl bg-white/[0.04] border border-white/[0.08] p-4 text-xs text-slate-400 text-center">
                       No Telegram drops or mirrors matched for{' '}
                       {watchMirrorTab === 'hindi_dub'
                         ? 'Hindi'
@@ -4765,7 +5044,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       yet. Use Request Link or Submit Link below.
                     </div>
                   ) : (
-                    <div className="space-y-2.5">
+                    <div className="relative space-y-2.5">
                       {activeTabDirect.length > 0 && (
                         <div className="space-y-2">
                           {activeTabDirect.map((link) => {
@@ -4777,11 +5056,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             return (
                               <div
                                 key={link.id}
-                                className={`min-h-[48px] flex items-center justify-between gap-2 rounded-xl px-3 py-2 transition-colors ${
-                                  isTg
-                                    ? 'bg-sky-500/12 hover:bg-sky-500/18 text-white'
-                                    : 'bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)]/25 text-white'
-                                }`}
+                                className="min-h-[48px] flex items-center justify-between gap-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] px-3 py-2 text-white transition-colors"
                               >
                                 <button
                                   type="button"
@@ -4791,13 +5066,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                   }}
                                   className="flex items-center gap-2.5 min-w-0 flex-1 text-left group"
                                 >
-                                  <div
-                                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                                      isTg
-                                        ? 'bg-sky-500/25 text-sky-300'
-                                        : 'bg-[var(--rx-accent)]/30 text-[var(--rx-accent-text)]'
-                                    }`}
-                                  >
+                                  <div className="w-8 h-8 rounded-lg bg-white/[0.07] border border-white/[0.10] text-white flex items-center justify-center shrink-0">
                                     {isTg ? <Send className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
                                   </div>
                                   <div className="min-w-0 flex-1">
@@ -4817,10 +5086,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                         />
                                       )}
                                       <span className="min-w-0 flex-1 truncate">{link.buttonLabel}</span>
-                                      <ExternalLink className="w-3 h-3 text-slate-300 shrink-0" />
+                                      <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
                                     </div>
                                     {(link.qualityTag || link.notes || isTg || link.exactSeasonOnly) && (
-                                      <div className="text-[11px] text-slate-300 truncate">
+                                      <div className="text-[11px] text-slate-400 truncate">
                                         {[
                                           link.qualityTag,
                                           link.exactSeasonOnly ? 'This Season Only' : '',
@@ -4839,7 +5108,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                     onClick={() => void copyText(link.url, linkCopyKey)}
                                     title="Copy Link"
                                     aria-label={`Copy link for ${link.buttonLabel}`}
-                                    className="min-h-[30px] min-w-[30px] rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-medium text-slate-200 flex items-center justify-center transition-colors"
+                                    className="min-h-[30px] min-w-[30px] rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[11px] font-medium text-slate-200 flex items-center justify-center transition-colors"
                                   >
                                     {isCopied ? (
                                       <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -4853,10 +5122,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                     onClick={() => void handleReportDeadLink(link)}
                                     title="Report Dead Link"
                                     aria-label={`Report dead link for ${link.buttonLabel}`}
-                                    className={`min-h-[30px] min-w-[30px] rounded-lg text-[11px] font-medium flex items-center justify-center transition-colors ${
+                                    className={`min-h-[30px] min-w-[30px] rounded-lg border text-[11px] font-medium flex items-center justify-center transition-colors ${
                                       isReported
-                                        ? 'bg-amber-500/20 text-amber-300'
-                                        : 'bg-white/[0.06] hover:bg-amber-500/15 text-slate-400 hover:text-amber-300'
+                                        ? 'bg-amber-500/20 border-amber-400/30 text-amber-300'
+                                        : 'bg-white/[0.06] hover:bg-amber-500/15 border-white/[0.08] text-slate-400 hover:text-amber-300'
                                     }`}
                                   >
                                     <Flag className="w-3 h-3" />
@@ -4870,7 +5139,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                           setLinkModalOpen(true);
                                         }}
                                         aria-label={`Edit ${link.buttonLabel}`}
-                                        className="min-h-[30px] min-w-[30px] rounded-lg bg-white/[0.06] hover:bg-white/[0.15] text-slate-300 hover:text-white flex items-center justify-center"
+                                        className="min-h-[30px] min-w-[30px] rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-slate-300 hover:text-white flex items-center justify-center"
                                       >
                                         <Pencil className="w-3.5 h-3.5" />
                                       </button>
@@ -4900,10 +5169,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                             ? `Confirm delete ${link.buttonLabel}`
                                             : `Delete ${link.buttonLabel}`
                                         }
-                                        className={`min-h-[30px] px-1.5 rounded-lg flex items-center justify-center text-[10px] font-semibold transition-colors ${
+                                        className={`min-h-[30px] px-1.5 rounded-lg border flex items-center justify-center text-[10px] font-semibold transition-colors ${
                                           confirmingDelete
-                                            ? 'bg-[var(--rx-secondary)] text-white'
-                                            : 'bg-white/[0.06] hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)]'
+                                            ? 'bg-[var(--rx-secondary)] border-transparent text-white'
+                                            : 'bg-white/[0.06] hover:bg-[var(--rx-secondary-soft)] border-white/[0.08] text-slate-400 hover:text-[var(--rx-secondary)]'
                                         }`}
                                       >
                                         {confirmingDelete ? (
@@ -4931,7 +5200,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             return (
                               <div
                                 key={site.id}
-                                className={`min-h-[42px] flex items-center justify-between gap-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.10] px-3 py-2 transition-colors ${
+                                className={`min-h-[42px] flex items-center justify-between gap-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] px-3 py-2 transition-colors ${
                                   isOrphanLast ? 'col-span-2' : ''
                                 }`}
                               >
@@ -4957,7 +5226,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                     />
                                     <span className="truncate">{site.name}</span>
                                     {site.qualityTag && (
-                                      <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent-soft)] text-[9px] font-mono font-semibold text-[var(--rx-accent-text)] leading-none shrink-0">
+                                      <span className="px-1.5 py-0.5 rounded bg-white/[0.08] border border-white/[0.10] text-[9px] font-mono font-semibold text-slate-200 leading-none shrink-0">
                                         {site.qualityTag}
                                       </span>
                                     )}
@@ -4982,7 +5251,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   )}
 
                   {hiddenStreamSites.length > 0 && (
-                    <div className="pt-0.5 space-y-1.5">
+                    <div className="relative pt-0.5 space-y-1.5">
                       <button
                         type="button"
                         onClick={() => setShowHiddenSitesMenu((v) => !v)}
@@ -4999,7 +5268,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                               key={siteName}
                               type="button"
                               onClick={() => void toggleHiddenStreamSite(siteName)}
-                              className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] text-xs text-slate-200 inline-flex items-center gap-1 transition-colors"
+                              className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] text-xs text-slate-200 inline-flex items-center gap-1 transition-colors"
                             >
                               <Eye className="w-3 h-3 text-emerald-400" />
                               <span>Restore {siteName}</span>
@@ -5010,8 +5279,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </div>
                   )}
 
-                  {/* Slim Secondary Footer Row for Add/Submit Link & Request Link (borderless soft-filled chips) */}
-                  <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                  {/* Slim Secondary Footer Row: Matte Dark Obsidian buttons */}
+                  <div className="relative pt-2.5 border-t border-white/[0.08] flex items-center justify-between gap-2">
                     {isAdmin ? (
                       <button
                         type="button"
@@ -5019,7 +5288,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           setEditingLink(null);
                           setLinkModalOpen(true);
                         }}
-                        className="min-h-[30px] px-3 rounded-lg bg-sky-500/12 hover:bg-sky-500/20 text-[11px] font-semibold text-sky-200 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                        className="min-h-[30px] px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                       >
                         <Plus className="w-3 h-3" />
                         <span>Add Link</span>
@@ -5028,23 +5297,23 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       <button
                         type="button"
                         onClick={() => setSubmitLinkModalOpen(true)}
-                        className="min-h-[30px] px-3 rounded-lg bg-sky-500/12 hover:bg-sky-500/20 text-[11px] font-semibold text-sky-200 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                        className="min-h-[30px] px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                       >
                         <Send className="w-3 h-3" />
-                        <span>Submit Link (+150 XP)</span>
+                        <span>Submit Link (+400 XP)</span>
                       </button>
                     )}
 
                     <button
                       type="button"
                       onClick={() => setRequestOpen((v) => !v)}
-                      className={`min-h-[30px] px-3 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                      className={`min-h-[30px] px-3 rounded-lg border text-[11px] font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                         requestOpen
-                          ? 'bg-[var(--rx-accent-soft)] ring-1 ring-[var(--rx-accent)]/50 text-white'
-                          : 'bg-white/[0.06] hover:bg-white/[0.11] text-slate-300 hover:text-white'
+                          ? 'bg-white/[0.12] border-white/20'
+                          : 'bg-white/[0.06] hover:bg-white/[0.11] border-white/10'
                       }`}
                     >
-                      <MessageSquarePlus className="w-3 h-3 text-[var(--rx-secondary)]" />
+                      <MessageSquarePlus className="w-3 h-3 text-zinc-200" />
                       <span>Request Link</span>
                     </button>
                   </div>
@@ -5827,10 +6096,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   )}
 
                   {loadingThemes && themes.openings.length === 0 && themes.endings.length === 0 ? (
-                    <div className="space-y-2">
-                      <div className="h-12 rounded-xl rx-skeleton" />
-                      <div className="h-12 rounded-xl rx-skeleton" />
-                    </div>
+                    <MiniSkeletonLoader label="Loading OP & ED themes…" size={84} className="py-4" />
                   ) : themesError && themes.openings.length === 0 && themes.endings.length === 0 ? (
                     <div className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.04] border border-white/[0.08] px-3 py-2.5">
                       <span className="text-xs text-slate-400">
@@ -6134,285 +6400,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             </section>
           )}
 
-          {/* Clean Episode Checklist (Anime Series / OVA / ONA / Special — Relocated below Seasons, zero Play buttons) */}
-          {detail && !isBook && !isManga && !isCinema && detail.format !== 'MOVIE' && (
-            <section className="border-t border-white/[0.06] pt-5 space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Episode Checklist
-                  </h2>
-                  {canonRemaining !== null && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-[10px] font-semibold text-emerald-300 tabular-nums">
-                      {canonRemaining} Canon Left
-                    </span>
-                  )}
-                  {fillerEpisodeCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-[10px] font-semibold text-amber-300 tabular-nums">
-                      {fillerEpisodeCount} Filler
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <div className="inline-flex rounded-xl bg-white/[0.04] p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setEpViewMode('arcs')}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                        epViewMode === 'arcs'
-                          ? 'bg-[var(--rx-accent)] text-white'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      List View
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEpViewMode('quick')}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                        epViewMode === 'quick'
-                          ? 'bg-[var(--rx-accent)] text-white'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      Compact Grid
-                    </button>
-                  </div>
-
-                  {epUsingFallback && effectiveMalId && (
-                    <button
-                      type="button"
-                      disabled={loadingEps}
-                      onClick={() => void loadEpisodeChecklist(() => true)}
-                      title="Sync full episode titles"
-                      aria-label="Sync episode titles"
-                      className="min-h-[30px] px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-[11px] font-medium text-slate-300 inline-flex items-center gap-1 disabled:opacity-40 transition-colors"
-                    >
-                      <RefreshCw className={`w-3 h-3 ${loadingEps ? 'animate-spin' : ''}`} />
-                      <span className="hidden sm:inline">Sync</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {shouldShowEpisodeRangeTabs(epViewMode, storyArcs.length, epTotalPages) && (
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                  {Array.from({length: epTotalPages}).map((_, idx) => {
-                    const p = idx + 1;
-                    const rangeStart = (p - 1) * 100 + 1;
-                    const maxKnown = totalCount ?? p * 100;
-                    const rangeEnd = Math.min(maxKnown, p * 100);
-                    return (
-                      <button
-                        key={p}
-                        type="button"
-                        disabled={loadingEps}
-                        onClick={() => setEpPage(p)}
-                        className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-semibold shrink-0 transition ${
-                          epPage === p
-                            ? 'bg-[var(--rx-accent)] text-white ring-1 ring-[var(--rx-accent-bright)]/40'
-                            : 'bg-white/[0.06] text-slate-300 hover:bg-white/[0.11] hover:text-white'
-                        }`}
-                      >
-                        {rangeStart}–{rangeEnd}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {mergedEpisodes.length === 0 ? (
-                <div className="py-2 text-xs text-slate-400">
-                  {isStrictlyUnreleasedMedia(detail)
-                    ? 'Upcoming • Not Yet Released — episodes will appear once broadcast begins.'
-                    : 'Use the +1 Ep counter above to track progress.'}
-                </div>
-              ) : epViewMode === 'quick' ? (
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
-                    <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar flex-nowrap">
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/35 border border-emerald-400/50" /> Manga Canon
-                      </span>
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-violet-500/35 border border-violet-400/50" /> Anime Canon
-                      </span>
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-cyan-500/35 border border-cyan-400/50" /> Mixed
-                      </span>
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-amber-500/35 border border-amber-400/50" /> Filler
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-slate-400 shrink-0">
-                      Tap episode to toggle ✓
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-6 sm:grid-cols-10 md:grid-cols-12 gap-1.5">
-                    {mergedEpisodes.map((ep) => {
-                      const checked =
-                        watchedSet.has(ep.mal_id) ||
-                        (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
-                      const lockedUnaired = availableCap !== null && ep.mal_id > availableCap;
-                      const kindLabel = getEpisodeKindLabel(ep.kind, ep.recap);
-                      return (
-                        <button
-                          key={ep.mal_id}
-                          type="button"
-                          disabled={lockedUnaired}
-                          onClick={() => void toggleEpisodeNumber(trackedMedia ?? detail, ep.mal_id)}
-                          title={
-                            lockedUnaired
-                              ? `Ep ${ep.mal_id} has not aired yet`
-                              : `Ep ${ep.mal_id} [${kindLabel}]: ${ep.title || `Episode ${ep.mal_id}`}`
-                          }
-                          className={`relative min-h-[36px] rounded-lg font-mono text-xs font-semibold border transition flex items-center justify-center disabled:opacity-35 disabled:cursor-not-allowed ${
-                            ep.kind === 'filler'
-                              ? checked
-                                ? 'bg-amber-500/30 border-amber-400/55 text-amber-100'
-                                : 'bg-amber-500/8 border-amber-400/25 text-amber-300/70 hover:border-amber-400/60'
-                              : ep.kind === 'anime_canon'
-                              ? checked
-                                ? 'bg-violet-500/32 border-violet-400/55 text-violet-100'
-                                : 'bg-violet-500/8 border-violet-400/25 text-violet-300/70 hover:border-violet-400/60'
-                              : ep.kind === 'mixed'
-                              ? checked
-                                ? 'bg-cyan-500/32 border-cyan-400/55 text-cyan-100'
-                                : 'bg-cyan-500/8 border-cyan-400/25 text-cyan-300/70 hover:border-cyan-400/60'
-                              : checked
-                              ? 'bg-emerald-500/28 border-emerald-500/50 text-emerald-50'
-                              : 'bg-emerald-500/6 border-emerald-500/20 text-emerald-200/65 hover:border-emerald-400/55'
-                          }`}
-                        >
-                          {ep.mal_id}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {storyArcs.length > 0 && (
-                    <div className="space-y-2">
-                      {storyArcs.map((arc) => {
-                        const isArcOpen = Boolean(expandedArcNames[arc.name]);
-                        const arcEps = isArcOpen
-                          ? buildArcEpisodeSlice({
-                              arc,
-                              richEpisodes,
-                              jikanEpisodes: accumulatedJikanEpisodes,
-                              kitsuTitles: kitsuEpTitles,
-                              fillerRanges,
-                              streamingTitleMap,
-                            })
-                          : [];
-                        return (
-                          <div
-                            key={`${arc.name}-${arc.start}`}
-                            className="rounded-xl bg-white/[0.025] overflow-hidden"
-                          >
-                            <div className="px-3.5 py-2.5 space-y-2">
-                              <button
-                                type="button"
-                                onClick={() => handleToggleStoryArc(arc)}
-                                className="flex items-start gap-2 text-left w-full min-w-0"
-                              >
-                                <span className="mt-0.5 shrink-0">
-                                  {isArcOpen ? (
-                                    <ChevronUp className="w-4 h-4 text-slate-400" />
-                                  ) : (
-                                    <ChevronDown className="w-4 h-4 text-slate-400" />
-                                  )}
-                                </span>
-                                <span className="flex-1 text-xs sm:text-sm font-semibold text-white whitespace-normal break-words leading-snug">
-                                  {arc.name}
-                                </span>
-                              </button>
-                              <div className="pl-6 flex items-center justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                                  <span className="font-mono text-[11px] text-slate-400 tabular-nums whitespace-nowrap">
-                                    Ep {arc.start}–{arc.end}
-                                  </span>
-                                  <span
-                                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase whitespace-nowrap ${
-                                      arc.type === 'filler'
-                                        ? 'bg-amber-500/15 text-amber-300'
-                                        : arc.type === 'anime_canon'
-                                        ? 'bg-violet-500/15 text-violet-300'
-                                        : arc.type === 'mixed'
-                                        ? 'bg-cyan-500/15 text-cyan-300'
-                                        : 'bg-emerald-500/15 text-emerald-300'
-                                    }`}
-                                  >
-                                    {getEpisodeKindLabel(arc.type)}
-                                  </span>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleSetWatchedUpTo(arc.end)}
-                                  className="min-h-[28px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white shrink-0 whitespace-nowrap"
-                                >
-                                  Mark Arc
-                                </button>
-                              </div>
-                            </div>
-                            {isArcOpen && arcEps.length > 0 && (
-                              <div className="divide-y divide-white/8 border-t border-white/8 max-h-80 overflow-y-auto">
-                                {arcEps.map((ep) => {
-                                  const checked =
-                                    watchedSet.has(ep.mal_id) ||
-                                    (!entry?.watchedEpisodeNumbers?.length &&
-                                      currentProgress >= ep.mal_id);
-                                  const lockedUnaired =
-                                    availableCap !== null && ep.mal_id > availableCap;
-                                  return (
-                                    <ChecklistEpisodeRow
-                                      key={ep.mal_id}
-                                      epNumber={ep.mal_id}
-                                      title={ep.title || ep.title_romanji || `Episode ${ep.mal_id}`}
-                                      kind={ep.kind}
-                                      recap={ep.recap}
-                                      checked={checked}
-                                      lockedUnaired={lockedUnaired}
-                                      compact
-                                      onToggle={handleToggleEpisodeCheck}
-                                    />
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {shouldShowFlatChecklistBelowArcs(storyArcs.length) && (
-                    <div className="divide-y divide-white/[0.06] border-t border-white/[0.06] max-h-[26rem] overflow-y-auto">
-                      {mergedEpisodes.map((ep) => {
-                        const checked =
-                          watchedSet.has(ep.mal_id) ||
-                          (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
-                        const lockedUnaired = availableCap !== null && ep.mal_id > availableCap;
-                        return (
-                          <ChecklistEpisodeRow
-                            key={ep.mal_id}
-                            epNumber={ep.mal_id}
-                            title={ep.title || ep.title_romanji || `Episode ${ep.mal_id}`}
-                            kind={ep.kind}
-                            recap={ep.recap}
-                            aired={ep.aired}
-                            checked={checked}
-                            lockedUnaired={lockedUnaired}
-                            onToggle={handleToggleEpisodeCheck}
-                          />
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
+          {/* Global Community Comments (lazy loaded with Media Details) */}
+          {detail && activeMediaKey && (
+            <section className="border-t border-white/[0.06] pt-5">
+              <CommunityCommentsSection
+                mediaKey={activeMediaKey}
+                comments={communityComments}
+                onCommentsChange={setCommunityComments}
+                currentUid={user?.uid}
+                currentDisplayName={currentUserProfile.displayName || user?.displayName || 'Collector'}
+                currentAvatarUrl={activeAvatarUrl || currentUserProfile.photoURL || ''}
+                currentRoleBadge={isOwner ? 'monarch' : userRole}
+                isModerator={isOwner || isAdmin || userRole === 'monarch' || userRole === 'sentinel'}
+                onRequireSignIn={() => requestSignIn('Sign in to post a comment on Ryuxy.')}
+              />
             </section>
           )}
         </div>
@@ -6911,6 +6912,56 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         heading="Completed Title Share Card"
         onClose={() => setCompletionCardPreview(null)}
       />
+      {detail && activeMediaKey && (
+        <EpisodeGuideModal
+          open={episodeGuideOpen}
+          onClose={() => setEpisodeGuideOpen(false)}
+          title={title}
+          altTitle={
+            detail.title?.english && detail.title.english !== title
+              ? detail.title.english
+              : detail.title?.romaji && detail.title.romaji !== title
+              ? detail.title.romaji
+              : ''
+          }
+          year={detail.seasonYear || detail.startDate?.year || null}
+          mediaKey={activeMediaKey}
+          isCinema={isCinema}
+          tmdbId={detail.tmdbId}
+          imdbId={resolvedRating?.imdbId || detail.imdbId || null}
+          malId={effectiveMalId}
+          posterImage={detail.coverImage?.extraLarge || detail.coverImage?.large || ''}
+          bannerImage={detail.bannerImage || ''}
+          runtimeMinutes={detail.duration || null}
+          totalEpisodes={totalCount || detail.episodes || episodeGuideEpisodes.length}
+          seasons={episodeGuideSeasons}
+          activeSeasonNumber={detectedAnimeSeason}
+          episodes={episodeGuideEpisodes}
+          arcs={storyArcs}
+          episodesLoading={loadingEps}
+          watchedNumbers={
+            entry?.watchedEpisodeNumbers && entry.watchedEpisodeNumbers.length > 0
+              ? entry.watchedEpisodeNumbers
+              : Array.from({length: Math.max(0, currentProgress)}, (_, i) => i + 1)
+          }
+          onToggleWatched={(epNum) => handleToggleEpisodeCheck(epNum)}
+          onMarkArc={(_start, end) => {
+            void handleSetWatchedUpTo(end);
+          }}
+          aggregate={communityAggregate}
+          userVote={communityUserVote}
+          localEpisodeRatings={entry?.episodeRatings}
+          onRateEpisode={handleRateEpisodeFromGuide}
+          comments={communityComments}
+          onCommentsChange={setCommunityComments}
+          currentUid={user?.uid}
+          currentDisplayName={currentUserProfile.displayName || user?.displayName || 'Collector'}
+          currentAvatarUrl={activeAvatarUrl || currentUserProfile.photoURL || ''}
+          currentRoleBadge={isOwner ? 'monarch' : userRole}
+          isModerator={isOwner || isAdmin || userRole === 'monarch' || userRole === 'sentinel'}
+          onRequireSignIn={() => requestSignIn('Sign in to rate episodes and post comments.')}
+        />
+      )}
     </div>,
     document.body
   );

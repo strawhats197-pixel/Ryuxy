@@ -300,6 +300,11 @@ const MEDIA_SEARCH_FRAGMENT = `
     airingAt
     timeUntilAiring
   }
+  externalLinks {
+    site
+    url
+    language
+  }
 `;
 
 const MEDIA_CARD_FRAGMENT = `
@@ -340,6 +345,11 @@ const MEDIA_CARD_FRAGMENT = `
     year
     month
     day
+  }
+  externalLinks {
+    site
+    url
+    language
   }
   endDate {
     year
@@ -1453,7 +1463,7 @@ export async function searchAnimeWithMeta(
     if (page === 1 && primaryResults.length <= 3 && onUpdate && !signal?.aborted) {
       void (async () => {
         try {
-          if (!genre && !format && !status) {
+          if (!genre && !format && !status && trimmedSearch.length >= 3) {
             const dynamicStudio = await searchAnimeByStudio(trimmedSearch, {
               page,
               perPage: perPage ?? 24,
@@ -1502,6 +1512,7 @@ export async function searchAnimeWithMeta(
     !genre &&
     !format &&
     !status &&
+    trimmedSearch.length >= 3 &&
     !signal?.aborted
   ) {
     const dynamicStudio = await searchAnimeByStudio(trimmedSearch, {

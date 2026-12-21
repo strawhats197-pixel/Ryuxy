@@ -7,6 +7,12 @@ import type {
   WatchlistEntry,
   XpHighWaterLedger,
 } from '../types/anime';
+import {
+  XP_MOVIE_COMPLETION,
+  XP_PER_CHAPTER,
+  XP_PER_EPISODE,
+  XP_SERIES_COMPLETION,
+} from './xpConstants';
 
 export const COMPLETION_ROLLBACK_WINDOW_MS = 10 * 60 * 1000;
 
@@ -376,16 +382,16 @@ export function normalizeXpTitleKey(
 export function getXpPerUnit(mediaType?: MediaType | string | null, isMovieFormat?: boolean): number {
   const mt = (mediaType || 'ANIME').toUpperCase();
   if (isMovieFormat) return 0;
-  if (mt === 'MANGA' || mt === 'BOOK') return 20;
-  return 15;
+  if (mt === 'MANGA' || mt === 'BOOK') return XP_PER_CHAPTER;
+  return XP_PER_EPISODE;
 }
 
 export function getCompletionBonusXp(
   mediaType?: MediaType | string | null,
   isMovieFormat?: boolean
 ): number {
-  if (isMovieFormat) return 40;
-  return 100;
+  if (isMovieFormat) return XP_MOVIE_COMPLETION;
+  return XP_SERIES_COMPLETION;
 }
 
 export function evaluateXpLedgerMutation(params: {

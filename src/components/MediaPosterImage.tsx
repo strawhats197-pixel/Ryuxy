@@ -100,17 +100,17 @@ export const PosterGridSkeleton: React.FC<PosterGridSkeletonProps> = ({
 }) => {
   if (density === 'detailed') {
     return (
-      <div className={gridClass || 'grid grid-cols-1 md:grid-cols-2 gap-3'} aria-hidden="true">
+      <div className={gridClass || 'grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-3 divide-white/[0.06]'} aria-hidden="true">
         {Array.from({length: Math.min(6, count)}).map((_, idx) => (
           <div
             key={idx}
-            className="rounded-2xl border border-white/10 bg-[#0b0f1a]/90 p-3 flex items-center gap-3.5 animate-pulse"
+            className="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-3 flex items-center gap-3.5"
           >
-            <div className="w-20 sm:w-24 aspect-[2/3] rounded-xl bg-gradient-to-br from-[#13192a] via-[#1c2235] to-[#0d111b] border border-[#D4AF37]/15 shrink-0" />
+            <div className="w-20 sm:w-24 aspect-[2/3] rounded-xl rx-skeleton border border-white/[0.06] shrink-0" />
             <div className="flex-1 space-y-2.5">
-              <div className="h-3 w-20 rounded bg-white/10" />
-              <div className="h-4 w-3/4 rounded bg-white/15" />
-              <div className="h-3 w-1/2 rounded bg-white/10" />
+              <div className="h-3 w-20 rounded-md rx-skeleton" />
+              <div className="h-4 w-3/4 rounded-md rx-skeleton" />
+              <div className="h-3 w-1/2 rounded-md rx-skeleton" />
             </div>
           </div>
         ))}
@@ -127,16 +127,10 @@ export const PosterGridSkeleton: React.FC<PosterGridSkeletonProps> = ({
   return (
     <div className={resolvedGridClass} aria-hidden="true">
       {Array.from({length: count}).map((_, idx) => (
-        <div key={idx} className="space-y-2 animate-pulse">
-          <div className="relative w-full aspect-[2/3] rounded-2xl overflow-hidden border border-[#D4AF37]/15 bg-gradient-to-br from-[#0c101b] via-[#171d2f] to-[#080b12]">
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(212,175,55,0.12),transparent_55%)]" />
-            <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-1">
-              <div className="h-3 w-12 rounded bg-white/10" />
-              <div className="h-3 w-8 rounded bg-[#D4AF37]/20" />
-            </div>
-          </div>
-          <div className="h-3.5 w-4/5 rounded bg-white/12" />
-          <div className="h-2.5 w-1/2 rounded bg-white/8" />
+        <div key={idx} className="space-y-2">
+          <div className="relative w-full aspect-[2/3] rounded-2xl overflow-hidden border border-white/[0.06] rx-skeleton" />
+          <div className="h-3.5 w-4/5 rounded-md rx-skeleton" />
+          <div className="h-2.5 w-1/2 rounded-md rx-skeleton" />
         </div>
       ))}
     </div>

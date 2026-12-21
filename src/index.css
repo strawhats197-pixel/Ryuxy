@@ -603,32 +603,359 @@ html[data-display-scale="large"] {
 
 @keyframes rx-shimmer {
   0% {
-    background-position: -200% 0;
+    background-position: 200% 0;
   }
   100% {
-    background-position: 200% 0;
+    background-position: -200% 0;
   }
 }
 
 .rx-skeleton {
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.04) 25%,
-    rgba(255, 255, 255, 0.11) 50%,
-    rgba(255, 255, 255, 0.04) 75%
+  background-color: rgba(255, 255, 255, 0.04);
+  background-image: linear-gradient(
+    115deg,
+    rgba(255, 255, 255, 0.04) 22%,
+    rgba(255, 255, 255, 0.09) 50%,
+    rgba(255, 255, 255, 0.04) 78%
   );
-  background-size: 200% 100%;
-  animation: rx-shimmer 1.35s ease-in-out infinite;
+  background-size: 220% 100%;
+  animation: rx-shimmer 1.45s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 [data-bg-mode="light"] .rx-skeleton {
-  background: linear-gradient(
-    90deg,
-    rgba(15, 23, 42, 0.06) 25%,
-    rgba(15, 23, 42, 0.12) 50%,
-    rgba(15, 23, 42, 0.06) 75%
+  background-color: rgba(15, 23, 42, 0.05);
+  background-image: linear-gradient(
+    115deg,
+    rgba(15, 23, 42, 0.05) 22%,
+    rgba(15, 23, 42, 0.11) 50%,
+    rgba(15, 23, 42, 0.05) 78%
   );
-  background-size: 200% 100%;
+  background-size: 220% 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-skeleton {
+    animation: none !important;
+  }
+}
+
+/* ===== MiniSkeletonLoader: Flat monochrome sculpted 2D bones (GPU-accelerated) ===== */
+.rx-ms-root {
+  --ms-bone: #F4F4F8;
+  --ms-cutout: var(--rx-bg, #07080F);
+  --ms-shadow: rgba(255, 255, 255, 0.12);
+  --ms-caption: rgba(244, 244, 248, 0.68);
+}
+
+.rx-ms-fullscreen-bg {
+  background-color: var(--rx-bg, #07080F);
+}
+
+[data-bg-mode="light"] .rx-ms-root {
+  --ms-bone: #18181B;
+  --ms-cutout: var(--rx-bg, #F8FAFC);
+  --ms-shadow: rgba(0, 0, 0, 0.12);
+  --ms-caption: rgba(24, 24, 27, 0.68);
+}
+
+[data-bg-mode="light"] .rx-ms-fullscreen-bg {
+  background-color: var(--rx-bg, #F8FAFC);
+}
+
+.rx-ms-bone {
+  fill: var(--ms-bone);
+}
+
+.rx-ms-bone-stroke {
+  fill: none;
+  stroke: var(--ms-bone);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rx-ms-cutout {
+  fill: var(--ms-cutout);
+}
+
+.rx-ms-cutout-stroke {
+  fill: none;
+  stroke: var(--ms-cutout);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rx-ms-shadow {
+  fill: var(--ms-shadow);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.rx-ms-shadow-run {
+  animation: rx-ms-shadow-run 0.46s ease-in-out infinite;
+}
+
+.rx-ms-caption {
+  color: var(--ms-caption);
+}
+
+/* 1. Running (2-part articulated limbs + forward lean + dust puffs) */
+.rx-ms-run-body {
+  transform-origin: 48px 54px;
+  animation: rx-ms-run-bob 0.46s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.rx-ms-run-arm-l {
+  transform-origin: 40px 41px;
+  animation: rx-ms-run-arm-a 0.46s ease-in-out infinite;
+}
+.rx-ms-run-fore-l {
+  transform-origin: 40px 51px;
+  animation: rx-ms-run-fore-a 0.46s ease-in-out infinite;
+}
+.rx-ms-run-arm-r {
+  transform-origin: 56px 41px;
+  animation: rx-ms-run-arm-b 0.46s ease-in-out infinite;
+}
+.rx-ms-run-fore-r {
+  transform-origin: 56px 51px;
+  animation: rx-ms-run-fore-b 0.46s ease-in-out infinite;
+}
+.rx-ms-run-leg-l {
+  transform-origin: 44px 65px;
+  animation: rx-ms-run-leg-b 0.46s ease-in-out infinite;
+}
+.rx-ms-run-shin-l {
+  transform-origin: 44px 79px;
+  animation: rx-ms-run-shin-b 0.46s ease-in-out infinite;
+}
+.rx-ms-run-leg-r {
+  transform-origin: 52px 65px;
+  animation: rx-ms-run-leg-a 0.46s ease-in-out infinite;
+}
+.rx-ms-run-shin-r {
+  transform-origin: 52px 79px;
+  animation: rx-ms-run-shin-a 0.46s ease-in-out infinite;
+}
+.rx-ms-dust-1 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rx-ms-dust-puff 0.68s ease-out infinite;
+}
+.rx-ms-dust-2 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rx-ms-dust-puff 0.68s ease-out 0.24s infinite;
+}
+.rx-ms-dust-3 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rx-ms-dust-puff 0.68s ease-out 0.46s infinite;
+}
+
+/* 2. Reading Manga */
+.rx-ms-read-head {
+  transform-origin: 48px 46px;
+  animation: rx-ms-read-nod 2.6s ease-in-out infinite;
+}
+.rx-ms-read-page {
+  transform-origin: 48px 65px;
+  animation: rx-ms-page-flip 2.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+/* 3. Popcorn */
+.rx-ms-pop-jaw {
+  transform-origin: 48px 31.5px;
+  animation: rx-ms-jaw-chomp 0.52s ease-in-out infinite;
+}
+.rx-ms-pop-fore-r {
+  transform-origin: 64px 51px;
+  animation: rx-ms-pop-flick 1.45s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.rx-ms-pop-kernel-1 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rx-ms-kernel-arc 1.45s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.rx-ms-pop-kernel-2 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rx-ms-kernel-arc 1.45s cubic-bezier(0.22, 1, 0.36, 1) 0.72s infinite;
+}
+
+/* 4. Vibing */
+.rx-ms-vibe-body {
+  transform-origin: 48px 86px;
+  animation: rx-ms-vibe-groove 1.36s ease-in-out infinite;
+}
+.rx-ms-vibe-head {
+  transform-origin: 48px 38px;
+  animation: rx-ms-vibe-nod 0.68s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.rx-ms-note-1 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rx-ms-note-float 1.8s ease-out infinite;
+}
+.rx-ms-note-2 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rx-ms-note-float 1.8s ease-out 0.9s infinite;
+}
+
+/* 5. Skull Toss (360-degree spin & catch) */
+.rx-ms-toss-skull {
+  transform-origin: 48px 30px;
+  animation: rx-ms-skull-toss-360 1.6s cubic-bezier(0.28, 0.84, 0.42, 1) infinite;
+}
+.rx-ms-toss-arm-l {
+  transform-origin: 39px 44px;
+  animation: rx-ms-toss-arm-l 1.6s ease-in-out infinite;
+}
+.rx-ms-toss-arm-r {
+  transform-origin: 57px 44px;
+  animation: rx-ms-toss-arm-r 1.6s ease-in-out infinite;
+}
+
+@keyframes rx-ms-shadow-run {
+  0%, 100% { transform: scaleX(1.05); opacity: 1; }
+  50% { transform: scaleX(0.76); opacity: 0.6; }
+}
+
+@keyframes rx-ms-run-bob {
+  0%, 100% { transform: translateY(0px) rotate(11deg); }
+  50% { transform: translateY(-3.5px) rotate(13deg); }
+}
+@keyframes rx-ms-run-arm-a {
+  0%, 100% { transform: rotate(-34deg); }
+  50% { transform: rotate(30deg); }
+}
+@keyframes rx-ms-run-arm-b {
+  0%, 100% { transform: rotate(30deg); }
+  50% { transform: rotate(-34deg); }
+}
+@keyframes rx-ms-run-fore-a {
+  0%, 100% { transform: rotate(-38deg); }
+  50% { transform: rotate(-56deg); }
+}
+@keyframes rx-ms-run-fore-b {
+  0%, 100% { transform: rotate(-56deg); }
+  50% { transform: rotate(-38deg); }
+}
+@keyframes rx-ms-run-leg-a {
+  0%, 100% { transform: rotate(-30deg); }
+  50% { transform: rotate(28deg); }
+}
+@keyframes rx-ms-run-leg-b {
+  0%, 100% { transform: rotate(28deg); }
+  50% { transform: rotate(-30deg); }
+}
+@keyframes rx-ms-run-shin-a {
+  0%, 100% { transform: rotate(26deg); }
+  50% { transform: rotate(4deg); }
+}
+@keyframes rx-ms-run-shin-b {
+  0%, 100% { transform: rotate(4deg); }
+  50% { transform: rotate(26deg); }
+}
+@keyframes rx-ms-dust-puff {
+  0% { transform: translate(0px, 0px) scale(0.5); opacity: 0.72; }
+  100% { transform: translate(-18px, -5px) scale(1.18); opacity: 0; }
+}
+
+@keyframes rx-ms-read-nod {
+  0%, 100% { transform: translateY(0px) rotate(3deg); }
+  45% { transform: translateY(1.2px) rotate(8deg); }
+  75% { transform: translateY(0.4px) rotate(1deg); }
+}
+@keyframes rx-ms-page-flip {
+  0%, 18% { transform: scaleX(1) skewY(0deg); opacity: 0.96; }
+  50% { transform: scaleX(0.08) skewY(-8deg); opacity: 0.7; }
+  78%, 100% { transform: scaleX(-1) skewY(0deg); opacity: 0.92; }
+}
+
+@keyframes rx-ms-jaw-chomp {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(2.6px) rotate(3deg); }
+}
+@keyframes rx-ms-pop-flick {
+  0%, 100% { transform: rotate(0deg); }
+  22% { transform: rotate(-14deg); }
+  48% { transform: rotate(2deg); }
+}
+@keyframes rx-ms-kernel-arc {
+  0% { transform: translate(0px, 0px) scale(0.85) rotate(0deg); opacity: 0; }
+  15% { opacity: 1; }
+  54% { transform: translate(-10px, -29px) scale(1.05) rotate(120deg); opacity: 1; }
+  88% { transform: translate(-18px, -20px) scale(0.8) rotate(220deg); opacity: 0.9; }
+  100% { transform: translate(-19px, -18px) scale(0.3) rotate(260deg); opacity: 0; }
+}
+
+@keyframes rx-ms-vibe-groove {
+  0%, 100% { transform: translateX(-1px) rotate(-1.5deg); }
+  50% { transform: translateX(1px) rotate(1.5deg); }
+}
+@keyframes rx-ms-vibe-nod {
+  0%, 100% { transform: translateY(0px) rotate(-3.5deg); }
+  50% { transform: translateY(2.6px) rotate(3.5deg); }
+}
+@keyframes rx-ms-note-float {
+  0% { transform: translate(0px, 3px) scale(0.75); opacity: 0; }
+  22% { opacity: 0.85; }
+  80% { opacity: 0.7; }
+  100% { transform: translate(3px, -18px) scale(1.05); opacity: 0; }
+}
+
+@keyframes rx-ms-skull-toss-360 {
+  0%, 10% { transform: translateY(0px) rotate(0deg); }
+  22% { transform: translateY(-7px) rotate(60deg); }
+  48% { transform: translateY(-16px) rotate(190deg); }
+  74% { transform: translateY(-6px) rotate(320deg); }
+  86% { transform: translateY(1.8px) rotate(360deg); }
+  100% { transform: translateY(0px) rotate(360deg); }
+}
+@keyframes rx-ms-toss-arm-l {
+  0%, 10% { transform: rotate(22deg); }
+  24% { transform: rotate(118deg); }
+  52% { transform: rotate(132deg); }
+  86% { transform: rotate(96deg); }
+  100% { transform: rotate(22deg); }
+}
+@keyframes rx-ms-toss-arm-r {
+  0%, 10% { transform: rotate(-22deg); }
+  24% { transform: rotate(-118deg); }
+  52% { transform: rotate(-132deg); }
+  86% { transform: rotate(-96deg); }
+  100% { transform: rotate(-22deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-ms-shadow-run,
+  .rx-ms-run-body,
+  .rx-ms-run-arm-l,
+  .rx-ms-run-fore-l,
+  .rx-ms-run-arm-r,
+  .rx-ms-run-fore-r,
+  .rx-ms-run-leg-l,
+  .rx-ms-run-shin-l,
+  .rx-ms-run-leg-r,
+  .rx-ms-run-shin-r,
+  .rx-ms-dust-1,
+  .rx-ms-dust-2,
+  .rx-ms-dust-3,
+  .rx-ms-read-head,
+  .rx-ms-read-page,
+  .rx-ms-pop-jaw,
+  .rx-ms-pop-fore-r,
+  .rx-ms-pop-kernel-1,
+  .rx-ms-pop-kernel-2,
+  .rx-ms-vibe-body,
+  .rx-ms-vibe-head,
+  .rx-ms-note-1,
+  .rx-ms-note-2,
+  .rx-ms-toss-skull,
+  .rx-ms-toss-arm-l,
+  .rx-ms-toss-arm-r {
+    animation: none !important;
+  }
 }
 
 /* Luxury Theme Preview Tiles */

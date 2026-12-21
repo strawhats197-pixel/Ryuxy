@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
+import {MiniSkeletonLoader} from '../components/MiniSkeletonLoader';
 import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
 import {RyuxyLoader} from '../components/RyuxyLoader';
 import {useVault} from '../context/VaultContext';
@@ -671,6 +672,8 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   // Books & Light Novels Vault state
   const [bookQuery, setBookQuery] = useState('');
   const [debouncedBookQuery, setDebouncedBookQuery] = useState('');
+  const mangaSearchSeqRef = useRef(0);
+  const bookSearchSeqRef = useRef(0);
   const [bookFilter, setBookFilter] = useState<BookFilterKey>('all');
   const [bookCatalog, setBookCatalog] = useState<BookCatalogItem[]>([]);
   const [instantBooks, setInstantBooks] = useState<BookCatalogItem[]>(() => {
@@ -761,17 +764,19 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       setDebouncedBookQuery('');
       return;
     }
-    if (trimmed.length < 3) return;
+    if (trimmed.length < 2) return;
     const t = setTimeout(() => {
       setDebouncedBookQuery(trimmed);
-    }, 200);
+    }, 220);
     return () => clearTimeout(t);
   }, [bookQuery]);
 
   useEffect(() => {
     if (mainSection !== 'books') return;
     let active = true;
+    const reqSeq = ++bookSearchSeqRef.current;
     const controller = new AbortController();
+    const isStale = () => !active || controller.signal.aborted || bookSearchSeqRef.current !== reqSeq;
     setBooksError('');
 
     if (debouncedBookQuery.trim()) {
@@ -779,21 +784,21 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       searchBooksCatalog(debouncedBookQuery, {
         signal: controller.signal,
         onUpdate: (fresh) => {
-          if (active && !controller.signal.aborted && fresh.length > 0) {
+          if (!isStale() && fresh.length > 0) {
             setBookCatalog(fresh);
           }
         },
       })
         .then((items) => {
-          if (!active || controller.signal.aborted) return;
+          if (isStale()) return;
           setBookCatalog(items);
         })
         .catch((err) => {
-          if (!active || controller.signal.aborted) return;
+          if (isStale()) return;
           setBooksError(err instanceof Error ? err.message : 'Unable to search Books catalog.');
         })
         .finally(() => {
-          if (active && !controller.signal.aborted) {
+          if (active && !controller.signal.aborted && bookSearchSeqRef.current === reqSeq) {
             setBooksLoading(false);
           }
         });
@@ -854,12 +859,12 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       setPage(1);
       return;
     }
-    if (trimmed.length < 3) return;
+    if (trimmed.length < 2) return;
     const t = setTimeout(() => {
       setDebouncedQuery(trimmed);
       setPage(1);
       addRecentSearch(trimmed);
-    }, 200);
+    }, 220);
     return () => clearTimeout(t);
   }, [query]);
 
@@ -870,7 +875,9 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   useEffect(() => {
     if (mainSection === 'downloads' || mainSection === 'books') return;
     let active = true;
+    const reqSeq = ++mangaSearchSeqRef.current;
     const controller = new AbortController();
+    const isStale = () => !active || controller.signal.aborted || mangaSearchSeqRef.current !== reqSeq;
     if (page === 1) {
       setHasMore(false);
       setLoading(true);
@@ -896,14 +903,14 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       onUpdate:
         page === 1
           ? (fresh) => {
-              if (!active || controller.signal.aborted || fresh.length === 0) return;
+              if (isStale() || fresh.length === 0) return;
               setResults(fresh);
               setHasMore(fresh.length >= 24);
             }
           : undefined,
     })
       .then((items) => {
-        if (!active || controller.signal.aborted) return;
+        if (isStale()) return;
         setHasMore(items.length >= 24);
         if (page === 1) {
           setResults(items);
@@ -915,11 +922,11 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         }
       })
       .catch((err) => {
-        if (!active || controller.signal.aborted) return;
+        if (isStale()) return;
         setError(err instanceof Error ? err.message : 'Unable to load manga directory.');
       })
       .finally(() => {
-        if (active && !controller.signal.aborted) {
+        if (active && !controller.signal.aborted && mangaSearchSeqRef.current === reqSeq) {
           setLoading(false);
           setLoadingMore(false);
         }
@@ -1866,9 +1873,15 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                     setDebouncedBookQuery(bookQuery.trim());
                   }
                 }}
-                placeholder="Search books, light novels, classics (3+ chars)..."
-                className="w-full min-h-[40px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
+                placeholder="Search books, light novels, classics (2+ chars)..."
+                className="w-full min-h-[40px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-14 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
               />
+              {booksLoading && bookQuery.trim().length >= 2 && (
+                <Loader2
+                  aria-label="Searching books"
+                  className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)] absolute right-9 top-1/2 -translate-y-1/2 pointer-events-none"
+                />
+              )}
               {bookQuery && (
                 <button
                   type="button"
@@ -1991,26 +2004,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             </div>
 
             {booksLoading && debouncedBookQuery.trim() ? (
-              <div className="space-y-3.5">
-                <div className="px-1">
-                  <RyuxyLoader variant="compact" caption="Scanning book archives…" />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5" aria-hidden="true">
-                  {Array.from({length: 6}).map((_, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-2xl border border-white/[0.06] bg-[#0b0f1a]/90 p-3 flex items-center gap-3 animate-pulse"
-                    >
-                      <div className="w-16 aspect-[2/3] rounded-xl bg-gradient-to-br from-[#121726] via-[#1a2135] to-[#0a0d15] shrink-0" />
-                      <div className="flex-1 space-y-2">
-                        <div className="h-3.5 w-3/4 rounded bg-white/12" />
-                        <div className="h-2.5 w-1/2 rounded bg-white/8" />
-                        <div className="h-6 w-24 rounded-lg bg-white/8 mt-2" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <MiniSkeletonLoader label="Scanning book archives…" size={88} />
             ) : booksError && debouncedBookQuery.trim() ? (
               <div className="py-8 px-4 text-center space-y-2">
                 <p className="text-xs text-[var(--rx-text-muted)]">{booksError}</p>
@@ -2075,19 +2069,27 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           }
           className="w-full min-h-[40px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
         />
-        {query && (
-          <button
-            type="button"
-            onClick={() => {
-              setQuery('');
-              setDebouncedQuery('');
-            }}
-            aria-label="Clear manga search"
-            className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
+        <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+          {loading && query.trim().length >= 2 && (
+            <Loader2
+              aria-label="Searching manga"
+              className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)] mr-1"
+            />
+          )}
+          {query && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                setDebouncedQuery('');
+              }}
+              aria-label="Clear manga search"
+              className="min-h-[32px] min-w-[32px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
         <RecentSearchesDropdown
           query={query}
           focused={searchFocused}
@@ -2446,61 +2448,43 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             ))}
           </div>
         )
-      ) : loading ? (
+      ) : loading && !(debouncedQuery.trim() && results.length > 0) ? (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-2 px-1">
-            <RyuxyLoader
-              variant="compact"
-              caption={debouncedQuery.trim() ? 'Scanning archives…' : 'Loading manga directory…'}
-            />
-            {instantLocalMangaHits.length > 0 && (
-              <span className="text-[11px] font-medium text-slate-400">
-                {instantLocalMangaHits.length} in your vault
-              </span>
-            )}
-          </div>
           {instantLocalMangaHits.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
-              {instantLocalMangaHits.map((item) => (
-                <MangaTrackerCard
-                  key={`local-manga-${item.id}`}
-                  media={item}
-                  tracked={watchlist[item.id]}
-                  dataSaver={preferences.dataSaver}
-                  busy={Boolean(busyIds[item.id])}
-                  offlineCount={offlineCountMap[item.id] ?? 0}
-                  downloadProgress={cardDownloadProgress[item.id]}
-                  activeExtensionLabel={activeExtensionLabel}
-                  onSelect={onSelectMedia}
-                  onOpenReaderSheet={handleOpenReaderSheet}
-                  onBatchDownload={handleCardBatchDownload}
-                  onIncrementChapter={handleIncrementChapter}
-                  onDecrementChapter={handleDecrementChapter}
-                  onSetChapterNumber={handleSetChapterNumber}
-                  onToggleStatus={handleToggleStatus}
-                />
-              ))}
-            </div>
-          )}
-          <div
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3"
-            aria-hidden="true"
-          >
-            {Array.from({length: instantLocalMangaHits.length > 0 ? 4 : 8}).map((_, idx) => (
-              <div
-                key={idx}
-                className="rounded-2xl border border-white/[0.06] bg-[#0b0f1a]/90 p-3 flex items-center gap-3.5 animate-pulse"
-              >
-                <div className="w-20 aspect-[2/3] rounded-xl bg-gradient-to-br from-[#13192a] via-[#1c2235] to-[#0d111b] shrink-0" />
-                <div className="flex-1 space-y-2.5">
-                  <div className="h-3 w-16 rounded bg-white/10" />
-                  <div className="h-4 w-4/5 rounded bg-white/14" />
-                  <div className="h-3 w-1/2 rounded bg-white/8" />
-                  <div className="h-7 w-28 rounded-xl bg-white/8 mt-2" />
-                </div>
+            <>
+              <div className="flex items-center justify-between gap-2 px-1">
+                <RyuxyLoader variant="compact" caption="Scanning archives…" />
+                <span className="text-[11px] font-medium text-slate-400">
+                  {instantLocalMangaHits.length} in your vault
+                </span>
               </div>
-            ))}
-          </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
+                {instantLocalMangaHits.map((item) => (
+                  <MangaTrackerCard
+                    key={`local-manga-${item.id}`}
+                    media={item}
+                    tracked={watchlist[item.id]}
+                    dataSaver={preferences.dataSaver}
+                    busy={Boolean(busyIds[item.id])}
+                    offlineCount={offlineCountMap[item.id] ?? 0}
+                    downloadProgress={cardDownloadProgress[item.id]}
+                    activeExtensionLabel={activeExtensionLabel}
+                    onSelect={onSelectMedia}
+                    onOpenReaderSheet={handleOpenReaderSheet}
+                    onBatchDownload={handleCardBatchDownload}
+                    onIncrementChapter={handleIncrementChapter}
+                    onDecrementChapter={handleDecrementChapter}
+                    onSetChapterNumber={handleSetChapterNumber}
+                    onToggleStatus={handleToggleStatus}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+          <MiniSkeletonLoader
+            label={debouncedQuery.trim() ? 'Scanning archives…' : 'Loading manga directory…'}
+            size={92}
+          />
         </div>
       ) : error ? (
         <div className="py-10 px-4 text-center space-y-3">

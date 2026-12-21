@@ -989,7 +989,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     const code = friendCode || (user ? deriveFriendCode(user.uid) : '');
     if (!code) return;
     const shareUrl = 'https://ryuxyapp.vercel.app/';
-    const shareText = `Join me on Ryuxy to track anime, manga & movies! Use my referral code ${code} to claim +100 XP welcome bonus: ${shareUrl}`;
+    const shareText = `Join me on Ryuxy to track anime, manga & movies! Use my referral code ${code} to claim +250 XP welcome bonus: ${shareUrl}`;
     try {
       const inviteBlob = preloadedVipInviteBlob ?? (await getOrPreloadVipInviteBlob());
       if (inviteBlob) {
@@ -997,7 +997,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         const outcome = await shareOrDownloadCardBlob({
           blob: inviteBlob,
           fileName: `ryuxy-vip-invite-${code.toLowerCase()}.png`,
-          title: 'Join me on Ryuxy (+100 XP Bonus)',
+          title: 'Join me on Ryuxy (+250 XP Bonus)',
           text: shareText,
           url: shareUrl,
         });
@@ -1011,7 +1011,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       }
       if (Capacitor.isNativePlatform()) {
         await Share.share({
-          title: 'Join me on Ryuxy (+100 XP Bonus)',
+          title: 'Join me on Ryuxy (+250 XP Bonus)',
           text: shareText,
           url: shareUrl,
           dialogTitle: 'Invite a Friend to Ryuxy',
@@ -1020,7 +1020,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       }
       if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
         await navigator.share({
-          title: 'Join me on Ryuxy (+100 XP Bonus)',
+          title: 'Join me on Ryuxy (+250 XP Bonus)',
           text: shareText,
           url: shareUrl,
         });
@@ -1048,7 +1048,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       setReferralCodeDraft('');
       setReferralMsg({
         ok: true,
-        text: `Applied! +100 XP welcome bonus unlocked (${res.referrerName} earned +200 XP).`,
+        text: `Applied! +250 XP welcome bonus unlocked (${res.referrerName} earned +500 XP).`,
       });
     } catch (err) {
       setReferralMsg({
@@ -1752,7 +1752,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               </div>
             )}
 
-            {/* Single-Line Invite Friends · +200 XP Row (Expands Streamlined Referral Hub) */}
+            {/* Single-Line Invite Friends · +500 XP Row (Expands Streamlined Referral Hub) */}
             <div>
               <button
                 type="button"
@@ -1765,7 +1765,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   <span className="text-sm font-medium text-white truncate">Invite Friends</span>
                   <span className="text-zinc-600">·</span>
                   <span className="text-xs font-semibold text-emerald-400 tabular-nums shrink-0">
-                    +200 XP
+                    +500 XP
                   </span>
                 </span>
                 <ChevronRight
@@ -1778,7 +1778,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               {inviteHubOpen && (
                 <div className="pb-4 pt-1 space-y-3">
                   <p className="text-xs text-zinc-400 leading-relaxed">
-                    Friends claim +100 XP when joining with your code, and you receive +200 XP per
+                    Friends claim +250 XP when joining with your code, and you receive +500 XP per
                     invite.
                   </p>
 
@@ -1855,7 +1855,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                 {formatShortReferralTime(rec.createdAt)}
                               </span>
                               <span className="font-mono text-[11px] font-semibold text-emerald-400">
-                                +{rec.referrerBonusXp || 200} XP
+                                +{rec.referrerBonusXp || 500} XP
                               </span>
                             </div>
                           </div>
@@ -1869,7 +1869,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                       <span>
                         Referral code <strong className="font-mono">{redeemedReferralCode}</strong>{' '}
-                        applied (+100 XP welcome bonus unlocked).
+                        applied (+250 XP welcome bonus unlocked).
                       </span>
                     </div>
                   ) : (
@@ -1903,7 +1903,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           ) : (
                             <Gift className="w-3.5 h-3.5" />
                           )}
-                          <span>{applyingReferral ? 'Applying…' : 'Claim +100 XP'}</span>
+                          <span>{applyingReferral ? 'Applying…' : 'Claim +250 XP'}</span>
                         </button>
                       </div>
                     </form>
@@ -2869,7 +2869,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   Request Telegram Upload
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Search an anime to request a link, or share a working link to earn +150 XP.
+                  Search an anime to request a link, or share a working link to earn +400 XP.
                 </p>
               </div>
               <button
@@ -2878,7 +2878,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 className="rx-pill-cta min-h-[36px] px-3.5 rounded-xl text-[11px] font-semibold text-white inline-flex items-center gap-1.5 shrink-0"
               >
                 <Link2 className="w-3.5 h-3.5" />
-                <span>Submit Link (+150 XP)</span>
+                <span>Submit Link (+400 XP)</span>
               </button>
             </div>
 

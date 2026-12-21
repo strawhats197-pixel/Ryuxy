@@ -490,21 +490,21 @@ export function computeCategoryBreakdown(
 
     if (mediaType === 'BOOK' || format === 'BOOK' || format === 'EPUB' || format === 'PDF') {
       if (completed || progress > 0) booksCount += completed ? 1 : 0;
-      booksXp += progress * 20 + (completed ? 100 : 0);
+      booksXp += progress * 35 + (completed ? 350 : 0);
     } else if (mediaType === 'MANGA' || format === 'MANGA' || format === 'NOVEL' || format === 'ONE_SHOT') {
       chaptersCount += progress;
-      mangaXp += progress * 20 + (completed ? 100 : 0);
+      mangaXp += progress * 35 + (completed ? 350 : 0);
     } else if (mediaType === 'CINEMA') {
       cinemaCount += completed ? 1 : progress > 0 ? 1 : 0;
       const isMovie = format === 'MOVIE';
-      cinemaXp += isMovie ? (completed ? 40 : 0) : progress * 15 + (completed ? 100 : 0);
+      cinemaXp += isMovie ? (completed ? 180 : 0) : progress * 40 + (completed ? 350 : 0);
     } else {
       const isMovie = format === 'MOVIE';
       if (isMovie) {
-        animeXp += completed ? 40 : 0;
+        animeXp += completed ? 180 : 0;
       } else {
         episodesCount += progress;
-        animeXp += progress * 15 + (completed ? 100 : 0);
+        animeXp += progress * 40 + (completed ? 350 : 0);
       }
     }
   }
@@ -554,10 +554,10 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
   let cinemaCount = Math.max(0, entry.cinemaCount ?? entry.moviesWatched ?? 0);
   let booksCount = Math.max(0, entry.booksCount ?? 0);
   let completedCount = Math.max(0, entry.completedCount ?? 0);
-  let fallbackAnimeXp = episodesCount * 15;
-  let fallbackMangaXp = chaptersCount * 20;
-  let fallbackBooksXp = booksCount * 100;
-  let fallbackCinemaXp = cinemaCount * 40;
+  let fallbackAnimeXp = episodesCount * 40;
+  let fallbackMangaXp = chaptersCount * 35;
+  let fallbackBooksXp = booksCount * 350;
+  let fallbackCinemaXp = cinemaCount * 180;
 
   if (Array.isArray(entry.watchlistItems) && entry.watchlistItems.length > 0) {
     const computed = computeCategoryBreakdown(
@@ -591,11 +591,11 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
 
   const nonBookOrMovieCompleted = Math.max(0, completedCount - booksCount - cinemaCount);
   const statsFallback =
-    episodesCount * 15 +
-    chaptersCount * 20 +
-    cinemaCount * 40 +
-    booksCount * 100 +
-    nonBookOrMovieCompleted * 100 +
+    episodesCount * 40 +
+    chaptersCount * 35 +
+    cinemaCount * 180 +
+    booksCount * 350 +
+    nonBookOrMovieCompleted * 350 +
     arenaXp;
   const combinedCategories = Math.max(
     animeXp + mangaXp + booksXp + cinemaXp + arenaXp,

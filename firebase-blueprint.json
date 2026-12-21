@@ -456,6 +456,9 @@
         "watchedEpisodeNumbers": {
           "type": "array"
         },
+        "episodeRatings": {
+          "type": "object"
+        },
         "rating": {
           "type": "number"
         },
@@ -1033,7 +1036,7 @@
     },
     "LinkSubmission": {
       "title": "LinkSubmission",
-      "description": "Community-submitted anime website or Telegram link awaiting Monarch/Sentinel review and +150 XP award.",
+      "description": "Community-submitted anime website or Telegram link awaiting Monarch/Sentinel review and +400 XP award.",
       "type": "object",
       "properties": {
         "uid": {
@@ -1377,6 +1380,8 @@
         "highestRewardedProgress": { "type": "object" },
         "completedRewardedKeys": { "type": "array" },
         "completionTimestamps": { "type": "object" },
+        "ratedTitleKeys": { "type": "array" },
+        "ratedEpisodeKeys": { "type": "array" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "updatedAt"]
@@ -1488,7 +1493,7 @@
     },
     "Referral": {
       "title": "Referral",
-      "description": "Single-use referral redemption record keyed by inviteeUid awarding +200 XP to referrer and +100 XP welcome bonus to invitee.",
+      "description": "Single-use referral redemption record keyed by inviteeUid awarding +500 XP to referrer and +250 XP welcome bonus to invitee (accepts legacy 200/100 records).",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -1636,6 +1641,48 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "imageUrl", "title", "createdBy", "createdAt"]
+    },
+    "MediaRatings": {
+      "title": "MediaRatings",
+      "description": "Lazy-loaded global community rating aggregate document keyed by mediaKey (e.g. anime_123, tmdb_tv_456).",
+      "type": "object",
+      "properties": {
+        "titleSum": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "titleCount": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "titleAvg": { "type": "number", "minimum": 0, "maximum": 10 },
+        "episodes": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleSum", "titleCount", "titleAvg", "episodes", "updatedAt"]
+    },
+    "UserMediaVote": {
+      "title": "UserMediaVote",
+      "description": "Per-user title and episode ratings stored under mediaRatings/{mediaKey}/userVotes/{uid}.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleRating": { "type": "number", "minimum": 1, "maximum": 10 },
+        "episodeRatings": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "titleRating", "episodeRatings", "updatedAt"]
+    },
+    "MediaComment": {
+      "title": "MediaComment",
+      "description": "Global community comment on a title or specific episode with optional spoiler flag.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "avatarUrl": { "type": "string", "maxLength": 1500 },
+        "roleBadge": { "type": "string", "enum": ["", "member", "admin", "sentinel", "owner", "monarch"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "episodeKey": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "containsSpoilers": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "avatarUrl", "roleBadge", "text", "episodeKey", "containsSpoilers", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1709,7 +1756,7 @@
     },
     "/link_submissions/{submissionId}": {
       "schema": { "$ref": "#/entities/LinkSubmission" },
-      "description": "Community-submitted anime links awaiting Monarch/Sentinel review and +150 XP award."
+      "description": "Community-submitted anime links awaiting Monarch/Sentinel review and +400 XP award."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
@@ -1778,6 +1825,18 @@
     "/blockedWallpapers/{blockId}": {
       "schema": { "$ref": "#/entities/BlockedWallpaper" },
       "description": "Global Monarch-blocked wallpaper or PFP tombstones hidden from the gallery."
+    },
+    "/mediaRatings/{mediaKey}": {
+      "schema": { "$ref": "#/entities/MediaRatings" },
+      "description": "Lazy-loaded global community rating aggregates for titles and episodes."
+    },
+    "/mediaRatings/{mediaKey}/userVotes/{uid}": {
+      "schema": { "$ref": "#/entities/UserMediaVote" },
+      "description": "Per-user title and episode ratings under a mediaKey."
+    },
+    "/mediaRatings/{mediaKey}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/MediaComment" },
+      "description": "Global community comments on titles and episodes with spoiler toggle and moderation."
     }
   }
 }

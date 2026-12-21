@@ -366,7 +366,7 @@ service cloud.firestore {
     // Validation blueprint: WatchlistEntry
     function isValidWatchlistEntry(data, userId) {
       return data.keys().hasAll(['uid', 'anilistId', 'title', 'format', 'status', 'episodesWatched', 'mustWatch', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'anilistId', 'malId', 'tmdbId', 'imdbId', 'imdbRating', 'seasonsCount', 'runtimeMinutes', 'title', 'coverImage', 'format', 'mediaType', 'mediaStatus', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'completionXpAwarded', 'rewatchCount', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'normalizedKey', 'episodeJournal', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'anilistId', 'malId', 'tmdbId', 'imdbId', 'imdbRating', 'seasonsCount', 'runtimeMinutes', 'title', 'coverImage', 'format', 'mediaType', 'mediaStatus', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'episodeRatings', 'rating', 'mustWatch', 'completionXpAwarded', 'rewatchCount', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'normalizedKey', 'episodeJournal', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.anilistId is number && data.anilistId > 0
         && (!('malId' in data) || data.malId == null || (data.malId is number && data.malId > 0))
@@ -389,6 +389,7 @@ service cloud.firestore {
           data.watchedEpisodeNumbers.size() <= 2000 &&
           (data.watchedEpisodeNumbers.size() == 0 || data.watchedEpisodeNumbers[0] is number)
         ))
+        && (!('episodeRatings' in data) || (data.episodeRatings is map && data.episodeRatings.size() <= 2000))
         && (!('rating' in data) || data.rating == null || (data.rating is number && data.rating >= 1 && data.rating <= 10))
         && data.mustWatch is bool
         && (!('completionXpAwarded' in data) || data.completionXpAwarded is bool)
@@ -840,7 +841,7 @@ service cloud.firestore {
     // Validation blueprint: UserAppSettings
     function isValidUserAppSettings(data, userId) {
       return data.keys().hasAll(['uid', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'extensionRepos', 'installedExtPkgs', 'optionalTmdbKey', 'optionalOmdbKey', 'xpLedger', 'triviaDaily', 'monthlyActivity', 'hiddenStreamSites', 'preferredMusicApp', 'preferredVideoPlayer', 'onboardingDone', 'lastCelebratedRank', 'lastCelebratedMilestoneLevel', 'lastCelebratedNamedLevel', 'awardedTitleKeys', 'highestRewardedProgress', 'completedRewardedKeys', 'completionTimestamps', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'extensionRepos', 'installedExtPkgs', 'optionalTmdbKey', 'optionalOmdbKey', 'xpLedger', 'triviaDaily', 'monthlyActivity', 'hiddenStreamSites', 'preferredMusicApp', 'preferredVideoPlayer', 'onboardingDone', 'lastCelebratedRank', 'lastCelebratedMilestoneLevel', 'lastCelebratedNamedLevel', 'awardedTitleKeys', 'highestRewardedProgress', 'completedRewardedKeys', 'completionTimestamps', 'ratedTitleKeys', 'ratedEpisodeKeys', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && (!('extensionRepos' in data) || (data.extensionRepos is list && data.extensionRepos.size() <= 25))
         && (!('installedExtPkgs' in data) || (data.installedExtPkgs is list && data.installedExtPkgs.size() <= 200))
@@ -860,6 +861,8 @@ service cloud.firestore {
         && (!('highestRewardedProgress' in data) || data.highestRewardedProgress is map)
         && (!('completedRewardedKeys' in data) || (data.completedRewardedKeys is list && data.completedRewardedKeys.size() <= 5000))
         && (!('completionTimestamps' in data) || data.completionTimestamps is map)
+        && (!('ratedTitleKeys' in data) || (data.ratedTitleKeys is list && data.ratedTitleKeys.size() <= 5000))
+        && (!('ratedEpisodeKeys' in data) || (data.ratedEpisodeKeys is list && data.ratedEpisodeKeys.size() <= 10000))
         && data.updatedAt is timestamp;
     }
 
@@ -1032,8 +1035,8 @@ service cloud.firestore {
         && data.inviteeName is string && data.inviteeName.size() >= 1 && data.inviteeName.size() <= 80
         && data.referrerUid is string && isValidId(data.referrerUid) && data.referrerUid != data.inviteeUid
         && data.referralCodeUsed is string && data.referralCodeUsed.size() >= 3 && data.referralCodeUsed.size() <= 20
-        && data.referrerBonusXp is number && data.referrerBonusXp == 200
-        && data.inviteeBonusXp is number && data.inviteeBonusXp == 100
+        && data.referrerBonusXp is number && data.referrerBonusXp in [200, 500]
+        && data.inviteeBonusXp is number && data.inviteeBonusXp in [100, 250]
         && data.notifiedReferrer is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -1927,6 +1930,110 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isValidId(blockId) && isStaff();
+    }
+
+    // Validation blueprint: MediaRatings
+    function isValidMediaRatingsAgg(data) {
+      return data.keys().hasAll(['titleSum', 'titleCount', 'titleAvg', 'episodes', 'updatedAt'])
+        && data.keys().hasOnly(['titleSum', 'titleCount', 'titleAvg', 'episodes', 'updatedAt'])
+        && data.titleSum is number && data.titleSum >= 0 && data.titleSum <= 10000000
+        && data.titleCount is number && data.titleCount >= 0 && data.titleCount <= 1000000
+        && data.titleAvg is number && data.titleAvg >= 0 && data.titleAvg <= 10
+        && data.episodes is map && data.episodes.size() <= 2000
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: UserMediaVote
+    function isValidUserMediaVote(data, uid) {
+      return data.keys().hasAll(['uid', 'titleRating', 'episodeRatings', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'titleRating', 'episodeRatings', 'updatedAt'])
+        && data.uid is string && data.uid == uid && isValidId(uid)
+        && (data.titleRating == null || (data.titleRating is number && data.titleRating >= 1 && data.titleRating <= 10))
+        && data.episodeRatings is map && data.episodeRatings.size() <= 2000
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: MediaComment
+    function isValidMediaComment(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'avatarUrl', 'roleBadge', 'text', 'episodeKey', 'containsSpoilers', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'avatarUrl', 'roleBadge', 'text', 'episodeKey', 'containsSpoilers', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.avatarUrl is string && data.avatarUrl.size() <= 1500
+        && data.roleBadge in ['', 'member', 'admin', 'sentinel', 'owner', 'monarch']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && (data.episodeKey == null || (data.episodeKey is string && data.episodeKey.size() >= 1 && data.episodeKey.size() <= 40 && data.episodeKey.matches('^[a-zA-Z0-9_\\-]+$')))
+        && data.containsSpoilers is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // /mediaRatings/{mediaKey} - Lazy-loaded global community rating aggregates
+    match /mediaRatings/{mediaKey} {
+      allow get: if isValidId(mediaKey) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidId(mediaKey)
+        && isSignedInNonAnon()
+        && isValidMediaRatingsAgg(incoming())
+        && incoming().titleCount <= 1
+        && incoming().titleSum <= 10
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(mediaKey)
+        && isSignedInNonAnon()
+        && isValidMediaRatingsAgg(incoming())
+        && incoming().titleCount <= existing().titleCount + 1
+        && incoming().titleCount + 1 >= existing().titleCount
+        && incoming().titleSum <= existing().titleSum + 10
+        && incoming().titleSum + 10 >= existing().titleSum
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      // /mediaRatings/{mediaKey}/userVotes/{uid} - Personal title & episode votes
+      match /userVotes/{uid} {
+        allow get: if isValidId(mediaKey) && isValidId(uid) && isSignedIn() && request.auth.uid == uid;
+        allow list: if false;
+        allow create, update: if isValidId(mediaKey)
+          && isValidId(uid)
+          && isSignedInNonAnon()
+          && request.auth.uid == uid
+          && isValidUserMediaVote(incoming(), uid)
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(mediaKey)
+          && isValidId(uid)
+          && isSignedInNonAnon()
+          && request.auth.uid == uid;
+      }
+
+      // /mediaRatings/{mediaKey}/comments/{commentId} - Global title & episode comments
+      match /comments/{commentId} {
+        allow get: if isValidId(mediaKey) && isValidId(commentId) && isSignedIn();
+        allow list: if isSignedIn();
+        allow create: if isValidId(mediaKey)
+          && isValidId(commentId)
+          && isSignedInNonAnon()
+          && isValidMediaComment(incoming())
+          && incoming().uid == request.auth.uid
+          && (
+            incoming().roleBadge in ['', 'member'] ||
+            (incoming().roleBadge in ['owner', 'monarch'] && isMonarch()) ||
+            (incoming().roleBadge in ['admin', 'sentinel'] && isSentinelOrMonarch())
+          )
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(mediaKey)
+          && isValidId(commentId)
+          && isSignedInNonAnon()
+          && isValidMediaComment(incoming())
+          && existing().uid == request.auth.uid
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'containsSpoilers', 'updatedAt']);
+        allow delete: if isValidId(mediaKey)
+          && isValidId(commentId)
+          && isSignedInNonAnon()
+          && (existing().uid == request.auth.uid || isSentinelOrMonarch());
+      }
     }
   }
 }

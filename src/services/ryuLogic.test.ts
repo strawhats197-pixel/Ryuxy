@@ -295,7 +295,7 @@ test('resolveRyuPerchBottomOffsetPx keeps mobile Ryu snug above the floating pil
     mobileSnug,
     RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX - RYU_MOBILE_NAV_TOP_PAD_PX + RYU_MOBILE_NAV_GAP_PX
   );
-  assert.equal(mobileSnug, 70);
+  assert.equal(mobileSnug, 75);
 
   const mobileComposer = resolveRyuPerchBottomOffsetPx({
     navHeightPx: RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX,
@@ -311,6 +311,6 @@ test('resolveRyuPerchBottomOffsetPx keeps mobile Ryu snug above the floating pil
     isDesktop: true,
     hasBottomComposer: false,
   });
-  assert.equal(desktopDefault, 18);
+  assert.equal(desktopDefault, 23);
 });
 

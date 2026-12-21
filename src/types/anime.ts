@@ -65,6 +65,8 @@ export interface XpHighWaterLedger {
   highestRewardedProgress: Record<string, number>;
   completedRewardedKeys: string[];
   completionTimestamps: Record<string, number>;
+  ratedTitleKeys?: string[];
+  ratedEpisodeKeys?: string[];
 }
 
 export interface XpStats {
@@ -396,6 +398,7 @@ export interface WatchlistEntry {
   episodesWatched: number;
   watchedEpisodeNumbers?: number[];
   rating?: number | null;
+  episodeRatings?: Record<string, number>;
   mustWatch: boolean;
   genres?: string[];
   customTags?: string[];
@@ -1095,6 +1098,8 @@ export interface AnimeEpisodeInfo {
   kind?: EpisodeKind;
   rawType?: string;
   aired?: string | null;
+  score?: number | null;
+  overview?: string | null;
   source?: 'animefillerlist' | 'jikan' | 'merged';
 }
 

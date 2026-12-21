@@ -83,7 +83,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
   const [notes, setNotes] = useState<string>('');
   const [applyAllSeasons, setApplyAllSeasons] = useState<boolean>(true);
 
-  const submitModeLabel = presetSubmission ? 'Approve & Publish (+150 XP)' : 'Publish Link';
+  const submitModeLabel = presetSubmission ? 'Approve & Publish (+400 XP)' : 'Publish Link';
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -393,7 +393,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
               </h2>
               <p className="text-[11px] text-slate-400 truncate">
                 {presetSubmission
-                  ? 'Match title, select platform & audio tracks, and award +150 XP'
+                  ? 'Match title, select platform & audio tracks, and award +400 XP'
                   : 'Syncs immediately to all friends via Firebase Firestore'}
               </p>
             </div>

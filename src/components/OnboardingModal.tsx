@@ -73,7 +73,7 @@ const STEPS: OnboardingStep[] = [
         icon: Flame,
         label: 'XP & Streak Multipliers',
         detail:
-          'Earn +15 XP per episode, +20 XP per chapter, +100 XP on completion, and streak bonuses that never reset.',
+          'Earn +40 XP per episode, +35 XP per chapter, +350 XP on series completion, +100 XP per title rated, and streak bonuses.',
       },
       {
         icon: Trophy,
@@ -251,7 +251,7 @@ export const OnboardingModal: React.FC = () => {
       setReferralDraft('');
       setReferralFeedback({
         ok: true,
-        text: `Applied! +100 XP welcome bonus unlocked (${res.referrerName} earned +200 XP).`,
+        text: `Applied! +250 XP welcome bonus unlocked (${res.referrerName} earned +500 XP).`,
       });
     } catch (err) {
       setReferralFeedback({
@@ -464,7 +464,7 @@ export const OnboardingModal: React.FC = () => {
                 <div className="rounded-xl bg-emerald-500/12 border border-emerald-400/35 px-3 py-2.5 flex items-center gap-2 text-xs text-emerald-200 font-semibold">
                   <Check className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>
-                    Referral {redeemedReferralCode} applied (+100 XP welcome bonus claimed)
+                    Referral {redeemedReferralCode} applied (+250 XP welcome bonus claimed)
                   </span>
                 </div>
               ) : (
@@ -475,7 +475,7 @@ export const OnboardingModal: React.FC = () => {
                       <span>Have a Referral Code?</span>
                     </span>
                     <span className="text-[11px] font-semibold text-amber-300">
-                      +100 XP Bonus
+                      +250 XP Bonus
                     </span>
                   </div>
                   <div className="flex items-center gap-2">

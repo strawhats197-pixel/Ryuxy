@@ -4,6 +4,7 @@ import {Capacitor} from '@capacitor/core';
 import {
   Activity,
   ArrowLeft,
+  ArrowRight,
   Award,
   Ban,
   BarChart3,
@@ -18,6 +19,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Clock,
   Copy,
   Crown,
   Download,
@@ -29,6 +31,7 @@ import {
   Film,
   Flag,
   Flame,
+  Github,
   Globe,
   HardDriveDownload,
   Headphones,
@@ -422,6 +425,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [guideCategory, setGuideCategory] = useState<AppGuideCategoryId>('all');
   const [guideQuery, setGuideQuery] = useState('');
   const [fullGuideOpen, setFullGuideOpen] = useState(false);
+  const [activeGuideId, setActiveGuideId] = useState<string | null>(null);
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [helpFaqOpenIndex, setHelpFaqOpenIndex] = useState<number | null>(null);
   const [helpIssueCategory, setHelpIssueCategory] = useState<'bug' | 'stream' | 'feature'>('bug');
@@ -445,6 +449,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       if (!q) return true;
       return (
         feat.title.toLowerCase().includes(q) ||
+        feat.shortTitle.toLowerCase().includes(q) ||
+        feat.summary.toLowerCase().includes(q) ||
         feat.location.toLowerCase().includes(q) ||
         feat.lines.some((line) => line.toLowerCase().includes(q))
       );
@@ -2887,16 +2893,48 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </button>
               </section>
 
-              {/* Single Clean 4-Column Centered Icon-Over-Label Community & Help Row */}
+              {/* Clean 3x2 Centered Icon-Over-Label Community, Website, GitHub & Help Grid */}
               <div
                 aria-label="Community and Support"
-                className="pt-3 pb-1 grid grid-cols-4 gap-2"
+                className="pt-3 pb-1 grid grid-cols-3 gap-2"
               >
+                <button
+                  type="button"
+                  onClick={() => void openExternalReaderUrl('https://ryuxyapp.vercel.app/')}
+                  className="py-2.5 px-1.5 rounded-xl hover:bg-white/[0.05] flex flex-col items-center justify-start gap-1 transition-colors cursor-pointer min-w-0 text-center"
+                >
+                  <span className="w-9 h-9 rounded-xl bg-emerald-500/12 flex items-center justify-center shrink-0">
+                    <Globe className="w-4 h-4 text-emerald-300" />
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-200 truncate max-w-full">
+                    Website
+                  </span>
+                  <span className="text-[9.5px] text-zinc-500 truncate max-w-full leading-none">
+                    ryuxyapp.vercel.app
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void openExternalReaderUrl('https://github.com/strawhats197-pixel/Ryuxy-Releases')
+                  }
+                  className="py-2.5 px-1.5 rounded-xl hover:bg-white/[0.05] flex flex-col items-center justify-start gap-1 transition-colors cursor-pointer min-w-0 text-center"
+                >
+                  <span className="w-9 h-9 rounded-xl bg-white/[0.08] flex items-center justify-center shrink-0">
+                    <Github className="w-4 h-4 text-white" />
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-200 truncate max-w-full">
+                    GitHub
+                  </span>
+                  <span className="text-[9.5px] text-amber-300/80 truncate max-w-full leading-none">
+                    Releases &amp; Star ★
+                  </span>
+                </button>
                 {communityLinks.instagram && (
                   <button
                     type="button"
                     onClick={() => void openExternalReaderUrl(communityLinks.instagram)}
-                    className="py-2.5 px-1.5 rounded-xl hover:bg-white/[0.05] flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0 text-center"
+                    className="py-2.5 px-1.5 rounded-xl hover:bg-white/[0.05] flex flex-col items-center justify-start gap-1 transition-colors cursor-pointer min-w-0 text-center"
                   >
                     <span className="w-9 h-9 rounded-xl bg-pink-500/12 flex items-center justify-center shrink-0">
                       <Camera className="w-4 h-4 text-pink-300" />
@@ -2910,7 +2948,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void openExternalReaderUrl(communityLinks.discord)}
-                    className="py-2.5 px-1.5 rounded-xl hover:bg-white/[0.05] flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0 text-center"
+                    className="py-2.5 px-1.5 rounded-xl hover:bg-white/[0.05] flex flex-col items-center justify-start gap-1 transition-colors cursor-pointer min-w-0 text-center"
                   >
                     <span className="w-9 h-9 rounded-xl bg-indigo-500/12 flex items-center justify-center shrink-0">
                       <MessageCircle className="w-4 h-4 text-indigo-300" />
@@ -2924,7 +2962,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void openExternalReaderUrl(communityLinks.telegram)}
-                    className="py-2.5 px-1.5 rounded-xl hover:bg-white/[0.05] flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0 text-center"
+                    className="py-2.5 px-1.5 rounded-xl hover:bg-white/[0.05] flex flex-col items-center justify-start gap-1 transition-colors cursor-pointer min-w-0 text-center"
                   >
                     <span className="w-9 h-9 rounded-xl bg-sky-500/12 flex items-center justify-center shrink-0">
                       <Send className="w-4 h-4 text-sky-300" />
@@ -2940,7 +2978,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     setHelpFeedbackNotice(null);
                     setHelpModalOpen(true);
                   }}
-                  className="py-2.5 px-1.5 rounded-xl hover:bg-white/[0.05] flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer min-w-0 text-center"
+                  className="py-2.5 px-1.5 rounded-xl hover:bg-white/[0.05] flex flex-col items-center justify-start gap-1 transition-colors cursor-pointer min-w-0 text-center"
                 >
                   <span className="w-9 h-9 rounded-xl bg-amber-500/12 flex items-center justify-center shrink-0">
                     <HelpCircle className="w-4 h-4 text-amber-300" />
@@ -5793,7 +5831,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                   }}
                                   className="min-h-[34px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold"
                                 >
-                                  Approve (+150 XP)
+                                  Approve (+400 XP)
                                 </button>
                                 <button
                                   type="button"
@@ -7846,119 +7884,285 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
       {fullGuideOpen &&
         createPortal(
-          <div
-            className="fixed inset-0 z-[105] bg-[var(--rx-bg)] flex flex-col overflow-hidden"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Ryuxy Complete Feature Handbook"
-          >
-            {/* Sticky Full-Screen App Guide Header */}
-            <header className="px-4 sm:px-6 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] border-b border-white/10 bg-[#0D101B] space-y-3 shrink-0">
-              <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => setFullGuideOpen(false)}
-                    aria-label="Back to Profile"
-                    className="min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0"
-                  >
-                    <ArrowLeft className="w-4 h-4" />
-                    <span>Back</span>
-                  </button>
-                  <div className="min-w-0">
-                    <h2 className="font-display text-sm sm:text-base font-bold text-white truncate">
-                      Ryuxy App Guide ({APP_GUIDE_FEATURES.length} Features)
-                    </h2>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setFullGuideOpen(false)}
-                  aria-label="Close handbook"
-                  className="w-8 h-8 rounded-full bg-white/8 hover:bg-white/15 text-slate-200 flex items-center justify-center shrink-0"
+          (() => {
+            const activeIdx = activeGuideId
+              ? APP_GUIDE_FEATURES.findIndex((f) => f.id === activeGuideId)
+              : -1;
+            const activeArticle = activeIdx >= 0 ? APP_GUIDE_FEATURES[activeIdx] : null;
+            const prevArticle = activeIdx > 0 ? APP_GUIDE_FEATURES[activeIdx - 1] : null;
+            const nextArticle =
+              activeIdx >= 0 && activeIdx < APP_GUIDE_FEATURES.length - 1
+                ? APP_GUIDE_FEATURES[activeIdx + 1]
+                : null;
+
+            const groupedCategories = APP_GUIDE_CATEGORIES.filter((c) => c.id !== 'all')
+              .map((cat) => ({
+                ...cat,
+                items: filteredGuideFeatures.filter((f) => f.category === cat.id),
+              }))
+              .filter((g) => g.items.length > 0);
+
+            if (activeArticle) {
+              const ArticleIcon = activeArticle.icon;
+              return (
+                <div
+                  className="fixed inset-0 z-[110] bg-[#08080C] flex flex-col overflow-hidden"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={activeArticle.title}
                 >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="max-w-5xl mx-auto space-y-2.5">
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={guideQuery}
-                    onChange={(e) => setGuideQuery(e.target.value)}
-                    placeholder="Search features (e.g., Manga, Spotify, IMDb, Trivia, Lock)..."
-                    className="w-full min-h-[40px] rounded-xl bg-[var(--rx-bg)] border border-white/12 pl-9 pr-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                  />
-                </div>
-
-                <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                  {APP_GUIDE_CATEGORIES.map((cat) => {
-                    const active = guideCategory === cat.id;
-                    return (
+                  <header className="px-4 sm:px-6 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-white/[0.08] bg-[#0C0C12]/95 backdrop-blur-md shrink-0">
+                    <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
                       <button
-                        key={cat.id}
                         type="button"
-                        onClick={() => setGuideCategory(cat.id)}
-                        className={`min-h-[32px] px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors border ${
-                          active
-                            ? 'rx-pill-cta border-transparent text-white'
-                            : 'bg-[var(--rx-bg)]/80 border-white/10 text-slate-300 hover:border-white/25'
-                        }`}
+                        onClick={() => setActiveGuideId(null)}
+                        className="min-h-[36px] px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] text-xs font-semibold text-white inline-flex items-center gap-1.5"
                       >
-                        {cat.label}
+                        <ArrowLeft className="w-4 h-4" />
+                        <span>All Guides</span>
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </header>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-zinc-400">
+                        <Clock className="w-3.5 h-3.5" />
+                        {activeArticle.readTime}
+                      </span>
+                    </div>
+                  </header>
 
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-              <div className="max-w-5xl mx-auto">
-                {filteredGuideFeatures.length === 0 ? (
-                  <div className="py-12 text-center text-xs text-slate-400">
-                    No handbook entries matched &ldquo;{guideQuery}&rdquo;. Clear your search or switch categories.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-white/[0.06]">
-                    {filteredGuideFeatures.map((feat) => {
-                      const FeatureIcon = feat.icon;
-                      return (
-                        <article
-                          key={feat.id}
-                          className="py-5 first:pt-1 space-y-2.5"
-                        >
-                          <div className="flex items-start gap-2.5">
-                            <div className="w-8 h-8 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0 mt-0.5">
-                              <FeatureIcon className="w-4 h-4" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <h3 className="text-sm font-semibold text-white leading-snug">
-                                {feat.title}
-                              </h3>
-                              <div className="text-[11px] font-mono text-[var(--rx-accent-text)] mt-0.5 truncate">
-                                {feat.location}
-                              </div>
+                  <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 pb-[max(2rem,env(safe-area-inset-bottom))]">
+                    <article className="max-w-3xl mx-auto space-y-6">
+                      {/* Large gradient hero banner */}
+                      <div
+                        className={`rounded-3xl bg-gradient-to-br ${activeArticle.gradient} border border-white/[0.1] p-6 sm:p-8 space-y-3`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="px-2.5 py-1 rounded-full bg-black/35 border border-white/15 text-[10px] font-bold uppercase tracking-widest text-white">
+                            {activeArticle.categoryLabel}
+                          </span>
+                          <div className="w-11 h-11 rounded-2xl bg-black/35 border border-white/15 flex items-center justify-center text-white">
+                            <ArticleIcon className="w-5 h-5" />
+                          </div>
+                        </div>
+                        <h1 className="font-display text-xl sm:text-2xl font-bold text-white leading-tight">
+                          {activeArticle.title}
+                        </h1>
+                        <p className="text-xs sm:text-sm text-white/80 leading-relaxed max-w-xl">
+                          {activeArticle.summary}
+                        </p>
+                        <div className="pt-1 text-[11px] font-mono text-white/70">
+                          {activeArticle.location}
+                        </div>
+                      </div>
+
+                      {/* Numbered step cards */}
+                      <div className="space-y-3">
+                        {activeArticle.steps.map((step, idx) => (
+                          <div
+                            key={step.title}
+                            className="rounded-2xl bg-[#111117] border border-white/[0.07] p-4 flex items-start gap-3.5"
+                          >
+                            <span className="font-mono text-sm font-bold text-[var(--rx-accent-text)] bg-white/[0.05] border border-white/[0.08] rounded-xl w-9 h-9 flex items-center justify-center shrink-0">
+                              {String(idx + 1).padStart(2, '0')}
+                            </span>
+                            <div className="space-y-1 min-w-0">
+                              <h3 className="text-sm font-semibold text-white">{step.title}</h3>
+                              <p className="text-xs text-zinc-300 leading-relaxed">{step.body}</p>
                             </div>
                           </div>
-                          <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed pl-1">
-                            {feat.lines.map((line, idx) => (
-                              <li key={idx} className="flex items-start gap-2">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)]/80 shrink-0 mt-1.5" />
-                                <span>{line}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </article>
-                      );
-                    })}
+                        ))}
+                      </div>
+
+                      {/* Previous / Next navigation cards */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-white/[0.07]">
+                        {prevArticle ? (
+                          <button
+                            type="button"
+                            onClick={() => setActiveGuideId(prevArticle.id)}
+                            className="text-left rounded-2xl bg-[#111117] hover:bg-[#171721] border border-white/[0.08] p-4 space-y-1 transition-colors"
+                          >
+                            <div className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                              <ArrowLeft className="w-3 h-3" />
+                              <span>Previous</span>
+                            </div>
+                            <div className="text-xs font-semibold text-white line-clamp-1">
+                              {prevArticle.title}
+                            </div>
+                          </button>
+                        ) : (
+                          <div className="hidden sm:block" />
+                        )}
+                        {nextArticle && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveGuideId(nextArticle.id)}
+                            className="text-left sm:text-right rounded-2xl bg-[#111117] hover:bg-[#171721] border border-white/[0.08] p-4 space-y-1 transition-colors"
+                          >
+                            <div className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                              <span>Next</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </div>
+                            <div className="text-xs font-semibold text-white line-clamp-1">
+                              {nextArticle.title}
+                            </div>
+                          </button>
+                        )}
+                      </div>
+                    </article>
                   </div>
-                )}
+                </div>
+              );
+            }
+
+            return (
+              <div
+                className="fixed inset-0 z-[105] bg-[#08080C] flex flex-col overflow-hidden"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Ryuxy Guides"
+              >
+                {/* Sticky Guides Header */}
+                <header className="px-4 sm:px-6 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] border-b border-white/[0.08] bg-[#0C0C12]/95 backdrop-blur-md space-y-3 shrink-0">
+                  <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveGuideId(null);
+                          setFullGuideOpen(false);
+                        }}
+                        aria-label="Back to Profile"
+                        className="w-9 h-9 rounded-full bg-white/[0.07] hover:bg-white/[0.13] text-white flex items-center justify-center shrink-0"
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
+                      <div className="min-w-0">
+                        <h2 className="font-display text-base sm:text-lg font-bold text-white truncate">
+                          Guides
+                        </h2>
+                        <p className="text-[11px] text-zinc-400 truncate">
+                          Everything you can do in Ryuxy — clear, quick walkthroughs
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveGuideId(null);
+                        setFullGuideOpen(false);
+                      }}
+                      aria-label="Close guides"
+                      className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 flex items-center justify-center shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="max-w-5xl mx-auto space-y-2.5">
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={guideQuery}
+                        onChange={(e) => setGuideQuery(e.target.value)}
+                        placeholder="Search guides (Episode Guide, XP, Spoilers, Manga, GitHub)..."
+                        className="w-full min-h-[40px] rounded-xl bg-white/[0.05] border border-white/[0.1] pl-10 pr-3 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[var(--rx-accent)]/60"
+                      />
+                    </div>
+
+                    <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                      {APP_GUIDE_CATEGORIES.map((cat) => {
+                        const active = guideCategory === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setGuideCategory(cat.id)}
+                            className={`min-h-[32px] px-3 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                              active
+                                ? 'bg-white text-black'
+                                : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]'
+                            }`}
+                          >
+                            {cat.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </header>
+
+                <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-[max(2rem,env(safe-area-inset-bottom))]">
+                  <div className="max-w-5xl mx-auto space-y-7">
+                    {groupedCategories.length === 0 ? (
+                      <div className="py-16 text-center text-xs text-zinc-400">
+                        No guides matched &ldquo;{guideQuery}&rdquo;. Try another keyword or switch category.
+                      </div>
+                    ) : (
+                      groupedCategories.map((group) => (
+                        <section key={group.id} className="space-y-3">
+                          <div className="flex items-center justify-between gap-2 px-0.5">
+                            <h3 className="font-display text-sm font-bold text-white tracking-wide">
+                              {group.label}
+                            </h3>
+                            <span className="text-[11px] font-mono text-zinc-500">
+                              {group.items.length}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                            {group.items.map((feat) => {
+                              const FeatureIcon = feat.icon;
+                              return (
+                                <button
+                                  key={feat.id}
+                                  type="button"
+                                  onClick={() => setActiveGuideId(feat.id)}
+                                  className="text-left rounded-2xl bg-[#111117] hover:bg-[#16161F] border border-white/[0.08] hover:border-white/[0.16] overflow-hidden flex flex-col transition-all active:scale-[0.99] group"
+                                >
+                                  {/* Rich gradient banner */}
+                                  <div
+                                    className={`h-24 bg-gradient-to-br ${feat.gradient} p-4 flex items-end justify-between gap-2 relative`}
+                                  >
+                                    <span className="font-display text-base font-bold text-white drop-shadow-sm">
+                                      {feat.shortTitle}
+                                    </span>
+                                    <span className="w-9 h-9 rounded-xl bg-black/35 border border-white/15 flex items-center justify-center text-white shrink-0 group-hover:scale-105 transition-transform">
+                                      <FeatureIcon className="w-4 h-4" />
+                                    </span>
+                                  </div>
+                                  <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+                                    <div className="space-y-1">
+                                      <div className="text-[10px] font-bold uppercase tracking-widest text-[var(--rx-accent-text)]">
+                                        {feat.categoryLabel}
+                                      </div>
+                                      <h4 className="text-sm font-semibold text-white leading-snug line-clamp-2">
+                                        {feat.title}
+                                      </h4>
+                                      <p className="text-[11.5px] text-zinc-400 leading-relaxed line-clamp-2">
+                                        {feat.summary}
+                                      </p>
+                                    </div>
+                                    <div className="flex items-center justify-between text-[10.5px] font-mono text-zinc-500 pt-1">
+                                      <span className="inline-flex items-center gap-1">
+                                        <Clock className="w-3 h-3" />
+                                        {feat.readTime}
+                                      </span>
+                                      <span className="text-zinc-300 font-semibold group-hover:text-white inline-flex items-center gap-0.5">
+                                        Read
+                                        <ChevronRight className="w-3 h-3" />
+                                      </span>
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </section>
+                      ))
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>,
+            );
+          })(),
           document.body
         )}
 

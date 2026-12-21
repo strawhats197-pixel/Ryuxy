@@ -208,6 +208,17 @@ import {
   XpLedgerEntry,
   XpStats,
 } from '../types/anime';
+import {
+  computeRebalancedLifetimeXp,
+  evaluateOneTimeRatingXp,
+  XP_APPROVED_LINK,
+  XP_RATE_EPISODE,
+  XP_RATE_TITLE,
+  XP_REBALANCE_VERSION,
+  XP_REFERRAL_INVITEE,
+  XP_REFERRAL_REFERRER,
+  XP_TRIVIA_DAILY_MAX,
+} from '../services/xpConstants';
 
 const DEFAULT_COMMUNITY_LINKS: CommunityLinks = {
   instagram: 'https://instagram.com',
@@ -625,6 +636,9 @@ interface VaultContextValue {
     attachedMedia?: CommunityMessage['attachedMedia'];
   }) => Promise<boolean>;
   awardArenaXp: (xpDelta: number) => Promise<void>;
+  awardTitleRatingXp: (mediaKey: string) => Promise<boolean>;
+  awardEpisodeRatingXp: (mediaKey: string, epKey: string) => Promise<boolean>;
+  setEpisodeRating: (anilistId: number, epKey: string, rating: number | null) => Promise<void>;
   recalculateXp: () => Promise<{lifetimeXP: number; breakdown: string}>;
   submitArenaScore: (input: {
     category: 'all' | 'ANIME' | 'MANGA' | 'CINEMA';
@@ -772,6 +786,8 @@ interface LocalUserAppSettingsState {
   highestRewardedProgress: Record<string, number>;
   completedRewardedKeys: string[];
   completionTimestamps: Record<string, number>;
+  ratedTitleKeys: string[];
+  ratedEpisodeKeys: string[];
 }
 
 const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
@@ -791,6 +807,8 @@ const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
   highestRewardedProgress: {},
   completedRewardedKeys: [],
   completionTimestamps: {},
+  ratedTitleKeys: [],
+  ratedEpisodeKeys: [],
 });
 
 function getCurrentMonthKey(): string {
@@ -1620,6 +1638,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         parsed.completionTimestamps && typeof parsed.completionTimestamps === 'object'
           ? parsed.completionTimestamps
           : {},
+      ratedTitleKeys: toSafeArray<string>(parsed.ratedTitleKeys),
+      ratedEpisodeKeys: toSafeArray<string>(parsed.ratedEpisodeKeys),
     };
   });
 
@@ -2061,6 +2081,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             next.completionTimestamps && typeof next.completionTimestamps === 'object'
               ? next.completionTimestamps
               : {},
+          ratedTitleKeys: toSafeArray<string>(next.ratedTitleKeys).slice(0, 5000),
+          ratedEpisodeKeys: toSafeArray<string>(next.ratedEpisodeKeys).slice(0, 10000),
           updatedAt: serverTimestamp(),
         };
         const hasMilestoneField =
@@ -4115,6 +4137,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               typeof parsedSettings.completionTimestamps === 'object'
                 ? parsedSettings.completionTimestamps
                 : {},
+            ratedTitleKeys: toSafeArray<string>(
+              (parsedSettings as {ratedTitleKeys?: string[]}).ratedTitleKeys
+            ),
+            ratedEpisodeKeys: toSafeArray<string>(
+              (parsedSettings as {ratedEpisodeKeys?: string[]}).ratedEpisodeKeys
+            ),
           };
           userSettingsRef.current = hydratedSettings;
           setUserSettings(hydratedSettings);
@@ -7250,7 +7278,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           !claimedSubIdsRef.current.has(sub.id)
         ) {
           claimedSubIdsRef.current.add(sub.id);
-          const nextStats = computeNextXpStatsRef.current(150);
+          const nextStats = computeNextXpStatsRef.current(XP_APPROVED_LINK);
           void syncFriendProfileStatsRef
             .current(activeUser, Object.values(watchlistRef.current), nextStats)
             .then(() =>
@@ -7320,7 +7348,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           if (!item.notifiedReferrer && !notifiedReferralIdsRef.current.has(item.id)) {
             notifiedReferralIdsRef.current.add(item.id);
             showToast(
-              `+200 XP Referral Bonus! ${item.inviteeName || 'A friend'} joined using your code.`,
+              `+${item.referrerBonusXp || XP_REFERRAL_REFERRER} XP Referral Bonus! ${item.inviteeName || 'A friend'} joined using your code.`,
               'success'
             );
             void setDoc(
@@ -9427,16 +9455,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         inviteeName,
         referrerUid: referrer.uid,
         referralCodeUsed: cleanCode,
-        referrerBonusXp: 200,
-        inviteeBonusXp: 100,
+        referrerBonusXp: XP_REFERRAL_REFERRER,
+        inviteeBonusXp: XP_REFERRAL_INVITEE,
         notifiedReferrer: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
       batch.update(referrerProfileRef, {
-        lifetimeXP: increment(200),
+        lifetimeXP: increment(XP_REFERRAL_REFERRER),
         referralCount: increment(1),
-        referralXpEarned: increment(200),
+        referralXpEarned: increment(XP_REFERRAL_REFERRER),
         updatedAt: serverTimestamp(),
       });
       batch.set(
@@ -9458,15 +9486,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         throw new Error(formatFirestoreErrorMessage(err, 'Could not apply referral code.'));
       }
 
-      const nextXp = computeNextXpStats(100);
+      const nextXp = computeNextXpStats(XP_REFERRAL_INVITEE);
       setMyReferralRecord({
         id: user.uid,
         inviteeUid: user.uid,
         inviteeName,
         referrerUid: referrer.uid,
         referralCodeUsed: cleanCode,
-        referrerBonusXp: 200,
-        inviteeBonusXp: 100,
+        referrerBonusXp: XP_REFERRAL_REFERRER,
+        inviteeBonusXp: XP_REFERRAL_INVITEE,
         notifiedReferrer: false,
       });
       setUserPrivateDoc((prev) => ({
@@ -9479,7 +9507,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       );
       void refreshReferrals();
       showToast(
-        `Referral applied! +100 XP welcome bonus unlocked (${referrer.displayName || 'Friend'} earned +200 XP).`,
+        `Referral applied! +${XP_REFERRAL_INVITEE} XP welcome bonus unlocked (${referrer.displayName || 'Friend'} earned +${XP_REFERRAL_REFERRER} XP).`,
         'success'
       );
       return {referrerName: referrer.displayName || 'Your friend'};
@@ -10638,7 +10666,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         );
         if (creditDirectly) {
           b.update(profileRef, {
-            lifetimeXP: increment(150),
+            lifetimeXP: increment(XP_APPROVED_LINK),
             updatedAt: serverTimestamp(),
           });
         }
@@ -10705,7 +10733,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               fp.uid === submission.uid
                 ? {
                     ...fp,
-                    lifetimeXP: Math.min(100000000, (fp.lifetimeXP ?? 0) + 150),
+                    lifetimeXP: Math.min(100000000, (fp.lifetimeXP ?? 0) + XP_APPROVED_LINK),
                   }
                 : fp
             );
@@ -10716,7 +10744,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         void writeStaffLog(
           'Approved community link',
           cleanTitle,
-          `${cleanLabel} (+150 XP to ${submission.userName})`
+          `${cleanLabel} (+${XP_APPROVED_LINK} XP to ${submission.userName})`
         );
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `link_submissions/${submissionId}`);
@@ -12458,6 +12486,89 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     [user, isBanned, computeNextXpStats, syncFriendProfileStats]
   );
 
+  const awardTitleRatingXp = useCallback(
+    async (mediaKey: string): Promise<boolean> => {
+      const curKeys = userSettingsRef.current.ratedTitleKeys || [];
+      const evalResult = evaluateOneTimeRatingXp(curKeys, mediaKey, XP_RATE_TITLE);
+      if (!evalResult.isFirstTime) return false;
+      void persistUserSettings(
+        (prev) => ({
+          ...prev,
+          ratedTitleKeys: Array.from(new Set([...(prev.ratedTitleKeys || []), mediaKey])),
+        }),
+        user
+      );
+      const nextXp = computeNextXpStats(evalResult.xpAwarded);
+      showToast(`+${XP_RATE_TITLE} XP for rating this title!`, 'success');
+      if (user && !isBanned) {
+        void syncFriendProfileStats(user, Object.values(watchlistRef.current), nextXp).catch(
+          () => undefined
+        );
+      }
+      return true;
+    },
+    [user, isBanned, persistUserSettings, computeNextXpStats, syncFriendProfileStats, showToast]
+  );
+
+  const awardEpisodeRatingXp = useCallback(
+    async (mediaKey: string, epKey: string): Promise<boolean> => {
+      const compositeKey = `${mediaKey}__${epKey}`;
+      const curKeys = userSettingsRef.current.ratedEpisodeKeys || [];
+      const evalResult = evaluateOneTimeRatingXp(curKeys, compositeKey, XP_RATE_EPISODE);
+      if (!evalResult.isFirstTime) return false;
+      void persistUserSettings(
+        (prev) => ({
+          ...prev,
+          ratedEpisodeKeys: Array.from(new Set([...(prev.ratedEpisodeKeys || []), compositeKey])),
+        }),
+        user
+      );
+      const nextXp = computeNextXpStats(evalResult.xpAwarded);
+      showToast(`+${XP_RATE_EPISODE} XP for rating this episode!`, 'success');
+      if (user && !isBanned) {
+        void syncFriendProfileStats(user, Object.values(watchlistRef.current), nextXp).catch(
+          () => undefined
+        );
+      }
+      return true;
+    },
+    [user, isBanned, persistUserSettings, computeNextXpStats, syncFriendProfileStats, showToast]
+  );
+
+  const setEpisodeRating = useCallback(
+    async (anilistId: number, epKey: string, rating: number | null) => {
+      const existing = watchlistRef.current[anilistId];
+      if (!existing) return;
+      const nextMap: Record<string, number> = {...(existing.episodeRatings || {})};
+      if (typeof rating === 'number' && Number.isFinite(rating) && rating >= 1 && rating <= 10) {
+        nextMap[epKey] = Math.round(rating);
+      } else {
+        delete nextMap[epKey];
+      }
+      const nextEntry: WatchlistEntry = {
+        ...existing,
+        episodeRatings: nextMap,
+        updatedAt: Date.now(),
+      };
+      const nextAll = {...watchlistRef.current, [anilistId]: nextEntry};
+      watchlistRef.current = nextAll;
+      setWatchlist(nextAll);
+      persistWatchlistCache(nextAll, user?.uid);
+      if (user && !isBanned) {
+        try {
+          await setDoc(
+            doc(db, 'users', user.uid, 'watchlist', String(anilistId)),
+            {episodeRatings: nextMap, updatedAt: serverTimestamp()},
+            {merge: true}
+          );
+        } catch {
+          // Safe fallback: persisted locally and synced on next write
+        }
+      }
+    },
+    [user, isBanned]
+  );
+
   const recalculateXp = useCallback(async (): Promise<{
     lifetimeXP: number;
     breakdown: string;
@@ -12498,7 +12609,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     const approvedLinksCount = user
       ? linkSubmissions.filter((s) => s.uid === user.uid && s.status === 'approved').length
       : 0;
-    const linksXp = approvedLinksCount * 150;
+    const linksXp = approvedLinksCount * XP_APPROVED_LINK;
 
     let streakXpFromCurrent = 0;
     const streakDays = Math.max(0, xpStats.dailyStreak || 0);
@@ -12548,7 +12659,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         if (score.uid === user.uid && score.dateKey && (score.xpEarned || 0) > 0) {
           triviaByDate.set(
             score.dateKey,
-            Math.max(triviaByDate.get(score.dateKey) || 0, Math.min(50, Math.round(score.xpEarned || 0)))
+            Math.max(
+              triviaByDate.get(score.dateKey) || 0,
+              Math.min(XP_TRIVIA_DAILY_MAX, Math.round(score.xpEarned || 0))
+            )
           );
         }
       }
@@ -12556,12 +12670,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     let triviaXp = 0;
     for (const val of triviaByDate.values()) triviaXp += val;
 
-    const referralEarned = referralXpEarned + (redeemedReferralCode ? 100 : 0);
+    const referralEarned = referralXpEarned + (redeemedReferralCode ? XP_REFERRAL_INVITEE : 0);
+    const ratedTitleCount = (currentSettings.ratedTitleKeys || []).length;
+    const ratedEpisodeCount = (currentSettings.ratedEpisodeKeys || []).length;
+    const bonusPool = linksXp + streakXp + triviaXp + referralEarned;
 
-    const totalLifetime = Math.min(
-      100000000,
-      Math.max(0, Math.round(progressTotal + completionTotal + linksXp + streakXp + triviaXp + referralEarned))
-    );
+    // Never lower a user's existing lifetime XP during rebalancing
+    const totalLifetime = computeRebalancedLifetimeXp({
+      currentLifetimeXp: xpStats.lifetimeXP || 0,
+      watchlistEntries: entries,
+      ratedTitleCount,
+      ratedEpisodeCount,
+      existingBonusXp: bonusPool,
+    });
 
     const recalculatedStats: XpStats = {
       lifetimeXP: totalLifetime,
@@ -12576,7 +12697,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       await syncFriendProfileStats(user, entries, recalculatedStats);
     }
 
-    const breakdown = `List Progress: ${progressTotal.toLocaleString()} XP · Completions: ${completionTotal.toLocaleString()} XP · Links/Trivia/Streak/Referrals: ${(linksXp + streakXp + triviaXp + referralEarned).toLocaleString()} XP`;
+    const ratingsXp = ratedTitleCount * XP_RATE_TITLE + ratedEpisodeCount * XP_RATE_EPISODE;
+    const breakdown = `List Progress: ${progressTotal.toLocaleString()} XP · Completions: ${completionTotal.toLocaleString()} XP · Ratings: ${ratingsXp.toLocaleString()} XP · Links/Trivia/Streak/Referrals: ${bonusPool.toLocaleString()} XP`;
     return {lifetimeXP: totalLifetime, breakdown};
   }, [
     user,
@@ -12587,6 +12709,60 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     referralXpEarned,
     redeemedReferralCode,
     persistUserSettings,
+    syncFriendProfileStats,
+  ]);
+
+  // One-time monotonic XP recalculation for the rebalanced XP economy
+  const xpRebalanceAttemptedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!authReady) return;
+    if (user && !userDocLoaded) return;
+    const scopeKey = `${XP_REBALANCE_VERSION}_${user?.uid || 'local'}`;
+    if (xpRebalanceAttemptedRef.current === scopeKey) return;
+    if (typeof window !== 'undefined' && window.localStorage.getItem(scopeKey) === '1') {
+      xpRebalanceAttemptedRef.current = scopeKey;
+      return;
+    }
+    const entries = Object.values(watchlistRef.current);
+    if (entries.length === 0 && (xpStats.lifetimeXP || 0) === 0) return;
+
+    xpRebalanceAttemptedRef.current = scopeKey;
+    const nextTotal = computeRebalancedLifetimeXp({
+      currentLifetimeXp: xpStats.lifetimeXP || 0,
+      watchlistEntries: entries,
+      ratedTitleCount: (userSettingsRef.current.ratedTitleKeys || []).length,
+      ratedEpisodeCount: (userSettingsRef.current.ratedEpisodeKeys || []).length,
+      existingBonusXp:
+        referralXpEarned + (redeemedReferralCode ? XP_REFERRAL_INVITEE : 0),
+    });
+    if (nextTotal > (xpStats.lifetimeXP || 0)) {
+      const upgradedStats: XpStats = {
+        lifetimeXP: nextTotal,
+        dailyStreak: xpStats.dailyStreak || 0,
+        lastActiveDate: xpStats.lastActiveDate || '',
+      };
+      setLocalXpStats(upgradedStats);
+      if (user && !isBanned) {
+        void syncFriendProfileStats(user, entries, upgradedStats).catch(() => undefined);
+      }
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(scopeKey, '1');
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+  }, [
+    authReady,
+    user,
+    userDocLoaded,
+    isBanned,
+    xpStats.lifetimeXP,
+    xpStats.dailyStreak,
+    xpStats.lastActiveDate,
+    referralXpEarned,
+    redeemedReferralCode,
     syncFriendProfileStats,
   ]);
 
@@ -12604,7 +12780,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         curTrivia.dateKey === dateKey
           ? curTrivia
           : {dateKey, completedRuns: 0, xpEarnedToday: 0};
-      const remainingDailyCap = Math.max(0, 50 - prevDaily.xpEarnedToday);
+      const remainingDailyCap = Math.max(0, XP_TRIVIA_DAILY_MAX - prevDaily.xpEarnedToday);
       const earned = Math.min(remainingDailyCap, Math.max(0, Math.round(input.xpEarned)));
       const nextXp = earned > 0 ? computeNextXpStats(earned) : undefined;
 
@@ -12618,7 +12794,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           triviaDaily: {
             dateKey,
             completedRuns: latestDaily.completedRuns + 1,
-            xpEarnedToday: Math.min(50, latestDaily.xpEarnedToday + earned),
+            xpEarnedToday: Math.min(XP_TRIVIA_DAILY_MAX, latestDaily.xpEarnedToday + earned),
           },
         };
       });
@@ -13704,6 +13880,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       deleteSharedWatchlist,
       sendCommunityMessage,
       awardArenaXp,
+      awardTitleRatingXp,
+      awardEpisodeRatingXp,
+      setEpisodeRating,
       recalculateXp,
       submitArenaScore,
     }),
@@ -13882,6 +14061,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       deleteSharedWatchlist,
       sendCommunityMessage,
       awardArenaXp,
+      awardTitleRatingXp,
+      awardEpisodeRatingXp,
+      setEpisodeRating,
       recalculateXp,
       submitArenaScore,
     ]

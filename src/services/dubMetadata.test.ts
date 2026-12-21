@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildGroupedAudioPills, resolveDisplayAudioCounts} from './dubMetadata';
+import {
+  buildGroupedAudioPills,
+  inferLocalDubMetadata,
+  resolveDisplayAudioCounts,
+} from './dubMetadata';
+import type {AnimeMedia} from '../types/anime';
 
 test('resolveDisplayAudioCounts uses total episode count for FINISHED confirmed dubbed shows without separate counter', () => {
   const counts = resolveDisplayAudioCounts({
@@ -113,3 +118,38 @@ test('buildGroupedAudioPills merges matching positive counts into one compact pi
     {count: null, tracks: ['hindi']},
   ]);
 });
+
+test('inferLocalDubMetadata detects verified English and Hindi dub external links', () => {
+  const anime = {
+    id: 21,
+    type: 'ANIME',
+    format: 'TV',
+    status: 'RELEASING',
+    title: {romaji: 'ONE PIECE', english: 'One Piece'},
+    coverImage: {},
+    externalLinks: [
+      {site: 'Crunchyroll', url: 'https://www.crunchyroll.com/series/one-piece'},
+      {site: 'Hoopla', url: 'https://www.hoopladigital.com/title/123'},
+      {site: 'Netflix', url: 'https://www.netflix.com/title/80107103'},
+      {site: 'Muse India', url: 'https://www.youtube.com/@MuseIndia'},
+    ],
+  } as AnimeMedia & {externalLinks: {site: string; url: string}[]};
+
+  const result = inferLocalDubMetadata(anime, 1122);
+  assert.equal(result.hasEnglishDub, true);
+  assert.equal(result.hasHindiDub, true);
+
+  const pills = buildGroupedAudioPills({
+    sub: 1122,
+    hasEng: result.hasEnglishDub,
+    eng: result.dubEpisodes,
+    hasHindi: result.hasHindiDub,
+    hindi: result.hindiEpisodes,
+  });
+  assert.deepEqual(pills, [
+    {count: 1122, tracks: ['sub']},
+    {count: null, tracks: ['eng']},
+    {count: null, tracks: ['hindi']},
+  ]);
+});
+

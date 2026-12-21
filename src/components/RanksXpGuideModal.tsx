@@ -48,32 +48,47 @@ const XP_EARN_RULES = [
   {
     label: 'Episode Watched',
     detail: 'Anime & Cinema series episodes',
-    value: '+15 XP / ep',
+    value: '+40 XP / ep',
   },
   {
     label: 'Chapter Read',
     detail: 'Manga, Manhwa & Manhua chapters',
-    value: '+20 XP / ch',
+    value: '+35 XP / ch',
   },
   {
     label: 'Series Completion Bonus',
     detail: 'Awarded once per completed series',
-    value: '+100 XP',
+    value: '+350 XP',
   },
   {
     label: 'Movie Completion Bonus',
     detail: 'Awarded once per completed film',
-    value: '+40 XP',
+    value: '+180 XP',
+  },
+  {
+    label: 'Rate a Title',
+    detail: 'First-time score per title (1× only)',
+    value: '+100 XP',
+  },
+  {
+    label: 'Rate an Episode',
+    detail: 'First-time score per episode (1× only)',
+    value: '+25 XP',
+  },
+  {
+    label: 'Daily Trivia Arena',
+    detail: '4 regular (+15 XP) + 15s Boss (+40 XP)',
+    value: 'Up to 100 XP / day',
   },
   {
     label: 'Community Link Approved',
     detail: 'Verified watch or read source',
-    value: '+150 XP',
+    value: '+400 XP',
   },
   {
-    label: 'Daily Trivia Arena',
-    detail: 'Correct daily anime & manga trivia',
-    value: 'Up to 50 XP / day',
+    label: 'Friend Referral',
+    detail: 'Referrer +500 XP · Welcome bonus +250 XP',
+    value: '+500 / +250 XP',
   },
   {
     label: '5-Day Streak Milestone Bonus',

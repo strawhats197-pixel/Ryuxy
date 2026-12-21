@@ -1444,7 +1444,7 @@ export function computeEffectiveXp(input?: EffectiveXpInput | null): EffectiveXp
 
   const nonBookOrMovieCompleted = Math.max(0, comp - books - mov);
   const statsFallback =
-    eps * 15 + ch * 20 + mov * 40 + books * 100 + nonBookOrMovieCompleted * 100 + arena;
+    eps * 40 + ch * 35 + mov * 180 + books * 350 + nonBookOrMovieCompleted * 350 + arena;
   const fallbackXp = Math.max(statsFallback, storedCatSum);
 
   const storedLifetime = Math.max(0, Math.floor(input?.lifetimeXP ?? input?.xp ?? 0));
@@ -1693,9 +1693,9 @@ export function computeMinimumEarnedXpFromWatchlist(entries: WatchlistEntry[]): 
         entry.format === 'ONE_SHOT');
     const isMovie = entry.format === 'MOVIE';
     const eps = Math.max(0, Math.round(entry.episodesWatched || 0));
-    const progressXp = isMovie ? 0 : eps * (isManga || isBook ? 20 : 15);
+    const progressXp = isMovie ? 0 : eps * (isManga || isBook ? 35 : 40);
     const completed = Boolean(entry.completionXpAwarded || entry.status === 'completed');
-    const completionXp = completed ? (isMovie ? 40 : 100) : 0;
+    const completionXp = completed ? (isMovie ? 180 : 350) : 0;
     total += progressXp + completionXp;
   }
   return Math.min(100_000_000, Math.max(0, Math.round(total)));

@@ -23,7 +23,7 @@ interface TriviaQuestion {
   id: string;
   franchise: string;
   tier: QuestionTier;
-  xpReward: 3 | 5 | 7;
+  xpReward: number;
   points: number;
   timedSeconds?: number;
   prompt: string;
@@ -47,10 +47,10 @@ interface BankQuestionTemplate {
   timedSeconds?: number;
 }
 
-const TIER_XP_MAP: Record<QuestionTier, 3 | 5 | 7> = {
-  Easy: 3,
-  Medium: 5,
-  Hard: 7,
+const TIER_XP_MAP: Record<QuestionTier, number> = {
+  Easy: 15,
+  Medium: 15,
+  Hard: 40,
 };
 
 const TIER_POINTS_MAP: Record<QuestionTier, number> = {
@@ -1164,21 +1164,22 @@ function buildDailyQuestions(
     return chosen;
   };
 
-  // Up to 10 questions strictly from user's watched/completed vault titles (3 Easy, 4 Medium, 3 Hard target)
+  // 5-question daily format strictly from user's watched/completed vault titles:
+  // 4 regular questions (2 Easy + 2 Medium, +15 XP each) + 1 timed 15s Boss (Hard, +40 XP) = 100 XP/day
   const ordered = [
-    ...pickTierQuestions('Easy', 3, 11),
-    ...pickTierQuestions('Medium', 4, 29),
-    ...pickTierQuestions('Hard', 3, 53),
+    ...pickTierQuestions('Easy', 2, 11),
+    ...pickTierQuestions('Medium', 2, 29),
+    ...pickTierQuestions('Hard', 1, 53),
   ];
 
   // If a tier lacked questions inside watched titles, top up strictly from remaining watched-title questions (never unwatched titles)
-  if (ordered.length < 10) {
+  if (ordered.length < 5) {
     const remainingVault = seededShuffle(
       vaultMatchedTemplates.filter((q) => !usedIds.has(q.id)),
       baseSeed + 97
     );
     for (const q of remainingVault) {
-      if (ordered.length >= 10) break;
+      if (ordered.length >= 5) break;
       usedIds.add(q.id);
       ordered.push({tpl: q, fromVault: true});
     }
@@ -1228,6 +1229,11 @@ function buildDailyQuestions(
       }
     }
 
+    // Ensure the final Boss question always has a 15-second timer
+    if (idx === ordered.length - 1 && candidate.tier === 'Hard' && !candidate.timedSeconds) {
+      candidate = {...candidate, timedSeconds: 15};
+    }
+
     slotCounts[candidate.correctIndex] = (slotCounts[candidate.correctIndex] ?? 0) + 1;
     questions.push(candidate);
   }
@@ -1266,9 +1272,9 @@ export const TriviaArenaPanel: React.FC = () => {
   const [tierBreakdown, setTierBreakdown] = useState<
     Record<QuestionTier, {correct: number; total: number; xp: number}>
   >({
-    Easy: {correct: 0, total: 3, xp: 0},
-    Medium: {correct: 0, total: 4, xp: 0},
-    Hard: {correct: 0, total: 3, xp: 0},
+    Easy: {correct: 0, total: 2, xp: 0},
+    Medium: {correct: 0, total: 2, xp: 0},
+    Hard: {correct: 0, total: 1, xp: 0},
   });
   const [submitting, setSubmitting] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -1315,7 +1321,7 @@ export const TriviaArenaPanel: React.FC = () => {
     const easy = questions.filter((q) => q.tier === 'Easy').length;
     const medium = questions.filter((q) => q.tier === 'Medium').length;
     const hard = questions.filter((q) => q.tier === 'Hard').length;
-    const maxXp = Math.min(50, questions.reduce((sum, q) => sum + q.xpReward, 0));
+    const maxXp = Math.min(100, questions.reduce((sum, q) => sum + q.xpReward, 0));
     return {easy, medium, hard, maxXp};
   }, [questions]);
 
@@ -1380,7 +1386,7 @@ export const TriviaArenaPanel: React.FC = () => {
     const isCorrect = optIdx === currentQ.correctIndex;
     if (isCorrect) {
       const bonusSpeed = currentQ.timedSeconds && remainingSecs ? remainingSecs * 10 : 0;
-      const headroom = Math.max(0, 50 - xpEarnedRef.current);
+      const headroom = Math.max(0, 100 - xpEarnedRef.current);
       const deltaXp = Math.min(currentQ.xpReward, headroom);
       xpEarnedRef.current += deltaXp;
       setScore((s) => s + currentQ.points + bonusSpeed);
@@ -1420,7 +1426,7 @@ export const TriviaArenaPanel: React.FC = () => {
         await submitArenaScore({
           category: roundCategory,
           score,
-          xpEarned: Math.min(50, xpEarnedRef.current),
+          xpEarned: Math.min(100, xpEarnedRef.current),
           correctCount,
           totalQuestions: activeQuestions.length,
         });
@@ -1499,7 +1505,7 @@ export const TriviaArenaPanel: React.FC = () => {
                     : 'No Watched Bank Matches'}
                 </span>
                 <span>·</span>
-                <span className="font-mono">{xpToday} / 50 XP today</span>
+                <span className="font-mono">{xpToday} / 100 XP today</span>
               </p>
             </div>
           </div>
@@ -1551,10 +1557,10 @@ export const TriviaArenaPanel: React.FC = () => {
                   Easy
                 </div>
                 <div className="font-mono text-sm font-bold text-white mt-1">
-                  {roundTierSummary.easy} × 3 XP
+                  {roundTierSummary.easy} × 15 XP
                 </div>
                 <div className="text-[10px] text-[var(--rx-text-muted)] mt-0.5">
-                  {roundTierSummary.easy * 3} XP total
+                  {roundTierSummary.easy * 15} XP total
                 </div>
               </div>
               <div className="rounded-xl bg-sky-500/[0.08] p-3">
@@ -1562,21 +1568,21 @@ export const TriviaArenaPanel: React.FC = () => {
                   Medium
                 </div>
                 <div className="font-mono text-sm font-bold text-white mt-1">
-                  {roundTierSummary.medium} × 5 XP
+                  {roundTierSummary.medium} × 15 XP
                 </div>
                 <div className="text-[10px] text-[var(--rx-text-muted)] mt-0.5">
-                  {roundTierSummary.medium * 5} XP total
+                  {roundTierSummary.medium * 15} XP total
                 </div>
               </div>
               <div className="rounded-xl bg-amber-500/[0.08] p-3">
                 <div className="text-[10px] font-semibold text-amber-300 uppercase tracking-wider">
-                  Hard
+                  Boss (15s)
                 </div>
                 <div className="font-mono text-sm font-bold text-white mt-1">
-                  {roundTierSummary.hard} × 7 XP
+                  {roundTierSummary.hard} × 40 XP
                 </div>
                 <div className="text-[10px] text-[var(--rx-text-muted)] mt-0.5">
-                  {roundTierSummary.hard * 7} XP total
+                  {roundTierSummary.hard * 40} XP total
                 </div>
               </div>
             </div>
@@ -1603,7 +1609,7 @@ export const TriviaArenaPanel: React.FC = () => {
               <Play className="w-4 h-4 fill-current" />
               <span>
                 {alreadyPlayedToday
-                  ? `Daily Run Completed (${xpToday}/50 XP)`
+                  ? `Daily Run Completed (${xpToday}/100 XP)`
                   : questions.length === 0
                   ? 'Watch or Complete Titles to Unlock'
                   : `Start ${questions.length}-Question Challenge (${todayKey})`}
@@ -1634,7 +1640,7 @@ export const TriviaArenaPanel: React.FC = () => {
                 )}
               </div>
               <span className="font-mono font-bold text-[var(--rx-text)] tabular-nums">
-                {xpEarned}/50 XP · {score} pts
+                {xpEarned}/100 XP · {score} pts
               </span>
             </div>
 
@@ -1756,7 +1762,7 @@ export const TriviaArenaPanel: React.FC = () => {
               <div className="rounded-xl bg-white/[0.04] p-3">
                 <div className="text-[11px] text-[var(--rx-text-muted)]">XP Earned</div>
                 <div className="font-mono text-lg font-bold text-emerald-400">
-                  +{xpEarned} / 50
+                  +{xpEarned} / 100
                 </div>
               </div>
             </div>

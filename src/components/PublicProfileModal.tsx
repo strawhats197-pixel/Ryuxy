@@ -6,6 +6,8 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   Film,
@@ -243,7 +245,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
-  const [profileTab, setProfileTab] = useState<'overview' | 'lists'>('overview');
+  const [trackedListsExpanded, setTrackedListsExpanded] = useState(false);
   const [reportMsg, setReportMsg] = useState<string | null>(null);
 
   const [unseenPool, setUnseenPool] = useState<UnseenRecommendationCandidate[]>([]);
@@ -254,6 +256,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const [previewEmblemKey, setPreviewEmblemKey] = useState<CollectorEmblemKey | null>(null);
   const [previewReplayKey, setPreviewReplayKey] = useState(0);
   const mountedRef = useRef(true);
+  const trackedListsSectionRef = useRef<HTMLDivElement | null>(null);
   const activeUidRef = useRef(publicProfileUid);
   const friendActionReqIdRef = useRef(0);
   const copyTimerRef = useRef<number | null>(null);
@@ -311,7 +314,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     setShelfFilter('all');
     setReportOpen(false);
     setReportReason('');
-    setProfileTab('overview');
+    setTrackedListsExpanded(false);
     setReportMsg(null);
     setUnseenPick(null);
     setUnseenExcludeIds([]);
@@ -1173,34 +1176,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               )}
             </div>
 
-            {/* 2-Tab Switcher below compact hero header */}
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.08]">
-              <button
-                type="button"
-                onClick={() => setProfileTab('overview')}
-                className={`min-h-[34px] rounded-lg text-xs font-semibold transition-colors ${
-                  profileTab === 'overview'
-                    ? 'bg-[var(--rx-accent)] text-white shadow-sm'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Overview
-              </button>
-              <button
-                type="button"
-                onClick={() => setProfileTab('lists')}
-                className={`min-h-[34px] rounded-lg text-xs font-semibold transition-colors ${
-                  profileTab === 'lists'
-                    ? 'bg-[var(--rx-accent)] text-white shadow-sm'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Lists{isListPublic ? ` (${userEntries.length})` : ''}
-              </button>
-            </div>
-
             {/* Dedicated Sovereign Role Card for Monarch & Sentinel profiles (tap to inspect emblem & aura) */}
-            {profileTab === 'overview' && isSovereignRoleProfile && roleEmblemMeta && (
+            {isSovereignRoleProfile && roleEmblemMeta && (
               <button
                 type="button"
                 data-testid="public-profile-sovereign-role-card"
@@ -1261,7 +1238,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             )}
 
             {/* Dynamic Named-Level Tinted Level & XP Card (tap to inspect emblem & aura) */}
-            {profileTab === 'overview' && (
+            {(
             <button
               type="button"
               data-testid="public-profile-level-card"
@@ -1452,8 +1429,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             </div>
           </div>
 
-          {profileTab === 'overview' && (
-          <>
           {/* Borderless 4-Column Typographic Stat Strip */}
           <div className="grid grid-cols-4 divide-x divide-white/[0.08] py-1">
             <div className="px-2 first:pl-0 text-center space-y-0.5">
@@ -1546,6 +1521,134 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     </div>
                   </button>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* Top Rated / Favorites Horizontal Strip */}
+          {isListPublic && topRatedEntries.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Top Rated / Favorites ({topRatedEntries.length})</span>
+                </span>
+                <span className="text-[10px] text-slate-500">Scored 8+</span>
+              </div>
+              <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                {topRatedEntries.map((item) => (
+                  <button
+                    key={`top-rated-${item.anilistId}`}
+                    type="button"
+                    onClick={() => {
+                      closePublicProfile();
+                      onSelectAnimeId?.(item.anilistId);
+                    }}
+                    className="w-24 shrink-0 rounded-xl overflow-hidden bg-[var(--rx-bg)]/80 hover:bg-white/10 border border-white/10 text-left transition-colors"
+                  >
+                    <div className="relative aspect-[3/4] w-full bg-white/5">
+                      {item.coverImage ? (
+                        <img
+                          src={item.coverImage}
+                          alt={item.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center p-1.5 text-[10px] text-slate-400">
+                          {item.title}
+                        </div>
+                      )}
+                      {typeof item.rating === 'number' && (
+                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-amber-300 font-mono text-[10px] font-bold">
+                          ★ {item.rating}
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-1.5">
+                      <div className="text-[11px] font-semibold text-white line-clamp-1">
+                        {item.title}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Shared Titles Strip (Overlapping entries when friend's list is public) */}
+          {!isSelf && isListPublic && sharedTitles.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <Heart className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Shared With You ({sharedTitles.length} in common)</span>
+                </span>
+                <span className="text-[10px] text-slate-500">You vs {displayName.split(' ')[0]}</span>
+              </div>
+              <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                {sharedTitles.map(({friendEntry, myEntry}) => {
+                  const isSharedMovie =
+                    friendEntry.format === 'MOVIE' ||
+                    (friendEntry.mediaType === 'CINEMA' &&
+                      ((friendEntry as {totalEpisodes?: number | null}).totalEpisodes ?? 0) <= 1);
+                  const unit = friendEntry.mediaType === 'MANGA' ? 'Ch' : 'Ep';
+                  const myLabel = isSharedMovie
+                    ? myEntry.episodesWatched >= 1 || myEntry.status === 'completed'
+                      ? 'Watched'
+                      : 'Unwatched'
+                    : `${unit} ${myEntry.episodesWatched}`;
+                  const friendLabel = isSharedMovie
+                    ? friendEntry.episodesWatched >= 1 || friendEntry.status === 'completed'
+                      ? 'Watched'
+                      : 'Unwatched'
+                    : `${unit} ${friendEntry.episodesWatched}`;
+                  return (
+                    <button
+                      key={`shared-${friendEntry.anilistId}`}
+                      type="button"
+                      onClick={() => {
+                        closePublicProfile();
+                        onSelectAnimeId?.(friendEntry.anilistId);
+                      }}
+                      className="w-40 shrink-0 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-white/8 border border-white/10 p-2 text-left space-y-1.5 transition-colors"
+                    >
+                      <div className="flex items-center gap-2">
+                        {friendEntry.coverImage ? (
+                          <img
+                            src={friendEntry.coverImage}
+                            alt={friendEntry.title}
+                            referrerPolicy="no-referrer"
+                            className="w-10 h-14 rounded-lg object-cover shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-14 rounded-lg bg-white/5 shrink-0" />
+                        )}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="text-[11px] font-semibold text-white line-clamp-2 leading-tight">
+                            {friendEntry.title}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-300 space-y-0.5 pt-0.5 border-t border-white/8">
+                        <div className="flex items-center justify-between gap-1 truncate">
+                          <span className="text-slate-400">You:</span>
+                          <span>
+                            {myLabel}
+                            {typeof myEntry.rating === 'number' ? ` · ★${myEntry.rating}` : ''}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-1 truncate text-[var(--rx-accent-text)]">
+                          <span className="text-slate-400">Them:</span>
+                          <span>
+                            {friendLabel}
+                            {typeof friendEntry.rating === 'number' ? ` · ★${friendEntry.rating}` : ''}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1732,141 +1835,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               )}
             </div>
           )}
-          </>
-          )}
 
-          {profileTab === 'lists' && (
-          <>
-          {/* Top Rated / Favorites Horizontal Strip */}
-          {isListPublic && topRatedEntries.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                  <span>Top Rated / Favorites ({topRatedEntries.length})</span>
-                </span>
-                <span className="text-[10px] text-slate-500">Scored 8+</span>
-              </div>
-              <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
-                {topRatedEntries.map((item) => (
-                  <button
-                    key={`top-rated-${item.anilistId}`}
-                    type="button"
-                    onClick={() => {
-                      closePublicProfile();
-                      onSelectAnimeId?.(item.anilistId);
-                    }}
-                    className="w-24 shrink-0 rounded-xl overflow-hidden bg-[var(--rx-bg)]/80 hover:bg-white/10 border border-white/10 text-left transition-colors"
-                  >
-                    <div className="relative aspect-[3/4] w-full bg-white/5">
-                      {item.coverImage ? (
-                        <img
-                          src={item.coverImage}
-                          alt={item.title}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center p-1.5 text-[10px] text-slate-400">
-                          {item.title}
-                        </div>
-                      )}
-                      {typeof item.rating === 'number' && (
-                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-amber-300 font-mono text-[10px] font-bold">
-                          ★ {item.rating}
-                        </span>
-                      )}
-                    </div>
-                    <div className="p-1.5">
-                      <div className="text-[11px] font-semibold text-white line-clamp-1">
-                        {item.title}
-                      </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Shared Titles Strip (Overlapping entries when friend's list is public) */}
-          {!isSelf && isListPublic && sharedTitles.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  <Heart className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Shared With You ({sharedTitles.length} in common)</span>
-                </span>
-                <span className="text-[10px] text-slate-500">You vs {displayName.split(' ')[0]}</span>
-              </div>
-              <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
-                {sharedTitles.map(({friendEntry, myEntry}) => {
-                  const isSharedMovie =
-                    friendEntry.format === 'MOVIE' ||
-                    (friendEntry.mediaType === 'CINEMA' &&
-                      ((friendEntry as {totalEpisodes?: number | null}).totalEpisodes ?? 0) <= 1);
-                  const unit = friendEntry.mediaType === 'MANGA' ? 'Ch' : 'Ep';
-                  const myLabel = isSharedMovie
-                    ? myEntry.episodesWatched >= 1 || myEntry.status === 'completed'
-                      ? 'Watched'
-                      : 'Unwatched'
-                    : `${unit} ${myEntry.episodesWatched}`;
-                  const friendLabel = isSharedMovie
-                    ? friendEntry.episodesWatched >= 1 || friendEntry.status === 'completed'
-                      ? 'Watched'
-                      : 'Unwatched'
-                    : `${unit} ${friendEntry.episodesWatched}`;
-                  return (
-                    <button
-                      key={`shared-${friendEntry.anilistId}`}
-                      type="button"
-                      onClick={() => {
-                        closePublicProfile();
-                        onSelectAnimeId?.(friendEntry.anilistId);
-                      }}
-                      className="w-40 shrink-0 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-white/8 border border-white/10 p-2 text-left space-y-1.5 transition-colors"
-                    >
-                      <div className="flex items-center gap-2">
-                        {friendEntry.coverImage ? (
-                          <img
-                            src={friendEntry.coverImage}
-                            alt={friendEntry.title}
-                            referrerPolicy="no-referrer"
-                            className="w-10 h-14 rounded-lg object-cover shrink-0"
-                          />
-                        ) : (
-                          <div className="w-10 h-14 rounded-lg bg-white/5 shrink-0" />
-                        )}
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="text-[11px] font-semibold text-white line-clamp-2 leading-tight">
-                            {friendEntry.title}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="text-[10px] font-mono text-slate-300 space-y-0.5 pt-0.5 border-t border-white/8">
-                        <div className="flex items-center justify-between gap-1 truncate">
-                          <span className="text-slate-400">You:</span>
-                          <span>
-                            {myLabel}
-                            {typeof myEntry.rating === 'number' ? ` · ★${myEntry.rating}` : ''}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-1 truncate text-[var(--rx-accent-text)]">
-                          <span className="text-slate-400">Them:</span>
-                          <span>
-                            {friendLabel}
-                            {typeof friendEntry.rating === 'number' ? ` · ★${friendEntry.rating}` : ''}
-                          </span>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Public Watchlist / Progress OR Privacy Notice */}
-          <div className="space-y-2.5">
+          {/* Expandable Public Tracked Lists OR Privacy Notice */}
+          <div ref={trackedListsSectionRef} className="space-y-2.5 pt-1">
             {!isListPublic ? (
               <div className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-5 text-center space-y-2">
                 <div className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-amber-300">
@@ -1881,91 +1852,121 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               </div>
             ) : (
               <>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-white">
-                    Tracked Lists ({userEntries.length})
+                <button
+                  type="button"
+                  aria-expanded={trackedListsExpanded}
+                  onClick={() => {
+                    const next = !trackedListsExpanded;
+                    setTrackedListsExpanded(next);
+                    if (next) {
+                      window.setTimeout(() => {
+                        trackedListsSectionRef.current?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'start',
+                        });
+                      }, 80);
+                    }
+                  }}
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.10] flex items-center justify-between gap-2 text-xs font-semibold text-white transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Tv className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                    <span>View Tracked Lists ({userEntries.length})</span>
                   </span>
-                  <div className="flex items-center gap-1">
-                    {(['all', 'watching', 'completed'] as const).map((tab) => (
-                      <button
-                        key={tab}
-                        type="button"
-                        onClick={() => setShelfFilter(tab)}
-                        className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold capitalize ${
-                          shelfFilter === tab
-                            ? 'bg-[var(--rx-accent)] text-white'
-                            : 'bg-white/5 text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        {tab === 'watching' ? 'Active' : tab}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                  {trackedListsExpanded ? (
+                    <ChevronUp className="w-4 h-4 text-slate-300 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-300 shrink-0" />
+                  )}
+                </button>
 
-                {filteredEntries.length === 0 ? (
-                  <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 text-center text-xs text-slate-400">
-                    No public entries in this shelf yet.
-                  </div>
-                ) : (
-                  <div className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
-                    {filteredEntries.slice(0, 50).map((item) => (
-                      <button
-                        key={`${item.anilistId}_${item.status}`}
-                        type="button"
-                        onClick={() => {
-                          closePublicProfile();
-                          onSelectAnimeId?.(item.anilistId);
-                        }}
-                        className="w-full rounded-xl bg-[var(--rx-bg)]/75 hover:bg-white/8 border border-white/8 p-2 flex items-center gap-2.5 text-left transition-colors"
-                      >
-                        {item.coverImage ? (
-                          <img
-                            src={item.coverImage}
-                            alt={item.title}
-                            referrerPolicy="no-referrer"
-                            className="w-9 h-12 rounded-lg object-cover shrink-0"
-                          />
-                        ) : (
-                          <div className="w-9 h-12 rounded-lg bg-white/5 shrink-0" />
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold text-white truncate">
-                            {item.title}
-                          </div>
-                          <div className="text-[10px] text-slate-400 flex items-center gap-2 mt-0.5">
-                            <span className="capitalize">{item.status.replace('_', ' ')}</span>
-                            <span>·</span>
-                            <span className="font-mono">
-                              {item.format === 'MOVIE' ||
-                              (item.mediaType === 'CINEMA' &&
-                                ((item as {totalEpisodes?: number | null}).totalEpisodes ?? 0) <= 1)
-                                ? item.episodesWatched >= 1 || item.status === 'completed'
-                                  ? 'Watched'
-                                  : 'Unwatched'
-                                : item.mediaType === 'MANGA'
-                                ? `Ch ${item.episodesWatched}`
-                                : `Ep ${item.episodesWatched}`}
-                            </span>
-                            {typeof item.rating === 'number' && (
-                              <>
-                                <span>·</span>
-                                <span className="text-amber-300 font-semibold">
-                                  ★ {item.rating}/10
-                                </span>
-                              </>
+                {trackedListsExpanded && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-white">
+                        Tracked Lists ({userEntries.length})
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {(['all', 'watching', 'completed'] as const).map((tab) => (
+                          <button
+                            key={tab}
+                            type="button"
+                            onClick={() => setShelfFilter(tab)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold capitalize ${
+                              shelfFilter === tab
+                                ? 'bg-[var(--rx-accent)] text-white'
+                                : 'bg-white/5 text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {tab === 'watching' ? 'Active' : tab}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {filteredEntries.length === 0 ? (
+                      <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 text-center text-xs text-slate-400">
+                        No public entries in this shelf yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
+                        {filteredEntries.slice(0, 50).map((item) => (
+                          <button
+                            key={`${item.anilistId}_${item.status}`}
+                            type="button"
+                            onClick={() => {
+                              closePublicProfile();
+                              onSelectAnimeId?.(item.anilistId);
+                            }}
+                            className="w-full rounded-xl bg-[var(--rx-bg)]/75 hover:bg-white/8 border border-white/8 p-2 flex items-center gap-2.5 text-left transition-colors"
+                          >
+                            {item.coverImage ? (
+                              <img
+                                src={item.coverImage}
+                                alt={item.title}
+                                referrerPolicy="no-referrer"
+                                className="w-9 h-12 rounded-lg object-cover shrink-0"
+                              />
+                            ) : (
+                              <div className="w-9 h-12 rounded-lg bg-white/5 shrink-0" />
                             )}
-                          </div>
-                        </div>
-                      </button>
-                    ))}
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold text-white truncate">
+                                {item.title}
+                              </div>
+                              <div className="text-[10px] text-slate-400 flex items-center gap-2 mt-0.5">
+                                <span className="capitalize">{item.status.replace('_', ' ')}</span>
+                                <span>·</span>
+                                <span className="font-mono">
+                                  {item.format === 'MOVIE' ||
+                                  (item.mediaType === 'CINEMA' &&
+                                    ((item as {totalEpisodes?: number | null}).totalEpisodes ?? 0) <= 1)
+                                    ? item.episodesWatched >= 1 || item.status === 'completed'
+                                      ? 'Watched'
+                                      : 'Unwatched'
+                                    : item.mediaType === 'MANGA'
+                                    ? `Ch ${item.episodesWatched}`
+                                    : `Ep ${item.episodesWatched}`}
+                                </span>
+                                {typeof item.rating === 'number' && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="text-amber-300 font-semibold">
+                                      ★ {item.rating}/10
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </>
             )}
           </div>
-          </>
-          )}
         </div>
       </div>
 

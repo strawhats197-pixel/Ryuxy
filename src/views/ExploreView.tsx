@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import {AIRecommenderPanel} from '../components/AIRecommenderPanel';
 import {AnimeCard, CardBadgePrefs} from '../components/AnimeCard';
-import {PosterGridSkeleton} from '../components/MediaPosterImage';
+import {MiniSkeletonLoader} from '../components/MiniSkeletonLoader';
 import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
 import {RyuxyLoader} from '../components/RyuxyLoader';
 import {ScrollTopPill} from '../components/ScrollTopPill';
@@ -183,6 +183,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [exploreMode, setExploreMode] = useState<ExploreMode>('anime');
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const searchSeqRef = useRef(0);
   const [searchFocused, setSearchFocused] = useState(false);
 
   // Anime filters
@@ -360,8 +361,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       setPage(1);
       return;
     }
-    if (trimmed.length < 3) {
-      // Require 3+ chars for live search; keep existing results rendered without jitter
+    if (trimmed.length < 2) {
+      // Require 2+ chars for live search; keep existing results rendered without jitter
       return;
     }
     const t = setTimeout(() => {
@@ -375,7 +376,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       } catch {
         // ignore
       }
-    }, 200);
+    }, 220);
     return () => clearTimeout(t);
   }, [query]);
 
@@ -426,12 +427,14 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   useEffect(() => {
     let active = true;
+    const reqSeq = ++searchSeqRef.current;
     const controller = new AbortController();
     const isSearching = Boolean(debouncedQuery.trim());
     const animePageSize = showSeasonal ? 24 : isSearching ? 20 : 24;
     const expectedPageSize = exploreMode === 'cinema' ? 20 : animePageSize;
     const cachedPage1 = page === 1 ? loadExploreSwr(exploreCacheKey) : null;
     const hasCachedPage1 = Boolean(cachedPage1?.items && cachedPage1.items.length > 0);
+    const isStale = () => !active || controller.signal.aborted || searchSeqRef.current !== reqSeq;
     if (page === 1) {
       if (hasCachedPage1 && cachedPage1) {
         const deduped = dedupeAnimeResults(cachedPage1.items);
@@ -460,7 +463,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         onUpdate:
           page === 1
             ? (fresh) => {
-                if (!active || controller.signal.aborted || fresh.items.length === 0) return;
+                if (isStale() || fresh.items.length === 0) return;
                 setResults(fresh.items);
                 setMatchedStudio(fresh.matchedStudio ?? null);
                 setHasMore(fresh.items.length >= 20);
@@ -469,7 +472,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             : undefined,
       })
         .then((res) => {
-          if (!active || controller.signal.aborted) return;
+          if (isStale()) return;
           if (
             res.error &&
             !/signal is aborted|request cancelled/i.test(res.error) &&
@@ -518,7 +521,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     } else {
       const perPage = isSearching ? 20 : 24;
       const handleFreshPage1 = (freshItems: AnimeMedia[], freshStudio?: string | null) => {
-        if (!active || controller.signal.aborted || page !== 1 || freshItems.length === 0) return;
+        if (isStale() || page !== 1 || freshItems.length === 0) return;
         const deduped = dedupeAnimeResults(freshItems);
         setResults(deduped);
         setHasMore(freshItems.length >= animePageSize);
@@ -554,7 +557,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
       loader
         .then((res) => {
-          if (!active || controller.signal.aborted) return;
+          if (isStale()) return;
           const items = dedupeAnimeResults(res.items);
           if (page === 1) {
             setMatchedStudio(res.matchedStudio ?? null);
@@ -716,7 +719,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       ? 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2 sm:gap-3'
       : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3';
 
-  const isActiveSearch = debouncedQuery.trim().length >= 3;
+  const isActiveSearch = debouncedQuery.trim().length >= 2;
 
   const hasAnyActiveFilter = Boolean(
     query.trim() ||
@@ -842,21 +845,29 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           }
           className="w-full min-h-[40px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
         />
-        {query && (
-          <button
-            type="button"
-            onClick={() => {
-              setQuery('');
-              setDebouncedQuery('');
-              setMatchedStudio(null);
-              setPage(1);
-            }}
-            aria-label="Clear search"
-            className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
+        <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+          {loading && query.trim().length >= 2 && (
+            <Loader2
+              aria-label="Searching"
+              className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)] mr-1"
+            />
+          )}
+          {query && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                setDebouncedQuery('');
+                setMatchedStudio(null);
+                setPage(1);
+              }}
+              aria-label="Clear search"
+              className="min-h-[32px] min-w-[32px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
         <RecentSearchesDropdown
           query={query}
           focused={searchFocused}
@@ -1152,40 +1163,36 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       )}
 
       {/* Results Grid */}
-      {loading ? (
+      {loading && !(debouncedQuery.trim() && results.length > 0) ? (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-2 px-1">
-            <RyuxyLoader
-              variant="compact"
-              caption={debouncedQuery.trim() ? 'Scanning archives…' : 'Loading catalog…'}
-            />
-            {instantLocalHits.length > 0 && (
-              <span className="text-[11px] font-medium text-slate-400">
-                {instantLocalHits.length} in your vault
-              </span>
-            )}
-          </div>
           {instantLocalHits.length > 0 && (
-            <div
-              className={gridClass}
-              onTouchStart={blurSearchInput}
-              onScroll={blurSearchInput}
-            >
-              {instantLocalHits.map((media) => (
-                <AnimeCard
-                  key={`local-${media.id}`}
-                  anime={media}
-                  onSelect={onSelectAnime}
-                  density={displayPrefs.density}
-                  badgePrefs={displayPrefs}
-                />
-              ))}
-            </div>
+            <>
+              <div className="flex items-center justify-between gap-2 px-1">
+                <RyuxyLoader variant="compact" caption="Scanning archives…" />
+                <span className="text-[11px] font-medium text-slate-400">
+                  {instantLocalHits.length} in your vault
+                </span>
+              </div>
+              <div
+                className={gridClass}
+                onTouchStart={blurSearchInput}
+                onScroll={blurSearchInput}
+              >
+                {instantLocalHits.map((media) => (
+                  <AnimeCard
+                    key={`local-${media.id}`}
+                    anime={media}
+                    onSelect={onSelectAnime}
+                    density={displayPrefs.density}
+                    badgePrefs={displayPrefs}
+                  />
+                ))}
+              </div>
+            </>
           )}
-          <PosterGridSkeleton
-            count={instantLocalHits.length > 0 ? 6 : 12}
-            density={displayPrefs.density}
-            gridClass={gridClass}
+          <MiniSkeletonLoader
+            label={debouncedQuery.trim() ? 'Scanning archives…' : 'Loading catalog…'}
+            size={92}
           />
         </div>
       ) : error ? (

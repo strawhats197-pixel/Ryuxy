@@ -27,8 +27,8 @@ export function pickNextRyuPerchCorner(
 
 export const RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX = 94;
 export const RYU_MOBILE_NAV_TOP_PAD_PX = 30;
-export const RYU_MOBILE_NAV_GAP_PX = 6;
-export const RYU_DESKTOP_BOTTOM_PX = 18;
+export const RYU_MOBILE_NAV_GAP_PX = 11;
+export const RYU_DESKTOP_BOTTOM_PX = 23;
 export const RYU_COMPOSER_EXTRA_PX = 64;
 
 export function resolveRyuPerchBottomOffsetPx(opts: {

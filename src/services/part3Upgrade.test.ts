@@ -180,7 +180,7 @@ test('evaluateXpLedgerMutation blocks delete+re-add XP farming and enforces 10-m
     completionTimestamps: {},
   };
 
-  // Watch 12 episodes + complete (12 * 15 + 100 = 280 XP)
+  // Watch 12 episodes + complete (12 * 40 + 350 = 830 XP)
   const step1 = evaluateXpLedgerMutation({
     ledger,
     title: 'Solo Leveling',
@@ -191,10 +191,10 @@ test('evaluateXpLedgerMutation blocks delete+re-add XP farming and enforces 10-m
     nextStatus: 'completed',
     nowMs: 1_000_000,
   });
-  assert.equal(step1.xpDelta, 280);
+  assert.equal(step1.xpDelta, 830);
   ledger = step1.nextLedger;
 
-  // Un-complete within 5 minutes -> only 100 completion bonus rolls back
+  // Un-complete within 5 minutes -> only 350 completion bonus rolls back
   const step2 = evaluateXpLedgerMutation({
     ledger,
     title: 'Solo Leveling',
@@ -206,10 +206,10 @@ test('evaluateXpLedgerMutation blocks delete+re-add XP farming and enforces 10-m
     nowMs: 1_000_000 + 5 * 60 * 1000,
   });
   assert.equal(step2.rolledBackCompletion, true);
-  assert.equal(step2.xpDelta, -100);
+  assert.equal(step2.xpDelta, -350);
   ledger = step2.nextLedger;
 
-  // Re-complete grants +100 once; deleting + re-adding 12 eps grants 0 duplicate episode XP
+  // Re-complete grants +350 once; deleting + re-adding 12 eps grants 0 duplicate episode XP
   const step3 = evaluateXpLedgerMutation({
     ledger,
     title: 'Solo Leveling',
@@ -220,7 +220,7 @@ test('evaluateXpLedgerMutation blocks delete+re-add XP farming and enforces 10-m
     nextStatus: 'completed',
     nowMs: 2_000_000,
   });
-  assert.equal(step3.xpDelta, 100);
+  assert.equal(step3.xpDelta, 350);
   ledger = step3.nextLedger;
 
   // Un-completing AFTER 10-min grace window preserves permanent XP (delta = 0)

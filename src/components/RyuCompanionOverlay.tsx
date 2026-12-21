@@ -55,7 +55,7 @@ const DOUBLE_TAP_WINDOW_MS = 340;
 const HOLD_TO_DRAG_MS = 180;
 const SANCTUARY_LONG_PRESS_MS = 720;
 const MANUAL_STAY_MS = 6000;
-const RIGHT_PERCH_INSET_PX = 26;
+const RIGHT_PERCH_INSET_PX = 21;
 const LEFT_PERCH_INSET_PX = 14;
 
 const STAGE_TAP_CYCLE: Record<RyuEvolutionStage, readonly {pose: RyuSpritePose; quip: string}[]> = {

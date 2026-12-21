@@ -5324,6 +5324,624 @@ async function startServer() {
     }
   });
 
+  // Cached multi-source Episode Guide metadata resolver:
+  // TMDB TV Season (stills, overviews, air_date, runtime, vote_average) + OMDb (real IMDb episode ratings) + Kitsu fallback (anime)
+  interface EpisodeMetaItem {
+    number: number;
+    name?: string;
+    overview?: string;
+    airDate?: string | null;
+    runtime?: number | null;
+    stillUrl?: string | null;
+    imdbRating?: number | null;
+    tmdbRating?: number | null;
+    tvmazeRating?: number | null;
+  }
+  interface EpisodeMetaResponse {
+    ok: boolean;
+    tmdbId: number | null;
+    imdbId: string | null;
+    season: number;
+    seasons: {seasonNumber: number; label: string; episodeCount: number}[];
+    episodes: EpisodeMetaItem[];
+  }
+  const EP_GUIDE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+  const EP_GUIDE_MISS_TTL_MS = 10 * 60 * 1000;
+  const episodeGuideCache = new BoundedLruCache<string, {ts: number; data: EpisodeMetaResponse}>(
+    800,
+    EP_GUIDE_CACHE_TTL_MS
+  );
+  const episodeGuideInFlight = new Map<string, Promise<EpisodeMetaResponse>>();
+
+  app.get('/api/episodes/metadata', async (req, res) => {
+    const title = typeof req.query.title === 'string' ? req.query.title.trim().slice(0, 180) : '';
+    const altTitle = typeof req.query.altTitle === 'string' ? req.query.altTitle.trim().slice(0, 180) : '';
+    const kind = req.query.kind === 'tv' ? 'tv' : 'anime';
+    const yearStr = typeof req.query.year === 'string' ? req.query.year.trim().slice(0, 4) : '';
+    const seasonRaw = Number(req.query.season);
+    const inputSeason = Number.isFinite(seasonRaw) && seasonRaw >= 1 ? Math.min(100, Math.round(seasonRaw)) : 1;
+    const inferSeasonFromTitle = (t1: string, t2: string): number => {
+      for (const raw of [t1, t2]) {
+        if (!raw) continue;
+        const clean = raw
+          .replace(/\s*\((?:19|20)\d{2}\)\s*$/g, '')
+          .replace(/\s*\((?:tv|ova|ona|special|movie)\)\s*$/gi, '')
+          .trim();
+        const sm = /\b(?:season|s)\s*(\d{1,2})\b/i.exec(clean);
+        if (sm) {
+          const n = Number(sm[1]);
+          if (Number.isFinite(n) && n >= 1 && n <= 30) return n;
+        }
+        const om = /\b(\d{1,2})(?:st|nd|rd|th)\s+season\b/i.exec(clean);
+        if (om) {
+          const n = Number(om[1]);
+          if (Number.isFinite(n) && n >= 1 && n <= 30) return n;
+        }
+        const rm = /(?:\s|:|-)(II|III|IV|V|VI)(?:\s*:\s*.+|\s+part\s+\d+)?$/i.exec(clean);
+        if (rm) {
+          const map: Record<string, number> = {ii: 2, iii: 3, iv: 4, v: 5, vi: 6};
+          if (map[rm[1].toLowerCase()]) return map[rm[1].toLowerCase()];
+        }
+      }
+      return 1;
+    };
+    const season =
+      kind === 'anime' && inputSeason <= 1
+        ? inferSeasonFromTitle(title, altTitle)
+        : inputSeason;
+    const malIdRaw = Number(req.query.malId);
+    const inputMalId = Number.isFinite(malIdRaw) && malIdRaw > 0 ? Math.round(malIdRaw) : null;
+    const tmdbIdRaw = Number(req.query.tmdbId);
+    const inputTmdbId = Number.isFinite(tmdbIdRaw) && tmdbIdRaw > 0 ? Math.round(tmdbIdRaw) : null;
+    const inputImdbIdRaw = typeof req.query.imdbId === 'string' ? req.query.imdbId.trim() : '';
+    const inputImdbId = /^tt\d{5,12}$/i.test(inputImdbIdRaw) ? inputImdbIdRaw : null;
+    const totalEpsRaw = Number(req.query.totalEpisodes);
+    const expectedCount =
+      Number.isFinite(totalEpsRaw) && totalEpsRaw > 0 ? Math.min(2000, Math.round(totalEpsRaw)) : 24;
+    const userTmdbKey = (req.header('x-tmdb-api-key') || '').trim();
+    const omdbKey = (req.header('x-omdb-api-key') || process.env.OMDB_API_KEY || '').trim();
+
+    if (!title && !inputTmdbId && !inputImdbId) {
+      res.status(400).json({ok: false, error: 'title, tmdbId, or imdbId is required.'});
+      return;
+    }
+
+    const cacheKey = `${kind}|m${inputMalId ?? ''}|${inputTmdbId ?? ''}|${inputImdbId ?? ''}|${title.toLowerCase()}|${yearStr}|s${season}`;
+    const cached = episodeGuideCache.get(cacheKey);
+    if (cached) {
+      const ttl = cached.data.episodes.length > 0 ? EP_GUIDE_CACHE_TTL_MS : EP_GUIDE_MISS_TTL_MS;
+      if (Date.now() - cached.ts < ttl) {
+        res.json(cached.data);
+        return;
+      }
+    }
+
+    const existingPromise = episodeGuideInFlight.get(cacheKey);
+    if (existingPromise) {
+      const result = await existingPromise;
+      res.json(result);
+      return;
+    }
+
+    const work = (async (): Promise<EpisodeMetaResponse> => {
+      let resolvedTmdbId: number | null = inputTmdbId;
+      let resolvedImdbId: string | null = inputImdbId;
+      let seasonsOut: {seasonNumber: number; label: string; episodeCount: number}[] = [];
+      const mergedMap = new Map<number, EpisodeMetaItem>();
+
+      const upsert = (item: EpisodeMetaItem) => {
+        if (!Number.isFinite(item.number) || item.number <= 0) return;
+        const prev = mergedMap.get(item.number);
+        mergedMap.set(item.number, {
+          number: item.number,
+          name: item.name || prev?.name,
+          overview: (item.overview || '').trim() || (prev?.overview || '').trim() || undefined,
+          airDate: item.airDate || prev?.airDate || null,
+          runtime:
+            typeof item.runtime === 'number' && item.runtime > 0
+              ? Math.round(item.runtime)
+              : prev?.runtime ?? null,
+          stillUrl: item.stillUrl || prev?.stillUrl || null,
+          imdbRating:
+            typeof item.imdbRating === 'number' && item.imdbRating > 0 && item.imdbRating <= 10
+              ? Math.round(item.imdbRating * 10) / 10
+              : prev?.imdbRating ?? null,
+          tmdbRating:
+            typeof item.tmdbRating === 'number' && item.tmdbRating > 0 && item.tmdbRating <= 10
+              ? Math.round(item.tmdbRating * 10) / 10
+              : prev?.tmdbRating ?? null,
+          tvmazeRating:
+            typeof item.tvmazeRating === 'number' && item.tvmazeRating > 0 && item.tvmazeRating <= 10
+              ? Math.round(item.tvmazeRating * 10) / 10
+              : prev?.tvmazeRating ?? null,
+        });
+      };
+
+      // Step 1: Resolve TMDB TV ID if not provided
+      if (!resolvedTmdbId && title) {
+        const queries: string[] = [];
+        const pushQ = (q: string) => {
+          const clean = q.replace(/\s+/g, ' ').trim();
+          if (clean && !queries.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+            queries.push(clean);
+          }
+        };
+        pushQ(title);
+        if (altTitle) pushQ(altTitle);
+        pushQ(stripAnimeSeasonFromTitle(title));
+        if (altTitle) pushQ(stripAnimeSeasonFromTitle(altTitle));
+        if (title.includes(':')) pushQ(title.split(':')[0]);
+
+        for (const q of queries) {
+          const searchResp = await fetchTmdbJson(
+            `/search/tv?query=${encodeURIComponent(q)}&include_adult=false${
+              yearStr && q === title ? `&first_air_date_year=${encodeURIComponent(yearStr)}` : ''
+            }`,
+            userTmdbKey
+          ).catch(() => null);
+          let rows = searchResp?.ok
+            ? ((searchResp.data as {results?: TmdbSearchCandidate[]}).results ?? [])
+            : [];
+          if (rows.length === 0 && yearStr && q === title) {
+            const retry = await fetchTmdbJson(
+              `/search/tv?query=${encodeURIComponent(q)}&include_adult=false`,
+              userTmdbKey
+            ).catch(() => null);
+            rows = retry?.ok ? ((retry.data as {results?: TmdbSearchCandidate[]}).results ?? []) : [];
+          }
+          const picked = pickBestTmdbMatch(
+            rows.map((x) => ({...x, media_type: 'tv' as const})),
+            q,
+            yearStr,
+            kind === 'anime'
+          );
+          if (picked?.candidate?.id) {
+            if (
+              kind === 'anime' &&
+              Array.isArray(picked.candidate.genre_ids) &&
+              !picked.candidate.genre_ids.includes(16) &&
+              q === title &&
+              queries.length > 1
+            ) {
+              continue;
+            }
+            resolvedTmdbId = picked.candidate.id;
+            break;
+          }
+        }
+      }
+
+      // Step 2: Fetch TMDB TV details + season episodes + external_ids in parallel
+      if (resolvedTmdbId) {
+        const [showResp, seasonResp, extResp] = await Promise.all([
+          fetchTmdbJson(`/tv/${resolvedTmdbId}`, userTmdbKey).catch(() => null),
+          fetchTmdbJson(`/tv/${resolvedTmdbId}/season/${season}`, userTmdbKey).catch(() => null),
+          !resolvedImdbId
+            ? fetchTmdbJson(`/tv/${resolvedTmdbId}/external_ids`, userTmdbKey).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+
+        if (extResp?.ok) {
+          const extData = extResp.data as {imdb_id?: string | null};
+          if (extData.imdb_id && /^tt\d{5,12}$/i.test(extData.imdb_id.trim())) {
+            resolvedImdbId = extData.imdb_id.trim();
+          }
+        }
+
+        if (showResp?.ok) {
+          const showData = showResp.data as {
+            seasons?: {season_number?: number; name?: string; episode_count?: number}[];
+          };
+          const rawSeasons = Array.isArray(showData.seasons) ? showData.seasons : [];
+          seasonsOut = rawSeasons
+            .filter(
+              (s) =>
+                typeof s.season_number === 'number' &&
+                s.season_number >= 1 &&
+                (s.episode_count ?? 0) > 0
+            )
+            .map((s) => ({
+              seasonNumber: s.season_number as number,
+              label: s.name || `Season ${s.season_number}`,
+              episodeCount: s.episode_count ?? 0,
+            }));
+        }
+
+        if (seasonResp?.ok) {
+          const sData = seasonResp.data as {
+            episodes?: {
+              episode_number?: number;
+              name?: string;
+              overview?: string;
+              air_date?: string | null;
+              runtime?: number | null;
+              still_path?: string | null;
+              vote_average?: number | null;
+            }[];
+          };
+          const eps = Array.isArray(sData.episodes) ? sData.episodes : [];
+          for (const ep of eps) {
+            if (typeof ep.episode_number !== 'number' || ep.episode_number <= 0) continue;
+            upsert({
+              number: ep.episode_number,
+              name: ep.name || undefined,
+              overview: ep.overview || undefined,
+              airDate: ep.air_date || null,
+              runtime: ep.runtime ?? null,
+              stillUrl: ep.still_path ? `https://image.tmdb.org/t/p/w300${ep.still_path}` : null,
+              tmdbRating:
+                typeof ep.vote_average === 'number' && ep.vote_average > 0
+                  ? ep.vote_average
+                  : null,
+            });
+          }
+        }
+      }
+
+      // Step 3: Fetch real IMDb episode ratings via OMDb Season endpoint when imdbId + OMDB_API_KEY available
+      if (resolvedImdbId && omdbKey) {
+        try {
+          const omdbRes = await fetch(
+            `https://www.omdbapi.com/?i=${encodeURIComponent(resolvedImdbId)}&Season=${season}&apikey=${encodeURIComponent(omdbKey)}`,
+            {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(6000)}
+          );
+          if (omdbRes.ok) {
+            const omdbJson = (await omdbRes.json()) as {
+              Response?: string;
+              Episodes?: {
+                Episode?: string;
+                Title?: string;
+                Released?: string;
+                imdbRating?: string;
+              }[];
+            };
+            if (omdbJson.Response === 'True' && Array.isArray(omdbJson.Episodes)) {
+              for (const ep of omdbJson.Episodes) {
+                const epNum = Number(ep.Episode);
+                if (!Number.isFinite(epNum) || epNum <= 0) continue;
+                const parsedRating = Number(ep.imdbRating);
+                upsert({
+                  number: Math.round(epNum),
+                  name: ep.Title && ep.Title !== 'N/A' ? ep.Title : undefined,
+                  airDate: ep.Released && ep.Released !== 'N/A' ? ep.Released : null,
+                  imdbRating:
+                    Number.isFinite(parsedRating) && parsedRating > 0 && parsedRating <= 10
+                      ? parsedRating
+                      : null,
+                });
+              }
+            }
+          }
+        } catch {
+          // OMDb timeout/failure is non-fatal — keep TMDB/Kitsu metadata
+        }
+      }
+
+      // Step 3.5: Free keyless TVmaze fallback for BOTH TV shows & anime when ratings/stills/overviews are missing
+      const needsRichData =
+        mergedMap.size === 0 ||
+        !Array.from(mergedMap.values()).some((e) => Boolean(e.stillUrl) && Boolean(e.overview)) ||
+        !Array.from(mergedMap.values()).some(
+          (e) =>
+            (typeof e.imdbRating === 'number' && e.imdbRating > 0) ||
+            (typeof e.tmdbRating === 'number' && e.tmdbRating > 0)
+        );
+      if (needsRichData && (title || altTitle)) {
+        try {
+          const normTitle = (s: string) =>
+            s
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, ' ')
+              .trim();
+          const stripYearParen = (s: string) =>
+            s
+              .replace(/\s*\((?:19|20)\d{2}\)\s*$/g, '')
+              .replace(/\s*\((?:tv|ova|ona|special|movie)\)\s*$/gi, '')
+              .replace(/\s+/g, ' ')
+              .trim();
+          const candidates = [
+            stripYearParen(title),
+            title,
+            stripYearParen(altTitle),
+            altTitle,
+            stripYearParen(stripAnimeSeasonFromTitle(title)),
+            stripAnimeSeasonFromTitle(title),
+          ]
+            .map((t) => t.replace(/\s+/g, ' ').trim())
+            .filter((t, i, arr) => t && arr.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i);
+          let matchedShow: {id: number; imdb?: string | null} | null = null;
+          const targetYear = yearStr ? Number(yearStr) : null;
+
+          for (const q of candidates) {
+            const tvRes = await fetch(
+              `https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`,
+              {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(6000)}
+            );
+            if (!tvRes.ok) continue;
+            const hits = (await tvRes.json()) as {
+              score?: number;
+              show?: {
+                id?: number;
+                name?: string;
+                type?: string;
+                premiered?: string | null;
+                externals?: {imdb?: string | null};
+              };
+            }[];
+            if (!Array.isArray(hits) || hits.length === 0) continue;
+            const qNorm = normTitle(q);
+            const ranked = hits
+              .filter((h) => h.show && typeof h.show.id === 'number')
+              .map((h) => {
+                const s = h.show!;
+                const sNorm = normTitle(s.name || '');
+                const exact = sNorm === qNorm;
+                const starts = sNorm.startsWith(qNorm) || qNorm.startsWith(sNorm);
+                const sYear = s.premiered ? Number(s.premiered.slice(0, 4)) : null;
+                const yearDiff =
+                  targetYear && sYear && Number.isFinite(sYear) ? Math.abs(targetYear - sYear) : null;
+                const isAnim = String(s.type || '').toLowerCase() === 'animation';
+                let pts = (h.score || 0) * 10;
+                if (exact) pts += 60;
+                else if (starts) pts += 25;
+                if (yearDiff === 0) pts += 45;
+                else if (yearDiff === 1) pts += 20;
+                else if (yearDiff !== null && yearDiff >= 4) pts -= 25;
+                if (kind === 'anime' && isAnim) pts += 30;
+                if (kind === 'anime' && !isAnim) pts -= 20;
+                return {show: s, pts, exact, yearDiff};
+              })
+              .sort((a, b) => b.pts - a.pts);
+
+            const best = ranked[0];
+            if (best && (best.exact || best.pts >= 55) && best.show.id) {
+              matchedShow = {
+                id: best.show.id,
+                imdb: best.show.externals?.imdb || null,
+              };
+              break;
+            }
+          }
+
+          if (matchedShow) {
+            if (!resolvedImdbId && matchedShow.imdb && /^tt\d{5,12}$/i.test(matchedShow.imdb)) {
+              resolvedImdbId = matchedShow.imdb;
+            }
+            const epsRes = await fetch(
+              `https://api.tvmaze.com/shows/${matchedShow.id}/episodes`,
+              {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(7000)}
+            );
+            if (epsRes.ok) {
+              const allEps = (await epsRes.json()) as {
+                season?: number;
+                number?: number;
+                name?: string;
+                airdate?: string | null;
+                runtime?: number | null;
+                rating?: {average?: number | null};
+                image?: {medium?: string | null; original?: string | null} | null;
+                summary?: string | null;
+              }[];
+              if (Array.isArray(allEps) && allEps.length > 0) {
+                const seasonStats = new Map<number, {count: number; firstYear: number | null}>();
+                for (const ep of allEps) {
+                  if (typeof ep.season === 'number' && ep.season >= 1 && typeof ep.number === 'number' && ep.number >= 1) {
+                    const prev = seasonStats.get(ep.season) || {count: 0, firstYear: null};
+                    const epYear = ep.airdate ? Number(String(ep.airdate).slice(0, 4)) : null;
+                    seasonStats.set(ep.season, {
+                      count: prev.count + 1,
+                      firstYear:
+                        prev.firstYear ?? (epYear && Number.isFinite(epYear) ? epYear : null),
+                    });
+                  }
+                }
+                if (seasonsOut.length === 0 && seasonStats.size > 0 && kind === 'tv') {
+                  seasonsOut = Array.from(seasonStats.entries())
+                    .sort((a, b) => a[0] - b[0])
+                    .map(([sn, st]) => ({
+                      seasonNumber: sn,
+                      label: `Season ${sn}`,
+                      episodeCount: st.count,
+                    }));
+                }
+
+                // Resolve exact matching season: prefer explicit season if its year aligns, else exact year match, then +/-1 year
+                let pickedSeason = season;
+                if (kind === 'anime' && seasonStats.size > 0) {
+                  const explicitStat = seasonStats.get(season);
+                  const explicitYearMatches =
+                    Boolean(explicitStat && (!targetYear || explicitStat.firstYear === null || Math.abs(explicitStat.firstYear - targetYear) <= 1));
+
+                  if (explicitYearMatches) {
+                    pickedSeason = season;
+                  } else if (targetYear) {
+                    const exactYear = Array.from(seasonStats.entries()).find(
+                      ([, st]) => st.firstYear === targetYear
+                    );
+                    if (exactYear) {
+                      pickedSeason = exactYear[0];
+                    } else {
+                      const s1YearCheck = seasonStats.get(1)?.firstYear ?? null;
+                      if (s1YearCheck && targetYear >= s1YearCheck + 2) {
+                        const nearYear = Array.from(seasonStats.entries())
+                          .filter(([, st]) => st.firstYear !== null && Math.abs(st.firstYear - targetYear) <= 1)
+                          .sort(
+                            (a, b) =>
+                              Math.abs((a[1].firstYear ?? 0) - targetYear) -
+                              Math.abs((b[1].firstYear ?? 0) - targetYear)
+                          )[0];
+                        if (nearYear) pickedSeason = nearYear[0];
+                      }
+                    }
+                  }
+                }
+
+                const s1Count = seasonStats.get(1)?.count || 0;
+                const s1Year = seasonStats.get(1)?.firstYear ?? null;
+                const isSequelByYear = Boolean(targetYear && s1Year && targetYear >= s1Year + 2);
+                const useFlatForAnime =
+                  kind === 'anime' &&
+                  pickedSeason === 1 &&
+                  !isSequelByYear &&
+                  seasonStats.size > 1 &&
+                  expectedCount > s1Count + 5;
+                const filtered = useFlatForAnime
+                  ? allEps
+                      .filter((ep) => typeof ep.season === 'number' && ep.season >= 1 && typeof ep.number === 'number' && ep.number >= 1)
+                      .map((ep, idx) => ({ep, num: idx + 1}))
+                  : allEps
+                      .filter((ep) => ep.season === pickedSeason && typeof ep.number === 'number' && ep.number >= 1)
+                      .map((ep) => ({ep, num: ep.number as number}));
+
+                const stripHtml = (html?: string | null) =>
+                  html
+                    ? html
+                        .replace(/<[^>]+>/g, ' ')
+                        .replace(/&amp;/g, '&')
+                        .replace(/&quot;/g, '"')
+                        .replace(/&#39;|&apos;/g, "'")
+                        .replace(/&lt;/g, '<')
+                        .replace(/&gt;/g, '>')
+                        .replace(/\s+/g, ' ')
+                        .trim()
+                    : '';
+
+                for (const {ep, num} of filtered) {
+                  const rawImg = ep.image?.medium || ep.image?.original || null;
+                  const cleanImg = rawImg ? rawImg.replace(/^http:\/\//i, 'https://') : null;
+                  const avg = ep.rating?.average;
+                  upsert({
+                    number: num,
+                    name: ep.name || undefined,
+                    overview: stripHtml(ep.summary) || undefined,
+                    airDate: ep.airdate || null,
+                    runtime: typeof ep.runtime === 'number' && ep.runtime > 0 ? ep.runtime : null,
+                    stillUrl: cleanImg,
+                    tvmazeRating:
+                      typeof avg === 'number' && Number.isFinite(avg) && avg > 0 && avg <= 10
+                        ? avg
+                        : null,
+                  });
+                }
+              }
+            }
+          }
+        } catch {
+          // TVmaze fallback failure is non-fatal
+        }
+      }
+
+      // Step 4: Kitsu fallback for anime stills, synopses, air dates & runtimes when TMDB/TVmaze misses data
+      const hasRichAnimeData = Array.from(mergedMap.values()).some(
+        (e) => Boolean(e.stillUrl) && Boolean(e.overview)
+      );
+      if (kind === 'anime' && !hasRichAnimeData && title) {
+        try {
+          const kSearch = await fetch(
+            `https://kitsu.io/api/edge/anime?filter[text]=${encodeURIComponent(title)}&page[limit]=6`,
+            {headers: {Accept: 'application/vnd.api+json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(7000)}
+          );
+          if (kSearch.ok) {
+            const kJson = (await kSearch.json()) as {
+              data?: {
+                id: string;
+                attributes?: {
+                  canonicalTitle?: string;
+                  startDate?: string | null;
+                  episodeCount?: number | null;
+                  titles?: Record<string, string>;
+                };
+              }[];
+            };
+            const targetYearNum = yearStr ? Number(yearStr) : null;
+            const normK = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            const targetK = normK(title);
+            const rankedK = (kJson.data || [])
+              .map((h) => {
+                const a = h.attributes;
+                const names = [a?.canonicalTitle || '', ...Object.values(a?.titles || {})].map(normK);
+                const exact = names.includes(targetK);
+                const sYr = a?.startDate ? Number(a.startDate.slice(0, 4)) : null;
+                const yDiff =
+                  targetYearNum && sYr && Number.isFinite(sYr) ? Math.abs(targetYearNum - sYr) : null;
+                let pts = 0;
+                if (exact) pts += 60;
+                if (yDiff === 0) pts += 50;
+                else if (yDiff === 1) pts += 25;
+                else if (yDiff !== null && yDiff >= 3) pts -= 40;
+                if (expectedCount > 0 && a?.episodeCount && a.episodeCount === expectedCount) pts += 20;
+                return {id: h.id, pts, exact, yDiff};
+              })
+              .sort((a, b) => b.pts - a.pts);
+            const bestK = rankedK[0];
+            const kitsuId =
+              bestK && !(targetYearNum && bestK.yDiff !== null && bestK.yDiff >= 3 && !bestK.exact)
+                ? bestK.id
+                : null;
+            if (kitsuId) {
+              const maxPages = Math.min(5, Math.max(1, Math.ceil(expectedCount / 20)));
+              for (let p = 0; p < maxPages; p += 1) {
+                const epRes = await fetch(
+                  `https://kitsu.io/api/edge/anime/${encodeURIComponent(kitsuId)}/episodes?page[limit]=20&page[offset]=${p * 20}&sort=number`,
+                  {headers: {Accept: 'application/vnd.api+json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(7000)}
+                );
+                if (!epRes.ok) break;
+                const epJson = (await epRes.json()) as {
+                  data?: {
+                    attributes?: {
+                      number?: number;
+                      canonicalTitle?: string;
+                      synopsis?: string;
+                      airdate?: string;
+                      length?: number;
+                      thumbnail?: {original?: string; large?: string; medium?: string};
+                    };
+                  }[];
+                };
+                const rows = epJson.data || [];
+                if (rows.length === 0) break;
+                for (const row of rows) {
+                  const a = row.attributes;
+                  if (!a || typeof a.number !== 'number' || a.number <= 0) continue;
+                  const still =
+                    a.thumbnail?.medium || a.thumbnail?.large || a.thumbnail?.original || null;
+                  upsert({
+                    number: a.number,
+                    name: a.canonicalTitle || undefined,
+                    overview: (a.synopsis || '').replace(/\s+/g, ' ').trim() || undefined,
+                    airDate: a.airdate || null,
+                    runtime: typeof a.length === 'number' && a.length > 0 ? a.length : null,
+                    stillUrl: still && still.startsWith('http') ? still : null,
+                  });
+                }
+                if (rows.length < 20) break;
+              }
+            }
+          }
+        } catch {
+          // Kitsu fallback failure is non-fatal
+        }
+      }
+
+      const payload: EpisodeMetaResponse = {
+        ok: true,
+        tmdbId: resolvedTmdbId,
+        imdbId: resolvedImdbId,
+        season,
+        seasons: seasonsOut,
+        episodes: Array.from(mergedMap.values()).sort((a, b) => a.number - b.number),
+      };
+      episodeGuideCache.set(cacheKey, {ts: Date.now(), data: payload});
+      return payload;
+    })().finally(() => {
+      episodeGuideInFlight.delete(cacheKey);
+    });
+
+    episodeGuideInFlight.set(cacheKey, work);
+    const result = await work;
+    res.json(result);
+  });
+
   app.get('/api/tmdb/credit-works', async (req, res) => {
     const kind = req.query.kind === 'company' ? 'company' : 'person';
     const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
@@ -10592,6 +11210,23 @@ async function startServer() {
     'jiocinema',
     'sony yay!',
     'sony yay',
+    'crunchyroll india',
+  ]);
+
+  const VERIFIED_ENGLISH_DUB_SITES = new Set([
+    'adult swim',
+    'cartoon network',
+    'toonami',
+    'funimation',
+    'hoopla',
+    'disney+',
+    'disney plus',
+    'max',
+    'hidive',
+    'netflix',
+    'hulu',
+    'sentai filmworks',
+    'tubi tv',
   ]);
 
   const normalizeDubTitle = (raw: string): string =>
@@ -10613,7 +11248,7 @@ async function startServer() {
       return;
     }
 
-    const cacheKey = `v8_dubcount_${anilistId || 0}_${malId || 0}_${airedEps}_${status}_${normalizeDubTitle(clientTitle)}`;
+    const cacheKey = `v9_audio_flags_${anilistId || 0}_${malId || 0}_${airedEps}_${status}_${normalizeDubTitle(clientTitle)}`;
     const cached = dubInfoCache.get(cacheKey);
     const cacheMaxAge = cached?.source === 'none' ? 5 * 60 * 1000 : 24 * 3600 * 1000;
     if (cached && Date.now() - cached.ts < cacheMaxAge) {
@@ -10708,12 +11343,16 @@ async function startServer() {
           if (
             lang === 'hindi' ||
             VERIFIED_HINDI_STREAMING_SITES.has(site) ||
-            /\bhindi-dub\b|\bhi-dub\b/.test(url)
+            /\bhindi\b|\bhi-dub\b|\bhindi-dub\b/.test(url) ||
+            /\bhindi\b/.test(site)
           ) {
             hasHindiDub = true;
             sources.push('anilist_hindi');
           }
-          if (/\benglish-dub\b|\beng-dub\b|\/dub\b|\(dub\)/i.test(url)) {
+          if (
+            VERIFIED_ENGLISH_DUB_SITES.has(site) ||
+            /\benglish-dub\b|\beng-dub\b|\/dub\b|\(dub\)|\[dub\]|\bdubbed\b/i.test(url)
+          ) {
             hasEnglishDub = true;
             sources.push('anilist_dub_link');
           }

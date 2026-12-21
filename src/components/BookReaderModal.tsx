@@ -574,7 +574,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
           maxSyncedPageRef.current = safePage;
           if (onSyncProgressRef.current) {
             onSyncProgressRef.current(safePage, safeTotal);
-            setXpToast(`+${gainedPages * 15} XP`);
+            setXpToast(`+${gainedPages * 35} XP`);
             if (xpToastTimerRef.current) clearTimeout(xpToastTimerRef.current);
             xpToastTimerRef.current = setTimeout(() => setXpToast(null), 2200);
           }

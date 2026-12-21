@@ -507,18 +507,18 @@ test('TMDB helpers avoid anagram collisions and preserve tmdbId boundaries', () 
 });
 
 test('XP formulas are unified across part3Logic, part2Logic, and appMeta', () => {
-  assert.equal(getXpPerUnit('ANIME', false), 15);
-  assert.equal(getXpPerUnit('CINEMA', false), 15);
-  assert.equal(getXpPerUnit('MANGA', false), 20);
-  assert.equal(getXpPerUnit('BOOK', false), 20);
+  assert.equal(getXpPerUnit('ANIME', false), 40);
+  assert.equal(getXpPerUnit('CINEMA', false), 40);
+  assert.equal(getXpPerUnit('MANGA', false), 35);
+  assert.equal(getXpPerUnit('BOOK', false), 35);
   assert.equal(getXpPerUnit('CINEMA', true), 0);
   assert.equal(getXpPerUnit('ANIME', true), 0);
 
-  assert.equal(getCompletionBonusXp('ANIME', false), 100);
-  assert.equal(getCompletionBonusXp('MANGA', false), 100);
-  assert.equal(getCompletionBonusXp('BOOK', false), 100);
-  assert.equal(getCompletionBonusXp('CINEMA', true), 40);
-  assert.equal(getCompletionBonusXp('ANIME', true), 40);
+  assert.equal(getCompletionBonusXp('ANIME', false), 350);
+  assert.equal(getCompletionBonusXp('MANGA', false), 350);
+  assert.equal(getCompletionBonusXp('BOOK', false), 350);
+  assert.equal(getCompletionBonusXp('CINEMA', true), 180);
+  assert.equal(getCompletionBonusXp('ANIME', true), 180);
 
   const emptyLedger: XpHighWaterLedger = {
     awardedTitleKeys: [],
@@ -537,7 +537,7 @@ test('XP formulas are unified across part3Logic, part2Logic, and appMeta', () =>
     nextStatus: 'completed',
     nowMs: 1_000,
   });
-  assert.equal(movieStep.xpDelta, 40);
+  assert.equal(movieStep.xpDelta, 180);
 
   const sampleEntries: WatchlistEntry[] = [
     {
@@ -595,15 +595,15 @@ test('XP formulas are unified across part3Logic, part2Logic, and appMeta', () =>
       updatedAt: 1,
     },
   ];
-  // Cinema movie: 40; Book: 10*20 + 100 = 300; Manga: 10*20 = 200 -> 540 total
-  assert.equal(computeMinimumEarnedXpFromWatchlist(sampleEntries), 540);
+  // Cinema movie: 180; Book: 10*35 + 350 = 700; Manga: 10*35 = 350 -> 1230 total
+  assert.equal(computeMinimumEarnedXpFromWatchlist(sampleEntries), 1230);
 
   const cat = computeCategoryBreakdown(sampleEntries);
-  assert.equal(cat.cinemaXp, 40);
-  assert.equal(cat.booksXp, 300);
-  assert.equal(cat.mangaXp, 200);
+  assert.equal(cat.cinemaXp, 180);
+  assert.equal(cat.booksXp, 700);
+  assert.equal(cat.mangaXp, 350);
 
-  // Anime movie XP is consistent (40 XP total) across breakdown and calculator
+  // Anime movie XP is consistent (180 XP total) across breakdown and calculator
   const animeMovieBreakdown = computeCategoryBreakdown([
     {
       mediaType: 'ANIME',
@@ -612,7 +612,7 @@ test('XP formulas are unified across part3Logic, part2Logic, and appMeta', () =>
       episodesWatched: 1,
     },
   ]);
-  assert.equal(animeMovieBreakdown.animeXp, 40);
+  assert.equal(animeMovieBreakdown.animeXp, 180);
   assert.equal(animeMovieBreakdown.episodesCount, 0);
 
   const derivedNoDoubleCount = deriveParticipantCategoryStats({
@@ -624,8 +624,8 @@ test('XP formulas are unified across part3Logic, part2Logic, and appMeta', () =>
     booksCount: 1,
     completedCount: 2,
   });
-  // 2*15 + 5*20 + 1*40 + 1*100 + 0 extra completed = 270 (books & movies not double-counted)
-  assert.equal(derivedNoDoubleCount.lifetimeXP, 270);
+  // 2*40 + 5*35 + 1*180 + 1*350 + 0 extra completed = 785 (books & movies not double-counted)
+  assert.equal(derivedNoDoubleCount.lifetimeXP, 785);
   assert.equal(
     computeEffectiveXp({
       episodesCount: 2,
@@ -634,7 +634,7 @@ test('XP formulas are unified across part3Logic, part2Logic, and appMeta', () =>
       booksCount: 1,
       completedCount: 2,
     }).fallbackXp,
-    270
+    785
   );
 
   const derivedWithExtraCompleted = deriveParticipantCategoryStats({
@@ -646,9 +646,9 @@ test('XP formulas are unified across part3Logic, part2Logic, and appMeta', () =>
     booksCount: 1,
     completedCount: 3,
   });
-  // 2*15 + 5*20 + 1*40 + 1*100 + 1*100 = 370
-  assert.equal(derivedWithExtraCompleted.lifetimeXP, 370);
-  assert.equal(computeEffectiveXp({chaptersCount: 5, moviesWatched: 1, booksCount: 1}).fallbackXp, 240);
+  // 2*40 + 5*35 + 1*180 + 1*350 + 1*350 = 1135
+  assert.equal(derivedWithExtraCompleted.lifetimeXP, 1135);
+  assert.equal(computeEffectiveXp({chaptersCount: 5, moviesWatched: 1, booksCount: 1}).fallbackXp, 705);
 });
 
 test('parseImdbCsv prefers exact Title header over Title Type', () => {

@@ -28,12 +28,14 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import {MediaPosterImage, PosterGridSkeleton} from '../components/MediaPosterImage';
+import {MediaPosterImage} from '../components/MediaPosterImage';
+import {MiniSkeletonLoader} from '../components/MiniSkeletonLoader';
 import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
 import {ScrollTopPill} from '../components/ScrollTopPill';
 import {computeAvailableEpisodeCap, useVault} from '../context/VaultContext';
 import {HAPTIC_INCREMENT_MS, triggerHaptic} from '../services/haptics';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
+import {getCachedResolvedMediaRating} from '../services/appMeta';
 import {getOriginLabel, isMangaMedia} from '../services/anilist';
 import {fetchMangaChapters, fetchMangaPages} from '../services/mangaReader';
 import {getOfflineChaptersForManga, saveOfflineChapter} from '../services/offlineManga';
@@ -115,14 +117,38 @@ function entryToMedia(entry: WatchlistEntry): AnimeMedia {
   };
 }
 
+function parsePositiveNumericRating(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value > 0 ? value : null;
+  }
+  if (typeof value === 'string') {
+    const parsed = Number.parseFloat(value.trim());
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
+function getWatchlistSortRating(entry: WatchlistEntry): number {
+  const media = entryToMedia(entry);
+  const cached = getCachedResolvedMediaRating(media);
+  if (cached?.source === 'imdb') {
+    const imdb = parsePositiveNumericRating(cached.rating);
+    if (imdb !== null) return imdb;
+  }
+  const storedImdb = parsePositiveNumericRating(entry.imdbRating);
+  if (storedImdb !== null) return storedImdb;
+  const fallbackResolved = parsePositiveNumericRating(cached?.rating);
+  if (fallbackResolved !== null) return fallbackResolved;
+  return -1;
+}
+
 const WatchlistImdbScoreBadge: React.FC<{entry: WatchlistEntry}> = ({entry}) => {
   const isManga = isEntryManga(entry);
   const unreleased = entry.mediaStatus === 'NOT_YET_RELEASED';
   const media = useMemo(() => entryToMedia(entry), [entry]);
   const resolved = useResolvedImdbRating(media, !isManga && !unreleased);
 
-  const fallbackStored =
-    typeof entry.imdbRating === 'number' && entry.imdbRating > 0 ? entry.imdbRating : null;
+  const fallbackStored = parsePositiveNumericRating(entry.imdbRating);
   const rating = resolved?.rating ?? fallbackStored;
   if (rating === null) return null;
 
@@ -365,9 +391,12 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
               </button>
 
               {entry.rating ? (
-                <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10.5px] font-mono font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-400 whitespace-nowrap">
-                  <Star className="w-2.5 h-2.5 fill-current" />
-                  <span>{entry.rating}</span>
+                <span
+                  title={`Your rating: ${entry.rating}/10`}
+                  className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10.5px] font-mono font-semibold bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 whitespace-nowrap"
+                >
+                  <Star className="w-2.5 h-2.5 fill-current text-amber-400" />
+                  <span>✓ {entry.rating}/10</span>
                 </span>
               ) : null}
             </div>
@@ -832,7 +861,15 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       return [...list].sort((a, b) => a.title.localeCompare(b.title));
     }
     if (sortBy === 'rating') {
-      return [...list].sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
+      return [...list].sort((a, b) => {
+        const scoreA = getWatchlistSortRating(a);
+        const scoreB = getWatchlistSortRating(b);
+        const hasA = scoreA > 0;
+        const hasB = scoreB > 0;
+        if (hasA !== hasB) return hasA ? -1 : 1;
+        if (scoreB !== scoreA) return scoreB - scoreA;
+        return a.title.localeCompare(b.title);
+      });
     }
     return list;
   }, [
@@ -1532,11 +1569,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
 
       {/* List Items */}
       {!authReady && watchlistArray.length === 0 ? (
-        <PosterGridSkeleton
-          count={6}
-          density="detailed"
-          gridClass="grid grid-cols-1 md:grid-cols-2 gap-3.5"
-        />
+        <MiniSkeletonLoader label="Syncing your vault…" size={92} />
       ) : franchiseView ? (
         franchiseGroups.length === 0 ? (
           <div className="py-12 px-4 text-center space-y-4">

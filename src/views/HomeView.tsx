@@ -24,8 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import {useAppUpdater} from '../context/AppUpdateContext';
-import {PosterGridSkeleton} from '../components/MediaPosterImage';
-import {RyuxyLoader} from '../components/RyuxyLoader';
+import {MiniSkeletonLoader} from '../components/MiniSkeletonLoader';
 import {useVault} from '../context/VaultContext';
 import {ANIME_QUOTES, getDailyAnimeQuoteIndex} from '../data/animeQuotes';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
@@ -936,14 +935,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {loading && topRatedSeasonal.length === 0 ? (
-          <div className="space-y-3">
-            <RyuxyLoader variant="compact" caption="Ranking seasonal leaders…" />
-            <PosterGridSkeleton
-              count={5}
-              density="3col"
-              gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"
-            />
-          </div>
+          <MiniSkeletonLoader label="Ranking seasonal leaders…" size={88} />
         ) : topRatedSeasonal.length === 0 ? (
           <div className="rounded-2xl bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] px-4 py-3">
             <p className="text-xs text-slate-400">
@@ -1171,14 +1163,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         {/* Quick Dropping Next strip */}
         {loading ? (
-          <div className="space-y-3">
-            <RyuxyLoader variant="compact" caption="Syncing today's drops…" />
-            <PosterGridSkeleton
-              count={5}
-              density="3col"
-              gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"
-            />
-          </div>
+          <MiniSkeletonLoader label="Syncing today's drops…" size={88} />
         ) : (
           airingToday.length > 0 && (
             <div className="w-full max-w-full min-w-0 box-border flex gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -1502,14 +1487,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {loading ? (
-          <div className="space-y-3">
-            <RyuxyLoader variant="compact" caption="Scanning upcoming…" />
-            <PosterGridSkeleton
-              count={5}
-              density="3col"
-              gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"
-            />
-          </div>
+          <MiniSkeletonLoader label="Scanning upcoming…" size={88} />
         ) : (
           <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
             {dedupeUpcomingMedia(upcoming).slice(0, 12).map((anime) => {

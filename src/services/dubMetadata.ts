@@ -20,7 +20,7 @@ export interface DubLookupResult {
 
 const CACHE_TTL_MS = 24 * 3600 * 1000;
 const NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000;
-const CACHE_KEY_PREFIX = 'v8_dubcount';
+const CACHE_KEY_PREFIX = 'v9_audio_flags';
 const MAX_MEM_CACHE = 400;
 const memCache = new Map<string, DubLookupResult>();
 const inFlight = new Map<string, Promise<DubLookupResult | null>>();
@@ -54,10 +54,27 @@ const VERIFIED_HINDI_STREAMING_SITES = new Set([
   'jiocinema',
   'sony yay!',
   'sony yay',
+  'crunchyroll india',
+]);
+
+const VERIFIED_ENGLISH_DUB_SITES = new Set([
+  'adult swim',
+  'cartoon network',
+  'toonami',
+  'funimation',
+  'hoopla',
+  'disney+',
+  'disney plus',
+  'max',
+  'hidive',
+  'netflix',
+  'hulu',
+  'sentai filmworks',
+  'tubi tv',
 ]);
 
 /**
- * Strictly inspect explicit external links from AniList without guessing from popularity, status, or title fragments.
+ * Inspect explicit external links from AniList without guessing from popularity, status, or title fragments.
  */
 export function inferLocalDubMetadata(anime: AnimeMedia, _airedEps: number): DubLookupResult {
   if (isMangaMedia(anime) || isCinemaMedia(anime) || isStrictlyUnreleasedMedia(anime)) {
@@ -83,10 +100,18 @@ export function inferLocalDubMetadata(anime: AnimeMedia, _airedEps: number): Dub
     const lang = String(link?.language || '').trim().toLowerCase();
     const url = String(link?.url || '').trim().toLowerCase();
 
-    if (lang === 'hindi' || VERIFIED_HINDI_STREAMING_SITES.has(site) || /\bhindi-dub\b|\bhi-dub\b/.test(url)) {
+    if (
+      lang === 'hindi' ||
+      VERIFIED_HINDI_STREAMING_SITES.has(site) ||
+      /\bhindi\b|\bhi-dub\b|\bhindi-dub\b/.test(url) ||
+      /\bhindi\b/.test(site)
+    ) {
       hasHindiDub = true;
     }
-    if (/\benglish-dub\b|\beng-dub\b|\/dub\b|\(dub\)/i.test(url)) {
+    if (
+      VERIFIED_ENGLISH_DUB_SITES.has(site) ||
+      /\benglish-dub\b|\beng-dub\b|\/dub\b|\(dub\)|\[dub\]|\bdubbed\b/i.test(url)
+    ) {
       hasEnglishDub = true;
     }
   }
