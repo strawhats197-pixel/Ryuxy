@@ -6294,3 +6294,205 @@ html[data-display-scale="large"] {
     animation: none !important;
   }
 }
+
+/* ===== Obsidian Bento (Account Tab) & Full-Screen Public Profile ===== */
+.rx-ob-canvas,
+.rx-pp-canvas {
+  background-color: #000000;
+  color: #f8fafc;
+}
+
+.rx-ob-hero-fade {
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.14) 0%,
+    rgba(0, 0, 0, 0.48) 56%,
+    #000000 100%
+  );
+}
+
+.rx-ob-card {
+  background-color: #0d0d11;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.rx-ob-card-hover:hover {
+  background-color: #131318;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.rx-ob-divider {
+  border-color: rgba(255, 255, 255, 0.07);
+}
+
+.rx-ob-seg-track {
+  background-color: #07070a;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.rx-ob-seg-active {
+  background-color: #1c1c24;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.rx-ob-seg-idle {
+  color: #94a3b8;
+}
+.rx-ob-seg-idle:hover {
+  color: #f8fafc;
+}
+
+.rx-ob-wrapped-pill {
+  background-color: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  color: #fcd34d;
+}
+.rx-ob-wrapped-pill:hover {
+  background-color: rgba(245, 158, 11, 0.18);
+}
+
+.rx-pp-topbar {
+  background-color: rgba(0, 0, 0, 0.86);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px);
+}
+
+.rx-ob-input {
+  background-color: #09090d;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+}
+.rx-ob-input:focus {
+  border-color: var(--rx-accent, #e11d48);
+  outline: none;
+}
+
+/* Light mode overrides — crisp neutral matte cards & soft dividers */
+[data-bg-mode="light"] .rx-ob-canvas,
+[data-bg-mode="light"] .rx-pp-canvas {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+[data-bg-mode="light"] .rx-ob-hero-fade {
+  background: linear-gradient(
+    180deg,
+    rgba(248, 250, 252, 0.08) 0%,
+    rgba(248, 250, 252, 0.56) 58%,
+    #f8fafc 100%
+  );
+}
+
+[data-bg-mode="light"] .rx-ob-card {
+  background-color: #ffffff;
+  border-color: #e2e8f0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+[data-bg-mode="light"] .rx-ob-card-hover:hover {
+  background-color: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+[data-bg-mode="light"] .rx-ob-divider {
+  border-color: #e2e8f0;
+}
+
+[data-bg-mode="light"] .rx-ob-seg-track {
+  background-color: #e2e8f0;
+  border-color: #cbd5e1;
+}
+
+[data-bg-mode="light"] .rx-ob-seg-active {
+  background-color: #ffffff;
+  color: #0f172a;
+  border-color: #cbd5e1;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+[data-bg-mode="light"] .rx-ob-seg-idle {
+  color: #475569;
+}
+[data-bg-mode="light"] .rx-ob-seg-idle:hover {
+  color: #0f172a;
+}
+
+[data-bg-mode="light"] .rx-ob-wrapped-pill {
+  background-color: rgba(245, 158, 11, 0.12);
+  border-color: rgba(217, 119, 6, 0.35);
+  color: #b45309;
+}
+[data-bg-mode="light"] .rx-ob-wrapped-pill:hover {
+  background-color: rgba(245, 158, 11, 0.2);
+}
+
+[data-bg-mode="light"] .rx-pp-topbar {
+  background-color: rgba(248, 250, 252, 0.9);
+  border-bottom-color: #e2e8f0;
+}
+
+[data-bg-mode="light"] .rx-ob-input {
+  background-color: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-bg-mode="light"] .rx-ob-canvas .text-slate-300\/80,
+[data-bg-mode="light"] .rx-ob-canvas .text-slate-300\/90 {
+  color: #475569;
+}
+
+[data-bg-mode="light"] .rx-ob-canvas .text-orange-200\/95,
+[data-bg-mode="light"] .rx-pp-canvas .text-orange-200 {
+  color: #c2410c;
+}
+
+[data-bg-mode="light"] .rx-ob-canvas .bg-white\/\[0\.08\],
+[data-bg-mode="light"] .rx-ob-canvas .bg-white\/\[0\.06\],
+[data-bg-mode="light"] .rx-ob-canvas .bg-white\/\[0\.05\] {
+  background-color: #e2e8f0;
+}
+
+[data-bg-mode="light"] .rx-ob-canvas .text-amber-400,
+[data-bg-mode="light"] .rx-pp-canvas .text-amber-300 {
+  color: #b45309;
+}
+
+[data-bg-mode="light"] .rx-ob-canvas .text-rose-400 {
+  color: #be123c;
+}
+
+[data-bg-mode="light"] .rx-ob-canvas .text-emerald-400 {
+  color: #047857;
+}
+
+[data-bg-mode="light"] .rx-ob-canvas .text-sky-400 {
+  color: #0369a1;
+}
+
+[data-bg-mode="light"] .rx-ob-canvas .text-pink-400 {
+  color: #be185d;
+}
+
+[data-bg-mode="light"] .rx-ob-canvas .text-indigo-400 {
+  color: #4338ca;
+}
+
+[data-bg-mode="light"] .rx-pp-canvas .text-slate-200 {
+  color: #1e293b;
+}
+
+[data-bg-mode="light"] .rx-pp-canvas .text-emerald-300 {
+  color: #047857;
+}
+
+[data-bg-mode="light"] .rx-pp-canvas .text-sky-300 {
+  color: #0369a1;
+}
+
+[data-bg-mode="light"] .rx-pp-canvas .text-rose-300 {
+  color: #be123c;
+}
+
+

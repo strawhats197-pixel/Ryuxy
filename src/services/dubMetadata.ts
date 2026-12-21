@@ -220,6 +220,52 @@ export function buildGroupedAudioPills(counts: {
   return groups;
 }
 
+/**
+ * Normalizes audio badge groups for unified single-pill rendering.
+ * When counts are hidden (e.g. movies), deduplicates tracks into a single segment with count=null.
+ * Otherwise preserves grouped track+count order so all tracks render inside ONE pill container
+ * with tight internal spacing and zero split pills or gaps.
+ */
+export function buildUnifiedAudioSegments(
+  groups: GroupedAudioBadge[],
+  hideCounts = false
+): {
+  segments: GroupedAudioBadge[];
+  title: string;
+} {
+  if (groups.length === 0) {
+    return {segments: [], title: ''};
+  }
+  const labelFor = (t: AudioTrackKind) =>
+    t === 'sub' ? 'Sub' : t === 'eng' ? 'English Dub' : 'Hindi Dub';
+
+  if (hideCounts) {
+    const seen = new Set<AudioTrackKind>();
+    const tracks: AudioTrackKind[] = [];
+    for (const g of groups) {
+      for (const t of g.tracks) {
+        if (!seen.has(t)) {
+          seen.add(t);
+          tracks.push(t);
+        }
+      }
+    }
+    return {
+      segments: tracks.length > 0 ? [{count: null, tracks}] : [],
+      title: tracks.map(labelFor).join(' · '),
+    };
+  }
+
+  const title = groups
+    .map((g) => {
+      const names = g.tracks.map(labelFor).join(' · ');
+      return g.count !== null ? `${names} (${g.count})` : names;
+    })
+    .join(' · ');
+
+  return {segments: groups, title};
+}
+
 export function getReleasedSubEpisodeCount(anime: AnimeMedia): number {
   if (isMangaMedia(anime) || isCinemaMedia(anime)) return 0;
   if (isStrictlyUnreleasedMedia(anime)) return 0;

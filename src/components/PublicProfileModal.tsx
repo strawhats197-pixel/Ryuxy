@@ -17,6 +17,7 @@ import {
   Loader2,
   Lock,
   RotateCcw,
+  Search,
   Shuffle,
   Sparkles,
   Trophy,
@@ -240,12 +241,14 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const [busyAction, setBusyAction] = useState(false);
   const [forceRefreshVersion, setForceRefreshVersion] = useState(0);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [shelfFilter, setShelfFilter] = useState<'all' | 'watching' | 'completed'>('all');
+  const [shelfFilter, setShelfFilter] = useState<'all' | 'watching' | 'completed' | 'watch_later'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'ANIME' | 'MANGA' | 'CINEMA'>('all');
+  const [listSearchQuery, setListSearchQuery] = useState('');
+  const [visibleListsCap, setVisibleListsCap] = useState(40);
   const [userProfileDoc, setUserProfileDoc] = useState<PublicUserDoc | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
-  const [trackedListsExpanded, setTrackedListsExpanded] = useState(false);
   const [reportMsg, setReportMsg] = useState<string | null>(null);
 
   const [unseenPool, setUnseenPool] = useState<UnseenRecommendationCandidate[]>([]);
@@ -256,7 +259,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const [previewEmblemKey, setPreviewEmblemKey] = useState<CollectorEmblemKey | null>(null);
   const [previewReplayKey, setPreviewReplayKey] = useState(0);
   const mountedRef = useRef(true);
-  const trackedListsSectionRef = useRef<HTMLDivElement | null>(null);
   const activeUidRef = useRef(publicProfileUid);
   const friendActionReqIdRef = useRef(0);
   const copyTimerRef = useRef<number | null>(null);
@@ -312,9 +314,11 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     setBusyAction(false);
     setCopiedCode(false);
     setShelfFilter('all');
+    setCategoryFilter('all');
+    setListSearchQuery('');
+    setVisibleListsCap(40);
     setReportOpen(false);
     setReportReason('');
-    setTrackedListsExpanded(false);
     setReportMsg(null);
     setUnseenPick(null);
     setUnseenExcludeIds([]);
@@ -441,9 +445,21 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   ]);
 
   const filteredEntries = useMemo(() => {
-    if (shelfFilter === 'all') return userEntries;
-    return userEntries.filter((e) => e.status === shelfFilter);
-  }, [userEntries, shelfFilter]);
+    const q = listSearchQuery.trim().toLowerCase();
+    return userEntries.filter((e) => {
+      if (shelfFilter !== 'all' && e.status !== shelfFilter) return false;
+      if (categoryFilter !== 'all') {
+        const mt = (e.mediaType || 'ANIME').toUpperCase();
+        if (categoryFilter === 'CINEMA') {
+          if (mt !== 'CINEMA' && mt !== 'MOVIE' && e.format !== 'MOVIE') return false;
+        } else if (mt !== categoryFilter) {
+          return false;
+        }
+      }
+      if (q && !(e.title || '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [userEntries, shelfFilter, categoryFilter, listSearchQuery]);
 
   const tasteMatch = useMemo(() => {
     if (!publicProfileUid || publicProfileUid === user?.uid || !isListPublic) return null;
@@ -695,26 +711,35 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     return typeof document !== 'undefined'
       ? createPortal(
           <div
-            onClick={closePublicProfile}
-            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm p-4 flex items-center justify-center"
             role="dialog"
             aria-modal="true"
             aria-label="Account Unavailable"
+            className="fixed inset-0 z-[100] rx-pp-canvas flex flex-col"
           >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="rx-glass-panel w-full max-w-sm rounded-2xl border border-white/15 p-6 text-center space-y-4"
-            >
-              <p className="text-sm font-semibold text-white">
-                This account has been deleted or is no longer available.
-              </p>
+            <header className="sticky top-0 z-30 rx-pp-topbar px-3 sm:px-6 h-14 flex items-center gap-3">
               <button
                 type="button"
                 onClick={closePublicProfile}
-                className="min-h-[40px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white"
+                aria-label="Go back"
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-2.5 -ml-1 rounded-xl text-sm font-medium text-slate-200 hover:bg-white/[0.06] transition-colors cursor-pointer"
               >
-                Close
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span>Back</span>
               </button>
+            </header>
+            <div className="flex-1 flex items-center justify-center p-6">
+              <div className="rx-ob-card w-full max-w-sm rounded-2xl p-6 text-center space-y-4">
+                <p className="text-sm font-semibold text-white">
+                  This account has been deleted or is no longer available.
+                </p>
+                <button
+                  type="button"
+                  onClick={closePublicProfile}
+                  className="min-h-[40px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
+                >
+                  Return
+                </button>
+              </div>
             </div>
           </div>,
           document.body
@@ -983,32 +1008,61 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closePublicProfile();
-      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${displayName} profile`}
+      data-testid="public-profile-page"
+      className="fixed inset-0 z-[100] rx-pp-canvas overflow-y-auto overflow-x-clip"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${displayName} profile`}
-        className={`w-full max-w-md sm:max-w-lg rounded-2xl bg-[#090d16] max-h-[86dvh] overflow-y-auto no-scrollbar ${
-          isMonarchProfile
-            ? 'border border-[#dda698]/50 shadow-[0_0_52px_-12px_rgba(221,166,152,0.34),0_0_28px_-10px_rgba(225,29,72,0.28)]'
-            : isSentinelProfile
-            ? 'border border-sky-400/45 shadow-[0_0_48px_-12px_rgba(56,189,248,0.35)]'
-            : 'border border-white/15 shadow-2xl'
-        }`}
-      >
+      {/* Sticky Full-Screen Top Navigation Bar */}
+      <header className="sticky top-0 z-30 rx-pp-topbar">
+        <div className="w-full max-w-2xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={closePublicProfile}
+              aria-label="Back from profile"
+              className="inline-flex items-center justify-center w-9 h-9 -ml-1 rounded-full hover:bg-white/[0.08] text-slate-200 transition-colors shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="min-w-0 leading-tight">
+              <div className="font-display text-sm font-bold text-white truncate">
+                {displayName}
+              </div>
+              {usernameHandle && (
+                <div className="text-[11px] font-mono text-slate-400 truncate">
+                  @{usernameHandle}
+                </div>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleCopyCode()}
+            aria-label={`Copy friend code ${friendCodeLabel}`}
+            className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-full rx-ob-card rx-ob-card-hover text-[11px] font-mono text-slate-300 transition-colors shrink-0 cursor-pointer"
+          >
+            <span className="hidden sm:inline">{friendCodeLabel}</span>
+            {copiedCode ? (
+              <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            ) : (
+              <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            )}
+          </button>
+        </div>
+      </header>
+
+      <div className="w-full max-w-2xl mx-auto pb-16 sm:pb-20">
         {/* Cinematic Cover Banner + Overlapping Circular Avatar */}
         <div className="relative">
-          <div className="relative h-28 sm:h-32 overflow-hidden rounded-t-2xl bg-[#060911]">
+          <div className="rx-keep-white relative h-36 sm:h-48 overflow-hidden bg-[#060911]">
             {hasExternalBanner && rawBanner ? (
               <img
                 src={rawBanner}
                 alt={`${displayName} cover`}
                 referrerPolicy="no-referrer"
-                className="absolute inset-0 w-full h-full object-cover object-center opacity-80"
+                className="absolute inset-0 w-full h-full object-cover object-center opacity-85"
               />
             ) : presetBanner ? (
               <>
@@ -1047,16 +1101,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                 />
               </>
             )}
-            <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#090d16] via-[#090d16]/75 to-transparent pointer-events-none" />
-
-            <button
-              type="button"
-              onClick={closePublicProfile}
-              aria-label="Close profile modal"
-              className="absolute top-3 right-3 z-20 w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="rx-ob-hero-fade absolute inset-0 pointer-events-none" />
           </div>
 
           {/* Overlapping Avatar + Identity */}
@@ -1836,137 +1881,223 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             </div>
           )}
 
-          {/* Expandable Public Tracked Lists OR Privacy Notice */}
-          <div ref={trackedListsSectionRef} className="space-y-2.5 pt-1">
+          {/* Spacious Always-Visible Public Tracked Lists OR Privacy Notice */}
+          <section
+            aria-label="Tracked Lists"
+            data-testid="public-profile-tracked-lists"
+            className="space-y-3.5 pt-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Tv className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                <h3 className="font-display text-sm sm:text-base font-bold text-white truncate">
+                  Tracked Lists
+                </h3>
+                {isListPublic && (
+                  <span className="px-2 py-0.5 rounded-full rx-ob-card text-[10.5px] font-mono font-semibold text-slate-300 tabular-nums shrink-0">
+                    {filteredEntries.length}
+                    {filteredEntries.length !== userEntries.length ? ` / ${userEntries.length}` : ''}
+                  </span>
+                )}
+              </div>
+            </div>
+
             {!isListPublic ? (
-              <div className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-5 text-center space-y-2">
-                <div className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-amber-300">
+              <div className="rx-ob-card rounded-2xl p-6 text-center space-y-2">
+                <div className="w-10 h-10 rounded-full bg-white/[0.05] border border-white/[0.08] flex items-center justify-center mx-auto text-amber-300">
                   <Lock className="w-4 h-4" />
                 </div>
-                <p className="text-xs font-semibold text-slate-200">
+                <p className="text-xs sm:text-sm font-semibold text-slate-200">
                   This user&apos;s watchlist is set to private
                 </p>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11.5px] text-slate-400">
                   Their rank, stats, and content mix breakdown remain visible.
                 </p>
               </div>
             ) : (
-              <>
-                <button
-                  type="button"
-                  aria-expanded={trackedListsExpanded}
-                  onClick={() => {
-                    const next = !trackedListsExpanded;
-                    setTrackedListsExpanded(next);
-                    if (next) {
-                      window.setTimeout(() => {
-                        trackedListsSectionRef.current?.scrollIntoView({
-                          behavior: 'smooth',
-                          block: 'start',
-                        });
-                      }, 80);
-                    }
-                  }}
-                  className="w-full min-h-[44px] px-4 rounded-xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.10] flex items-center justify-between gap-2 text-xs font-semibold text-white transition-colors"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <Tv className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
-                    <span>View Tracked Lists ({userEntries.length})</span>
-                  </span>
-                  {trackedListsExpanded ? (
-                    <ChevronUp className="w-4 h-4 text-slate-300 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-slate-300 shrink-0" />
+              <div className="space-y-3">
+                {/* Lightweight Search Input */}
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={listSearchQuery}
+                    onChange={(e) => {
+                      setListSearchQuery(e.target.value);
+                      setVisibleListsCap(40);
+                    }}
+                    placeholder="Search tracked titles..."
+                    aria-label="Search tracked titles"
+                    className="rx-ob-input w-full min-h-[38px] rounded-xl pl-9 pr-8 text-xs placeholder:text-slate-500"
+                  />
+                  {listSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setListSearchQuery('')}
+                      aria-label="Clear search"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-300 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
                   )}
-                </button>
+                </div>
 
-                {trackedListsExpanded && (
-                  <div className="space-y-2.5 pt-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-white">
-                        Tracked Lists ({userEntries.length})
-                      </span>
-                      <div className="flex items-center gap-1">
-                        {(['all', 'watching', 'completed'] as const).map((tab) => (
-                          <button
-                            key={tab}
-                            type="button"
-                            onClick={() => setShelfFilter(tab)}
-                            className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold capitalize ${
-                              shelfFilter === tab
-                                ? 'bg-[var(--rx-accent)] text-white'
-                                : 'bg-white/5 text-slate-400 hover:text-white'
-                            }`}
-                          >
-                            {tab === 'watching' ? 'Active' : tab}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                {/* Category Filter Pills: All · Anime · Manga · Cinema */}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {(
+                    [
+                      {key: 'all', label: 'All'},
+                      {key: 'ANIME', label: 'Anime'},
+                      {key: 'MANGA', label: 'Manga'},
+                      {key: 'CINEMA', label: 'Cinema'},
+                    ] as const
+                  ).map((cat) => {
+                    const active = categoryFilter === cat.key;
+                    return (
+                      <button
+                        key={cat.key}
+                        type="button"
+                        onClick={() => {
+                          setCategoryFilter(cat.key);
+                          setVisibleListsCap(40);
+                        }}
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                          active
+                            ? 'rx-ob-seg-active'
+                            : 'rx-ob-card text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    );
+                  })}
+                </div>
 
-                    {filteredEntries.length === 0 ? (
-                      <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 text-center text-xs text-slate-400">
-                        No public entries in this shelf yet.
-                      </div>
-                    ) : (
-                      <div className="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
-                        {filteredEntries.slice(0, 50).map((item) => (
-                          <button
-                            key={`${item.anilistId}_${item.status}`}
-                            type="button"
-                            onClick={() => {
-                              closePublicProfile();
-                              onSelectAnimeId?.(item.anilistId);
-                            }}
-                            className="w-full rounded-xl bg-[var(--rx-bg)]/75 hover:bg-white/8 border border-white/8 p-2 flex items-center gap-2.5 text-left transition-colors"
-                          >
-                            {item.coverImage ? (
-                              <img
-                                src={item.coverImage}
-                                alt={item.title}
-                                referrerPolicy="no-referrer"
-                                className="w-9 h-12 rounded-lg object-cover shrink-0"
-                              />
-                            ) : (
-                              <div className="w-9 h-12 rounded-lg bg-white/5 shrink-0" />
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <div className="text-xs font-semibold text-white truncate">
-                                {item.title}
-                              </div>
-                              <div className="text-[10px] text-slate-400 flex items-center gap-2 mt-0.5">
-                                <span className="capitalize">{item.status.replace('_', ' ')}</span>
-                                <span>·</span>
-                                <span className="font-mono">
-                                  {item.format === 'MOVIE' ||
-                                  (item.mediaType === 'CINEMA' &&
-                                    ((item as {totalEpisodes?: number | null}).totalEpisodes ?? 0) <= 1)
-                                    ? item.episodesWatched >= 1 || item.status === 'completed'
-                                      ? 'Watched'
-                                      : 'Unwatched'
-                                    : item.mediaType === 'MANGA'
-                                    ? `Ch ${item.episodesWatched}`
-                                    : `Ep ${item.episodesWatched}`}
-                                </span>
-                                {typeof item.rating === 'number' && (
-                                  <>
-                                    <span>·</span>
-                                    <span className="text-amber-300 font-semibold">
-                                      ★ {item.rating}/10
-                                    </span>
-                                  </>
-                                )}
-                              </div>
+                {/* Status Filter Pills: All · Active · Completed · Watch Later */}
+                <div className="rx-ob-seg-track grid grid-cols-4 p-0.5 rounded-xl gap-0.5">
+                  {(
+                    [
+                      {key: 'all', label: 'All'},
+                      {key: 'watching', label: 'Active'},
+                      {key: 'completed', label: 'Completed'},
+                      {key: 'watch_later', label: 'Watch Later'},
+                    ] as const
+                  ).map((tab) => {
+                    const active = shelfFilter === tab.key;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => {
+                          setShelfFilter(tab.key);
+                          setVisibleListsCap(40);
+                        }}
+                        className={`min-h-[30px] px-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-semibold whitespace-nowrap truncate transition-colors cursor-pointer ${
+                          active ? 'rx-ob-seg-active' : 'rx-ob-seg-idle'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {filteredEntries.length === 0 ? (
+                  <div className="rx-ob-card rounded-2xl p-6 text-center text-xs text-slate-400">
+                    {userEntries.length === 0
+                      ? 'No tracked entries shared yet.'
+                      : 'No titles match your current filters.'}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {filteredEntries.slice(0, visibleListsCap).map((item) => {
+                      const statusLabel =
+                        item.status === 'watching'
+                          ? 'Active'
+                          : item.status === 'watch_later'
+                          ? 'Watch Later'
+                          : item.status === 'completed'
+                          ? 'Completed'
+                          : 'Dropped';
+                      const statusTint =
+                        item.status === 'completed'
+                          ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/25'
+                          : item.status === 'watching'
+                          ? 'bg-sky-500/12 text-sky-300 border-sky-500/25'
+                          : item.status === 'watch_later'
+                          ? 'bg-amber-500/12 text-amber-300 border-amber-500/25'
+                          : 'bg-rose-500/12 text-rose-300 border-rose-500/25';
+                      const isMovieItem =
+                        item.format === 'MOVIE' ||
+                        (item.mediaType === 'CINEMA' &&
+                          ((item as {totalEpisodes?: number | null}).totalEpisodes ?? 0) <= 1);
+                      const progressText = isMovieItem
+                        ? item.episodesWatched >= 1 || item.status === 'completed'
+                          ? 'Watched'
+                          : 'Unwatched'
+                        : item.mediaType === 'MANGA'
+                        ? `Ch ${item.episodesWatched}`
+                        : `Ep ${item.episodesWatched}`;
+
+                      return (
+                        <button
+                          key={`${item.anilistId}_${item.status}`}
+                          type="button"
+                          onClick={() => {
+                            closePublicProfile();
+                            onSelectAnimeId?.(item.anilistId);
+                          }}
+                          className="rx-ob-card rx-ob-card-hover w-full rounded-2xl p-2.5 sm:p-3 flex items-center gap-3 text-left transition-colors cursor-pointer"
+                        >
+                          {item.coverImage ? (
+                            <img
+                              src={item.coverImage}
+                              alt={item.title}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              className="w-12 h-[68px] sm:w-14 sm:h-[78px] rounded-xl object-cover shrink-0 bg-white/5"
+                            />
+                          ) : (
+                            <div className="w-12 h-[68px] sm:w-14 sm:h-[78px] rounded-xl bg-white/[0.06] shrink-0" />
+                          )}
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="text-[13px] sm:text-sm font-semibold text-white line-clamp-2 leading-snug">
+                              {item.title}
                             </div>
-                          </button>
-                        ))}
-                      </div>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-md border font-semibold ${statusTint}`}
+                              >
+                                {statusLabel}
+                              </span>
+                              <span className="font-mono font-medium text-slate-300 tabular-nums">
+                                {progressText}
+                              </span>
+                              {typeof item.rating === 'number' && item.rating > 0 && (
+                                <span className="ml-auto inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/25 text-amber-300 font-mono font-bold tabular-nums">
+                                  ★ {item.rating}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+
+                    {filteredEntries.length > visibleListsCap && (
+                      <button
+                        type="button"
+                        onClick={() => setVisibleListsCap((c) => c + 40)}
+                        className="rx-ob-card rx-ob-card-hover w-full min-h-[42px] rounded-xl text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+                      >
+                        Show more ({filteredEntries.length - visibleListsCap} remaining)
+                      </button>
                     )}
                   </div>
                 )}
-              </>
+              </div>
             )}
-          </div>
+          </section>
         </div>
       </div>
 

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildGroupedAudioPills,
+  buildUnifiedAudioSegments,
   inferLocalDubMetadata,
   resolveDisplayAudioCounts,
 } from './dubMetadata';
@@ -151,5 +152,36 @@ test('inferLocalDubMetadata detects verified English and Hindi dub external link
     {count: null, tracks: ['eng']},
     {count: null, tracks: ['hindi']},
   ]);
+});
+
+test('buildUnifiedAudioSegments keeps all tracks in one unified pill descriptor', () => {
+  const onePiece = buildUnifiedAudioSegments([
+    {count: 1180, tracks: ['sub']},
+    {count: null, tracks: ['eng']},
+  ]);
+  assert.deepEqual(onePiece.segments, [
+    {count: 1180, tracks: ['sub']},
+    {count: null, tracks: ['eng']},
+  ]);
+  assert.equal(onePiece.title, 'Sub (1180) · English Dub');
+
+  const matching = buildUnifiedAudioSegments([
+    {count: 12, tracks: ['sub', 'eng']},
+  ]);
+  assert.deepEqual(matching.segments, [{count: 12, tracks: ['sub', 'eng']}]);
+  assert.equal(matching.title, 'Sub · English Dub (12)');
+
+  const movie = buildUnifiedAudioSegments(
+    [
+      {count: 1, tracks: ['sub']},
+      {count: 1, tracks: ['eng']},
+      {count: null, tracks: ['hindi']},
+    ],
+    true
+  );
+  assert.deepEqual(movie.segments, [
+    {count: null, tracks: ['sub', 'eng', 'hindi']},
+  ]);
+  assert.equal(movie.title, 'Sub · English Dub · Hindi Dub');
 });
 
