@@ -3,10 +3,12 @@ import {createPortal} from 'react-dom';
 import {doc, getDoc} from 'firebase/firestore';
 import {
   ArrowLeft,
+  ArrowUpDown,
   BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Clock,
   Copy,
@@ -16,6 +18,7 @@ import {
   Heart,
   Loader2,
   Lock,
+  MoreHorizontal,
   RotateCcw,
   Search,
   Shuffle,
@@ -244,6 +247,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const [shelfFilter, setShelfFilter] = useState<'all' | 'watching' | 'completed' | 'watch_later'>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'ANIME' | 'MANGA' | 'CINEMA'>('all');
   const [listSearchQuery, setListSearchQuery] = useState('');
+  const [listSortBy, setListSortBy] = useState<'recent' | 'rating' | 'title'>('recent');
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [visibleListsCap, setVisibleListsCap] = useState(40);
   const [userProfileDoc, setUserProfileDoc] = useState<PublicUserDoc | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
@@ -262,11 +267,34 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const activeUidRef = useRef(publicProfileUid);
   const friendActionReqIdRef = useRef(0);
   const copyTimerRef = useRef<number | null>(null);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
   activeUidRef.current = publicProfileUid;
 
   useEffect(() => {
     setPreviewEmblemKey(null);
+    setHeaderMenuOpen(false);
   }, [publicProfileUid]);
+
+  useEffect(() => {
+    if (!headerMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setHeaderMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [headerMenuOpen]);
 
   useEffect(() => {
     if (!previewEmblemKey) return;
@@ -380,6 +408,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         countryOfOrigin: item.countryOfOrigin,
         status: item.status,
         episodesWatched: item.episodesWatched,
+        totalEpisodes: item.totalEpisodes ?? null,
+        seasonYear: item.seasonYear ?? null,
         rating: item.rating ?? null,
         mustWatch: item.mustWatch ?? false,
         genres: Array.isArray(item.genres) ? item.genres : [],
@@ -406,6 +436,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
           countryOfOrigin: item.countryOfOrigin,
           status: item.status,
           episodesWatched: item.episodesWatched,
+          totalEpisodes: item.totalEpisodes ?? null,
+          seasonYear: item.seasonYear ?? null,
           rating: item.rating ?? null,
           mustWatch: false,
           genres: Array.isArray(item.genres) ? item.genres : [],
@@ -424,6 +456,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         byId.set(entry.anilistId, {
           ...existing,
           ...entry,
+          totalEpisodes: entry.totalEpisodes ?? existing.totalEpisodes ?? null,
+          seasonYear: entry.seasonYear ?? existing.seasonYear ?? null,
           genres:
             entry.genres && entry.genres.length > 0 ? entry.genres : existing.genres,
         });
@@ -444,9 +478,20 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     groupWatchlist,
   ]);
 
+  const categoryCounts = useMemo(() => {
+    const counts = {all: userEntries.length, ANIME: 0, MANGA: 0, CINEMA: 0};
+    for (const e of userEntries) {
+      const mt = (e.mediaType || 'ANIME').toUpperCase();
+      if (mt === 'CINEMA' || mt === 'MOVIE' || e.format === 'MOVIE') counts.CINEMA += 1;
+      else if (mt === 'MANGA') counts.MANGA += 1;
+      else if (mt === 'ANIME') counts.ANIME += 1;
+    }
+    return counts;
+  }, [userEntries]);
+
   const filteredEntries = useMemo(() => {
     const q = listSearchQuery.trim().toLowerCase();
-    return userEntries.filter((e) => {
+    const filtered = userEntries.filter((e) => {
       if (shelfFilter !== 'all' && e.status !== shelfFilter) return false;
       if (categoryFilter !== 'all') {
         const mt = (e.mediaType || 'ANIME').toUpperCase();
@@ -459,7 +504,19 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
       if (q && !(e.title || '').toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [userEntries, shelfFilter, categoryFilter, listSearchQuery]);
+    if (listSortBy === 'rating') {
+      return [...filtered].sort((a, b) => {
+        const ra = typeof a.rating === 'number' && a.rating > 0 ? a.rating : -1;
+        const rb = typeof b.rating === 'number' && b.rating > 0 ? b.rating : -1;
+        if (rb !== ra) return rb - ra;
+        return (a.title || '').localeCompare(b.title || '');
+      });
+    }
+    if (listSortBy === 'title') {
+      return [...filtered].sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+    }
+    return filtered;
+  }, [userEntries, shelfFilter, categoryFilter, listSearchQuery, listSortBy]);
 
   const tasteMatch = useMemo(() => {
     if (!publicProfileUid || publicProfileUid === user?.uid || !isListPublic) return null;
@@ -1037,19 +1094,84 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               )}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleCopyCode()}
-            aria-label={`Copy friend code ${friendCodeLabel}`}
-            className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-full rx-ob-card rx-ob-card-hover text-[11px] font-mono text-slate-300 transition-colors shrink-0 cursor-pointer"
-          >
-            <span className="hidden sm:inline">{friendCodeLabel}</span>
-            {copiedCode ? (
-              <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            ) : (
-              <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            )}
-          </button>
+          {!isSelf ? (
+            <div ref={headerMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={headerMenuOpen}
+                aria-label="Profile options"
+                data-testid="public-profile-overflow-btn"
+                onClick={() => setHeaderMenuOpen((v) => !v)}
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-white/[0.08] text-slate-200 transition-colors cursor-pointer"
+              >
+                <MoreHorizontal className="w-5 h-5" />
+              </button>
+              {headerMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-1.5 w-48 rounded-2xl bg-[#111218] border border-white/[0.12] p-1.5 shadow-2xl z-40 space-y-0.5"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      void handleCopyCode();
+                    }}
+                    className="w-full min-h-[38px] px-3 rounded-xl text-xs font-medium text-slate-200 hover:bg-white/[0.07] flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span>Copy Friend Code</span>
+                  </button>
+                  {effectiveRole !== 'monarch' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        setReportOpen(true);
+                        setReportMsg(null);
+                      }}
+                      className="w-full min-h-[38px] px-3 rounded-xl text-xs font-medium text-rose-300 hover:bg-rose-500/12 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+                    >
+                      <Flag className="w-3.5 h-3.5 shrink-0" />
+                      <span>Report</span>
+                    </button>
+                  )}
+                  {isFriend && friendTarget && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={busyAction}
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        void handleFriendAction();
+                      }}
+                      className="w-full min-h-[38px] px-3 rounded-xl text-xs font-medium text-rose-300 hover:bg-rose-500/12 flex items-center gap-2.5 text-left transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      <UserMinus className="w-3.5 h-3.5 shrink-0" />
+                      <span>Remove Friend</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleCopyCode()}
+              aria-label={`Copy friend code ${friendCodeLabel}`}
+              className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-full rx-ob-card rx-ob-card-hover text-[11px] font-mono text-slate-300 transition-colors shrink-0 cursor-pointer"
+            >
+              <span className="hidden sm:inline">{friendCodeLabel}</span>
+              {copiedCode ? (
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              )}
+            </button>
+          )}
         </div>
       </header>
 
@@ -1139,14 +1261,22 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     {displayName}
                   </h2>
                   {(isMonarchProfile || isSentinelProfile) && (
-                    <span className="inline-flex items-center shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewEmblemKey(roleEmblemKey);
+                        setPreviewReplayKey((k) => k + 1);
+                      }}
+                      title={`Inspect ${isMonarchProfile ? 'Monarch' : 'Sentinel'} emblem`}
+                      className="inline-flex items-center shrink-0 cursor-pointer transition-transform hover:scale-105 active:scale-95"
+                    >
                       <StaffRoleBadge
                         role={effectiveRole}
                         isOwnerFlag={isMonarchProfile}
                         isAdminFlag={isSentinelProfile}
                         size="xs"
                       />
-                    </span>
+                    </button>
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
@@ -1182,104 +1312,44 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {displayedPublicTop5Badges.map((badge) => (
-                <Top5GlobalBadgePill
+                <span
                   key={`${badge.category}-${badge.rank}`}
-                  rank={badge.rank}
-                  label={badge.label}
-                  size="xs"
-                />
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.04] border border-white/[0.10] text-[10px] font-bold text-slate-200 tabular-nums"
+                >
+                  <Trophy className="w-2.5 h-2.5 text-amber-300/80 shrink-0" />
+                  <span>
+                    #{badge.rank} {badge.label}
+                  </span>
+                </span>
               ))}
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/30 text-[10px] font-bold text-orange-200 tabular-nums">
-                <Flame className="w-3 h-3" />
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.04] border border-white/[0.10] text-[10px] font-bold text-orange-200 tabular-nums">
+                <Flame className="w-3 h-3 text-orange-300/85" />
                 {streakCount}d streak
               </span>
               {tasteMatch !== null && tasteMatch > 0 && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-bold text-emerald-200 tabular-nums">
-                  <Heart className="w-3 h-3" />
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.04] border border-white/[0.10] text-[10px] font-bold text-emerald-300 tabular-nums">
+                  <Heart className="w-3 h-3 text-emerald-400/85" />
                   {tasteMatch}% Match
                 </span>
               )}
             </div>
 
-            <div className="space-y-1">
-              <p
-                className={`text-xs leading-relaxed ${
-                  bioMood.trim()
-                    ? 'text-slate-200 italic'
-                    : 'text-slate-500 italic'
-                }`}
-              >
-                {bioMood.trim() ? `“${bioMood.trim()}”` : 'No bio added yet'}
-              </p>
-              {favCharacter && (
-                <p className="text-[11px] text-slate-400 truncate">
-                  Favorite Character:{' '}
-                  <span className="text-[var(--rx-accent-text)] font-semibold">
-                    {favCharacter}
-                  </span>
-                </p>
-              )}
-            </div>
-
-            {/* Dedicated Sovereign Role Card for Monarch & Sentinel profiles (tap to inspect emblem & aura) */}
-            {isSovereignRoleProfile && roleEmblemMeta && (
-              <button
-                type="button"
-                data-testid="public-profile-sovereign-role-card"
-                onClick={() => {
-                  setPreviewEmblemKey(roleEmblemKey);
-                  setPreviewReplayKey((k) => k + 1);
-                }}
-                className="w-full text-left relative rounded-2xl p-3.5 overflow-visible transition-transform duration-150 hover:scale-[1.01] active:scale-[0.99] cursor-pointer group"
-                style={{
-                  background: `radial-gradient(ellipse 85% 120% at 14% 20%, ${roleEmblemMeta.surfaceTintRgba} 0%, rgba(11, 15, 26, 0.94) 72%)`,
-                  border: `1px solid ${roleEmblemMeta.rimRgba}`,
-                  boxShadow: `0 12px 30px -18px ${roleEmblemMeta.glowRgba}`,
-                }}
-              >
-                <div className="flex items-center gap-3 min-w-0 overflow-visible">
-                  <div className="p-0.5 shrink-0 overflow-visible">
-                    <CollectorEmblem
-                      emblemKey={roleEmblemKey}
-                      sizePx={42}
-                      showAmbientGlow
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                        <span
-                          className={`font-display text-xs sm:text-[13px] font-extrabold uppercase tracking-wider bg-clip-text text-transparent ${
-                            isMonarchProfile
-                              ? 'bg-gradient-to-r from-[#fff7f5] via-[#f2c9bc] to-[#fb7185]'
-                              : 'bg-gradient-to-r from-[#e0f2fe] via-[#7dd3fc] to-[#38bdf8]'
-                          }`}
-                        >
-                          {isMonarchProfile ? 'MONARCH' : 'SENTINEL'}
-                        </span>
-                        <span
-                          className="px-2 py-0.5 rounded-full text-[9.5px] font-mono uppercase tracking-[0.12em] shrink-0"
-                          style={{
-                            backgroundColor: roleEmblemMeta.surfaceTintRgba,
-                            border: `1px solid ${roleEmblemMeta.rimRgba}`,
-                            color: roleEmblemMeta.lightHex,
-                          }}
-                        >
-                          {isMonarchProfile ? 'SUPREME ARCHITECT' : 'SOVEREIGN GUARDIAN'}
-                        </span>
-                      </div>
-                      <span className="text-[9.5px] font-mono uppercase tracking-wider text-slate-400 group-hover:text-slate-200 transition-colors shrink-0">
-                        Inspect
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-300/90 leading-snug">
-                      {isMonarchProfile
-                        ? 'Founder & supreme steward of the Ryuxy sanctuary.'
-                        : 'Appointed guardian curating drops & safeguarding vault harmony.'}
-                    </p>
-                  </div>
-                </div>
-              </button>
+            {(bioMood.trim() || favCharacter) && (
+              <div className="space-y-1">
+                {bioMood.trim() && (
+                  <p className="text-xs leading-relaxed text-slate-200 italic">
+                    “{bioMood.trim()}”
+                  </p>
+                )}
+                {favCharacter && (
+                  <p className="text-[11px] text-slate-400 truncate">
+                    Favorite Character:{' '}
+                    <span className="text-[var(--rx-accent-text)] font-semibold">
+                      {favCharacter}
+                    </span>
+                  </p>
+                )}
+              </div>
             )}
 
             {/* Dynamic Named-Level Tinted Level & XP Card (tap to inspect emblem & aura) */}
@@ -1325,7 +1395,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       </span>
                     </div>
                     <div className="font-mono text-[10.5px] text-slate-400 tabular-nums truncate">
-                      {effectiveXp.lifetimeXp.toLocaleString()} XP · {levelEmblemMeta.materialName}
+                      {effectiveXp.lifetimeXp.toLocaleString()} XP
                     </div>
                   </div>
                 </div>
@@ -1343,6 +1413,14 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   }}
                 />
               </div>
+              <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono text-slate-400 tabular-nums">
+                <span>
+                  {Math.max(0, lifetimeInfo.nextLevelXp - effectiveXp.lifetimeXp).toLocaleString()} XP to Lv. {levelNumber + 1}
+                </span>
+                <span className="text-slate-500 group-hover:text-slate-300 transition-colors">
+                  Tap to inspect
+                </span>
+              </div>
             </button>
             )}
 
@@ -1354,10 +1432,16 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     <button
                       type="button"
                       disabled={busyAction || Boolean(outgoingReq)}
-                      onClick={() => void handleFriendAction()}
-                      className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-65 ${
+                      onClick={() => {
+                        if (isFriend) {
+                          setHeaderMenuOpen(true);
+                          return;
+                        }
+                        void handleFriendAction();
+                      }}
+                      className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-65 cursor-pointer ${
                         isFriend
-                          ? 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 hover:bg-rose-500/20 hover:border-rose-400/40 hover:text-rose-200'
+                          ? 'bg-emerald-500/12 border border-emerald-400/30 text-emerald-200 hover:bg-emerald-500/18'
                           : incomingReq
                           ? 'rx-pill-cta text-white'
                           : outgoingReq
@@ -1367,42 +1451,26 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     >
                       {isFriend ? (
                         <>
-                          <UserCheck className="w-3.5 h-3.5" />
+                          <UserCheck className="w-3.5 h-3.5 shrink-0" />
                           <span>Friends ✓</span>
-                          <UserMinus className="w-3 h-3 opacity-75" />
                         </>
                       ) : incomingReq ? (
                         <>
-                          <Check className="w-3.5 h-3.5" />
+                          <Check className="w-3.5 h-3.5 shrink-0" />
                           <span>Accept</span>
                         </>
                       ) : outgoingReq ? (
                         <>
-                          <Clock className="w-3.5 h-3.5" />
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
                           <span>Pending</span>
                         </>
                       ) : (
                         <>
-                          <UserPlus className="w-3.5 h-3.5" />
+                          <UserPlus className="w-3.5 h-3.5 shrink-0" />
                           <span>Add Friend</span>
                         </>
                       )}
                     </button>
-
-                    {effectiveRole !== 'monarch' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReportOpen((v) => !v);
-                          setReportMsg(null);
-                        }}
-                        className="min-h-[34px] px-2.5 rounded-xl bg-white/6 hover:bg-rose-500/15 border border-white/10 hover:border-rose-400/35 text-[11px] font-semibold text-slate-300 hover:text-rose-200 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
-                        title="Report Name or Bio"
-                      >
-                        <Flag className="w-3 h-3" />
-                        <span>Report</span>
-                      </button>
-                    )}
                   </div>
 
                   {reportOpen && (
@@ -1770,7 +1838,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       }
                     }
                   }}
-                  className="rx-pill-cta min-h-[32px] px-3 rounded-xl text-[11px] font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
+                  className="rx-ob-card rx-ob-card-hover min-h-[32px] px-3 rounded-full text-[11px] font-semibold text-slate-100 inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   {pickingUnseen ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1885,7 +1953,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
           <section
             aria-label="Tracked Lists"
             data-testid="public-profile-tracked-lists"
-            className="space-y-3.5 pt-2"
+            className="space-y-2.5 pt-2"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -1900,6 +1968,28 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   </span>
                 )}
               </div>
+              {isListPublic && userEntries.length > 1 && (
+                <button
+                  type="button"
+                  data-testid="public-profile-sort-btn"
+                  onClick={() =>
+                    setListSortBy((prev) =>
+                      prev === 'recent' ? 'rating' : prev === 'rating' ? 'title' : 'recent'
+                    )
+                  }
+                  className="rx-ob-card rx-ob-card-hover inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-semibold text-slate-300 hover:text-white shrink-0 transition-colors cursor-pointer"
+                  aria-label="Cycle sort order"
+                >
+                  <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                  <span>
+                    {listSortBy === 'recent'
+                      ? 'Recent'
+                      : listSortBy === 'rating'
+                      ? 'Rating'
+                      : 'A–Z'}
+                  </span>
+                </button>
+              )}
             </div>
 
             {!isListPublic ? (
@@ -1915,7 +2005,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                 </p>
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {/* Lightweight Search Input */}
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1928,7 +2018,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     }}
                     placeholder="Search tracked titles..."
                     aria-label="Search tracked titles"
-                    className="rx-ob-input w-full min-h-[38px] rounded-xl pl-9 pr-8 text-xs placeholder:text-slate-500"
+                    className="rx-ob-input w-full min-h-[36px] rounded-xl pl-9 pr-8 text-xs placeholder:text-slate-500"
                   />
                   {listSearchQuery && (
                     <button
@@ -1942,35 +2032,42 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   )}
                 </div>
 
-                {/* Category Filter Pills: All · Anime · Manga · Cinema */}
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {/* Category Filter Pills (empty categories hidden, counts appended) */}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                   {(
                     [
-                      {key: 'all', label: 'All'},
-                      {key: 'ANIME', label: 'Anime'},
-                      {key: 'MANGA', label: 'Manga'},
-                      {key: 'CINEMA', label: 'Cinema'},
+                      {key: 'all', label: 'All', count: categoryCounts.all},
+                      {key: 'ANIME', label: 'Anime', count: categoryCounts.ANIME},
+                      {key: 'MANGA', label: 'Manga', count: categoryCounts.MANGA},
+                      {key: 'CINEMA', label: 'Cinema', count: categoryCounts.CINEMA},
                     ] as const
-                  ).map((cat) => {
-                    const active = categoryFilter === cat.key;
-                    return (
-                      <button
-                        key={cat.key}
-                        type="button"
-                        onClick={() => {
-                          setCategoryFilter(cat.key);
-                          setVisibleListsCap(40);
-                        }}
-                        className={`px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                          active
-                            ? 'rx-ob-seg-active'
-                            : 'rx-ob-card text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        {cat.label}
-                      </button>
-                    );
-                  })}
+                  )
+                    .filter((cat) => cat.key === 'all' || cat.count > 0)
+                    .map((cat) => {
+                      const active = categoryFilter === cat.key;
+                      return (
+                        <button
+                          key={cat.key}
+                          type="button"
+                          onClick={() => {
+                            setCategoryFilter(cat.key);
+                            setVisibleListsCap(40);
+                          }}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                            active
+                              ? 'rx-ob-seg-active'
+                              : 'rx-ob-card text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {cat.label}
+                          {cat.key !== 'all' ? (
+                            <span className="ml-1 font-mono text-[10px] opacity-75">
+                              {cat.count}
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
                 </div>
 
                 {/* Status Filter Pills: All · Active · Completed · Watch Later */}
@@ -2009,7 +2106,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       : 'No titles match your current filters.'}
                   </div>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="space-y-2 pt-0.5">
                     {filteredEntries.slice(0, visibleListsCap).map((item) => {
                       const statusLabel =
                         item.status === 'watching'
@@ -2027,17 +2124,41 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                           : item.status === 'watch_later'
                           ? 'bg-amber-500/12 text-amber-300 border-amber-500/25'
                           : 'bg-rose-500/12 text-rose-300 border-rose-500/25';
-                      const isMovieItem =
-                        item.format === 'MOVIE' ||
-                        (item.mediaType === 'CINEMA' &&
-                          ((item as {totalEpisodes?: number | null}).totalEpisodes ?? 0) <= 1);
+                      const isMovieItem = item.format === 'MOVIE';
+                      const totalEp =
+                        typeof item.totalEpisodes === 'number' && item.totalEpisodes > 0
+                          ? item.totalEpisodes
+                          : null;
+                      const yearText =
+                        typeof item.seasonYear === 'number' && item.seasonYear >= 1900
+                          ? String(item.seasonYear)
+                          : null;
+                      const isMangaItem =
+                        item.mediaType === 'MANGA' ||
+                        item.format === 'MANGA' ||
+                        item.format === 'NOVEL' ||
+                        item.format === 'ONE_SHOT';
                       const progressText = isMovieItem
-                        ? item.episodesWatched >= 1 || item.status === 'completed'
-                          ? 'Watched'
-                          : 'Unwatched'
-                        : item.mediaType === 'MANGA'
-                        ? `Ch ${item.episodesWatched}`
+                        ? yearText
+                          ? `Movie · ${yearText}`
+                          : 'Movie'
+                        : isMangaItem
+                        ? totalEp
+                          ? `Ch ${item.episodesWatched} / ${totalEp}`
+                          : `Ch ${item.episodesWatched}`
+                        : totalEp
+                        ? `Ep ${item.episodesWatched} / ${totalEp}`
                         : `Ep ${item.episodesWatched}`;
+                      const hasRating = typeof item.rating === 'number' && item.rating > 0;
+                      const mediaKindTag = isMovieItem
+                        ? 'Movie'
+                        : isMangaItem
+                        ? 'Manga'
+                        : item.mediaType === 'CINEMA'
+                        ? 'Series'
+                        : item.mediaType === 'BOOK'
+                        ? 'Book'
+                        : 'Anime';
 
                       return (
                         <button
@@ -2073,12 +2194,23 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                               <span className="font-mono font-medium text-slate-300 tabular-nums">
                                 {progressText}
                               </span>
-                              {typeof item.rating === 'number' && item.rating > 0 && (
-                                <span className="ml-auto inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/25 text-amber-300 font-mono font-bold tabular-nums">
-                                  ★ {item.rating}
-                                </span>
-                              )}
                             </div>
+                          </div>
+                          <div className="shrink-0 flex items-center gap-1.5 pl-1">
+                            {hasRating ? (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/25 text-amber-300 font-mono text-[10.5px] font-bold tabular-nums">
+                                ★ {item.rating}
+                              </span>
+                            ) : (
+                              <>
+                                {!isMovieItem && (
+                                  <span className="text-[10px] font-medium text-slate-500 hidden sm:inline">
+                                    {mediaKindTag}
+                                  </span>
+                                )}
+                                <ChevronRight className="w-4 h-4 text-slate-600 shrink-0" />
+                              </>
+                            )}
                           </div>
                         </button>
                       );

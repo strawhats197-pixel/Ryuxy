@@ -112,6 +112,7 @@ export interface UserWatchlistSummaryItem {
   status: WatchStatus;
   episodesWatched: number;
   totalEpisodes?: number | null;
+  seasonYear?: number | null;
   rating?: number | null;
   genres?: string[];
 }
@@ -426,6 +427,8 @@ export interface GroupWatchlistEntry {
   countryOfOrigin?: CountryCode;
   status: WatchStatus;
   episodesWatched: number;
+  totalEpisodes?: number | null;
+  seasonYear?: number | null;
   rating?: number | null;
   mustWatch: boolean;
   genres: string[];

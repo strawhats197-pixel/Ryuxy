@@ -185,6 +185,7 @@ import {
   getEffectiveUserRole,
   resolveDisplayedTop5Badges,
 } from '../services/part2Logic';
+import {getRankTierPalette} from '../services/rankTierPalette';
 import {
   isSwipeTargetBlocked,
   shouldHandleHorizontalSwipe,
@@ -434,6 +435,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     null
   );
   const [copiedDiagnostics, setCopiedDiagnostics] = useState(false);
+  const [communityLinksExpanded, setCommunityLinksExpanded] = useState(false);
   const [signInMethodsExpanded, setSignInMethodsExpanded] = useState(false);
   const [securitySectionExpanded, setSecuritySectionExpanded] = useState(false);
   const [winterFrostEnabled, setWinterFrostEnabled] = useState<boolean>(() =>
@@ -2526,77 +2528,84 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </div>
                 </div>
 
-                {/* Compact Matte Obsidian Level / XP Card */}
-                <div
-                  data-testid="profile-rank-card"
-                  className="rx-ob-card relative w-full max-w-full min-w-0 box-border rounded-2xl px-4 py-3.5 space-y-2.5 overflow-visible"
-                >
-                  {/* Top Row: Rank emblem + RANK · LV. XX (left) | Total XP (right) */}
-                  <div className="flex items-center justify-between gap-2.5 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => setRanksGuideOpen(true)}
-                      aria-label={`Level ${lifetimeInfo.level} ${levelTitleMeta.title}. Open Levels & XP Guide`}
-                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                {/* Compact Rank-Themed Matte Level / XP Card */}
+                {(() => {
+                  const tierPalette = getRankTierPalette(lifetimeInfo.level);
+                  return (
+                    <div
+                      data-testid="profile-rank-card"
+                      className={`rx-ob-card ${tierPalette.cardClass} relative w-full max-w-full min-w-0 box-border rounded-2xl px-4 py-3.5 space-y-2.5 overflow-visible`}
                     >
-                      <div className="shrink-0 flex items-center justify-center overflow-visible">
-                        <CollectorEmblem
-                          emblemKey={levelEmblemKey}
-                          sizePx={30}
-                          showAmbientGlow={false}
+                      {/* Top Row: Rank emblem + RANK · LV. XX (left) | Total XP (right) */}
+                      <div className="flex items-center justify-between gap-2.5 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setRanksGuideOpen(true)}
+                          aria-label={`Level ${lifetimeInfo.level} ${levelTitleMeta.title}. Open Levels & XP Guide`}
+                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <div className="shrink-0 flex items-center justify-center overflow-visible">
+                            <CollectorEmblem
+                              emblemKey={levelEmblemKey}
+                              sizePx={30}
+                              showAmbientGlow={false}
+                            />
+                          </div>
+                          <span className="font-display text-[13px] sm:text-sm font-bold tracking-wide uppercase truncate">
+                            <span className={tierPalette.titleClass}>{displayLevelTitle}</span>{' '}
+                            <span className="text-slate-400 font-mono font-semibold">
+                              · LV. {lifetimeInfo.level}
+                            </span>
+                          </span>
+                        </button>
+                        <span className="text-xs sm:text-[13px] font-mono font-bold text-slate-200 tabular-nums shrink-0">
+                          {effectiveXp.lifetimeXp.toLocaleString()} XP
+                        </span>
+                      </div>
+
+                      {/* Middle: Thin 5px rank-themed progress bar */}
+                      <div className="h-[5px] w-full rounded-full bg-white/[0.08] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${tierPalette.barClass}`}
+                          style={{width: `${progressPct}%`}}
                         />
                       </div>
-                      <span className="font-display text-[13px] sm:text-sm font-bold tracking-wide uppercase text-white truncate">
-                        {displayLevelTitle}{' '}
-                        <span className="text-slate-400 font-mono font-semibold">
-                          · LV. {lifetimeInfo.level}
+
+                      {/* Bottom Footer: X XP to Lv.XX + sleek mini pill actions neatly underneath */}
+                      <div
+                        data-testid="collector-pass-footer"
+                        className="flex flex-col gap-2 min-w-0"
+                      >
+                        <span className="text-[11px] font-mono text-slate-400 tabular-nums truncate">
+                          {xpToNextLevel.toLocaleString()} XP to Lv.{lifetimeInfo.level + 1}
                         </span>
-                      </span>
-                    </button>
-                    <span className="text-xs sm:text-[13px] font-mono font-bold text-slate-200 tabular-nums shrink-0">
-                      {effectiveXp.lifetimeXp.toLocaleString()} XP
-                    </span>
-                  </div>
-
-                  {/* Middle: Thin 5px crimson-to-rose progress bar */}
-                  <div className="h-[5px] w-full rounded-full bg-white/[0.08] overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-rose-700 via-rose-500 to-rose-300 transition-all duration-300"
-                      style={{width: `${progressPct}%`}}
-                    />
-                  </div>
-
-                  {/* Bottom Row: X XP to Lv.XX (left) | Inline XP Guide & Share Card links (right) */}
-                  <div
-                    data-testid="collector-pass-footer"
-                    className="flex items-center justify-between gap-2 min-w-0 text-[11px]"
-                  >
-                    <span className="font-mono text-slate-400 tabular-nums truncate">
-                      {xpToNextLevel.toLocaleString()} XP to Lv.{lifetimeInfo.level + 1}
-                    </span>
-                    <div className="flex items-center gap-3 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setRanksGuideOpen(true)}
-                        className="font-semibold text-slate-300 hover:text-white transition-colors whitespace-nowrap cursor-pointer"
-                      >
-                        XP Guide
-                      </button>
-                      <button
-                        type="button"
-                        disabled={sharingRankCard}
-                        onClick={() => void handleShareRankCard()}
-                        className="inline-flex items-center gap-0.5 font-semibold text-rose-400 hover:text-rose-300 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
-                      >
-                        {sharingRankCard ? (
-                          <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                        ) : null}
-                        <span>{sharingRankCard ? 'Rendering…' : 'Share Card'}</span>
-                        {!sharingRankCard && <ExternalLink className="w-3 h-3 shrink-0" />}
-                      </button>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => setRanksGuideOpen(true)}
+                            className="rx-rank-xp-guide-pill min-h-[28px] px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                          >
+                            <Award className="w-3 h-3 shrink-0 opacity-85" />
+                            <span>XP Guide</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={sharingRankCard}
+                            onClick={() => void handleShareRankCard()}
+                            className={`${tierPalette.wrappedClass} min-h-[28px] px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 transition-all whitespace-nowrap cursor-pointer`}
+                          >
+                            {sharingRankCard ? (
+                              <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                            ) : (
+                              <Share2 className="w-3 h-3 shrink-0" />
+                            )}
+                            <span>{sharingRankCard ? 'Rendering…' : 'Share Card'}</span>
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
+                  );
+                })()}
               </section>
             );
           })()}
@@ -2687,8 +2696,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </div>
                     <button
                       type="button"
+                      data-testid="profile-wrapped-btn"
                       onClick={() => setWrappedOpen(true)}
-                      className="rx-ob-wrapped-pill min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                      className={`${getRankTierPalette(lifetimeInfo.level).wrappedClass} min-h-[30px] px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-all cursor-pointer`}
                     >
                       <Sparkles className="w-3 h-3 shrink-0" />
                       <span>Wrapped</span>
@@ -2800,115 +2810,145 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </section>
             )}
 
-            {/* Clean Matte Card Row: Ryuxy App Guide */}
-            <button
-              type="button"
-              onClick={() => setFullGuideOpen(true)}
-              className="rx-ob-card rx-ob-card-hover w-full rounded-2xl px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-white/[0.06] flex items-center justify-center text-slate-200 shrink-0">
-                  <BookOpenCheck className="w-4 h-4" />
+            {/* Grouped Matte Rows: App Guide + Collapsible Community, Links & Help */}
+            <div className="rx-ob-card rounded-2xl divide-y rx-ob-divider overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setFullGuideOpen(true)}
+                className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <BookOpenCheck className="w-4 h-4 text-slate-200 shrink-0" />
+                  <span className="font-display text-[13.5px] font-semibold text-white truncate">
+                    Ryuxy App Guide · {APP_GUIDE_FEATURES.length} Features
+                  </span>
+                </div>
+                <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-slate-300 shrink-0 whitespace-nowrap">
+                  <span>Open</span>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
                 </span>
-                <span className="font-display text-[13.5px] font-semibold text-white truncate">
-                  Ryuxy App Guide · {APP_GUIDE_FEATURES.length} Features
-                </span>
-              </div>
-              <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-slate-300 shrink-0 whitespace-nowrap">
-                <span>Open</span>
-                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-              </span>
-            </button>
+              </button>
 
-            {/* Uniform 3x2 Equal-Height Matte Obsidian Community Tile Grid */}
-            <div
-              aria-label="Community and Support"
-              data-testid="account-community-grid"
-              className="grid grid-cols-3 gap-2"
-            >
-              <button
-                type="button"
-                onClick={() => void openExternalReaderUrl('https://ryuxyapp.vercel.app/')}
-                className="rx-ob-card rx-ob-card-hover h-[82px] rounded-2xl px-2 flex flex-col items-center justify-center gap-2 transition-colors cursor-pointer min-w-0 text-center"
-              >
-                <span className="w-8 h-8 rounded-xl bg-emerald-500/12 flex items-center justify-center shrink-0">
-                  <Globe className="w-4 h-4 text-emerald-400" />
-                </span>
-                <span className="text-[11.5px] font-semibold text-slate-200 truncate max-w-full leading-none">
-                  Website
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void openExternalReaderUrl('https://github.com/strawhats197-pixel/Ryuxy-Releases')
-                }
-                className="rx-ob-card rx-ob-card-hover h-[82px] rounded-2xl px-2 flex flex-col items-center justify-center gap-2 transition-colors cursor-pointer min-w-0 text-center"
-              >
-                <span className="w-8 h-8 rounded-xl bg-white/[0.08] flex items-center justify-center shrink-0">
-                  <Github className="w-4 h-4 text-white" />
-                </span>
-                <span className="text-[11.5px] font-semibold text-slate-200 truncate max-w-full leading-none">
-                  GitHub
-                </span>
-              </button>
-              {communityLinks.instagram && (
+              <section className="overflow-hidden">
                 <button
                   type="button"
-                  onClick={() => void openExternalReaderUrl(communityLinks.instagram)}
-                  className="rx-ob-card rx-ob-card-hover h-[82px] rounded-2xl px-2 flex flex-col items-center justify-center gap-2 transition-colors cursor-pointer min-w-0 text-center"
+                  data-testid="account-community-toggle"
+                  aria-expanded={communityLinksExpanded}
+                  onClick={() => setCommunityLinksExpanded((v) => !v)}
+                  className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
                 >
-                  <span className="w-8 h-8 rounded-xl bg-pink-500/12 flex items-center justify-center shrink-0">
-                    <Camera className="w-4 h-4 text-pink-400" />
-                  </span>
-                  <span className="text-[11.5px] font-semibold text-slate-200 truncate max-w-full leading-none">
-                    Instagram
-                  </span>
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <Link2 className="w-4 h-4 text-zinc-400 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                        Community, Links &amp; Help
+                      </div>
+                      <div className="text-[10.5px] font-medium text-slate-400 truncate mt-0.5">
+                        Website · Socials · Support
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center shrink-0">
+                    {communityLinksExpanded ? (
+                      <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                    )}
+                  </div>
                 </button>
-              )}
-              {communityLinks.discord && (
-                <button
-                  type="button"
-                  onClick={() => void openExternalReaderUrl(communityLinks.discord)}
-                  className="rx-ob-card rx-ob-card-hover h-[82px] rounded-2xl px-2 flex flex-col items-center justify-center gap-2 transition-colors cursor-pointer min-w-0 text-center"
-                >
-                  <span className="w-8 h-8 rounded-xl bg-indigo-500/12 flex items-center justify-center shrink-0">
-                    <MessageCircle className="w-4 h-4 text-indigo-400" />
-                  </span>
-                  <span className="text-[11.5px] font-semibold text-slate-200 truncate max-w-full leading-none">
-                    Discord
-                  </span>
-                </button>
-              )}
-              {communityLinks.telegram && (
-                <button
-                  type="button"
-                  onClick={() => void openExternalReaderUrl(communityLinks.telegram)}
-                  className="rx-ob-card rx-ob-card-hover h-[82px] rounded-2xl px-2 flex flex-col items-center justify-center gap-2 transition-colors cursor-pointer min-w-0 text-center"
-                >
-                  <span className="w-8 h-8 rounded-xl bg-sky-500/12 flex items-center justify-center shrink-0">
-                    <Send className="w-4 h-4 text-sky-400" />
-                  </span>
-                  <span className="text-[11.5px] font-semibold text-slate-200 truncate max-w-full leading-none">
-                    Telegram
-                  </span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setHelpFeedbackNotice(null);
-                  setHelpModalOpen(true);
-                }}
-                className="rx-ob-card rx-ob-card-hover h-[82px] rounded-2xl px-2 flex flex-col items-center justify-center gap-2 transition-colors cursor-pointer min-w-0 text-center"
-              >
-                <span className="w-8 h-8 rounded-xl bg-amber-500/12 flex items-center justify-center shrink-0">
-                  <HelpCircle className="w-4 h-4 text-amber-400" />
-                </span>
-                <span className="text-[11.5px] font-semibold text-slate-200 truncate max-w-full leading-none">
-                  Help
-                </span>
-              </button>
+
+                {communityLinksExpanded && (() => {
+                  const communityGridItems: Array<{
+                    key: string;
+                    label: string;
+                    icon: React.ReactNode;
+                    onClick: () => void;
+                  }> = [
+                    {
+                      key: 'website',
+                      label: 'Website',
+                      icon: <Globe className="w-4 h-4 text-emerald-400 shrink-0" />,
+                      onClick: () => void openExternalReaderUrl('https://ryuxyapp.vercel.app/'),
+                    },
+                    {
+                      key: 'github',
+                      label: 'GitHub',
+                      icon: <Github className="w-4 h-4 text-slate-200 shrink-0" />,
+                      onClick: () =>
+                        void openExternalReaderUrl('https://github.com/strawhats197-pixel/Ryuxy-Releases'),
+                    },
+                    ...(communityLinks.instagram
+                      ? [
+                          {
+                            key: 'instagram',
+                            label: 'Instagram',
+                            icon: <Camera className="w-4 h-4 text-pink-400 shrink-0" />,
+                            onClick: () => void openExternalReaderUrl(communityLinks.instagram),
+                          },
+                        ]
+                      : []),
+                    ...(communityLinks.discord
+                      ? [
+                          {
+                            key: 'discord',
+                            label: 'Discord',
+                            icon: <MessageCircle className="w-4 h-4 text-indigo-400 shrink-0" />,
+                            onClick: () => void openExternalReaderUrl(communityLinks.discord),
+                          },
+                        ]
+                      : []),
+                    ...(communityLinks.telegram
+                      ? [
+                          {
+                            key: 'telegram',
+                            label: 'Telegram',
+                            icon: <Send className="w-4 h-4 text-sky-400 shrink-0" />,
+                            onClick: () => void openExternalReaderUrl(communityLinks.telegram),
+                          },
+                        ]
+                      : []),
+                    {
+                      key: 'help',
+                      label: 'Help',
+                      icon: <HelpCircle className="w-4 h-4 text-amber-400 shrink-0" />,
+                      onClick: () => {
+                        setHelpFeedbackNotice(null);
+                        setHelpModalOpen(true);
+                      },
+                    },
+                  ];
+                  const totalRows = Math.ceil(communityGridItems.length / 3);
+                  return (
+                    <div
+                      aria-label="Community and Support"
+                      data-testid="account-community-grid"
+                      className="border-t rx-ob-divider grid grid-cols-3"
+                    >
+                      {communityGridItems.map((item, idx) => {
+                        const col = idx % 3;
+                        const row = Math.floor(idx / 3);
+                        const hasRightBorder = col < 2 && idx !== communityGridItems.length - 1;
+                        const hasBottomBorder = row < totalRows - 1;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={item.onClick}
+                            className={`py-4 px-2 flex flex-col items-center justify-center gap-1.5 text-center hover:bg-white/[0.04] active:bg-white/[0.07] transition-colors cursor-pointer rx-community-cell-border ${
+                              hasRightBorder ? 'border-r' : ''
+                            } ${hasBottomBorder ? 'border-b' : ''}`}
+                          >
+                            {item.icon}
+                            <span className="text-[11.5px] font-medium text-slate-200 leading-tight whitespace-nowrap truncate max-w-full">
+                              {item.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </section>
             </div>
           </div>
 
@@ -2954,13 +2994,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </button>
 
                 {signInMethodsExpanded && (
-                  <div className="px-4 pb-4 pt-3 space-y-4 border-t rx-ob-divider">
-
+                  <div className="px-4 pb-4 border-t rx-ob-divider divide-y rx-ob-divider">
               {linkedProviderStatus.phonePinLinked && (
-                <div className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                      <Phone className="w-3.5 h-3.5 text-emerald-300" />
+                      <Phone className="w-3.5 h-3.5 text-emerald-400" />
                       <span>Mobile + 6-Digit PIN Active</span>
                     </div>
                     <p className="text-[11px] text-slate-400">
@@ -3010,112 +3049,110 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {!linkedProviderStatus.emailPasswordLinked && (
-                  <form
-                    onSubmit={(e) => void handleLinkEmail(e)}
-                    className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-2.5"
-                  >
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                      <Mail className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                      <span>Link Email &amp; Password</span>
-                    </div>
-                    {linkedProviderStatus.phonePinLinked ? (
-                      <p className="text-[11px] text-slate-400 leading-relaxed">
-                        Mobile + PIN is currently using your backup password slot. Unlink Mobile + PIN above if you prefer Email &amp; Password sign-in.
-                      </p>
-                    ) : (
-                      <>
-                        <input
-                          type="email"
-                          value={linkEmail}
-                          onChange={(e) => setLinkEmail(e.target.value)}
-                          placeholder="you@example.com"
-                          required
-                          className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                        />
-                        <input
-                          type="password"
-                          value={linkPassword}
-                          onChange={(e) => setLinkPassword(e.target.value)}
-                          placeholder="New password (6+ chars)"
-                          minLength={6}
-                          required
-                          className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                        />
-                        <button
-                          type="submit"
-                          disabled={linkingEmail}
-                          className="w-full min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white disabled:opacity-50"
-                        >
-                          {linkingEmail ? 'Linking...' : 'Link Email'}
-                        </button>
-                      </>
-                    )}
-                  </form>
-                )}
+              {!linkedProviderStatus.emailPasswordLinked && (
+                <form
+                  onSubmit={(e) => void handleLinkEmail(e)}
+                  className="py-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Mail className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                    <span>Link Email &amp; Password</span>
+                  </div>
+                  {linkedProviderStatus.phonePinLinked ? (
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      Mobile + PIN is currently using your backup password slot. Unlink Mobile + PIN above if you prefer Email &amp; Password sign-in.
+                    </p>
+                  ) : (
+                    <>
+                      <input
+                        type="email"
+                        value={linkEmail}
+                        onChange={(e) => setLinkEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        required
+                        className="rx-ob-input w-full min-h-[38px] rounded-xl px-3 text-xs"
+                      />
+                      <input
+                        type="password"
+                        value={linkPassword}
+                        onChange={(e) => setLinkPassword(e.target.value)}
+                        placeholder="New password (6+ chars)"
+                        minLength={6}
+                        required
+                        className="rx-ob-input w-full min-h-[38px] rounded-xl px-3 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        disabled={linkingEmail}
+                        className="w-full min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white disabled:opacity-50"
+                      >
+                        {linkingEmail ? 'Linking...' : 'Link Email'}
+                      </button>
+                    </>
+                  )}
+                </form>
+              )}
 
-                {!linkedProviderStatus.phonePinLinked && (
-                  <form
-                    onSubmit={(e) => void handleLinkPhonePin(e)}
-                    className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-2.5"
-                  >
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                      <Phone className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                      <span>Link Mobile + 6-Digit PIN</span>
-                    </div>
-                    {linkedProviderStatus.emailPasswordLinked ? (
-                      <p className="text-[11px] text-slate-400 leading-relaxed">
-                        Email &amp; Password is already linked as your password-based login method on this UID.
-                      </p>
-                    ) : (
-                      <>
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            value={linkCountryCode}
-                            onChange={(e) => setLinkCountryCode(e.target.value)}
-                            placeholder="+91"
-                            maxLength={5}
-                            required
-                            aria-label="Country code"
-                            className="w-20 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-2.5 text-xs font-mono text-white text-center focus:outline-none focus:border-[var(--rx-accent)]"
-                          />
-                          <input
-                            type="tel"
-                            value={linkPhone}
-                            onChange={(e) => setLinkPhone(e.target.value)}
-                            placeholder="9876543210"
-                            required
-                            className="flex-1 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                          />
-                        </div>
+              {!linkedProviderStatus.phonePinLinked && (
+                <form
+                  onSubmit={(e) => void handleLinkPhonePin(e)}
+                  className="py-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Phone className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+                    <span>Link Mobile + 6-Digit PIN</span>
+                  </div>
+                  {linkedProviderStatus.emailPasswordLinked ? (
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      Email &amp; Password is already linked as your password-based login method on this UID.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="flex gap-2">
                         <input
-                          type="password"
-                          inputMode="numeric"
-                          value={linkPhonePin}
-                          onChange={(e) => setLinkPhonePin(e.target.value)}
-                          placeholder="Choose 6-digit PIN"
-                          minLength={6}
+                          type="text"
+                          value={linkCountryCode}
+                          onChange={(e) => setLinkCountryCode(e.target.value)}
+                          placeholder="+91"
+                          maxLength={5}
                           required
-                          className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                          aria-label="Country code"
+                          className="rx-ob-input w-20 min-h-[38px] rounded-xl px-2.5 text-xs font-mono text-center"
                         />
-                        <button
-                          type="submit"
-                          disabled={linkingPhone}
-                          className="w-full min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white disabled:opacity-50"
-                        >
-                          {linkingPhone ? 'Linking...' : 'Link Mobile + PIN'}
-                        </button>
-                      </>
-                    )}
-                  </form>
-                )}
-              </div>
+                        <input
+                          type="tel"
+                          value={linkPhone}
+                          onChange={(e) => setLinkPhone(e.target.value)}
+                          placeholder="9876543210"
+                          required
+                          className="rx-ob-input flex-1 min-h-[38px] rounded-xl px-3 text-xs font-mono"
+                        />
+                      </div>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        value={linkPhonePin}
+                        onChange={(e) => setLinkPhonePin(e.target.value)}
+                        placeholder="Choose 6-digit PIN"
+                        minLength={6}
+                        required
+                        className="rx-ob-input w-full min-h-[38px] rounded-xl px-3 text-xs font-mono"
+                      />
+                      <button
+                        type="submit"
+                        disabled={linkingPhone}
+                        className="w-full min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white disabled:opacity-50"
+                      >
+                        {linkingPhone ? 'Linking...' : 'Link Mobile + PIN'}
+                      </button>
+                    </>
+                  )}
+                </form>
+              )}
 
                   {linkStatusMsg && (
                     <p
-                      className={`text-xs flex items-center gap-1.5 ${
+                      className={`py-3 text-xs flex items-center gap-1.5 ${
                         linkStatusMsg.ok ? 'text-emerald-400' : 'text-rose-400'
                       }`}
                     >
@@ -3169,11 +3206,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </button>
 
                 {securitySectionExpanded && (
-                  <div className="px-4 pb-4 pt-3 space-y-3 border-t rx-ob-divider">
+                  <div className="px-4 pb-4 border-t rx-ob-divider space-y-3">
               {/* Flattened Security & Airing Alert Rows */}
-              <div className="rounded-2xl bg-white/[0.025] divide-y divide-white/[0.06] overflow-hidden">
+              <div className="divide-y rx-ob-divider">
                 {/* App Lock on Startup Toggle */}
-                <div className="px-3.5 py-3.5 space-y-3">
+                <div className="py-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-start gap-3">
                       <Shield className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
@@ -3238,7 +3275,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </div>
 
                 {/* Airing Episode Alerts Toggle */}
-                <div className="px-3.5 py-3.5 space-y-1.5">
+                <div className="py-3.5 space-y-1.5">
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-start gap-3">
                       {preferences.airingAlertsEnabled ? (
@@ -3286,7 +3323,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </div>
 
                 {/* Haptic Feedback Toggle */}
-                <div className="px-3.5 py-3.5">
+                <div className="py-3.5">
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-start gap-3">
                       <Smartphone
@@ -3387,7 +3424,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               {showChangePinForm && user && linkedProviderStatus.phonePinLinked && (
                 <form
                   onSubmit={(e) => void handleChangePin(e)}
-                  className="rounded-xl bg-[var(--rx-bg)]/85 border border-white/10 p-3.5 space-y-2.5"
+                  className="pt-3 border-t rx-ob-divider space-y-2.5"
                 >
                   <div className="text-xs font-semibold text-white">Change Mobile + 6-Digit PIN</div>
                   <div className="flex gap-2">
@@ -4643,7 +4680,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       {/* SECTION 4: AI API KEY & RECOMMENDER */}
       {section === 'ai' && (
         <div className="space-y-6">
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+          <section className="space-y-4 px-0.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <KeyRound className="w-5 h-5 text-[var(--rx-accent-bright)]" />
@@ -4826,7 +4863,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       {/* SECTION 5: VERSION DETAILS, PWA UPDATES & BACKUP */}
       {section === 'updates' && (
         <div className="space-y-6">
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-5">
+          <section className="space-y-5 px-0.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <RefreshCw className="w-5 h-5 text-[var(--rx-accent-bright)]" />
@@ -5049,7 +5086,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           </section>
 
           {/* Backup & Restore JSON */}
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+          <section className="border-t rx-ob-divider pt-6 space-y-4 px-0.5">
             <div className="flex items-center gap-2.5">
               <HardDriveDownload className="w-5 h-5 text-[var(--rx-secondary)]" />
               <div>
