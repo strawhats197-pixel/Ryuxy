@@ -26,41 +26,18 @@ interface VariantGlintTheme {
 }
 
 const VARIANT_GLINT_THEMES: Record<AndroidAppIconVariant, VariantGlintTheme> = {
-  default: {
-    motif: 'spark',
-    colors: ['#F5F3FF', '#A855F7', '#FBBF24'],
-    ringColor: '#C084FC',
-    ringSecondary: '#FBBF24',
-    bloomHighlight: '#EDE9FE',
-  },
-  sakura: {
-    motif: 'petal',
-    colors: ['#A7F3D0', '#34D399', '#F472B6'],
-    ringColor: '#34D399',
-    ringSecondary: '#F9A8D4',
-    bloomHighlight: '#ECFDF5',
-  },
-  summer: {
-    motif: 'sun',
-    colors: ['#FEF08A', '#FB923C', '#F59E0B'],
-    ringColor: '#FDBA74',
-    ringSecondary: '#FBBF24',
-    bloomHighlight: '#FFF7ED',
-  },
-  fall: {
-    motif: 'ember',
-    colors: ['#FDE68A', '#F97316', '#EF4444'],
-    ringColor: '#F87171',
-    ringSecondary: '#F97316',
-    bloomHighlight: '#FEE2E2',
-  },
-  winter: {
-    motif: 'frost',
-    colors: ['#F8FAFC', '#38BDF8', '#7DD3FC'],
-    ringColor: '#7DD3FC',
-    ringSecondary: '#38BDF8',
-    bloomHighlight: '#E0F2FE',
-  },
+  ryuxy_01: {motif: 'spark', colors: ['#FCE7F3', '#F472B6', '#C82266'], ringColor: '#F472B6', ringSecondary: '#C82266', bloomHighlight: '#FCE7F3'},
+  ryuxy_02: {motif: 'spark', colors: ['#FFEDD5', '#F9A882', '#9D4EDD'], ringColor: '#F9A882', ringSecondary: '#6B21A8', bloomHighlight: '#FFF1F2'},
+  ryuxy_03: {motif: 'spark', colors: ['#CCFBF1', '#2DD4BF', '#059669'], ringColor: '#00F0C8', ringSecondary: '#04573D', bloomHighlight: '#ECFDF5'},
+  ryuxy_04: {motif: 'spark', colors: ['#F3E8FF', '#A855F7', '#5B21B6'], ringColor: '#8B2CFF', ringSecondary: '#320F94', bloomHighlight: '#F5F3FF'},
+  ryuxy_05: {motif: 'spark', colors: ['#FCE7F3', '#EC4899', '#7E22CE'], ringColor: '#FF087B', ringSecondary: '#3E0D6B', bloomHighlight: '#FDF2F8'},
+  ryuxy_06: {motif: 'ember', colors: ['#FEF3C7', '#FB923C', '#C2410C'], ringColor: '#FB9B18', ringSecondary: '#8B220A', bloomHighlight: '#FFF7ED'},
+  ryuxy_07: {motif: 'frost', colors: ['#CFFAFE', '#22D3EE', '#1D4ED8'], ringColor: '#00F0FF', ringSecondary: '#1B2D78', bloomHighlight: '#ECFEFF'},
+  ryuxy_08: {motif: 'spark', colors: ['#F1F5F9', '#CBD5E1', '#64748B'], ringColor: '#C8CCD0', ringSecondary: '#475569', bloomHighlight: '#F8FAFC'},
+  ryuxy_09: {motif: 'frost', colors: ['#FFFFFF', '#C7D2FE', '#6366F1'], ringColor: '#A5B4FC', ringSecondary: '#6366F1', bloomHighlight: '#EEF2FF'},
+  ryuxy_10: {motif: 'spark', colors: ['#ECFCCB', '#BEF264', '#65A30D'], ringColor: '#D8F500', ringSecondary: '#4D7C0F', bloomHighlight: '#F7FEE7'},
+  ryuxy_11: {motif: 'sun', colors: ['#FEF9C3', '#FACC15', '#EA580C'], ringColor: '#FFE01B', ringSecondary: '#EE7D1A', bloomHighlight: '#FEFCE8'},
+  ryuxy_12: {motif: 'ember', colors: ['#FEE2E2', '#EF4444', '#991B1B'], ringColor: '#F81B15', ringSecondary: '#520306', bloomHighlight: '#FEF2F2'},
 };
 
 const ICON_MICRO_GLINTS = [
@@ -136,7 +113,7 @@ export const IconAssemblyStage: React.FC<IconAssemblyStageProps> = ({
 }) => {
   const variant = normalizeAppIconVariant(variantId);
   const artwork = getAppIconArtwork(variant);
-  const theme = VARIANT_GLINT_THEMES[variant] ?? VARIANT_GLINT_THEMES.default;
+  const theme = VARIANT_GLINT_THEMES[variant] ?? VARIANT_GLINT_THEMES.ryuxy_01;
 
   const systemReducedMotion = useMemo(() => {
     if (reducedMotion) return true;

@@ -964,7 +964,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   navCoatEnabled: true,
   navWaveStyle: 'role',
   navWaveQuality: 'balanced',
-  androidAppIcon: 'default',
+  androidAppIcon: 'ryuxy_01',
   ryuCompanionEnabled: true,
   ryuCompanionName: 'Ryu',
   ryuFlightMode: 'perch',

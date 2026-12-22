@@ -95,7 +95,6 @@ import {
 } from '../components/NavEnergyWave';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {LauncherMonogramIcon} from '../components/LauncherMonogramIcon';
-import {IconAssemblyStage} from '../components/IconAssemblyStage';
 import {getRyuEvolutionStage} from '../components/RyuCompanion';
 import {HAPTIC_INCREMENT_MS, triggerHaptic} from '../services/haptics';
 import {RyuSpiritAvatar} from '../components/RyuSpiritAvatar';
@@ -145,7 +144,7 @@ import {
   reauthenticateWithPhonePin,
   setAppLockConfig,
 } from '../lib/firebase';
-import {getCurrentAndNextSeason, getPreferredTitle, isMangaMedia, searchAnime} from '../services/anilist';
+import {getPreferredTitle, isMangaMedia, searchAnime} from '../services/anilist';
 import {
   AdminServerHealth,
   AI_PROVIDER_CONFIGS,
@@ -225,13 +224,18 @@ import {
 import {TMDB_MOVIE_OFFSET} from '../services/tmdb';
 import {
   ANDROID_APP_ICON_VARIANTS,
-  applyAndroidAppIcon,
-  getVisibleAppIconVariants,
-  normalizeAppIconVariant,
+  ICON_ROTATION_CHANGED_EVENT,
+  IconRotationState,
+  IconRotationsPerDay,
+  ensureIconRotationInitialized,
+  getIconVariantByIndex,
+  getRotationSlotInfo,
+  loadIconRotationState,
+  setIconRotationEnabled,
+  setIconRotationsPerDay,
 } from '../services/dynamicAppIcon';
 import {
   AIProviderId,
-  AndroidAppIconVariant,
   AnimeMedia,
   AudioTrackOption,
   CommunityLinks,
@@ -269,7 +273,7 @@ const HELP_TROUBLESHOOTING_FAQS: ReadonlyArray<{question: string; answer: string
   {
     question: 'Changing the Android launcher icon',
     answer:
-      'Dynamic launcher icons work in the installed Android app under Themes & Playback → App Icon Studio. Choose Default or an unlocked Seasonal Edition crest, tap Equip Icon, and wait a few seconds for your device launcher to refresh.',
+      'Ryuxy automatically rotates through 12 minimalist dragon launcher icons 3 or 4 times a day when the app moves to the background. Customize the schedule or pause auto-rotation under Themes & Playback → Dynamic App Icon.',
   },
   {
     question: 'Switching or managing Google accounts',
@@ -513,16 +517,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [reauthPhone, setReauthPhone] = useState('');
   const [reauthPin, setReauthPin] = useState('');
 
-  const [switchingAppIcon, setSwitchingAppIcon] = useState<AndroidAppIconVariant | null>(null);
-  const [iconStudioMsg, setIconStudioMsg] = useState<{ok: boolean; text: string} | null>(null);
-  const [appIconStudioTab, setAppIconStudioTab] = useState<'official' | 'custom'>(() =>
-    normalizeAppIconVariant(preferences.androidAppIcon) === 'default' ? 'official' : 'custom'
+  const [iconRotationState, setIconRotationState] = useState<IconRotationState>(() =>
+    ensureIconRotationInitialized()
   );
-  const [previewAppIcon, setPreviewAppIcon] = useState<AndroidAppIconVariant>(() =>
-    normalizeAppIconVariant(preferences.androidAppIcon)
-  );
-  const [iconReplayKey, setIconReplayKey] = useState(0);
-  const [appIconModalOpen, setAppIconModalOpen] = useState(false);
+  useEffect(() => {
+    const syncState = () => {
+      setIconRotationState(loadIconRotationState());
+    };
+    window.addEventListener(ICON_ROTATION_CHANGED_EVENT, syncState);
+    return () => window.removeEventListener(ICON_ROTATION_CHANGED_EVENT, syncState);
+  }, []);
   const sectionContainerRef = useRef<HTMLDivElement | null>(null);
   const sectionSwipeStartRef = useRef<{x: number; y: number} | null>(null);
 
@@ -2051,7 +2055,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   activeSectionRef.current = section;
 
   const anyOverlayOpen =
-    appIconModalOpen ||
     fullGuideOpen ||
     helpModalOpen ||
     ranksGuideOpen ||
@@ -2112,16 +2115,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [anyOverlayOpen]);
 
   useEffect(() => {
-    if (!appIconModalOpen && !helpModalOpen) return;
+    if (!helpModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (appIconModalOpen) setAppIconModalOpen(false);
-        if (helpModalOpen) setHelpModalOpen(false);
+        setHelpModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [appIconModalOpen, helpModalOpen]);
+  }, [helpModalOpen]);
 
   const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
 
@@ -3939,465 +3941,133 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               })()}
             </div>
 
-            {/* App Icon Studio (Single-Row Trigger + Modal Picker) */}
+            {/* Dynamic App Icon — Automatic 12-Icon Rotation (localStorage-only) */}
             {(() => {
-              const activeAppIcon = normalizeAppIconVariant(preferences.androidAppIcon);
-              const activeSeasonCode = getCurrentAndNextSeason().current.season;
-              const visibleVariants = getVisibleAppIconVariants({
-                activeSeason: activeSeasonCode,
-                lifetimeLevel: lifetimeInfo.level,
-                isMonarch: staffAuraEligibility.isMonarch,
-                isSentinel: staffAuraEligibility.isSentinel,
-              });
-              const officialVariant =
-                visibleVariants.find((v) => v.category === 'base') ||
-                ANDROID_APP_ICON_VARIANTS[0];
-              const customVariants = visibleVariants.filter(
-                (v) => v.category !== 'base'
-              );
-              const activeVariant =
-                ANDROID_APP_ICON_VARIANTS.find((v) => v.id === activeAppIcon) ||
-                officialVariant;
-              const previewVariantEntry =
-                customVariants.find((v) => v.id === previewAppIcon) ||
-                customVariants.find((v) => v.id === activeAppIcon) ||
-                customVariants[0] ||
-                null;
-              const applyIconSelection = (variantId: AndroidAppIconVariant) => {
-                const availability = visibleVariants.find((v) => v.id === variantId)?.availability;
-                if (!availability?.unlocked) return;
-                setPreviewAppIcon(variantId);
-                setIconReplayKey((k) => k + 1);
-                setSwitchingAppIcon(variantId);
-                setIconStudioMsg(null);
-                updatePreferences({androidAppIcon: variantId});
-                void applyAndroidAppIcon(variantId)
-                  .then((res) => {
-                    setIconStudioMsg({ok: res.ok, text: res.message});
-                  })
-                  .finally(() => setSwitchingAppIcon(null));
-              };
-              const isOfficialActive = activeAppIcon === officialVariant.id;
+              const activeIconId = getIconVariantByIndex(iconRotationState.currentIconIndex);
+              const activeIconNumber = iconRotationState.currentIconIndex + 1;
+              const slotInfo = getRotationSlotInfo(new Date(), iconRotationState.rotationsPerDay);
+              const cadenceOptions: readonly IconRotationsPerDay[] = [3, 4];
 
               return (
-                <>
-                  <div className="pt-5 border-t border-white/[0.06]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const defaultSeasonPreview =
-                          customVariants.find((v) => v.availability.unlocked)?.id ??
-                          customVariants[0]?.id ??
-                          'sakura';
-                        setPreviewAppIcon(
-                          activeAppIcon === 'default' ? defaultSeasonPreview : activeAppIcon
-                        );
-                        setIconReplayKey((k) => k + 1);
-                        setAppIconModalOpen(true);
-                      }}
-                      className="w-full rounded-2xl bg-[#0D101B] hover:bg-[#121624] border border-white/10 hover:border-white/20 p-3.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
-                    >
+                <div className="pt-5 border-t border-white/[0.06]">
+                  <div className="rounded-2xl bg-[#0D101B] border border-white/10 p-3.5 sm:p-4 space-y-3.5">
+                    {/* Top row: active icon preview + title/subtitle + auto-rotate toggle */}
+                    <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <LauncherMonogramIcon
-                          variantId={activeVariant.id}
+                          variantId={activeIconId}
                           sizePx={44}
                           roundedClass="rounded-[12px]"
+                          eager
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="text-sm font-semibold text-white truncate">
-                              App Icon Studio
+                              Dynamic App Icon
                             </span>
                             <span className="px-1.5 py-0.5 rounded bg-white/8 border border-white/10 text-[9px] font-mono uppercase tracking-wider text-slate-300 shrink-0">
                               {isNativeAndroid ? 'Live' : 'APK'}
                             </span>
                           </div>
                           <p className="text-xs text-slate-400 truncate">
-                            Active: <span className="text-slate-200 font-medium">{activeVariant.label}</span> ({activeVariant.subtitle})
+                            {iconRotationState.autoRotateEnabled
+                              ? `Icon ${activeIconNumber} of 12 · Next change at ${slotInfo.nextChangeLabel}`
+                              : `Icon ${activeIconNumber} of 12 · Auto-rotate paused`}
                           </p>
                         </div>
                       </div>
 
-                      <span className="min-h-[34px] px-3 rounded-xl bg-white/8 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
-                        <span>Customize</span>
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-                      </span>
-                    </button>
-                  </div>
-
-                  {appIconModalOpen &&
-                    typeof document !== 'undefined' &&
-                    createPortal(
-                      <div
-                        className="fixed inset-0 z-[105] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
-                        role="dialog"
-                        aria-modal="true"
-                        aria-label="App Icon Studio"
-                        onClick={(e) => {
-                          if (e.target === e.currentTarget) setAppIconModalOpen(false);
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={iconRotationState.autoRotateEnabled}
+                        aria-label="Auto-Rotate Icons"
+                        onClick={() => {
+                          const next = setIconRotationEnabled(!iconRotationState.autoRotateEnabled);
+                          setIconRotationState(next);
                         }}
+                        className={`relative w-11 h-6 rounded-full border transition-colors shrink-0 cursor-pointer ${
+                          iconRotationState.autoRotateEnabled
+                            ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)]'
+                            : 'bg-white/10 border-white/15'
+                        }`}
                       >
-                        <div className="w-full sm:max-w-2xl max-h-[88dvh] rounded-t-3xl sm:rounded-3xl bg-[#090B12] border border-white/15 flex flex-col overflow-hidden">
-                          <div className="px-4 sm:px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-3 bg-[#0D101B] shrink-0">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <Smartphone className="w-4 h-4 text-amber-300 shrink-0" />
-                              <div className="min-w-0">
-                                <h3 className="font-display text-sm sm:text-base font-bold text-white truncate">
-                                  App Icon Studio
-                                </h3>
-                                <p className="text-[11px] text-slate-400 truncate">
-                                  {isNativeAndroid
-                                    ? 'Android launcher swaps icons live'
-                                    : 'Saved for Android APK launcher'}
-                                </p>
-                              </div>
-                            </div>
+                        <span
+                          className={`absolute top-0.5 left-0.5 w-4.5 h-4.5 rounded-full bg-white shadow transition-transform ${
+                            iconRotationState.autoRotateEnabled ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {/* Cadence selector row: 3x Daily | 4x Daily */}
+                    <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.055]">
+                      <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
+                        Rotation schedule
+                      </span>
+                      <div
+                        role="radiogroup"
+                        aria-label="Daily icon rotation schedule"
+                        className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-black/40 border border-white/10"
+                      >
+                        {cadenceOptions.map((count) => {
+                          const selected = iconRotationState.rotationsPerDay === count;
+                          return (
                             <button
+                              key={count}
                               type="button"
-                              onClick={() => setAppIconModalOpen(false)}
-                              aria-label="Close App Icon Studio"
-                              className="w-9 h-9 rounded-full bg-white/8 hover:bg-white/15 text-slate-200 flex items-center justify-center shrink-0 cursor-pointer"
+                              role="radio"
+                              aria-checked={selected}
+                              disabled={!iconRotationState.autoRotateEnabled}
+                              onClick={() => {
+                                const next = setIconRotationsPerDay(count);
+                                setIconRotationState(next);
+                              }}
+                              className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                                !iconRotationState.autoRotateEnabled
+                                  ? 'opacity-45 cursor-not-allowed text-slate-400'
+                                  : selected
+                                  ? 'bg-white/14 text-white border border-white/15 cursor-pointer'
+                                  : 'text-slate-400 hover:text-slate-200 border border-transparent cursor-pointer'
+                              }`}
                             >
-                              <X className="w-4 h-4" />
+                              {count}× Daily
                             </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Read-only horizontal thumbnail preview strip (all 12 dragon icons) */}
+                    <div
+                      aria-label="12 rotating Ryuxy dragon icons preview"
+                      className="flex items-center gap-1.5 overflow-x-auto px-0.5 py-1 no-scrollbar"
+                    >
+                      {ANDROID_APP_ICON_VARIANTS.map((variant) => {
+                        const isActive = variant.index === iconRotationState.currentIconIndex;
+                        return (
+                          <div
+                            key={variant.id}
+                            aria-current={isActive ? 'true' : undefined}
+                            title={`${variant.label} · ${variant.subtitle}`}
+                            className={`relative shrink-0 rounded-[7px] transition-all pointer-events-none select-none ${
+                              isActive
+                                ? 'opacity-100 scale-105 ring-[1.5px] ring-white/90 ring-offset-1 ring-offset-[#0D101B]'
+                                : 'opacity-45'
+                            }`}
+                          >
+                            <LauncherMonogramIcon
+                              variantId={variant.id}
+                              sizePx={22}
+                              roundedClass="rounded-[6px]"
+                              showGlow={false}
+                            />
                           </div>
-
-                          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-                            {/* Two-Mode Switcher: Official Icon | Custom Icons */}
-                            <div
-                              role="tablist"
-                              aria-label="App Icon Studio Modes"
-                              className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/50 border border-white/10"
-                            >
-                              <button
-                                type="button"
-                                role="tab"
-                                aria-selected={appIconStudioTab === 'official'}
-                                onClick={() => {
-                                  setAppIconStudioTab('official');
-                                  setIconReplayKey((k) => k + 1);
-                                }}
-                                className={`min-h-[40px] px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                                  appIconStudioTab === 'official'
-                                    ? 'bg-[var(--rx-accent-soft)] text-white border border-[var(--rx-accent)]/45'
-                                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                                }`}
-                              >
-                                Official Icon
-                              </button>
-                              <button
-                                type="button"
-                                role="tab"
-                                aria-selected={appIconStudioTab === 'custom'}
-                                onClick={() => {
-                                  setAppIconStudioTab('custom');
-                                  setIconReplayKey((k) => k + 1);
-                                }}
-                                className={`min-h-[40px] px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                                  appIconStudioTab === 'custom'
-                                    ? 'bg-[var(--rx-accent-soft)] text-white border border-[var(--rx-accent)]/45'
-                                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                                }`}
-                              >
-                                Seasonal Editions ({customVariants.length})
-                              </button>
-                            </div>
-
-                            {appIconStudioTab === 'official' ? (
-                              <div
-                                className={`rounded-2xl p-4 sm:p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
-                                  isOfficialActive
-                                    ? 'border-[var(--rx-accent)]/45 bg-[var(--rx-accent-soft)]/30'
-                                    : 'border-white/10 bg-[#0D101B]'
-                                }`}
-                              >
-                                <div className="flex items-center gap-4 min-w-0">
-                                  <div className="relative shrink-0">
-                                    <IconAssemblyStage
-                                      variantId={officialVariant.id}
-                                      sizePx={76}
-                                      playKey={iconReplayKey}
-                                      reducedMotion={preferences.dataSaver}
-                                    />
-                                    {switchingAppIcon === officialVariant.id && (
-                                      <span className="absolute inset-0 z-20 flex items-center justify-center">
-                                        <Loader2 className="w-5 h-5 animate-spin text-white" />
-                                      </span>
-                                    )}
-                                  </div>
-
-                                  <div className="min-w-0 space-y-1">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      <span className="text-sm font-bold text-white">
-                                        {officialVariant.label}
-                                      </span>
-                                      <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--rx-accent-bright)]">
-                                        Permanent Official Default
-                                      </span>
-                                    </div>
-                                    <p className="text-xs text-slate-300 leading-relaxed">
-                                      {officialVariant.subtitle} — Signature violet dragon-R &amp; gold crown emblem on deep obsidian glass.
-                                    </p>
-                                  </div>
-                                </div>
-
-                                <div className="flex items-center gap-2 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => setIconReplayKey((k) => k + 1)}
-                                    className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/14 border border-white/12 text-xs font-semibold text-slate-200 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                                  >
-                                    <RotateCcw className="w-3.5 h-3.5" />
-                                    <span>Replay</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={isOfficialActive || switchingAppIcon !== null}
-                                    onClick={() => applyIconSelection(officialVariant.id)}
-                                    className={`min-h-[44px] px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                                      isOfficialActive
-                                        ? 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 cursor-default'
-                                        : 'bg-[var(--rx-accent)] hover:brightness-110 text-white border border-[var(--rx-accent)]/50'
-                                    }`}
-                                  >
-                                    {isOfficialActive ? (
-                                      <>
-                                        <Check className="w-3.5 h-3.5" />
-                                        <span>Active Official</span>
-                                      </>
-                                    ) : (
-                                      <span>Apply Official Icon</span>
-                                    )}
-                                  </button>
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="space-y-4">
-                                {/* Bespoke Hardware-Accelerated Assembly Preview Stage */}
-                                {previewVariantEntry && (
-                                  <div className="relative rounded-2xl border border-white/12 bg-gradient-to-b from-[#0E1220] via-[#080A12] to-[#06070A] p-4 sm:p-5 overflow-hidden">
-                                    <div
-                                      aria-hidden="true"
-                                      className="pointer-events-none absolute inset-x-0 top-0 h-24 opacity-40"
-                                      style={{
-                                        background: `radial-gradient(ellipse at 50% 0%, ${previewVariantEntry.primary}44 0%, transparent 72%)`,
-                                      }}
-                                    />
-                                    <div className="relative z-10 flex flex-col sm:flex-row items-center gap-4 sm:gap-5">
-                                      <div className="relative flex items-center justify-center shrink-0">
-                                        <IconAssemblyStage
-                                          variantId={previewVariantEntry.id}
-                                          sizePx={104}
-                                          playKey={iconReplayKey}
-                                          reducedMotion={preferences.dataSaver}
-                                          locked={!previewVariantEntry.availability.unlocked}
-                                        />
-                                        {switchingAppIcon === previewVariantEntry.id && (
-                                          <span className="absolute inset-0 z-20 flex items-center justify-center">
-                                            <Loader2 className="w-5 h-5 animate-spin text-white" />
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      <div className="flex-1 min-w-0 text-center sm:text-left space-y-2">
-                                        <div className="space-y-0.5">
-                                          <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-slate-400">
-                                            Seasonal Launcher Edition
-                                          </div>
-                                          <h4 className="font-display text-lg font-extrabold text-white tracking-tight">
-                                            {previewVariantEntry.label}
-                                          </h4>
-                                          <p className="text-xs text-slate-300">
-                                            {previewVariantEntry.subtitle}
-                                          </p>
-                                        </div>
-
-                                        {!previewVariantEntry.availability.unlocked &&
-                                          previewVariantEntry.availability.lockLabel && (
-                                            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
-                                              <Lock className="w-3.5 h-3.5 shrink-0" />
-                                              <span>{previewVariantEntry.availability.lockLabel}</span>
-                                            </div>
-                                          )}
-
-                                        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
-                                          <button
-                                            type="button"
-                                            onClick={() => setIconReplayKey((k) => k + 1)}
-                                            className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-slate-100 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                                          >
-                                            <RotateCcw className="w-3.5 h-3.5" />
-                                            <span>Replay Animation</span>
-                                          </button>
-
-                                          {previewVariantEntry.availability.unlocked ? (
-                                            <button
-                                              type="button"
-                                              disabled={
-                                                activeAppIcon === previewVariantEntry.id ||
-                                                switchingAppIcon !== null
-                                              }
-                                              onClick={() =>
-                                                applyIconSelection(previewVariantEntry.id)
-                                              }
-                                              className={`min-h-[44px] px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                                                activeAppIcon === previewVariantEntry.id
-                                                  ? 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 cursor-default'
-                                                  : 'bg-[var(--rx-accent)] hover:brightness-110 text-white border border-[var(--rx-accent)]/50'
-                                              }`}
-                                            >
-                                              {activeAppIcon === previewVariantEntry.id ? (
-                                                <>
-                                                  <Check className="w-3.5 h-3.5" />
-                                                  <span>Equipped</span>
-                                                </>
-                                              ) : (
-                                                <>
-                                                  <Sparkles className="w-3.5 h-3.5" />
-                                                  <span>Equip Icon</span>
-                                                </>
-                                              )}
-                                            </button>
-                                          ) : (
-                                            <span className="min-h-[44px] px-3.5 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-slate-400 inline-flex items-center justify-center gap-1.5">
-                                              <Lock className="w-3.5 h-3.5" />
-                                              <span>Locked</span>
-                                            </span>
-                                          )}
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </div>
-                                )}
-
-                                {(
-                                  [
-                                    {
-                                      key: 'season',
-                                      title: 'Seasonal Editions',
-                                      badge: `Active: ${
-                                        activeSeasonCode.charAt(0) +
-                                        activeSeasonCode.slice(1).toLowerCase()
-                                      }`,
-                                    },
-                                  ] as const
-                                ).map((group) => {
-                                  const groupVariants = customVariants.filter(
-                                    (v) => v.category === group.key
-                                  );
-                                  if (groupVariants.length === 0) return null;
-
-                                  return (
-                                    <div key={group.key} className="space-y-2">
-                                      <div className="flex items-center justify-between px-0.5">
-                                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
-                                          {group.title}
-                                        </span>
-                                        <span className="text-[10px] font-mono text-slate-400">
-                                          {group.badge}
-                                        </span>
-                                      </div>
-                                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                                        {groupVariants.map((variant) => {
-                                          const activeIcon = activeAppIcon === variant.id;
-                                          const isSelectedPreview =
-                                            previewVariantEntry?.id === variant.id;
-                                          const {unlocked, lockLabel} = variant.availability;
-
-                                          return (
-                                            <button
-                                              key={variant.id}
-                                              type="button"
-                                              onClick={() => {
-                                                setPreviewAppIcon(variant.id);
-                                                setIconReplayKey((k) => k + 1);
-                                              }}
-                                              className={`group relative rounded-2xl p-3 border text-left transition flex flex-col items-center gap-2 cursor-pointer ${
-                                                isSelectedPreview
-                                                  ? 'border-[var(--rx-accent)] bg-[#141826]'
-                                                  : activeIcon
-                                                  ? 'border-emerald-400/50 bg-[#0F1724]'
-                                                  : unlocked
-                                                  ? 'border-white/10 bg-[#0D101B] hover:border-white/25'
-                                                  : 'border-white/6 bg-[#080a11]/90 opacity-75 hover:opacity-95 hover:border-white/15'
-                                              }`}
-                                            >
-                                              <div className="relative shrink-0">
-                                                <div className={!unlocked ? 'grayscale-[32%] brightness-75' : ''}>
-                                                  <LauncherMonogramIcon
-                                                    variantId={variant.id}
-                                                    sizePx={72}
-                                                    roundedClass="rounded-[22%]"
-                                                  />
-                                                </div>
-
-                                                {!unlocked && (
-                                                  <span
-                                                    aria-hidden="true"
-                                                    className="absolute inset-0 z-10 rounded-[22%] bg-black/35 flex items-center justify-center"
-                                                  >
-                                                    <span className="w-7 h-7 rounded-full bg-black/75 border border-white/20 flex items-center justify-center shadow-lg">
-                                                      <Lock className="w-3.5 h-3.5 text-slate-200" />
-                                                    </span>
-                                                  </span>
-                                                )}
-
-                                                {switchingAppIcon === variant.id && (
-                                                  <span className="absolute inset-0 z-20 rounded-[22%] bg-black/60 flex items-center justify-center">
-                                                    <Loader2 className="w-4 h-4 animate-spin text-white" />
-                                                  </span>
-                                                )}
-                                              </div>
-
-                                              <div className="w-full text-center space-y-0.5">
-                                                <div className="text-xs font-bold text-white truncate">
-                                                  {variant.label}
-                                                </div>
-                                                {!unlocked && lockLabel ? (
-                                                  <div className="text-[10px] font-medium text-amber-300/90 truncate">
-                                                    {lockLabel}
-                                                  </div>
-                                                ) : (
-                                                  <div className="text-[10px] text-slate-400 truncate">
-                                                    {variant.subtitle}
-                                                  </div>
-                                                )}
-                                              </div>
-                                              {activeIcon && (
-                                                <span
-                                                  aria-label="Equipped"
-                                                  className="absolute top-2 right-2 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center"
-                                                >
-                                                  <Check className="w-2.5 h-2.5" />
-                                                </span>
-                                              )}
-                                            </button>
-                                          );
-                                        })}
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            )}
-
-                            {iconStudioMsg && (
-                              <div
-                                className={`rounded-xl px-3 py-2 text-xs font-medium border ${
-                                  iconStudioMsg.ok
-                                    ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-200'
-                                    : 'bg-amber-500/10 border-amber-400/30 text-amber-200'
-                                }`}
-                              >
-                                {iconStudioMsg.text}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>,
-                      document.body
-                    )}
-                </>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
               );
             })()}
           </section>

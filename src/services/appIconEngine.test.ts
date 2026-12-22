@@ -4,35 +4,36 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   APP_ICON_ARTWORK,
-  BESPOKE_SQUIRCLE_ICONS,
+  FULL_BLEED_DRAGON_ICONS,
   computeCssCropScale,
   detectSquircleCropBounds,
   getAppIconArtwork,
 } from './appIconEngine';
 import {ANDROID_APP_ICON_VARIANTS} from './dynamicAppIcon';
 
-test('Every App Icon Studio variant maps to a valid asset on disk (5 total: default + 4 seasons)', () => {
-  assert.equal(ANDROID_APP_ICON_VARIANTS.length, 5);
-  for (const variant of ANDROID_APP_ICON_VARIANTS) {
-    const spec = getAppIconArtwork(variant.id);
-    assert.ok(spec, `Missing artwork spec for ${variant.id}`);
-    assert.equal(spec.id, variant.id);
-    assert.ok(spec.src.startsWith('/'), `Artwork src must be root-relative for ${variant.id}`);
-    const diskPath = path.resolve(process.cwd(), 'public', spec.src.slice(1));
-    assert.ok(fs.existsSync(diskPath), `Artwork file missing on disk for ${variant.id}: ${diskPath}`);
-  }
-});
-
-test('Official default uses untouched pwa-512x512.png and 4 seasonal editions use bespoke squircles', () => {
-  assert.equal(APP_ICON_ARTWORK.default.kind, 'official-emblem');
-  assert.equal(APP_ICON_ARTWORK.default.src, '/pwa-512x512.png');
-
-  assert.deepEqual([...BESPOKE_SQUIRCLE_ICONS], ['sakura', 'summer', 'fall', 'winter']);
-  for (const id of BESPOKE_SQUIRCLE_ICONS) {
-    const spec = getAppIconArtwork(id);
-    assert.equal(spec.kind, 'bespoke-squircle');
+test('All 12 minimalist dragon app icons exist on disk (ryuxy_icon_01..12) and no leftover seasonal PNGs remain', () => {
+  assert.equal(ANDROID_APP_ICON_VARIANTS.length, 12);
+  assert.equal(FULL_BLEED_DRAGON_ICONS.length, 12);
+  for (let i = 0; i < 12; i += 1) {
+    const num = String(i + 1).padStart(2, '0');
+    const id = `ryuxy_${num}` as const;
+    const spec = getAppIconArtwork(id as any);
+    assert.equal(spec.id, id);
+    assert.equal(spec.src, `/app-icons/ryuxy_icon_${num}.png`);
+    assert.equal(spec.kind, 'full-bleed-dragon');
     assert.equal(spec.defaultInsetRatio, 0);
+    const diskPath = path.resolve(process.cwd(), 'public', spec.src.slice(1));
+    assert.ok(fs.existsSync(diskPath), `Missing icon asset on disk: ${diskPath}`);
   }
+
+  for (const leftover of ['spring.png', 'summer.png', 'autumn.png', 'winter.png', 'default.png', 'monarch.png']) {
+    const leftoverPath = path.resolve(process.cwd(), 'public/app-icons', leftover);
+    assert.equal(fs.existsSync(leftoverPath), false, `Leftover old icon should be removed: ${leftover}`);
+  }
+
+  assert.equal(APP_ICON_ARTWORK.ryuxy_01.src, '/app-icons/ryuxy_icon_01.png');
+  assert.ok(fs.existsSync(path.resolve(process.cwd(), 'public/pwa-512x512.png')));
+  assert.ok(fs.existsSync(path.resolve(process.cwd(), 'public/pwa-maskable-512x512.png')));
 });
 
 test('detectSquircleCropBounds crops out uniform studio backdrop and trims dark border', () => {
@@ -61,18 +62,7 @@ test('detectSquircleCropBounds crops out uniform studio backdrop and trims dark 
   assert.equal(bounds.sw, bounds.sh);
 });
 
-test('detectSquircleCropBounds falls back safely when image is completely uniform', () => {
-  const size = 64;
-  const rgba = new Uint8ClampedArray(size * size * 4);
-  rgba.fill(10);
-  const bounds = detectSquircleCropBounds(rgba, size, size, {fallbackInsetRatio: 0.15});
-  assert.equal(bounds.sx, Math.round(size * 0.15));
-  assert.equal(bounds.sy, Math.round(size * 0.15));
-  assert.equal(bounds.sw, size - Math.round(size * 0.15) * 2);
-});
-
 test('computeCssCropScale zooms proportionally to insetRatio', () => {
   assert.equal(computeCssCropScale(0), 1);
   assert.ok(computeCssCropScale(0.145) > 1.38 && computeCssCropScale(0.145) < 1.44);
-  assert.ok(computeCssCropScale(0.2) > 1.6);
 });

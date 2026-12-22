@@ -19,49 +19,35 @@ import java.util.Map;
 public class DynamicAppIconPlugin extends Plugin {
     private static final String PREFS_NAME = "ryuxy_dynamic_icon_prefs";
     private static final String KEY_ACTIVE_ICON = "active_icon";
+    private static final String DEFAULT_KEY = "ryuxy_01";
 
     private static final Map<String, String> ALIAS_MAP;
-    private static final Map<String, String> LEGACY_REMAP;
     static {
         Map<String, String> map = new LinkedHashMap<>();
-        map.put("default", "com.ryuxy.app.LauncherDefault");
-        map.put("sakura", "com.ryuxy.app.LauncherSakura");
-        map.put("summer", "com.ryuxy.app.LauncherSummer");
-        map.put("fall", "com.ryuxy.app.LauncherFall");
-        map.put("winter", "com.ryuxy.app.LauncherWinter");
+        map.put("ryuxy_01", "com.ryuxy.app.LauncherRyuxy01");
+        map.put("ryuxy_02", "com.ryuxy.app.LauncherRyuxy02");
+        map.put("ryuxy_03", "com.ryuxy.app.LauncherRyuxy03");
+        map.put("ryuxy_04", "com.ryuxy.app.LauncherRyuxy04");
+        map.put("ryuxy_05", "com.ryuxy.app.LauncherRyuxy05");
+        map.put("ryuxy_06", "com.ryuxy.app.LauncherRyuxy06");
+        map.put("ryuxy_07", "com.ryuxy.app.LauncherRyuxy07");
+        map.put("ryuxy_08", "com.ryuxy.app.LauncherRyuxy08");
+        map.put("ryuxy_09", "com.ryuxy.app.LauncherRyuxy09");
+        map.put("ryuxy_10", "com.ryuxy.app.LauncherRyuxy10");
+        map.put("ryuxy_11", "com.ryuxy.app.LauncherRyuxy11");
+        map.put("ryuxy_12", "com.ryuxy.app.LauncherRyuxy12");
         ALIAS_MAP = Collections.unmodifiableMap(map);
-
-        Map<String, String> legacy = new LinkedHashMap<>();
-        legacy.put("spring", "sakura");
-        legacy.put("newbie", "default");
-        legacy.put("wanderer", "default");
-        legacy.put("otaku", "default");
-        legacy.put("knight", "default");
-        legacy.put("elite", "default");
-        legacy.put("emperor", "default");
-        legacy.put("transcended", "default");
-        legacy.put("sentinel", "default");
-        legacy.put("monarch", "default");
-        legacy.put("spark", "default");
-        legacy.put("ember", "default");
-        legacy.put("flame", "default");
-        legacy.put("nova", "default");
-        legacy.put("eclipse", "default");
-        legacy.put("celestial", "default");
-        legacy.put("transcendent", "default");
-        LEGACY_REMAP = Collections.unmodifiableMap(legacy);
     }
 
     private String normalizeIconKey(String raw) {
         if (raw == null) {
-            return "default";
+            return DEFAULT_KEY;
         }
         String key = raw.trim().toLowerCase(Locale.US);
         if (ALIAS_MAP.containsKey(key)) {
             return key;
         }
-        String mapped = LEGACY_REMAP.get(key);
-        return mapped != null ? mapped : key;
+        return DEFAULT_KEY;
     }
 
     @SuppressWarnings("deprecation")
@@ -98,15 +84,15 @@ public class DynamicAppIconPlugin extends Plugin {
             if (state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
                 return false;
             }
-            return "default".equals(key);
+            return DEFAULT_KEY.equals(key);
         } catch (Exception ignored) {
-            return "default".equals(key);
+            return DEFAULT_KEY.equals(key);
         }
     }
 
     private String resolveCurrentlyEnabledKey(Context ctx) {
         if (ctx == null) {
-            return "default";
+            return DEFAULT_KEY;
         }
         PackageManager pm = ctx.getPackageManager();
         for (Map.Entry<String, String> entry : ALIAS_MAP.entrySet()) {
@@ -119,13 +105,13 @@ public class DynamicAppIconPlugin extends Plugin {
                 // Ignore missing component query errors on unpatched builds
             }
         }
-        String defaultAlias = ALIAS_MAP.get("default");
-        if (defaultAlias != null && isAliasEffectivelyEnabled(pm, ctx, "default", defaultAlias)) {
-            return "default";
+        String defaultAlias = ALIAS_MAP.get(DEFAULT_KEY);
+        if (defaultAlias != null && isAliasEffectivelyEnabled(pm, ctx, DEFAULT_KEY, defaultAlias)) {
+            return DEFAULT_KEY;
         }
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String saved = normalizeIconKey(prefs.getString(KEY_ACTIVE_ICON, "default"));
-        return ALIAS_MAP.containsKey(saved) ? saved : "default";
+        String saved = normalizeIconKey(prefs.getString(KEY_ACTIVE_ICON, DEFAULT_KEY));
+        return ALIAS_MAP.containsKey(saved) ? saved : DEFAULT_KEY;
     }
 
     @PluginMethod
@@ -143,14 +129,14 @@ public class DynamicAppIconPlugin extends Plugin {
         PackageManager pm = ctx.getPackageManager();
         boolean supported = areAliasesRegistered(pm, ctx);
         JSObject ret = new JSObject();
-        ret.put("activeIcon", supported ? resolveCurrentlyEnabledKey(ctx) : "default");
+        ret.put("activeIcon", supported ? resolveCurrentlyEnabledKey(ctx) : DEFAULT_KEY);
         ret.put("supported", supported);
         call.resolve(ret);
     }
 
     @PluginMethod
     public void setIcon(PluginCall call) {
-        String requested = call.getString("icon", "default");
+        String requested = call.getString("icon", DEFAULT_KEY);
         String normalized = normalizeIconKey(requested);
         String targetAlias = ALIAS_MAP.get(normalized);
         if (targetAlias == null) {
@@ -175,7 +161,7 @@ public class DynamicAppIconPlugin extends Plugin {
         }
 
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String previousSaved = prefs.getString(KEY_ACTIVE_ICON, "default");
+        String previousSaved = prefs.getString(KEY_ACTIVE_ICON, DEFAULT_KEY);
         try {
             String currentActiveKey = resolveCurrentlyEnabledKey(ctx);
             String currentActiveAlias = ALIAS_MAP.get(currentActiveKey);
@@ -204,7 +190,7 @@ public class DynamicAppIconPlugin extends Plugin {
             // Persist selection synchronously before mutating launcher component state
             prefs.edit().putString(KEY_ACTIVE_ICON, normalized).commit();
 
-            // Enable the target alias first only if not already explicitly enabled
+            // Enable target alias FIRST with DONT_KILL_APP so launcher always has >=1 icon
             if (!targetAlreadyEnabled) {
                 pm.setComponentEnabledSetting(
                     new ComponentName(ctx, targetAlias),
@@ -213,6 +199,7 @@ public class DynamicAppIconPlugin extends Plugin {
                 );
             }
 
+            // Disable every other alias with DONT_KILL_APP so strictly 1 alias stays enabled
             for (Map.Entry<String, String> entry : ALIAS_MAP.entrySet()) {
                 if (entry.getKey().equals(normalized)) continue;
                 try {

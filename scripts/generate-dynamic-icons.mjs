@@ -3,70 +3,37 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 
-const VARIANTS = [
-  {
-    id: 'default',
-    alias: 'LauncherDefault',
-    label: 'Ryuxy',
-    isDefault: true,
-    bgStart: '#000000',
-    bgEnd: '#000000',
-    ringPrimary: '#A855F7',
-    ringSecondary: '#FBBF24',
-    badgeTint: '#C084FC',
-  },
-  {
-    id: 'sakura',
-    alias: 'LauncherSakura',
-    label: 'Ryuxy Spring',
-    isDefault: false,
-    bgStart: '#000000',
-    bgEnd: '#000000',
-    ringPrimary: '#34D399',
-    ringSecondary: '#F472B6',
-    badgeTint: '#6EE7B7',
-  },
-  {
-    id: 'summer',
-    alias: 'LauncherSummer',
-    label: 'Ryuxy Summer',
-    isDefault: false,
-    bgStart: '#000000',
-    bgEnd: '#000000',
-    ringPrimary: '#FB923C',
-    ringSecondary: '#FBBF24',
-    badgeTint: '#FDBA74',
-  },
-  {
-    id: 'fall',
-    alias: 'LauncherFall',
-    label: 'Ryuxy Fall',
-    isDefault: false,
-    bgStart: '#000000',
-    bgEnd: '#000000',
-    ringPrimary: '#EF4444',
-    ringSecondary: '#F97316',
-    badgeTint: '#FCA5A5',
-  },
-  {
-    id: 'winter',
-    alias: 'LauncherWinter',
-    label: 'Ryuxy Winter',
-    isDefault: false,
-    bgStart: '#000000',
-    bgEnd: '#000000',
-    ringPrimary: '#38BDF8',
-    ringSecondary: '#E2E8F0',
-    badgeTint: '#BAE6FD',
-  },
+export const VARIANTS = [
+  {id: 'ryuxy_01', num: '01', alias: 'LauncherRyuxy01', file: 'ryuxy_icon_01.png', label: 'Ryuxy', isDefault: true, bgStart: '#F58BB8', bgEnd: '#C82266'},
+  {id: 'ryuxy_02', num: '02', alias: 'LauncherRyuxy02', file: 'ryuxy_icon_02.png', label: 'Ryuxy', isDefault: false, bgStart: '#F9A882', bgEnd: '#461C5E'},
+  {id: 'ryuxy_03', num: '03', alias: 'LauncherRyuxy03', file: 'ryuxy_icon_03.png', label: 'Ryuxy', isDefault: false, bgStart: '#00F0C8', bgEnd: '#04573D'},
+  {id: 'ryuxy_04', num: '04', alias: 'LauncherRyuxy04', file: 'ryuxy_icon_04.png', label: 'Ryuxy', isDefault: false, bgStart: '#8B2CFF', bgEnd: '#320F94'},
+  {id: 'ryuxy_05', num: '05', alias: 'LauncherRyuxy05', file: 'ryuxy_icon_05.png', label: 'Ryuxy', isDefault: false, bgStart: '#FF087B', bgEnd: '#3E0D6B'},
+  {id: 'ryuxy_06', num: '06', alias: 'LauncherRyuxy06', file: 'ryuxy_icon_06.png', label: 'Ryuxy', isDefault: false, bgStart: '#FB9B18', bgEnd: '#8B220A'},
+  {id: 'ryuxy_07', num: '07', alias: 'LauncherRyuxy07', file: 'ryuxy_icon_07.png', label: 'Ryuxy', isDefault: false, bgStart: '#00F0FF', bgEnd: '#1B2D78'},
+  {id: 'ryuxy_08', num: '08', alias: 'LauncherRyuxy08', file: 'ryuxy_icon_08.png', label: 'Ryuxy', isDefault: false, bgStart: '#C8CCD0', bgEnd: '#1F2024'},
+  {id: 'ryuxy_09', num: '09', alias: 'LauncherRyuxy09', file: 'ryuxy_icon_09.png', label: 'Ryuxy', isDefault: false, bgStart: '#F8FAFC', bgEnd: '#BCC4E0'},
+  {id: 'ryuxy_10', num: '10', alias: 'LauncherRyuxy10', file: 'ryuxy_icon_10.png', label: 'Ryuxy', isDefault: false, bgStart: '#D8F500', bgEnd: '#282C1C'},
+  {id: 'ryuxy_11', num: '11', alias: 'LauncherRyuxy11', file: 'ryuxy_icon_11.png', label: 'Ryuxy', isDefault: false, bgStart: '#FFE01B', bgEnd: '#EE7D1A'},
+  {id: 'ryuxy_12', num: '12', alias: 'LauncherRyuxy12', file: 'ryuxy_icon_12.png', label: 'Ryuxy', isDefault: false, bgStart: '#F81B15', bgEnd: '#520306'},
 ];
 
-const BESPOKE_SQUIRCLE_ASSET_MAP = {
-  sakura: {file: 'spring.png', inset: 0},
-  summer: {file: 'summer.png', inset: 0},
-  fall: {file: 'autumn.png', inset: 0},
-  winter: {file: 'winter.png', inset: 0},
-};
+const OLD_UNUSED_ICON_PREFIXES = [
+  'ic_launcher_sakura',
+  'ic_launcher_summer',
+  'ic_launcher_fall',
+  'ic_launcher_winter',
+  'ic_launcher_newbie',
+  'ic_launcher_wanderer',
+  'ic_launcher_otaku',
+  'ic_launcher_knight',
+  'ic_launcher_elite',
+  'ic_launcher_emperor',
+  'ic_launcher_transcended',
+  'ic_launcher_sentinel',
+  'ic_launcher_monarch',
+  'ic_launcher_default_bg',
+];
 
 const MIPMAP_DENSITIES = [
   {dir: 'mipmap-mdpi', launcherPx: 48, foregroundPx: 108},
@@ -75,9 +42,6 @@ const MIPMAP_DENSITIES = [
   {dir: 'mipmap-xxhdpi', launcherPx: 144, foregroundPx: 324},
   {dir: 'mipmap-xxxhdpi', launcherPx: 192, foregroundPx: 432},
 ];
-
-const CORE_R_PATH =
-  'M24 18 H56 C69 18 77 25 77 36.5 C77 45.2 71.5 51.3 62.6 54 L79.5 82 H62.5 L48.2 56.2 H38.8 V82 H24 V18 Z M38.8 30 V45 H53.2 C59.4 45 63 41.8 63 37.5 C63 33.1 59.4 30 53.2 30 H38.8 Z';
 
 function parseCliArgs(argv) {
   const out = {
@@ -101,172 +65,52 @@ function parseCliArgs(argv) {
   return out;
 }
 
-function buildBackgroundSvg(variant, size = 512) {
-  const c = size / 2;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-    <defs>
-      <radialGradient id="bg" cx="36%" cy="28%" r="76%">
-        <stop offset="0%" stop-color="${variant.bgStart}" />
-        <stop offset="100%" stop-color="${variant.bgEnd}" />
-      </radialGradient>
-      <radialGradient id="nebula" cx="50%" cy="48%" r="48%">
-        <stop offset="0%" stop-color="${variant.ringPrimary}" stop-opacity="0.28" />
-        <stop offset="52%" stop-color="${variant.ringSecondary}" stop-opacity="0.12" />
-        <stop offset="100%" stop-color="${variant.bgEnd}" stop-opacity="0" />
-      </radialGradient>
-      <linearGradient id="ring" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="${variant.ringPrimary}" />
-        <stop offset="55%" stop-color="${variant.badgeTint}" />
-        <stop offset="100%" stop-color="${variant.ringSecondary}" />
-      </linearGradient>
-    </defs>
-    <rect width="${size}" height="${size}" fill="url(#bg)" />
-    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.45)}" fill="url(#nebula)" />
-    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.42)}" fill="none" stroke="url(#ring)" stroke-width="${Math.max(2, Math.round(size * 0.008))}" stroke-opacity="0.34" />
-  </svg>`;
-}
-
-function buildOverlayRingSvg(variant, size = 512) {
-  const c = size / 2;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-    <defs>
-      <radialGradient id="fgAura" cx="50%" cy="48%" r="46%">
-        <stop offset="0%" stop-color="${variant.ringPrimary}" stop-opacity="0.30" />
-        <stop offset="55%" stop-color="${variant.ringSecondary}" stop-opacity="0.12" />
-        <stop offset="100%" stop-color="${variant.ringSecondary}" stop-opacity="0" />
-      </radialGradient>
-      <linearGradient id="fgRing" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="${variant.ringPrimary}" />
-        <stop offset="55%" stop-color="${variant.badgeTint}" />
-        <stop offset="100%" stop-color="${variant.ringSecondary}" />
-      </linearGradient>
-    </defs>
-    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.36)}" fill="url(#fgAura)" />
-    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.335)}" fill="none" stroke="url(#fgRing)" stroke-width="${Math.max(2, Math.round(size * 0.006))}" stroke-opacity="0.34" />
-  </svg>`;
-}
-
-function buildMonogramArtworkSvg(variant, size = 512) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100">
-    <defs>
-      <linearGradient id="rx-mg-${variant.id}" x1="18%" y1="12%" x2="86%" y2="88%">
-        <stop offset="0%" stop-color="${variant.badgeTint}" />
-        <stop offset="50%" stop-color="${variant.ringPrimary}" />
-        <stop offset="100%" stop-color="${variant.ringSecondary}" />
-      </linearGradient>
-    </defs>
-    <path d="${CORE_R_PATH}" fill="#05060B" transform="translate(2, 2.5)" opacity="0.72" />
-    <path d="${CORE_R_PATH}" fill="url(#rx-mg-${variant.id})" fill-rule="evenodd" stroke="${variant.badgeTint}" stroke-width="1.6" stroke-linejoin="round" />
-  </svg>`;
-}
-
-async function resolveVariantArtwork(sharp, sourceBuf, variant) {
-  const bespoke = BESPOKE_SQUIRCLE_ASSET_MAP[variant.id];
-  if (bespoke) {
-    const assetPath = path.resolve('public/app-icons', bespoke.file);
-    if (fs.existsSync(assetPath)) {
-      const meta = await sharp(assetPath).metadata();
-      const w = meta.width || 512;
-      const h = meta.height || 512;
-      const insetX = Math.round(w * bespoke.inset);
-      const insetY = Math.round(h * bespoke.inset);
-      const croppedBuf = await sharp(assetPath)
-        .extract({
-          left: insetX,
-          top: insetY,
-          width: Math.max(1, w - insetX * 2),
-          height: Math.max(1, h - insetY * 2),
-        })
-        .resize(512, 512, {fit: 'cover'})
-        .png()
-        .toBuffer();
-      return {
-        artBuf: croppedBuf,
-        isFullBleedSquircle: true,
-        fgLogoSize: 254,
-        legacyLogoSize: 512,
-      };
-    }
-  }
-
-  if (variant.isDefault && sourceBuf) {
-    return {
-      artBuf: sourceBuf,
-      isFullBleedSquircle: true,
-      fgLogoSize: 254,
-      legacyLogoSize: 512,
-    };
-  }
-
+function getLauncherResourceNames(variant) {
   return {
-    artBuf: Buffer.from(buildMonogramArtworkSvg(variant, 512)),
-    isFullBleedSquircle: false,
-    fgLogoSize: 336,
-    legacyLogoSize: 404,
+    icon: `ic_launcher_ryuxy_${variant.num}`,
+    roundIcon: `ic_launcher_ryuxy_${variant.num}_round`,
+    foreground: `ic_launcher_ryuxy_${variant.num}_foreground`,
+    backgroundDrawable: `ic_launcher_ryuxy_${variant.num}_bg`,
   };
 }
 
+function buildAdaptiveBackgroundXml(variant) {
+  return `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:type="linear"
+        android:angle="315"
+        android:startColor="${variant.bgStart}"
+        android:endColor="${variant.bgEnd}" />
+</shape>
+`;
+}
+
 async function generateVariantMasterBuffers(sharp, sourceBuf, variant) {
-  const {artBuf, isFullBleedSquircle, fgLogoSize, legacyLogoSize} = await resolveVariantArtwork(
-    sharp,
-    sourceBuf,
-    variant
-  );
-  const resizedLogo = await sharp(artBuf)
-    .resize(fgLogoSize, fgLogoSize, {fit: 'contain', background: {r: 0, g: 0, b: 0, alpha: 0}})
+  const assetPath = path.resolve('public/app-icons', variant.file);
+  const artBuf = fs.existsSync(assetPath) ? fs.readFileSync(assetPath) : sourceBuf;
+
+  // Full-bleed square icon for legacy launcher tiles
+  const fullMaster = await sharp(artBuf)
+    .resize(512, 512, {kernel: 'lanczos3', fit: 'cover'})
     .png()
     .toBuffer();
 
-  const ringOverlay = Buffer.from(buildOverlayRingSvg(variant, 512));
-  const foregroundMaster = await sharp({
-    create: {
-      width: 512,
-      height: 512,
-      channels: 4,
-      background: {r: 0, g: 0, b: 0, alpha: 0},
-    },
-  })
-    .composite([
-      ...(variant.isDefault || isFullBleedSquircle ? [] : [{input: ringOverlay, top: 0, left: 0}]),
-      {
-        input: resizedLogo,
-        top: Math.round((512 - fgLogoSize) / 2),
-        left: Math.round((512 - fgLogoSize) / 2),
-      },
-    ])
+  // Adaptive foreground (108dp = 512px, visible 72dp viewport = centered 341px [85..426]).
+  // Scale full-bleed art to 360x360 centered (offset 76px => [76..436]) with edge-copy bleed:
+  // - Entire visible 72dp circle & squircle viewport sits strictly INSIDE the un-extended artwork (zero seams!)
+  // - Dragon snout (90.9%) lands at 152.9px from center — safely inside Android's 66dp circle safe zone (156.5px)
+  // - Faint bottom-right corner (>93%) lands outside the 72dp circle & squircle masks
+  const fgInnerSize = 360;
+  const fgPad = (512 - fgInnerSize) / 2; // 76px each side
+  const foregroundMaster = await sharp(fullMaster)
+    .resize(fgInnerSize, fgInnerSize, {kernel: 'lanczos3', fit: 'cover'})
+    .extend({top: fgPad, bottom: fgPad, left: fgPad, right: fgPad, extendWith: 'copy'})
     .png()
     .toBuffer();
-
-  let fullMaster;
-  if (isFullBleedSquircle) {
-    fullMaster = await sharp(artBuf)
-      .resize(512, 512, {fit: 'cover'})
-      .png()
-      .toBuffer();
-  } else {
-    const bgBuf = Buffer.from(buildBackgroundSvg(variant, 512));
-    const resizedLegacyLogo = await sharp(artBuf)
-      .resize(legacyLogoSize, legacyLogoSize, {
-        fit: 'contain',
-        background: {r: 0, g: 0, b: 0, alpha: 0},
-      })
-      .png()
-      .toBuffer();
-
-    fullMaster = await sharp(bgBuf)
-      .composite([
-        {
-          input: resizedLegacyLogo,
-          top: Math.round((512 - legacyLogoSize) / 2),
-          left: Math.round((512 - legacyLogoSize) / 2),
-        },
-      ])
-      .png()
-      .toBuffer();
-  }
 
   const roundMask = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><circle cx="256" cy="256" r="250" fill="#fff"/></svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><circle cx="256" cy="256" r="256" fill="#fff"/></svg>`
   );
   const roundMaster = await sharp(fullMaster)
     .composite([{input: roundMask, blend: 'dest-in'}])
@@ -276,21 +120,24 @@ async function generateVariantMasterBuffers(sharp, sourceBuf, variant) {
   return {foregroundMaster, fullMaster, roundMaster};
 }
 
-function getLauncherResourceNames(variant) {
-  if (variant.isDefault) {
-    return {
-      icon: 'ic_launcher',
-      roundIcon: 'ic_launcher_round',
-      foreground: 'ic_launcher_foreground',
-      backgroundDrawable: 'ic_launcher_default_bg',
-    };
+function removeLeftoverSeasonalResources(resDir) {
+  const dirsToScan = [
+    ...MIPMAP_DENSITIES.map((d) => path.join(resDir, d.dir)),
+    path.join(resDir, 'drawable'),
+    path.join(resDir, 'mipmap-anydpi-v26'),
+  ];
+  for (const dirPath of dirsToScan) {
+    if (!fs.existsSync(dirPath)) continue;
+    for (const file of fs.readdirSync(dirPath)) {
+      if (OLD_UNUSED_ICON_PREFIXES.some((prefix) => file.startsWith(prefix))) {
+        try {
+          fs.unlinkSync(path.join(dirPath, file));
+        } catch {
+          // Ignore cleanup errors on read-only paths
+        }
+      }
+    }
   }
-  return {
-    icon: `ic_launcher_${variant.id}`,
-    roundIcon: `ic_launcher_${variant.id}_round`,
-    foreground: `ic_launcher_${variant.id}_foreground`,
-    backgroundDrawable: `ic_launcher_${variant.id}_bg`,
-  };
 }
 
 function writeAdaptiveResources(resDir, variant) {
@@ -300,12 +147,11 @@ function writeAdaptiveResources(resDir, variant) {
   fs.mkdirSync(drawableDir, {recursive: true});
   fs.mkdirSync(anydpiDir, {recursive: true});
 
-  const bgDrawableXml = `<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#000000" />
-</shape>
-`;
-  fs.writeFileSync(path.join(drawableDir, `${names.backgroundDrawable}.xml`), bgDrawableXml, 'utf8');
+  fs.writeFileSync(
+    path.join(drawableDir, `${names.backgroundDrawable}.xml`),
+    buildAdaptiveBackgroundXml(variant),
+    'utf8'
+  );
 
   const adaptiveXml = `<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
@@ -315,6 +161,11 @@ function writeAdaptiveResources(resDir, variant) {
 `;
   fs.writeFileSync(path.join(anydpiDir, `${names.icon}.xml`), adaptiveXml, 'utf8');
   fs.writeFileSync(path.join(anydpiDir, `${names.roundIcon}.xml`), adaptiveXml, 'utf8');
+
+  if (variant.isDefault) {
+    fs.writeFileSync(path.join(anydpiDir, 'ic_launcher.xml'), adaptiveXml, 'utf8');
+    fs.writeFileSync(path.join(anydpiDir, 'ic_launcher_round.xml'), adaptiveXml, 'utf8');
+  }
 }
 
 export function patchAndroidManifestForDynamicIcons(xmlText) {
@@ -446,6 +297,7 @@ export async function runDynamicIconGeneration(options) {
   for (const density of MIPMAP_DENSITIES) {
     fs.mkdirSync(path.join(resDir, density.dir), {recursive: true});
   }
+  removeLeftoverSeasonalResources(resDir);
 
   for (const variant of VARIANTS) {
     const names = getLauncherResourceNames(variant);
@@ -457,20 +309,20 @@ export async function runDynamicIconGeneration(options) {
 
     for (const density of MIPMAP_DENSITIES) {
       const dirPath = path.join(resDir, density.dir);
-      await sharp(fullMaster)
-        .resize(density.launcherPx, density.launcherPx)
-        .png()
-        .toFile(path.join(dirPath, `${names.icon}.png`));
+      const launcherBuf = await sharp(fullMaster).resize(density.launcherPx, density.launcherPx).png().toBuffer();
+      const roundBuf = await sharp(roundMaster).resize(density.launcherPx, density.launcherPx).png().toBuffer();
+      const fgBuf = await sharp(foregroundMaster).resize(density.foregroundPx, density.foregroundPx).png().toBuffer();
 
-      await sharp(roundMaster)
-        .resize(density.launcherPx, density.launcherPx)
-        .png()
-        .toFile(path.join(dirPath, `${names.roundIcon}.png`));
+      fs.writeFileSync(path.join(dirPath, `${names.icon}.png`), launcherBuf);
+      fs.writeFileSync(path.join(dirPath, `${names.roundIcon}.png`), roundBuf);
+      fs.writeFileSync(path.join(dirPath, `${names.foreground}.png`), fgBuf);
 
-      await sharp(foregroundMaster)
-        .resize(density.foregroundPx, density.foregroundPx)
-        .png()
-        .toFile(path.join(dirPath, `${names.foreground}.png`));
+      // Keep default fallback ic_launcher* resources synced to ryuxy_01
+      if (variant.isDefault) {
+        fs.writeFileSync(path.join(dirPath, 'ic_launcher.png'), launcherBuf);
+        fs.writeFileSync(path.join(dirPath, 'ic_launcher_round.png'), roundBuf);
+        fs.writeFileSync(path.join(dirPath, 'ic_launcher_foreground.png'), fgBuf);
+      }
     }
 
     writeAdaptiveResources(resDir, variant);

@@ -872,11 +872,18 @@ export type AIProviderId = 'auto' | 'gemini' | 'openrouter' | 'custom';
 export type PreferredMusicApp = 'spotify' | 'ytmusic' | 'metrolist';
 
 export type AndroidAppIconVariant =
-  | 'default'
-  | 'sakura'
-  | 'summer'
-  | 'fall'
-  | 'winter';
+  | 'ryuxy_01'
+  | 'ryuxy_02'
+  | 'ryuxy_03'
+  | 'ryuxy_04'
+  | 'ryuxy_05'
+  | 'ryuxy_06'
+  | 'ryuxy_07'
+  | 'ryuxy_08'
+  | 'ryuxy_09'
+  | 'ryuxy_10'
+  | 'ryuxy_11'
+  | 'ryuxy_12';
 
 export type DisplayScalePreset = 'compact' | 'cozy' | 'standard' | 'large';
 

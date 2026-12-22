@@ -1,14 +1,13 @@
 import {AndroidAppIconVariant} from '../types/anime';
 
-export type AppIconArtworkKind =
-  | 'official-emblem'
-  | 'bespoke-squircle';
+export type AppIconArtworkKind = 'full-bleed-dragon';
 
 export interface AppIconArtworkSpec {
   id: AndroidAppIconVariant;
+  index: number;
   kind: AppIconArtworkKind;
   src: string;
-  /** Default uniform crop inset (0..0.3) used when auto-cropping studio backdrops or before canvas finishes */
+  /** Always 0 for full-bleed 1:1 edge-to-edge dragon icons */
   defaultInsetRatio: number;
   bgStart: string;
   bgEnd: string;
@@ -17,67 +16,157 @@ export interface AppIconArtworkSpec {
 }
 
 export const APP_ICON_ARTWORK: Record<AndroidAppIconVariant, AppIconArtworkSpec> = {
-  default: {
-    id: 'default',
-    kind: 'official-emblem',
-    src: '/pwa-512x512.png',
+  ryuxy_01: {
+    id: 'ryuxy_01',
+    index: 0,
+    kind: 'full-bleed-dragon',
+    src: '/app-icons/ryuxy_icon_01.png',
     defaultInsetRatio: 0,
-    bgStart: '#12081E',
-    bgEnd: '#000000',
-    glowColor: 'rgba(168, 85, 247, 0.55)',
-    label: 'Ryuxy Default',
+    bgStart: '#F58BB8',
+    bgEnd: '#C82266',
+    glowColor: 'rgba(244, 114, 182, 0.50)',
+    label: 'Rose Flame',
   },
-  sakura: {
-    id: 'sakura',
-    kind: 'bespoke-squircle',
-    src: '/app-icons/spring.png',
+  ryuxy_02: {
+    id: 'ryuxy_02',
+    index: 1,
+    kind: 'full-bleed-dragon',
+    src: '/app-icons/ryuxy_icon_02.png',
     defaultInsetRatio: 0,
-    bgStart: '#071A13',
-    bgEnd: '#000000',
-    glowColor: 'rgba(52, 211, 153, 0.52)',
-    label: 'Spring',
+    bgStart: '#F9A882',
+    bgEnd: '#461C5E',
+    glowColor: 'rgba(244, 134, 120, 0.48)',
+    label: 'Sunset Plum',
   },
-  summer: {
-    id: 'summer',
-    kind: 'bespoke-squircle',
-    src: '/app-icons/summer.png',
+  ryuxy_03: {
+    id: 'ryuxy_03',
+    index: 2,
+    kind: 'full-bleed-dragon',
+    src: '/app-icons/ryuxy_icon_03.png',
     defaultInsetRatio: 0,
-    bgStart: '#1F0E03',
-    bgEnd: '#000000',
-    glowColor: 'rgba(251, 146, 60, 0.55)',
-    label: 'Summer',
+    bgStart: '#00F0C8',
+    bgEnd: '#04573D',
+    glowColor: 'rgba(16, 224, 176, 0.48)',
+    label: 'Mint Jade',
   },
-  fall: {
-    id: 'fall',
-    kind: 'bespoke-squircle',
-    src: '/app-icons/autumn.png',
+  ryuxy_04: {
+    id: 'ryuxy_04',
+    index: 3,
+    kind: 'full-bleed-dragon',
+    src: '/app-icons/ryuxy_icon_04.png',
     defaultInsetRatio: 0,
-    bgStart: '#200806',
-    bgEnd: '#000000',
-    glowColor: 'rgba(239, 68, 68, 0.55)',
-    label: 'Fall',
+    bgStart: '#8B2CFF',
+    bgEnd: '#320F94',
+    glowColor: 'rgba(155, 77, 255, 0.50)',
+    label: 'Royal Violet',
   },
-  winter: {
-    id: 'winter',
-    kind: 'bespoke-squircle',
-    src: '/app-icons/winter.png',
+  ryuxy_05: {
+    id: 'ryuxy_05',
+    index: 4,
+    kind: 'full-bleed-dragon',
+    src: '/app-icons/ryuxy_icon_05.png',
     defaultInsetRatio: 0,
-    bgStart: '#051624',
-    bgEnd: '#000000',
-    glowColor: 'rgba(56, 189, 248, 0.55)',
-    label: 'Winter',
+    bgStart: '#FF087B',
+    bgEnd: '#3E0D6B',
+    glowColor: 'rgba(244, 63, 165, 0.50)',
+    label: 'Neon Fuchsia',
+  },
+  ryuxy_06: {
+    id: 'ryuxy_06',
+    index: 5,
+    kind: 'full-bleed-dragon',
+    src: '/app-icons/ryuxy_icon_06.png',
+    defaultInsetRatio: 0,
+    bgStart: '#FB9B18',
+    bgEnd: '#8B220A',
+    glowColor: 'rgba(249, 115, 22, 0.50)',
+    label: 'Amber Blaze',
+  },
+  ryuxy_07: {
+    id: 'ryuxy_07',
+    index: 6,
+    kind: 'full-bleed-dragon',
+    src: '/app-icons/ryuxy_icon_07.png',
+    defaultInsetRatio: 0,
+    bgStart: '#00F0FF',
+    bgEnd: '#1B2D78',
+    glowColor: 'rgba(34, 211, 238, 0.50)',
+    label: 'Cyber Cyan',
+  },
+  ryuxy_08: {
+    id: 'ryuxy_08',
+    index: 7,
+    kind: 'full-bleed-dragon',
+    src: '/app-icons/ryuxy_icon_08.png',
+    defaultInsetRatio: 0,
+    bgStart: '#C8CCD0',
+    bgEnd: '#1F2024',
+    glowColor: 'rgba(203, 213, 225, 0.36)',
+    label: 'Obsidian Mono',
+  },
+  ryuxy_09: {
+    id: 'ryuxy_09',
+    index: 8,
+    kind: 'full-bleed-dragon',
+    src: '/app-icons/ryuxy_icon_09.png',
+    defaultInsetRatio: 0,
+    bgStart: '#F8FAFC',
+    bgEnd: '#BCC4E0',
+    glowColor: 'rgba(165, 180, 252, 0.44)',
+    label: 'Frost Indigo',
+  },
+  ryuxy_10: {
+    id: 'ryuxy_10',
+    index: 9,
+    kind: 'full-bleed-dragon',
+    src: '/app-icons/ryuxy_icon_10.png',
+    defaultInsetRatio: 0,
+    bgStart: '#D8F500',
+    bgEnd: '#282C1C',
+    glowColor: 'rgba(190, 242, 100, 0.44)',
+    label: 'Acid Lime',
+  },
+  ryuxy_11: {
+    id: 'ryuxy_11',
+    index: 10,
+    kind: 'full-bleed-dragon',
+    src: '/app-icons/ryuxy_icon_11.png',
+    defaultInsetRatio: 0,
+    bgStart: '#FFE01B',
+    bgEnd: '#EE7D1A',
+    glowColor: 'rgba(251, 191, 36, 0.50)',
+    label: 'Solar Gold',
+  },
+  ryuxy_12: {
+    id: 'ryuxy_12',
+    index: 11,
+    kind: 'full-bleed-dragon',
+    src: '/app-icons/ryuxy_icon_12.png',
+    defaultInsetRatio: 0,
+    bgStart: '#F81B15',
+    bgEnd: '#520306',
+    glowColor: 'rgba(239, 68, 68, 0.52)',
+    label: 'Crimson Core',
   },
 };
 
-export const BESPOKE_SQUIRCLE_ICONS: readonly AndroidAppIconVariant[] = [
-  'sakura',
-  'summer',
-  'fall',
-  'winter',
+export const FULL_BLEED_DRAGON_ICONS: readonly AndroidAppIconVariant[] = [
+  'ryuxy_01',
+  'ryuxy_02',
+  'ryuxy_03',
+  'ryuxy_04',
+  'ryuxy_05',
+  'ryuxy_06',
+  'ryuxy_07',
+  'ryuxy_08',
+  'ryuxy_09',
+  'ryuxy_10',
+  'ryuxy_11',
+  'ryuxy_12',
 ] as const;
 
 export function getAppIconArtwork(variantId: AndroidAppIconVariant): AppIconArtworkSpec {
-  return APP_ICON_ARTWORK[variantId] ?? APP_ICON_ARTWORK.default;
+  return APP_ICON_ARTWORK[variantId] ?? APP_ICON_ARTWORK.ryuxy_01;
 }
 
 export interface CropBounds {
@@ -89,9 +178,7 @@ export interface CropBounds {
 
 /**
  * Pure bounding-box detector for squircle app-icon artwork rendered on a uniform dark backdrop.
- * Samples the 4 corners to infer the studio backdrop color, finds the tightest bounding box
- * of pixels that diverge from the backdrop (or form the specular squircle edge), and applies
- * a small inward trim so dark rounded outer corners never bleed into the cropped icon tile.
+ * Kept for backwards compatibility and unit tests.
  */
 export function detectSquircleCropBounds(
   rgba: Uint8ClampedArray | number[],
@@ -197,7 +284,6 @@ export function computeCssCropScale(insetRatio: number): number {
 }
 
 const croppedDataUrlCache = new Map<string, string>();
-const inFlightCrops = new Map<string, Promise<string>>();
 
 export function getCachedCroppedAppIconUrl(src: string): string | null {
   return croppedDataUrlCache.get(src) ?? null;
@@ -205,90 +291,8 @@ export function getCachedCroppedAppIconUrl(src: string): string | null {
 
 export function loadCroppedAppIconDataUrl(
   src: string,
-  fallbackInsetRatio = 0.145,
-  outputPx = 256
+  _fallbackInsetRatio = 0,
+  _outputPx = 256
 ): Promise<string> {
-  const cached = croppedDataUrlCache.get(src);
-  if (cached) return Promise.resolve(cached);
-
-  const pending = inFlightCrops.get(src);
-  if (pending) return pending;
-
-  if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return Promise.resolve(src);
-  }
-
-  const promise = new Promise<string>((resolve) => {
-    const img = new Image();
-    img.decoding = 'async';
-    img.crossOrigin = 'anonymous';
-
-    img.onload = () => {
-      try {
-        const natW = img.naturalWidth || img.width;
-        const natH = img.naturalHeight || img.height;
-        if (natW < 8 || natH < 8) {
-          resolve(src);
-          return;
-        }
-
-        const sampleSide = 256;
-        const probe = document.createElement('canvas');
-        probe.width = sampleSide;
-        probe.height = sampleSide;
-        const pCtx = probe.getContext('2d', {willReadFrequently: true});
-        if (!pCtx) {
-          resolve(src);
-          return;
-        }
-        pCtx.drawImage(img, 0, 0, sampleSide, sampleSide);
-        const data = pCtx.getImageData(0, 0, sampleSide, sampleSide).data;
-        const bounds = detectSquircleCropBounds(data, sampleSide, sampleSide, {
-          fallbackInsetRatio,
-        });
-
-        const scaleX = natW / sampleSide;
-        const scaleY = natH / sampleSide;
-
-        const out = document.createElement('canvas');
-        out.width = outputPx;
-        out.height = outputPx;
-        const oCtx = out.getContext('2d');
-        if (!oCtx) {
-          resolve(src);
-          return;
-        }
-        oCtx.imageSmoothingEnabled = true;
-        oCtx.imageSmoothingQuality = 'high';
-        oCtx.drawImage(
-          img,
-          bounds.sx * scaleX,
-          bounds.sy * scaleY,
-          bounds.sw * scaleX,
-          bounds.sh * scaleY,
-          0,
-          0,
-          outputPx,
-          outputPx
-        );
-        const dataUrl = out.toDataURL('image/png');
-        croppedDataUrlCache.set(src, dataUrl);
-        resolve(dataUrl);
-      } catch {
-        resolve(src);
-      } finally {
-        inFlightCrops.delete(src);
-      }
-    };
-
-    img.onerror = () => {
-      inFlightCrops.delete(src);
-      resolve(src);
-    };
-
-    img.src = src;
-  });
-
-  inFlightCrops.set(src, promise);
-  return promise;
+  return Promise.resolve(src);
 }

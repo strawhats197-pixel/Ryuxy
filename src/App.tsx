@@ -60,6 +60,10 @@ import {
   skipSpotifyTrack,
   toggleSpotifyPlayPause,
 } from './services/spotifyAuth';
+import {
+  checkAndApplyBackgroundIconRotation,
+  ensureIconRotationInitialized,
+} from './services/dynamicAppIcon';
 import {AnimeMedia, MediaFormat, MediaStatus, MediaType} from './types/anime';
 import {parseMediaDeepLinkParam} from './services/part4Logic';
 import {
@@ -1322,6 +1326,10 @@ const AppShell: React.FC = () => {
   const openMediaByIdRef = useRef<(id: number, options?: {scrollTo?: 'launcher'}) => void>(() => {});
   const savedBackgroundScrollYRef = useRef<number | null>(null);
 
+  useEffect(() => {
+    ensureIconRotationInitialized();
+  }, []);
+
   // Preserve scroll position & perform only lightweight silent sync on resume (never reset tab/modal/splash)
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -1336,6 +1344,7 @@ const AppShell: React.FC = () => {
           setAppLockPinInput('');
           setAppLockError('');
         }
+        void checkAndApplyBackgroundIconRotation();
         return;
       }
       if (document.visibilityState === 'visible') {
@@ -1411,6 +1420,7 @@ const AppShell: React.FC = () => {
           setAppLockPinInput('');
           setAppLockError('');
         }
+        void checkAndApplyBackgroundIconRotation();
         return;
       }
       if (!appLockUnlockedSessionRef.current && getAppLockConfig(userUidRef.current).enabled) {

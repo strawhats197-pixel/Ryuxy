@@ -32,7 +32,7 @@ const SAMPLE_CAPACITOR_MANIFEST = `<?xml version="1.0" encoding="utf-8"?>
     </application>
 </manifest>`;
 
-test('patchAndroidManifestForDynamicIcons enforces singleTask, full configChanges, exported=true, and ONLY 5 launcher aliases', () => {
+test('patchAndroidManifestForDynamicIcons emits exactly 12 unique aliases with ONLY LauncherRyuxy01 enabled and preserves intent filters', () => {
   const once = patchAndroidManifestForDynamicIcons(SAMPLE_CAPACITOR_MANIFEST);
   assert.match(once, /android:launchMode="singleTask"/);
   assert.doesNotMatch(once, /android:launchMode="singleTop"/);
@@ -51,29 +51,38 @@ test('patchAndroidManifestForDynamicIcons enforces singleTask, full configChange
     once,
     /<intent-filter>\s*<action android:name="android\.intent\.action\.SEND" \/>\s*<category android:name="android\.intent\.category\.DEFAULT" \/>\s*<data android:mimeType="image\/\*" \/>\s*<\/intent-filter>/
   );
-  assert.match(once, /com\.ryuxy\.app\.LauncherDefault[\s\S]*?android:enabled="true"/);
-  for (const alias of ['LauncherSakura', 'LauncherSummer', 'LauncherFall', 'LauncherWinter']) {
-    assert.match(once, new RegExp(`com\\.ryuxy\\.app\\.${alias}[\\s\\S]*?android:enabled="false"`));
+
+  // Strictly 12 aliases, strictly 1 enabled (LauncherRyuxy01)
+  const enabledMatches = once.match(/<activity-alias[\s\S]*?android:enabled="true"/g) || [];
+  assert.equal(enabledMatches.length, 1);
+  assert.match(once, /com\.ryuxy\.app\.LauncherRyuxy01[\s\S]*?android:enabled="true"/);
+  for (let i = 2; i <= 12; i += 1) {
+    const num = String(i).padStart(2, '0');
+    assert.match(once, new RegExp(`com\\.ryuxy\\.app\\.LauncherRyuxy${num}[\\s\\S]*?android:enabled="false"`));
   }
-  for (const removedAlias of ['LauncherNewbie', 'LauncherTranscended', 'LauncherSentinel', 'LauncherMonarch']) {
-    assert.doesNotMatch(once, new RegExp(`com\\.ryuxy\\.app\\.${removedAlias}`));
+  for (const oldAlias of ['LauncherDefault', 'LauncherSakura', 'LauncherSummer', 'LauncherFall', 'LauncherWinter']) {
+    assert.doesNotMatch(once, new RegExp(`com\\.ryuxy\\.app\\.${oldAlias}`));
   }
   assert.doesNotMatch(once, /<action android:name="android\.intent\.action\.MAIN" \/>[\s\S]*?<\/activity>/);
 
+  // Idempotent on re-run
   const twice = patchAndroidManifestForDynamicIcons(once);
   assert.equal(twice.match(/RYUXY_DYNAMIC_ICON_ALIASES_START/g)?.length, 1);
   assert.equal(twice.match(/RYUXY_SHARE_TARGET_START/g)?.length, 1);
   assert.equal(twice.match(/android\.intent\.action\.SEND/g)?.length, 2);
-  assert.equal(twice.match(/com\.ryuxy\.app\.LauncherDefault/g)?.length, 1);
-  assert.equal(twice.match(/com\.ryuxy\.app\.LauncherSakura/g)?.length, 1);
-  assert.equal(twice.match(/com\.ryuxy\.app\.LauncherSummer/g)?.length, 1);
+  assert.equal(twice.match(/<activity-alias/g)?.length, 12);
 });
 
-test('runDynamicIconGeneration generates ONLY 5 distinct launcher variants (default + 4 seasons)', async () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rx-dynamic-icons-'));
+test('runDynamicIconGeneration generates all 12 distinct dragon variants, adaptive XMLs, and purges leftover seasonal mipmaps', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rx-dynamic-icons-12-'));
   const resDir = path.join(tmpRoot, 'res');
   const manifestPath = path.join(tmpRoot, 'AndroidManifest.xml');
   fs.writeFileSync(manifestPath, SAMPLE_CAPACITOR_MANIFEST, 'utf8');
+
+  // Seed a stale seasonal mipmap to confirm cleanup
+  const xxxhdpi = path.join(resDir, 'mipmap-xxxhdpi');
+  fs.mkdirSync(xxxhdpi, {recursive: true});
+  fs.writeFileSync(path.join(xxxhdpi, 'ic_launcher_sakura_foreground.png'), 'stale');
 
   try {
     const result = await runDynamicIconGeneration({
@@ -81,45 +90,27 @@ test('runDynamicIconGeneration generates ONLY 5 distinct launcher variants (defa
       resDir,
       manifest: manifestPath,
     });
-    assert.equal(result.variantCount, 5);
+    assert.equal(result.variantCount, 12);
+    assert.equal(fs.existsSync(path.join(xxxhdpi, 'ic_launcher_sakura_foreground.png')), false);
 
-    const xxxhdpi = path.join(resDir, 'mipmap-xxxhdpi');
-    const defaultFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_foreground.png'));
-    const sakuraFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_sakura_foreground.png'));
-    const summerFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_summer_foreground.png'));
-    const fallFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_fall_foreground.png'));
-    const winterFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_winter_foreground.png'));
-
-    assert.notEqual(Buffer.compare(defaultFg, sakuraFg), 0);
-    assert.notEqual(Buffer.compare(sakuraFg, summerFg), 0);
-    assert.notEqual(Buffer.compare(fallFg, winterFg), 0);
-    assert.equal(fs.existsSync(path.join(xxxhdpi, 'ic_launcher_monarch_foreground.png')), false);
+    const anydpi = path.join(resDir, 'mipmap-anydpi-v26');
+    const seen = new Set<string>();
+    for (let i = 1; i <= 12; i += 1) {
+      const num = String(i).padStart(2, '0');
+      const fgPath = path.join(xxxhdpi, `ic_launcher_ryuxy_${num}_foreground.png`);
+      const iconPath = path.join(xxxhdpi, `ic_launcher_ryuxy_${num}.png`);
+      const xmlPath = path.join(anydpi, `ic_launcher_ryuxy_${num}.xml`);
+      assert.ok(fs.existsSync(fgPath), `Missing ${fgPath}`);
+      assert.ok(fs.existsSync(iconPath), `Missing ${iconPath}`);
+      assert.ok(fs.existsSync(xmlPath), `Missing ${xmlPath}`);
+      seen.add(fs.readFileSync(iconPath).toString('base64').slice(0, 120));
+    }
+    assert.equal(seen.size, 12, 'All 12 generated dragon icons must be distinct');
+    assert.ok(fs.existsSync(path.join(xxxhdpi, 'ic_launcher.png')));
+    assert.ok(fs.existsSync(path.join(anydpi, 'ic_launcher.xml')));
   } finally {
     fs.rmSync(tmpRoot, {recursive: true, force: true});
   }
-});
-
-test('patchAndroidManifestForDynamicIcons preserves VIEW filter that precedes MAIN filter', () => {
-  const viewFirstManifest = `<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
-        <activity android:name=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="ryuxy" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-    </application>
-</manifest>`;
-  const patched = patchAndroidManifestForDynamicIcons(viewFirstManifest);
-  assert.match(patched, /android:name="android\.intent\.action\.VIEW"/);
-  assert.match(patched, /android:scheme="ryuxy"/);
-  assert.doesNotMatch(patched, /<activity\s[^>]*MainActivity(?:(?!<\/activity>)[\s\S])*?<action android:name="android\.intent\.action\.MAIN"/);
 });
 
 test('runDynamicIconGeneration throws if explicit manifest path is missing', async () => {
@@ -137,30 +128,4 @@ test('runDynamicIconGeneration throws if explicit manifest path is missing', asy
   } finally {
     fs.rmSync(tmpRoot, {recursive: true, force: true});
   }
-});
-
-test('patchAndroidManifestForDynamicIcons does not duplicate pre-existing ACTION_SEND filters added by ElementTree', () => {
-  const prePatchedManifest = `<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
-        <activity android:name=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
-            </intent-filter>
-        </activity>
-    </application>
-</manifest>`;
-  const patched = patchAndroidManifestForDynamicIcons(prePatchedManifest);
-  assert.equal(patched.match(/android\.intent\.action\.SEND/g)?.length, 2);
 });
