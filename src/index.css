@@ -6321,8 +6321,9 @@ html[data-display-scale="large"] {
   border-color: rgba(255, 255, 255, 0.12);
 }
 
-.rx-ob-divider {
-  border-color: rgba(255, 255, 255, 0.07);
+.rx-ob-divider,
+.rx-ob-divider > :not(:last-child) {
+  border-color: rgba(255, 255, 255, 0.055);
 }
 
 .rx-ob-seg-track {
@@ -6358,6 +6359,56 @@ html[data-display-scale="large"] {
     0 6px 18px -4px rgba(245, 158, 11, 0.55);
 }
 
+.rx-wrapped-gold-btn {
+  background: linear-gradient(180deg, #1f1a10 0%, #120f09 100%);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fcd34d;
+  box-shadow:
+    inset 0 1px 0 rgba(253, 230, 138, 0.22),
+    0 0 18px -3px rgba(251, 191, 36, 0.32);
+}
+.rx-wrapped-gold-btn:hover {
+  background: linear-gradient(180deg, #272013 0%, #16120b 100%);
+  border-color: rgba(252, 211, 77, 0.75);
+  color: #fde68a;
+  box-shadow:
+    inset 0 1px 0 rgba(254, 243, 199, 0.3),
+    0 0 22px -2px rgba(251, 191, 36, 0.44);
+  transform: translateY(-0.5px);
+}
+.rx-wrapped-gold-btn:active {
+  transform: scale(0.98);
+}
+
+.rx-detail-hero-fade {
+  background: linear-gradient(
+    to top,
+    #000000 0%,
+    rgba(0, 0, 0, 0.84) 38%,
+    rgba(0, 0, 0, 0.3) 76%,
+    rgba(0, 0, 0, 0.42) 100%
+  );
+}
+
+.rx-detail-hero-fade-ambient {
+  background: linear-gradient(
+    to top,
+    #000000 0%,
+    rgba(0, 0, 0, 0.8) 45%,
+    rgba(0, 0, 0, 0.34) 100%
+  );
+}
+
+.rx-hero-action-btn {
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.rx-hero-action-btn:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
 .rx-pp-topbar {
   background-color: rgba(0, 0, 0, 0.86);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
@@ -6382,13 +6433,9 @@ html[data-display-scale="large"] {
 }
 
 .rx-status-popover {
-  background-color: rgba(22, 22, 31, 0.9);
+  background-color: rgba(20, 20, 27, 0.98);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  box-shadow:
-    0 24px 50px -12px rgba(0, 0, 0, 0.82),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85);
   animation: rxStatusPopoverSpring 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
@@ -6396,10 +6443,13 @@ html[data-display-scale="large"] {
   border-color: rgba(255, 255, 255, 0.06);
 }
 
-/* Single-Card Matte Watch & Stream Launcher (hairlines only, zero inner boxes) */
+/* Layered Depth Watch & Stream Launcher (Deep Base + Lit Rim + Elevated Inner Tiles) */
 .rx-stream-launcher-card {
-  background-color: #0d0d11;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, #111117 0%, #0a0a0e 100%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 16px 40px rgba(0, 0, 0, 0.65);
 }
 
 .rx-stream-hairline,
@@ -6407,125 +6457,209 @@ html[data-display-scale="large"] {
   border-color: rgba(255, 255, 255, 0.06);
 }
 
-.rx-stream-tab-bar {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+.rx-stream-seg-track {
+  background-color: rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-.rx-stream-tab-active {
+.rx-stream-seg-active {
+  background-color: #1e1e28;
   color: #ffffff;
-}
-.rx-stream-tab-active::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 9999px;
-  background-color: #f4f4f5;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
-.rx-stream-tab-idle {
-  color: #9ca3af;
+.rx-stream-seg-idle {
+  color: #a1a1aa;
 }
-.rx-stream-tab-idle:hover {
+.rx-stream-seg-idle:hover {
+  color: #f4f4f5;
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+.rx-stream-inner-tile {
+  background-color: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.rx-stream-inner-tile-hover:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+}
+
+.rx-stream-elevated-pill {
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   color: #f4f4f5;
 }
+.rx-stream-elevated-pill:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.13);
+}
+.rx-stream-elevated-pill-active {
+  background-color: #1e1e28;
+  border-color: rgba(255, 255, 255, 0.15);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 2px 6px rgba(0, 0, 0, 0.4);
+  color: #ffffff;
+}
 
-/* Rank-themed compact Level / XP card (Dark/AMOLED defaults) */
+.rx-stream-ghost-icon:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Rank-themed compact Level / XP card: deep obsidian core + localized corner glow behind emblem */
 .rx-rank-tier-newbie {
-  background-image: radial-gradient(ellipse 90% 130% at 10% 0%, rgba(148, 163, 184, 0.14) 0%, #0d0d11 72%);
-  border-color: rgba(148, 163, 184, 0.24);
+  background-image:
+    radial-gradient(circle 125px at 32px 30px, rgba(148, 163, 184, 0.2) 0%, transparent 72%),
+    linear-gradient(135deg, #121218 0%, #0c0c10 58%, #0a0a0e 100%);
+  border-color: rgba(148, 163, 184, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 10px 28px -12px rgba(0, 0, 0, 0.72);
 }
 .rx-rank-tier-wanderer {
-  background-image: radial-gradient(ellipse 90% 130% at 10% 0%, rgba(16, 185, 129, 0.14) 0%, #0d0d11 72%);
-  border-color: rgba(52, 211, 153, 0.24);
+  background-image:
+    radial-gradient(circle 125px at 32px 30px, rgba(16, 185, 129, 0.2) 0%, transparent 72%),
+    linear-gradient(135deg, #121218 0%, #0c0c10 58%, #0a0a0e 100%);
+  border-color: rgba(16, 185, 129, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 10px 28px -12px rgba(16, 185, 129, 0.16);
 }
 .rx-rank-tier-awakened {
-  background-image: radial-gradient(ellipse 90% 130% at 10% 0%, rgba(225, 29, 72, 0.14) 0%, #0d0d11 72%);
-  border-color: rgba(251, 113, 133, 0.26);
+  background-image:
+    radial-gradient(circle 125px at 32px 30px, rgba(225, 29, 72, 0.22) 0%, transparent 72%),
+    linear-gradient(135deg, #121218 0%, #0c0c10 58%, #0a0a0e 100%);
+  border-color: rgba(225, 29, 72, 0.38);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 10px 28px -12px rgba(225, 29, 72, 0.18);
 }
 .rx-rank-tier-knight {
-  background-image: radial-gradient(ellipse 90% 130% at 10% 0%, rgba(59, 130, 246, 0.15) 0%, #0d0d11 72%);
-  border-color: rgba(96, 165, 250, 0.26);
+  background-image:
+    radial-gradient(circle 125px at 32px 30px, rgba(37, 99, 235, 0.22) 0%, transparent 72%),
+    linear-gradient(135deg, #121218 0%, #0c0c10 58%, #0a0a0e 100%);
+  border-color: rgba(59, 130, 246, 0.38);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 10px 28px -12px rgba(37, 99, 235, 0.18);
 }
 .rx-rank-tier-elite {
-  background-image: radial-gradient(ellipse 90% 130% at 10% 0%, rgba(139, 92, 246, 0.15) 0%, #0d0d11 72%);
-  border-color: rgba(167, 139, 250, 0.26);
+  background-image:
+    radial-gradient(circle 125px at 32px 30px, rgba(124, 58, 237, 0.22) 0%, transparent 72%),
+    linear-gradient(135deg, #121218 0%, #0c0c10 58%, #0a0a0e 100%);
+  border-color: rgba(139, 92, 246, 0.38);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 10px 28px -12px rgba(124, 58, 237, 0.18);
 }
 .rx-rank-tier-emperor {
-  background-image: radial-gradient(ellipse 90% 130% at 10% 0%, rgba(245, 158, 11, 0.15) 0%, #0d0d11 72%);
-  border-color: rgba(251, 191, 36, 0.26);
+  background-image:
+    radial-gradient(circle 125px at 32px 30px, rgba(217, 119, 6, 0.22) 0%, transparent 72%),
+    linear-gradient(135deg, #121218 0%, #0c0c10 58%, #0a0a0e 100%);
+  border-color: rgba(245, 158, 11, 0.38);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 10px 28px -12px rgba(217, 119, 6, 0.18);
 }
 .rx-rank-tier-transcended {
-  background-image: linear-gradient(135deg, rgba(244, 114, 182, 0.14) 0%, rgba(251, 191, 36, 0.1) 48%, rgba(167, 139, 250, 0.12) 100%);
-  border-color: rgba(249, 168, 212, 0.28);
+  background-image:
+    radial-gradient(circle 120px at 32px 30px, rgba(244, 63, 94, 0.2) 0%, transparent 72%),
+    radial-gradient(circle 130px at 88% 15%, rgba(253, 230, 138, 0.12) 0%, transparent 70%),
+    linear-gradient(135deg, #121218 0%, #0c0c10 58%, #0a0a0e 100%);
+  border-color: rgba(251, 113, 133, 0.4);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 10px 28px -12px rgba(244, 63, 94, 0.2);
 }
 
-/* Rank-matched matte translucent Wrapped button (Dark/AMOLED defaults) */
+/* Unified Share Card & Wrapped buttons: obsidian core + crisp rank-matched luminous rim */
 .rx-rank-wrapped-newbie {
-  background: linear-gradient(135deg, rgba(148, 163, 184, 0.2) 0%, rgba(100, 116, 139, 0.1) 100%);
-  border: 1px solid rgba(203, 213, 225, 0.34);
-  color: #e2e8f0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, #15151c 0%, #0b0b10 100%);
+  border: 1px solid rgba(148, 163, 184, 0.56);
+  color: #cbd5e1;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 14px -4px rgba(148, 163, 184, 0.42);
 }
 .rx-rank-wrapped-newbie:hover {
-  background: linear-gradient(135deg, rgba(148, 163, 184, 0.28) 0%, rgba(100, 116, 139, 0.16) 100%);
-  border-color: rgba(226, 232, 240, 0.48);
+  border-color: rgba(203, 213, 225, 0.78);
+  color: #f1f5f9;
 }
 .rx-rank-wrapped-wanderer {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.22) 0%, rgba(20, 184, 166, 0.1) 100%);
-  border: 1px solid rgba(52, 211, 153, 0.38);
-  color: #6ee7b7;
-  box-shadow: inset 0 1px 0 rgba(167, 243, 208, 0.2);
+  background: linear-gradient(180deg, #15151c 0%, #0b0b10 100%);
+  border: 1px solid rgba(16, 185, 129, 0.6);
+  color: #34d399;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 14px -4px rgba(16, 185, 129, 0.48);
 }
 .rx-rank-wrapped-wanderer:hover {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.3) 0%, rgba(20, 184, 166, 0.16) 100%);
+  border-color: rgba(52, 211, 153, 0.85);
+  color: #6ee7b7;
 }
 .rx-rank-wrapped-awakened {
-  background: linear-gradient(135deg, rgba(225, 29, 72, 0.24) 0%, rgba(244, 63, 94, 0.1) 100%);
-  border: 1px solid rgba(251, 113, 133, 0.4);
-  color: #fda4af;
-  box-shadow: inset 0 1px 0 rgba(254, 205, 211, 0.2);
+  background: linear-gradient(180deg, #15151c 0%, #0b0b10 100%);
+  border: 1px solid rgba(225, 29, 72, 0.62);
+  color: #fb7185;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 14px -4px rgba(225, 29, 72, 0.52);
 }
 .rx-rank-wrapped-awakened:hover {
-  background: linear-gradient(135deg, rgba(225, 29, 72, 0.32) 0%, rgba(244, 63, 94, 0.16) 100%);
+  border-color: rgba(251, 113, 133, 0.86);
+  color: #fda4af;
 }
 .rx-rank-wrapped-knight {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.24) 0%, rgba(99, 102, 241, 0.12) 100%);
-  border: 1px solid rgba(96, 165, 250, 0.42);
-  color: #93c5fd;
-  box-shadow: inset 0 1px 0 rgba(191, 219, 254, 0.2);
+  background: linear-gradient(180deg, #15151c 0%, #0b0b10 100%);
+  border: 1px solid rgba(37, 99, 235, 0.64);
+  color: #60a5fa;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 14px -4px rgba(37, 99, 235, 0.52);
 }
 .rx-rank-wrapped-knight:hover {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.32) 0%, rgba(99, 102, 241, 0.18) 100%);
+  border-color: rgba(96, 165, 250, 0.86);
+  color: #93c5fd;
 }
 .rx-rank-wrapped-elite {
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.24) 0%, rgba(168, 85, 247, 0.12) 100%);
-  border: 1px solid rgba(167, 139, 250, 0.42);
-  color: #c4b5fd;
-  box-shadow: inset 0 1px 0 rgba(221, 214, 254, 0.2);
+  background: linear-gradient(180deg, #15151c 0%, #0b0b10 100%);
+  border: 1px solid rgba(124, 58, 237, 0.64);
+  color: #a78bfa;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 14px -4px rgba(124, 58, 237, 0.52);
 }
 .rx-rank-wrapped-elite:hover {
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.32) 0%, rgba(168, 85, 247, 0.18) 100%);
+  border-color: rgba(167, 139, 250, 0.86);
+  color: #c4b5fd;
 }
 .rx-rank-wrapped-emperor {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.22) 0%, rgba(217, 119, 6, 0.1) 100%);
-  border: 1px solid rgba(251, 191, 36, 0.42);
-  color: #fcd34d;
-  box-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.22);
+  background: linear-gradient(180deg, #15151c 0%, #0b0b10 100%);
+  border: 1px solid rgba(217, 119, 6, 0.64);
+  color: #fbbf24;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 14px -4px rgba(217, 119, 6, 0.5);
 }
 .rx-rank-wrapped-emperor:hover {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.3) 0%, rgba(217, 119, 6, 0.16) 100%);
+  border-color: rgba(251, 191, 36, 0.86);
+  color: #fcd34d;
 }
 .rx-rank-wrapped-transcended {
-  background: linear-gradient(135deg, rgba(244, 114, 182, 0.22) 0%, rgba(251, 191, 36, 0.14) 50%, rgba(167, 139, 250, 0.2) 100%);
-  border: 1px solid rgba(249, 168, 212, 0.44);
-  color: #fce7f3;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  background: linear-gradient(180deg, #15151c 0%, #0b0b10 100%);
+  border: 1px solid rgba(244, 63, 94, 0.62);
+  color: #fde68a;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 0 14px -4px rgba(244, 63, 94, 0.5);
 }
 .rx-rank-wrapped-transcended:hover {
-  background: linear-gradient(135deg, rgba(244, 114, 182, 0.3) 0%, rgba(251, 191, 36, 0.2) 50%, rgba(167, 139, 250, 0.28) 100%);
+  border-color: rgba(253, 230, 138, 0.78);
+  color: #fef3c7;
 }
 
 /* Neutral mini pill for XP Guide inside Level / XP card */
@@ -6583,6 +6717,7 @@ html[data-display-scale="large"] {
 }
 
 [data-bg-mode="light"] .rx-ob-divider,
+[data-bg-mode="light"] .rx-ob-divider > :not(:last-child),
 [data-bg-mode="light"] .rx-community-cell-border {
   border-color: #e2e8f0;
 }
@@ -6618,6 +6753,59 @@ html[data-display-scale="large"] {
   background: linear-gradient(135deg, #fbbf24 0%, #fde68a 55%, #f59e0b 100%);
 }
 
+[data-bg-mode="light"] .rx-wrapped-gold-btn {
+  background: linear-gradient(180deg, #1f1a10 0%, #120f09 100%);
+  border: 1px solid rgba(217, 119, 6, 0.65);
+  color: #fcd34d;
+  box-shadow:
+    inset 0 1px 0 rgba(253, 230, 138, 0.24),
+    0 4px 16px -4px rgba(180, 83, 9, 0.42);
+}
+[data-bg-mode="light"] .rx-wrapped-gold-btn:hover {
+  background: linear-gradient(180deg, #272013 0%, #16120b 100%);
+  border-color: rgba(245, 158, 11, 0.85);
+  color: #fde68a;
+  box-shadow:
+    inset 0 1px 0 rgba(254, 243, 199, 0.32),
+    0 6px 20px -3px rgba(217, 119, 6, 0.5);
+}
+
+[data-bg-mode="light"] .rx-detail-hero-fade {
+  background: linear-gradient(
+    to top,
+    #f8fafc 0%,
+    rgba(248, 250, 252, 0.82) 38%,
+    rgba(248, 250, 252, 0.22) 76%,
+    rgba(248, 250, 252, 0.36) 100%
+  );
+}
+
+[data-bg-mode="light"] .rx-detail-hero-fade-ambient {
+  background: linear-gradient(
+    to top,
+    #f8fafc 0%,
+    rgba(248, 250, 252, 0.82) 45%,
+    rgba(248, 250, 252, 0.32) 100%
+  );
+}
+
+[data-bg-mode="light"] .rx-hero-action-btn {
+  background-color: #ffffff;
+  border-color: #e2e8f0;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+[data-bg-mode="light"] .rx-hero-action-btn:hover {
+  background-color: #f1f5f9;
+  border-color: #cbd5e1;
+}
+[data-bg-mode="light"] .rx-hero-action-btn .text-amber-300 {
+  color: #d97706;
+}
+[data-bg-mode="light"] .rx-hero-action-btn .text-zinc-400 {
+  color: #64748b;
+}
+
 [data-bg-mode="light"] .rx-pp-topbar {
   background-color: rgba(248, 250, 252, 0.9);
   border-bottom-color: #e2e8f0;
@@ -6625,11 +6813,9 @@ html[data-display-scale="large"] {
 }
 
 [data-bg-mode="light"] .rx-status-popover {
-  background-color: rgba(255, 255, 255, 0.94);
-  border-color: #e2e8f0;
-  box-shadow:
-    0 20px 44px -12px rgba(15, 23, 42, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  background-color: rgba(255, 255, 255, 0.98);
+  border-color: #cbd5e1;
+  box-shadow: 0 20px 44px -10px rgba(15, 23, 42, 0.24);
 }
 
 [data-bg-mode="light"] .rx-status-popover-divider {
@@ -6637,9 +6823,11 @@ html[data-display-scale="large"] {
 }
 
 [data-bg-mode="light"] .rx-stream-launcher-card {
-  background-color: #ffffff;
-  border-color: #e2e8f0;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border-color: #cbd5e1;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 10px 28px -12px rgba(15, 23, 42, 0.14);
 }
 
 [data-bg-mode="light"] .rx-stream-hairline,
@@ -6647,22 +6835,53 @@ html[data-display-scale="large"] {
   border-color: #e2e8f0;
 }
 
-[data-bg-mode="light"] .rx-stream-tab-bar {
-  border-bottom-color: #e2e8f0;
+[data-bg-mode="light"] .rx-stream-seg-track {
+  background-color: #e9eef5;
+  border-color: #dbe3ee;
 }
 
-[data-bg-mode="light"] .rx-stream-tab-active {
+[data-bg-mode="light"] .rx-stream-seg-active {
+  background-color: #ffffff;
+  color: #0f172a;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 2px 6px rgba(15, 23, 42, 0.1);
+}
+
+[data-bg-mode="light"] .rx-stream-seg-idle {
+  color: #475569;
+}
+[data-bg-mode="light"] .rx-stream-seg-idle:hover {
+  color: #0f172a;
+  background-color: rgba(15, 23, 42, 0.04);
+}
+
+[data-bg-mode="light"] .rx-stream-inner-tile {
+  background-color: #f8fafc;
+  border-color: #e2e8f0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+[data-bg-mode="light"] .rx-stream-inner-tile-hover:hover {
+  background-color: #f1f5f9;
+}
+
+[data-bg-mode="light"] .rx-stream-elevated-pill {
+  background-color: #f1f5f9;
+  border-color: #cbd5e1;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   color: #0f172a;
 }
-[data-bg-mode="light"] .rx-stream-tab-active::after {
+[data-bg-mode="light"] .rx-stream-elevated-pill:hover {
+  background-color: #e2e8f0;
+}
+[data-bg-mode="light"] .rx-stream-elevated-pill-active {
   background-color: #0f172a;
+  border-color: #0f172a;
+  color: #f8fafc;
 }
 
-[data-bg-mode="light"] .rx-stream-tab-idle {
-  color: #64748b;
-}
-[data-bg-mode="light"] .rx-stream-tab-idle:hover {
-  color: #0f172a;
+[data-bg-mode="light"] .rx-stream-ghost-icon:hover {
+  background-color: rgba(15, 23, 42, 0.08);
 }
 
 [data-bg-mode="light"] .rx-status-popover .text-white,
@@ -6673,6 +6892,7 @@ html[data-display-scale="large"] {
 [data-bg-mode="light"] .rx-stream-launcher-card .text-zinc-400 {
   color: #475569;
 }
+[data-bg-mode="light"] .rx-stream-launcher-card .text-zinc-100,
 [data-bg-mode="light"] .rx-stream-launcher-card .text-zinc-200,
 [data-bg-mode="light"] .rx-stream-launcher-card .text-zinc-300 {
   color: #1e293b;
@@ -6699,74 +6919,93 @@ html[data-display-scale="large"] {
   color: #b45309;
 }
 
-/* Rank-themed compact Level / XP card (Light mode soft pastel tints) */
+/* Rank-themed compact Level / XP card (Light mode crisp core + localized corner glow) */
 [data-bg-mode="light"] .rx-rank-tier-newbie {
-  background-image: radial-gradient(ellipse 90% 130% at 10% 0%, rgba(148, 163, 184, 0.2) 0%, #ffffff 74%);
+  background-image:
+    radial-gradient(circle 120px at 32px 30px, rgba(148, 163, 184, 0.22) 0%, transparent 72%),
+    linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
   border-color: #cbd5e1;
 }
 [data-bg-mode="light"] .rx-rank-tier-wanderer {
-  background-image: radial-gradient(ellipse 90% 130% at 10% 0%, rgba(16, 185, 129, 0.15) 0%, #ffffff 74%);
-  border-color: #a7f3d0;
+  background-image:
+    radial-gradient(circle 120px at 32px 30px, rgba(16, 185, 129, 0.18) 0%, transparent 72%),
+    linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+  border-color: rgba(16, 185, 129, 0.45);
 }
 [data-bg-mode="light"] .rx-rank-tier-awakened {
-  background-image: radial-gradient(ellipse 90% 130% at 10% 0%, rgba(225, 29, 72, 0.13) 0%, #ffffff 74%);
-  border-color: #fecdd3;
+  background-image:
+    radial-gradient(circle 120px at 32px 30px, rgba(225, 29, 72, 0.16) 0%, transparent 72%),
+    linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+  border-color: rgba(225, 29, 72, 0.42);
 }
 [data-bg-mode="light"] .rx-rank-tier-knight {
-  background-image: radial-gradient(ellipse 90% 130% at 10% 0%, rgba(59, 130, 246, 0.14) 0%, #ffffff 74%);
-  border-color: #bfdbfe;
+  background-image:
+    radial-gradient(circle 120px at 32px 30px, rgba(37, 99, 235, 0.16) 0%, transparent 72%),
+    linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+  border-color: rgba(37, 99, 235, 0.4);
 }
 [data-bg-mode="light"] .rx-rank-tier-elite {
-  background-image: radial-gradient(ellipse 90% 130% at 10% 0%, rgba(139, 92, 246, 0.14) 0%, #ffffff 74%);
-  border-color: #ddd6fe;
+  background-image:
+    radial-gradient(circle 120px at 32px 30px, rgba(124, 58, 237, 0.16) 0%, transparent 72%),
+    linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+  border-color: rgba(124, 58, 237, 0.42);
 }
 [data-bg-mode="light"] .rx-rank-tier-emperor {
-  background-image: radial-gradient(ellipse 90% 130% at 10% 0%, rgba(245, 158, 11, 0.16) 0%, #ffffff 74%);
-  border-color: #fde68a;
+  background-image:
+    radial-gradient(circle 120px at 32px 30px, rgba(217, 119, 6, 0.18) 0%, transparent 72%),
+    linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+  border-color: rgba(217, 119, 6, 0.45);
 }
 [data-bg-mode="light"] .rx-rank-tier-transcended {
-  background-image: linear-gradient(135deg, rgba(244, 114, 182, 0.15) 0%, rgba(251, 191, 36, 0.12) 48%, rgba(167, 139, 250, 0.14) 100%);
-  border-color: #f5d0fe;
+  background-image:
+    radial-gradient(circle 120px at 32px 30px, rgba(244, 63, 94, 0.16) 0%, transparent 72%),
+    radial-gradient(circle 120px at 88% 15%, rgba(251, 191, 36, 0.16) 0%, transparent 70%),
+    linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+  border-color: rgba(244, 63, 94, 0.44);
 }
 
-/* Rank-matched matte translucent Wrapped button (Light mode high contrast) */
+/* Unified Share Card & Wrapped buttons (Light mode high contrast + crisp rank rim) */
 [data-bg-mode="light"] .rx-rank-wrapped-newbie {
-  background: linear-gradient(135deg, rgba(100, 116, 139, 0.14) 0%, rgba(148, 163, 184, 0.1) 100%);
-  border-color: #cbd5e1;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border-color: #94a3b8;
   color: #334155;
-}
-[data-bg-mode="light"] .rx-rank-wrapped-newbie:hover {
-  background: linear-gradient(135deg, rgba(100, 116, 139, 0.22) 0%, rgba(148, 163, 184, 0.14) 100%);
+  box-shadow: 0 2px 8px -2px rgba(100, 116, 139, 0.22);
 }
 [data-bg-mode="light"] .rx-rank-wrapped-wanderer {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(20, 184, 166, 0.08) 100%);
-  border-color: #6ee7b7;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border-color: rgba(16, 185, 129, 0.65);
   color: #047857;
+  box-shadow: 0 2px 10px -2px rgba(16, 185, 129, 0.24);
 }
 [data-bg-mode="light"] .rx-rank-wrapped-awakened {
-  background: linear-gradient(135deg, rgba(225, 29, 72, 0.12) 0%, rgba(244, 63, 94, 0.08) 100%);
-  border-color: #fda4af;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border-color: rgba(225, 29, 72, 0.62);
   color: #be123c;
+  box-shadow: 0 2px 10px -2px rgba(225, 29, 72, 0.22);
 }
 [data-bg-mode="light"] .rx-rank-wrapped-knight {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.13) 0%, rgba(99, 102, 241, 0.08) 100%);
-  border-color: #93c5fd;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border-color: rgba(37, 99, 235, 0.6);
   color: #1d4ed8;
+  box-shadow: 0 2px 10px -2px rgba(37, 99, 235, 0.22);
 }
 [data-bg-mode="light"] .rx-rank-wrapped-elite {
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.13) 0%, rgba(168, 85, 247, 0.08) 100%);
-  border-color: #c4b5fd;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border-color: rgba(124, 58, 237, 0.6);
   color: #6d28d9;
+  box-shadow: 0 2px 10px -2px rgba(124, 58, 237, 0.22);
 }
 [data-bg-mode="light"] .rx-rank-wrapped-emperor {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16) 0%, rgba(217, 119, 6, 0.08) 100%);
-  border-color: #fcd34d;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border-color: rgba(217, 119, 6, 0.65);
   color: #b45309;
+  box-shadow: 0 2px 10px -2px rgba(217, 119, 6, 0.24);
 }
 [data-bg-mode="light"] .rx-rank-wrapped-transcended {
-  background: linear-gradient(135deg, rgba(244, 114, 182, 0.16) 0%, rgba(251, 191, 36, 0.12) 50%, rgba(167, 139, 250, 0.14) 100%);
-  border-color: #f0abfc;
-  color: #86198f;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border-color: rgba(244, 63, 94, 0.62);
+  color: #be123c;
+  box-shadow: 0 2px 10px -2px rgba(244, 63, 94, 0.24);
 }
 
 [data-bg-mode="light"] .rx-rank-xp-guide-pill {

@@ -2698,10 +2698,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       type="button"
                       data-testid="profile-wrapped-btn"
                       onClick={() => setWrappedOpen(true)}
-                      className={`${getRankTierPalette(lifetimeInfo.level).wrappedClass} min-h-[30px] px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-all cursor-pointer`}
+                      className="rx-wrapped-gold-btn px-4 py-2 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer"
                     >
-                      <Sparkles className="w-3 h-3 shrink-0" />
-                      <span>Wrapped</span>
+                      <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                      <span>
+                        <span className="hidden min-[420px]:inline">Ryuxy </span>Wrapped
+                      </span>
                     </button>
                   </div>
 
@@ -2838,7 +2840,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <Link2 className="w-4 h-4 text-zinc-400 shrink-0" />
+                    <Users className="w-4 h-4 text-zinc-400 shrink-0" />
                     <div className="min-w-0 flex-1">
                       <div className="text-xs sm:text-sm font-semibold text-white truncate">
                         Community, Links &amp; Help
