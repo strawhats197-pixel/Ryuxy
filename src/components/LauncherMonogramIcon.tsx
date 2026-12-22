@@ -64,11 +64,11 @@ export const LauncherMonogramIcon: React.FC<LauncherMonogramIconProps> = ({
         data-icon-variant={variantId}
         data-icon-kind={spec.kind}
         data-icon-cropped={needsRuntimeCrop ? (isCanvasReady ? 'canvas' : 'css') : 'precropped'}
-        className={`relative overflow-hidden select-none shrink-0 flex items-center justify-center bg-[#06080F] ${roundedClass} ${className}`}
+        className={`relative overflow-hidden select-none shrink-0 flex items-center justify-center bg-transparent ${roundedClass} ${className}`}
         style={{
           width: sizePx,
           height: sizePx,
-          boxShadow: `0 8px 20px -6px ${spec.glowColor}, inset 0 0 0 1px rgba(255,255,255,0.12)`,
+          boxShadow: `0 8px 20px -6px ${spec.glowColor}`,
         }}
       >
         <img
@@ -97,12 +97,11 @@ export const LauncherMonogramIcon: React.FC<LauncherMonogramIconProps> = ({
     <div
       data-icon-variant={variantId}
       data-icon-kind={spec.kind}
-      className={`relative overflow-hidden select-none shrink-0 flex items-center justify-center bg-[#070911] ${roundedClass} ${className}`}
+      className={`relative overflow-hidden select-none shrink-0 flex items-center justify-center bg-transparent ${roundedClass} ${className}`}
       style={{
         width: sizePx,
         height: sizePx,
-        border: `1px solid ${spec.glowColor}`,
-        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.18), 0 8px 20px -6px ${spec.glowColor}`,
+        boxShadow: `0 8px 20px -6px ${spec.glowColor}`,
       }}
     >
       <img
@@ -113,10 +112,14 @@ export const LauncherMonogramIcon: React.FC<LauncherMonogramIconProps> = ({
         loading={eager ? 'eager' : 'lazy'}
         decoding="async"
         className="w-full h-full object-cover block pointer-events-none"
-        style={{
-          transform: `scale(${officialScale})`,
-          transformOrigin: 'center center',
-        }}
+        style={
+          officialScale === 1
+            ? undefined
+            : {
+                transform: `scale(${officialScale})`,
+                transformOrigin: 'center center',
+              }
+        }
       />
     </div>
   );

@@ -4136,7 +4136,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                       </span>
                                     </div>
                                     <p className="text-xs text-slate-300 leading-relaxed">
-                                      {officialVariant.subtitle} — Signature crimson-cyan anime-eye &amp; upward-arrow emblem on deep obsidian.
+                                      {officialVariant.subtitle} — Signature violet dragon-R &amp; gold crown emblem on deep obsidian glass.
                                     </p>
                                   </div>
                                 </div>

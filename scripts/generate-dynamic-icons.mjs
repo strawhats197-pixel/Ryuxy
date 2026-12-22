@@ -9,63 +9,63 @@ const VARIANTS = [
     alias: 'LauncherDefault',
     label: 'Ryuxy',
     isDefault: true,
-    bgStart: '#140810',
-    bgEnd: '#070911',
-    ringPrimary: '#E11D48',
-    ringSecondary: '#FB7185',
-    badgeTint: '#F43F5E',
+    bgStart: '#000000',
+    bgEnd: '#000000',
+    ringPrimary: '#A855F7',
+    ringSecondary: '#FBBF24',
+    badgeTint: '#C084FC',
   },
   {
     id: 'sakura',
     alias: 'LauncherSakura',
     label: 'Ryuxy Spring',
     isDefault: false,
-    bgStart: '#20101B',
-    bgEnd: '#0A0710',
-    ringPrimary: '#F472B6',
-    ringSecondary: '#FDE68A',
-    badgeTint: '#FBCFE8',
+    bgStart: '#000000',
+    bgEnd: '#000000',
+    ringPrimary: '#34D399',
+    ringSecondary: '#F472B6',
+    badgeTint: '#6EE7B7',
   },
   {
     id: 'summer',
     alias: 'LauncherSummer',
     label: 'Ryuxy Summer',
     isDefault: false,
-    bgStart: '#0A1A2A',
-    bgEnd: '#060A14',
-    ringPrimary: '#38BDF8',
+    bgStart: '#000000',
+    bgEnd: '#000000',
+    ringPrimary: '#FB923C',
     ringSecondary: '#FBBF24',
-    badgeTint: '#7DD3FC',
+    badgeTint: '#FDBA74',
   },
   {
     id: 'fall',
     alias: 'LauncherFall',
     label: 'Ryuxy Fall',
     isDefault: false,
-    bgStart: '#241108',
-    bgEnd: '#0A0605',
-    ringPrimary: '#F97316',
-    ringSecondary: '#EF4444',
-    badgeTint: '#FDBA74',
+    bgStart: '#000000',
+    bgEnd: '#000000',
+    ringPrimary: '#EF4444',
+    ringSecondary: '#F97316',
+    badgeTint: '#FCA5A5',
   },
   {
     id: 'winter',
     alias: 'LauncherWinter',
     label: 'Ryuxy Winter',
     isDefault: false,
-    bgStart: '#0B1E28',
-    bgEnd: '#09121B',
-    ringPrimary: '#67E8F9',
+    bgStart: '#000000',
+    bgEnd: '#000000',
+    ringPrimary: '#38BDF8',
     ringSecondary: '#E2E8F0',
-    badgeTint: '#CFFAFE',
+    badgeTint: '#BAE6FD',
   },
 ];
 
 const BESPOKE_SQUIRCLE_ASSET_MAP = {
-  sakura: {file: 'spring_c6a8baa5.png', inset: 0},
-  summer: {file: 'summer_d0d103a6.png', inset: 0},
-  fall: {file: 'fall_dc5ac3c5.png', inset: 0},
-  winter: {file: 'winter_0b6aa1f8.png', inset: 0},
+  sakura: {file: 'spring.png', inset: 0},
+  summer: {file: 'summer.png', inset: 0},
+  fall: {file: 'autumn.png', inset: 0},
+  winter: {file: 'winter.png', inset: 0},
 };
 
 const MIPMAP_DENSITIES = [
@@ -163,11 +163,11 @@ function buildMonogramArtworkSvg(variant, size = 512) {
 async function resolveVariantArtwork(sharp, sourceBuf, variant) {
   const bespoke = BESPOKE_SQUIRCLE_ASSET_MAP[variant.id];
   if (bespoke) {
-    const assetPath = path.resolve('public/assets/aistudio', bespoke.file);
+    const assetPath = path.resolve('public/app-icons', bespoke.file);
     if (fs.existsSync(assetPath)) {
       const meta = await sharp(assetPath).metadata();
-      const w = meta.width || 2048;
-      const h = meta.height || 2048;
+      const w = meta.width || 512;
+      const h = meta.height || 512;
       const insetX = Math.round(w * bespoke.inset);
       const insetY = Math.round(h * bespoke.inset);
       const croppedBuf = await sharp(assetPath)
@@ -183,7 +183,7 @@ async function resolveVariantArtwork(sharp, sourceBuf, variant) {
       return {
         artBuf: croppedBuf,
         isFullBleedSquircle: true,
-        fgLogoSize: 368,
+        fgLogoSize: 254,
         legacyLogoSize: 512,
       };
     }
@@ -193,7 +193,7 @@ async function resolveVariantArtwork(sharp, sourceBuf, variant) {
     return {
       artBuf: sourceBuf,
       isFullBleedSquircle: true,
-      fgLogoSize: 360,
+      fgLogoSize: 254,
       legacyLogoSize: 512,
     };
   }
@@ -302,14 +302,7 @@ function writeAdaptiveResources(resDir, variant) {
 
   const bgDrawableXml = `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <gradient
-        android:type="radial"
-        android:gradientRadius="72%p"
-        android:startColor="${variant.bgStart}"
-        android:endColor="${variant.bgEnd}" />
-    <stroke
-        android:width="3dp"
-        android:color="${variant.ringPrimary}" />
+    <solid android:color="#000000" />
 </shape>
 `;
   fs.writeFileSync(path.join(drawableDir, `${names.backgroundDrawable}.xml`), bgDrawableXml, 'utf8');
