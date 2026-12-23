@@ -21,10 +21,10 @@ export interface AppIconVariantMeta {
 }
 
 export const ANDROID_APP_ICON_VARIANTS: readonly AppIconVariantMeta[] = [
-  {id: 'ryuxy_01', index: 0, label: 'Icon 1', subtitle: 'Rose Flame', primary: '#F58BB8', secondary: '#C82266', ring: 'rgba(244, 114, 182, 0.50)'},
+  {id: 'ryuxy_01', index: 0, label: 'Icon 1', subtitle: 'Royal Violet', primary: '#8B2CFF', secondary: '#320F94', ring: 'rgba(155, 77, 255, 0.50)'},
   {id: 'ryuxy_02', index: 1, label: 'Icon 2', subtitle: 'Sunset Plum', primary: '#F9A882', secondary: '#461C5E', ring: 'rgba(244, 134, 120, 0.48)'},
   {id: 'ryuxy_03', index: 2, label: 'Icon 3', subtitle: 'Mint Jade', primary: '#00F0C8', secondary: '#04573D', ring: 'rgba(16, 224, 176, 0.48)'},
-  {id: 'ryuxy_04', index: 3, label: 'Icon 4', subtitle: 'Royal Violet', primary: '#8B2CFF', secondary: '#320F94', ring: 'rgba(155, 77, 255, 0.50)'},
+  {id: 'ryuxy_04', index: 3, label: 'Icon 4', subtitle: 'Rose Flame', primary: '#F58BB8', secondary: '#C82266', ring: 'rgba(244, 114, 182, 0.50)'},
   {id: 'ryuxy_05', index: 4, label: 'Icon 5', subtitle: 'Neon Fuchsia', primary: '#FF087B', secondary: '#3E0D6B', ring: 'rgba(244, 63, 165, 0.50)'},
   {id: 'ryuxy_06', index: 5, label: 'Icon 6', subtitle: 'Amber Blaze', primary: '#FB9B18', secondary: '#8B220A', ring: 'rgba(249, 115, 22, 0.50)'},
   {id: 'ryuxy_07', index: 6, label: 'Icon 7', subtitle: 'Cyber Cyan', primary: '#00F0FF', secondary: '#1B2D78', ring: 'rgba(34, 211, 238, 0.50)'},

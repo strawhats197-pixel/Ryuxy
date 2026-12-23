@@ -53,6 +53,7 @@ import {
 } from '../services/homeSections';
 import {isBookMedia} from '../services/mediaUtils';
 import {dedupeUpcomingMedia} from '../services/part4Logic';
+import {scheduleIdleWork} from '../services/idleSchedule';
 import {isCinemaMedia} from '../services/tmdb';
 import {isTelegramUrl} from '../services/videoLauncher';
 import {
@@ -238,26 +239,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
       }
 
       try {
-        const [trendSettled, airingSettled, upSettled, weeklySettled, seasonalSettled] =
-          await Promise.allSettled([
-            fetchTrendingAnime(1, 14),
-            fetchAiringToday(48),
-            fetchUpcomingAnime(1, 12),
-            fetchWeeklyAllAiring(),
-            fetchTopRatedSeasonalAnime(currentSeasonMeta.season, currentSeasonMeta.year, 1, 24),
-          ]);
+        // Fetch primary hero/trending + seasonal feeds first for fast initial paint
+        const [trendSettled, seasonalSettled] = await Promise.allSettled([
+          fetchTrendingAnime(1, 14),
+          fetchTopRatedSeasonalAnime(currentSeasonMeta.season, currentSeasonMeta.year, 1, 24),
+        ]);
         if (!checkActive()) return;
 
         const trendRes = trendSettled.status === 'fulfilled' ? trendSettled.value : [];
-        const airingRes = airingSettled.status === 'fulfilled' ? airingSettled.value : [];
-        const upRes = upSettled.status === 'fulfilled' ? upSettled.value : [];
-        const weeklyAllRes = weeklySettled.status === 'fulfilled' ? weeklySettled.value : [];
         const seasonalRes = seasonalSettled.status === 'fulfilled' ? seasonalSettled.value : [];
 
         if (
           trendSettled.status === 'rejected' &&
-          airingSettled.status === 'rejected' &&
-          upSettled.status === 'rejected' &&
+          seasonalSettled.status === 'rejected' &&
           !initialSwr &&
           !options?.isPullRefresh
         ) {
@@ -265,37 +259,63 @@ export const HomeView: React.FC<HomeViewProps> = ({
           return;
         }
 
-        const seen = new Set<number>();
-        const dedupAiring = airingRes
-          .filter((item) => {
-            if (seen.has(item.media.id)) return false;
-            seen.add(item.media.id);
-            return true;
-          })
-          .slice(0, 12);
-        const nextWeekly = weeklyAllRes.length > 0 ? weeklyAllRes : airingRes;
-
         if (trendRes.length > 0) setTrending(trendRes);
-        if (dedupAiring.length > 0) setAiringToday(dedupAiring);
-        if (nextWeekly.length > 0) setWeeklyAllAiring(nextWeekly);
-        if (upRes.length > 0) setUpcoming(upRes);
         if (seasonalRes.length > 0) setTopRatedSeasonalRaw(seasonalRes);
+        if (checkActive() && !options?.isPullRefresh) {
+          setLoading(false);
+        }
 
-        try {
-          const snapshot: HomeSwrSnapshot = {
-            ts: Date.now(),
-            trending: trendRes.length > 0 ? trendRes : initialSwr?.trending ?? [],
-            airingToday: dedupAiring.length > 0 ? dedupAiring : initialSwr?.airingToday ?? [],
-            weeklyAllAiring: nextWeekly.length > 0 ? nextWeekly : initialSwr?.weeklyAllAiring ?? [],
-            upcoming: upRes.length > 0 ? upRes : initialSwr?.upcoming ?? [],
-            topRatedSeasonal:
-              seasonalRes.length > 0 ? seasonalRes : initialSwr?.topRatedSeasonal ?? [],
-          };
-          if (snapshot.trending.length > 0 || snapshot.airingToday.length > 0) {
-            localStorage.setItem(HOME_SWR_KEY, JSON.stringify(snapshot));
+        // Defer secondary airing & upcoming feeds until idle when pulling initial cold load
+        const loadSecondary = async () => {
+          if (!checkActive()) return;
+          const [airingSettled, upSettled, weeklySettled] = await Promise.allSettled([
+            fetchAiringToday(48),
+            fetchUpcomingAnime(1, 12),
+            fetchWeeklyAllAiring(),
+          ]);
+          if (!checkActive()) return;
+          const airingRes = airingSettled.status === 'fulfilled' ? airingSettled.value : [];
+          const upRes = upSettled.status === 'fulfilled' ? upSettled.value : [];
+          const weeklyAllRes = weeklySettled.status === 'fulfilled' ? weeklySettled.value : [];
+
+          const seen = new Set<number>();
+          const dedupAiring = airingRes
+            .filter((item) => {
+              if (seen.has(item.media.id)) return false;
+              seen.add(item.media.id);
+              return true;
+            })
+            .slice(0, 12);
+          const nextWeekly = weeklyAllRes.length > 0 ? weeklyAllRes : airingRes;
+
+          if (dedupAiring.length > 0) setAiringToday(dedupAiring);
+          if (nextWeekly.length > 0) setWeeklyAllAiring(nextWeekly);
+          if (upRes.length > 0) setUpcoming(upRes);
+
+          try {
+            const snapshot: HomeSwrSnapshot = {
+              ts: Date.now(),
+              trending: trendRes.length > 0 ? trendRes : initialSwr?.trending ?? [],
+              airingToday: dedupAiring.length > 0 ? dedupAiring : initialSwr?.airingToday ?? [],
+              weeklyAllAiring: nextWeekly.length > 0 ? nextWeekly : initialSwr?.weeklyAllAiring ?? [],
+              upcoming: upRes.length > 0 ? upRes : initialSwr?.upcoming ?? [],
+              topRatedSeasonal:
+                seasonalRes.length > 0 ? seasonalRes : initialSwr?.topRatedSeasonal ?? [],
+            };
+            if (snapshot.trending.length > 0 || snapshot.airingToday.length > 0) {
+              localStorage.setItem(HOME_SWR_KEY, JSON.stringify(snapshot));
+            }
+          } catch {
+            // ignore quota errors
           }
-        } catch {
-          // ignore quota errors
+        };
+
+        if (options?.isPullRefresh || !initialSwr) {
+          await loadSecondary();
+        } else {
+          scheduleIdleWork(() => {
+            void loadSecondary();
+          }, 900);
         }
       } finally {
         if (checkActive() && !options?.isPullRefresh) {
@@ -1104,25 +1124,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </section>
       )}
 
-      {/* 5. Unified Airing Schedule (Merges Dropping Today + Weekly Mon–Sun Schedule) */}
-      <section aria-label="Airing Schedule" className="w-full max-w-full min-w-0 box-border border-t border-white/[0.06] pt-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <CalendarDays className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-            <div>
-              <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)]">
-                Airing Schedule
-              </h2>
-              <p className="text-[11px] text-[var(--rx-text-muted)]">
-                {airingToday.length > 0
-                  ? `${airingToday.length} drops today · local broadcast times`
-                  : 'Local broadcast times · includes episodes aired earlier today'}
-              </p>
-            </div>
-          </div>
+      {/* 5. Streamlined Airing Schedule (single clean poster strip, no duplicate stacked list) */}
+      <section aria-label="Airing Schedule" className="w-full max-w-full min-w-0 box-border pt-2 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] flex items-center gap-2">
+            <CalendarDays className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+            <span>Airing Schedule</span>
+          </h2>
 
           <div
-            className="inline-flex items-center rounded-xl bg-white/[0.04] p-1 gap-1"
+            className="inline-flex items-center rounded-full bg-white/[0.06] p-0.5 gap-0.5 shrink-0"
             role="tablist"
             aria-label="Weekly schedule filter"
           >
@@ -1134,10 +1145,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 userToggledScheduleRef.current = true;
                 setScheduleScope('watching');
               }}
-              className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition ${
+              className={`min-h-[30px] px-3 rounded-full text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
                 scheduleScope === 'watching'
-                  ? 'rx-pill-cta text-white'
-                  : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                  ? 'bg-white text-[#08080A]'
+                  : 'text-zinc-400 hover:text-white'
               }`}
             >
               My Watching
@@ -1150,10 +1161,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 userToggledScheduleRef.current = true;
                 setScheduleScope('all');
               }}
-              className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition ${
+              className={`min-h-[30px] px-3 rounded-full text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
                 scheduleScope === 'all'
-                  ? 'rx-pill-cta text-white'
-                  : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                  ? 'bg-white text-[#08080A]'
+                  : 'text-zinc-400 hover:text-white'
               }`}
             >
               All Airing
@@ -1161,58 +1172,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
 
-        {/* Quick Dropping Next strip */}
-        {loading ? (
-          <MiniSkeletonLoader label="Syncing today's drops…" size={88} />
-        ) : (
-          airingToday.length > 0 && (
-            <div className="w-full max-w-full min-w-0 box-border flex gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
-              {airingToday.slice(0, 12).map((slot) => {
-                const m = slot.media;
-                const title = getPreferredTitle(m.title);
-                const cover = preferences.dataSaver
-                  ? m.coverImage?.large || m.coverImage?.extraLarge || ''
-                  : m.coverImage?.extraLarge || m.coverImage?.large || '';
-                return (
-                  <button
-                    key={slot.id}
-                    type="button"
-                    onClick={() => onSelectAnime(m)}
-                    className="w-32 sm:w-36 shrink-0 text-left group transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
-                  >
-                    <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08]">
-                      {cover ? (
-                        <img
-                          src={cover}
-                          alt={title}
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                        />
-                      ) : null}
-                      <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/90 via-black/35 to-transparent pointer-events-none" />
-                      <div className="absolute bottom-1.5 left-2 right-2 flex items-center gap-1 text-[10px] font-mono tabular-nums min-w-0">
-                        <span className="text-white font-semibold shrink-0">Ep {slot.episode}</span>
-                        <span aria-hidden="true" className="text-white/50 shrink-0">·</span>
-                        <span className="text-[var(--rx-secondary)] font-semibold truncate">
-                          {formatCountdown(slot.airingAt)}
-                        </span>
-                      </div>
-                    </div>
-                    <h3 className="pt-1.5 px-0.5 font-display text-[11.5px] font-semibold text-[var(--rx-text)] line-clamp-2 leading-snug group-hover:text-[var(--rx-accent-text)] transition-colors">
-                      {title}
-                    </h3>
-                  </button>
-                );
-              })}
-            </div>
-          )
-        )}
-
-        <div className="w-full max-w-full min-w-0 box-border flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        {/* Compact single-line day strip */}
+        <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           {DISPLAY_WEEKDAYS.map((dayIdx) => {
-            const count = weeklyByDay[dayIdx]?.length ?? 0;
             const active = selectedWeekday === dayIdx;
             const isToday = dayIdx === new Date().getDay();
             return (
@@ -1220,27 +1182,34 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 key={dayIdx}
                 type="button"
                 onClick={() => setSelectedWeekday(dayIdx)}
-                className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 transition ${
+                className={`min-h-[32px] px-3 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
                   active
-                    ? 'rx-pill-cta text-white'
-                    : 'bg-white/[0.04] hover:bg-white/[0.08] text-[var(--rx-text-muted)]'
+                    ? 'bg-white text-[#08080A]'
+                    : 'bg-white/[0.05] hover:bg-white/[0.09] text-zinc-300'
                 }`}
               >
-                <span>{isToday ? `${WEEKDAY_LABELS[dayIdx]} · Today` : WEEKDAY_LABELS[dayIdx]}</span>
-                {count > 0 && (
-                  <span className="font-mono text-[10px] opacity-80">({count})</span>
+                <span>{WEEKDAY_LABELS[dayIdx]}</span>
+                {isToday && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      active ? 'bg-[#08080A]' : 'bg-emerald-400'
+                    }`}
+                    aria-label="Today"
+                  />
                 )}
               </button>
             );
           })}
         </div>
 
-        {(weeklyByDay[selectedWeekday]?.length ?? 0) === 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <p className="text-xs text-[var(--rx-text-muted)]">
+        {loading && (weeklyByDay[selectedWeekday]?.length ?? 0) === 0 ? (
+          <MiniSkeletonLoader label="Syncing schedule…" size={84} />
+        ) : (weeklyByDay[selectedWeekday]?.length ?? 0) === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+            <p className="text-xs text-zinc-400">
               {scheduleScope === 'watching'
-                ? `No shows from your Watching list air on ${WEEKDAY_LABELS[selectedWeekday]}.`
-                : `No scheduled releases found for ${WEEKDAY_LABELS[selectedWeekday]}.`}
+                ? `Nothing on your Watching list airs ${WEEKDAY_LABELS[selectedWeekday]}.`
+                : `No scheduled releases for ${WEEKDAY_LABELS[selectedWeekday]}.`}
             </p>
             {scheduleScope === 'watching' && (
               <button
@@ -1249,15 +1218,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   userToggledScheduleRef.current = true;
                   setScheduleScope('all');
                 }}
-                className="text-xs font-semibold text-[var(--rx-accent-text)] hover:underline"
+                className="text-xs font-semibold text-zinc-200 hover:text-white underline underline-offset-4"
               >
-                Switch to All Airing →
+                Show All Airing
               </button>
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
-            {weeklyByDay[selectedWeekday].slice(0, scheduleScope === 'all' ? 12 : 9).map((slot) => {
+          <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
+            {weeklyByDay[selectedWeekday].slice(0, 14).map((slot) => {
+              const m = slot.media;
+              const title = getPreferredTitle(m.title);
+              const cover = preferences.dataSaver
+                ? m.coverImage?.large || m.coverImage?.extraLarge || ''
+                : m.coverImage?.extraLarge || m.coverImage?.large || '';
               const airDate = new Date(slot.airingAt * 1000);
               const localTime = airDate.toLocaleTimeString([], {
                 hour: 'numeric',
@@ -1268,28 +1242,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <button
                   key={`wk-${slot.id}`}
                   type="button"
-                  onClick={() => onSelectAnime(slot.media)}
-                  className="py-3 flex items-center gap-3.5 text-left hover:bg-white/[0.025] active:scale-[0.98] transition-all duration-150"
+                  onClick={() => onSelectAnime(m)}
+                  className="w-[126px] sm:w-[138px] shrink-0 text-left group active:scale-[0.98] transition-transform duration-150"
                 >
-                  {(slot.media.coverImage?.large || slot.media.coverImage?.extraLarge) && (
-                    <img
-                      src={slot.media.coverImage?.large || slot.media.coverImage?.extraLarge || ''}
-                      alt={getPreferredTitle(slot.media.title)}
-                      loading="lazy"
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                      className="w-11 h-[60px] rounded-lg object-cover shrink-0 bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08]"
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs sm:text-[13px] font-semibold text-[var(--rx-text)] truncate">
-                      {getPreferredTitle(slot.media.title)}
-                    </div>
-                    <div className="text-[11px] font-mono tabular-nums text-[var(--rx-accent-text)] mt-0.5 truncate">
-                      Ep {slot.episode} · {localTime} ·{' '}
-                      {hasAired ? 'Aired' : formatCountdown(slot.airingAt)}
-                    </div>
+                  <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#0D0E12]">
+                    {cover ? (
+                      <img
+                        src={cover}
+                        alt={title}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                    ) : null}
                   </div>
+                  <h3 className="pt-2 font-display text-[12px] font-semibold text-zinc-100 line-clamp-1 leading-snug group-hover:text-white">
+                    {title}
+                  </h3>
+                  <p className="text-[11px] font-mono tabular-nums text-zinc-400 truncate mt-0.5">
+                    Ep {slot.episode} · {hasAired ? localTime : formatCountdown(slot.airingAt)}
+                  </p>
                 </button>
               );
             })}
@@ -1297,97 +1270,92 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
-      {/* 6. Recently Added Telegram Drops */}
+      {/* 6. Recently Added Telegram Drops (flat #0D0E12 container with hairline dividers) */}
       <section className="w-full max-w-full min-w-0 box-border space-y-3">
         <div className="flex items-center justify-between gap-3 min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
+          <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] flex items-center gap-2 truncate">
             <Send className="w-4 h-4 text-sky-400 shrink-0" />
-            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
-              Recently Added Telegram Drops
-            </h2>
-          </div>
-          <span className="text-[11px] text-[var(--rx-text-muted)] font-mono shrink-0">
-            {user ? 'Live Sync' : 'Sign in to sync'}
+            <span className="truncate">Recently Added Telegram Drops</span>
+          </h2>
+          <span className="text-[11px] text-zinc-500 font-mono shrink-0">
+            {user ? 'Live' : 'Sign in'}
           </span>
         </div>
 
         {telegramLinks.length === 0 ? (
-          <p className="py-2 text-xs text-[var(--rx-text-muted)]">
+          <p className="py-2 text-xs text-zinc-400">
             {user
               ? 'No Telegram drops have been added yet.'
               : 'Sign in with Google to view your friend group’s shared Telegram anime drops.'}
           </p>
         ) : (
-          <div className="space-y-2.5">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
-              {visibleTelegramLinks.map((link) => {
-                const isCopied = copiedLinkId === link.id;
-                return (
-                  <div
-                    key={link.id}
-                    className="rounded-xl bg-[#0D101B] hover:border-sky-400/40 border border-white/10 px-3 py-2.5 flex items-center justify-between gap-3 min-w-0 transition-colors"
+          <div className="rounded-2xl bg-[#0D0E12] overflow-hidden divide-y divide-white/[0.08]">
+            {visibleTelegramLinks.map((link) => {
+              const isCopied = copiedLinkId === link.id;
+              const metaLabel = link.qualityTag || link.buttonLabel || 'TG';
+              return (
+                <div
+                  key={link.id}
+                  className="px-4 py-3 flex items-center justify-between gap-3 min-w-0 hover:bg-white/[0.025] transition-colors"
+                >
+                  <button
+                    type="button"
+                    onClick={() => link.anilistId > 0 && onSelectAnimeId(link.anilistId)}
+                    disabled={link.anilistId <= 0}
+                    className="min-w-0 flex-1 text-left disabled:cursor-default"
                   >
+                    <div className="font-display text-[13.5px] font-semibold text-white truncate">
+                      {link.animeTitle}
+                    </div>
+                    <div className="text-[11px] font-mono text-zinc-400 truncate mt-0.5">
+                      {metaLabel}
+                    </div>
+                  </button>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <a
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Open Telegram drop for ${link.animeTitle}`}
+                      className="w-9 h-9 rounded-full hover:bg-white/[0.08] text-sky-400 flex items-center justify-center transition-colors"
+                    >
+                      <Send className="w-4 h-4" />
+                    </a>
                     <button
                       type="button"
-                      onClick={() => link.anilistId > 0 && onSelectAnimeId(link.anilistId)}
-                      disabled={link.anilistId <= 0}
-                      className="min-w-0 flex-1 text-left flex items-center gap-2 disabled:cursor-default overflow-hidden"
+                      onClick={() => void handleCopyTelegramLink(link.id, link.url)}
+                      aria-label={`Copy link for ${link.animeTitle}`}
+                      className="w-9 h-9 rounded-full hover:bg-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center transition-colors"
                     >
-                      <span className="font-display text-xs sm:text-sm font-semibold text-white truncate min-w-0">
-                        {link.animeTitle}
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[10px] font-mono text-sky-300 shrink-0 whitespace-nowrap">
-                        {link.qualityTag || link.buttonLabel || 'TG'}
-                      </span>
+                      {isCopied ? (
+                        <Check className="w-4 h-4 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
                     </button>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <a
-                        href={link.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[32px] px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-300 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
-                      >
-                        <Send className="w-3 h-3 shrink-0" />
-                        <span>Open</span>
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyTelegramLink(link.id, link.url)}
-                        aria-label={`Copy link for ${link.animeTitle}`}
-                        className="min-h-[32px] min-w-[32px] rounded-lg bg-black/50 hover:bg-white/10 border border-white/10 text-[var(--rx-text)] flex items-center justify-center shrink-0 transition-colors"
-                      >
-                        {isCopied ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    </div>
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              );
+            })}
             {telegramLinks.length > 3 && (
-              <div className="flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => setShowAllTelegramDrops((prev) => !prev)}
-                  className="min-h-[34px] px-3.5 rounded-xl bg-[#0D101B] hover:bg-[#141A2B] border border-white/10 text-xs font-semibold text-sky-400 inline-flex items-center gap-1.5 transition-colors"
-                >
-                  {showAllTelegramDrops ? (
-                    <>
-                      <span>Show Less</span>
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    </>
-                  ) : (
-                    <>
-                      <span>Show More ({Math.min(12, telegramLinks.length) - 3})</span>
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    </>
-                  )}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowAllTelegramDrops((prev) => !prev)}
+                className="w-full min-h-[42px] px-4 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/[0.03] inline-flex items-center justify-center gap-1.5 transition-colors"
+              >
+                {showAllTelegramDrops ? (
+                  <>
+                    <span>Show Less</span>
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  </>
+                ) : (
+                  <>
+                    <span>Show {Math.min(12, telegramLinks.length) - 3} More</span>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </>
+                )}
+              </button>
             )}
           </div>
         )}
@@ -1499,64 +1467,59 @@ export const HomeView: React.FC<HomeViewProps> = ({
               return (
                 <article
                   key={anime.id}
-                  className="w-36 sm:w-44 shrink-0 flex flex-col justify-between gap-2"
+                  className="w-36 sm:w-44 shrink-0 flex flex-col gap-1.5"
                 >
-                  <button
-                    type="button"
-                    onClick={() => onSelectAnime(anime)}
-                    className="relative aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08] overflow-hidden group text-left active:scale-[0.98] transition-transform duration-150"
-                  >
-                    {coverSrc && (
-                      <img
-                        src={coverSrc}
-                        alt={title}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    )}
-                    <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/85 via-black/30 to-transparent pointer-events-none" />
-                    <span className="absolute bottom-2 left-2 right-2 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[10px] font-mono tabular-nums text-slate-100 truncate">
-                      {dateStr}
-                    </span>
-                  </button>
-
-                  <div className="px-0.5 space-y-2">
+                  <div className="relative aspect-[2/3] w-full rounded-xl bg-[#0D0E12] overflow-hidden group">
                     <button
                       type="button"
                       onClick={() => onSelectAnime(anime)}
-                      className="text-left block w-full"
+                      className="block w-full h-full text-left active:scale-[0.98] transition-transform duration-150"
                     >
-                      <h3 className="font-display text-xs sm:text-sm font-semibold text-white line-clamp-2 leading-snug hover:text-[var(--rx-accent-text)]">
-                        {title}
-                      </h3>
+                      {coverSrc && (
+                        <img
+                          src={coverSrc}
+                          alt={title}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      )}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleToggleWatchLater(anime)}
-                      className={`w-full min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
+                      aria-label={
                         reminded
-                          ? 'bg-[var(--rx-secondary-soft)] text-[var(--rx-secondary)] border border-[var(--rx-secondary)]/40'
-                          : 'bg-[var(--rx-accent-soft)] hover:opacity-90 text-[var(--rx-accent-text)] border border-[var(--rx-accent)]/40'
+                          ? `Remove reminder for ${title}`
+                          : `Remind me when ${title} airs`
+                      }
+                      className={`absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center transition-colors backdrop-blur-sm ${
+                        reminded
+                          ? 'bg-white text-[#08080A]'
+                          : 'bg-black/65 hover:bg-black/80 text-white'
                       }`}
                     >
                       {reminded ? (
-                        <BellRing className="w-3 h-3 shrink-0" />
+                        <BellRing className="w-3.5 h-3.5" />
                       ) : (
-                        <Bell className="w-3 h-3 shrink-0" />
+                        <Bell className="w-3.5 h-3.5" />
                       )}
-                      <span>
-                        {reminded
-                          ? 'Reminded'
-                          : entryStatus === 'completed'
-                          ? 'Completed'
-                          : entryStatus === 'watching'
-                          ? 'Watching'
-                          : 'Remind Me'}
-                      </span>
                     </button>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onSelectAnime(anime)}
+                    className="px-0.5 text-left block w-full"
+                  >
+                    <h3 className="font-display text-xs sm:text-[13px] font-semibold text-white line-clamp-2 leading-snug hover:text-zinc-200">
+                      {title}
+                    </h3>
+                    <p className="text-[11px] font-mono tabular-nums text-zinc-400 truncate mt-0.5">
+                      {dateStr}
+                    </p>
+                  </button>
                 </article>
               );
             })}

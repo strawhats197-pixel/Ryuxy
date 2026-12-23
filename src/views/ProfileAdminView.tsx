@@ -171,11 +171,6 @@ import {
   wakeAdminServers,
   wakeServerProgressive,
 } from '../services/appMeta';
-import {
-  readStoredWinterFrostEnabled,
-  setStoredWinterFrostEnabled,
-  subscribeWinterFrostChange,
-} from '../services/winterFrost';
 import {exportWatchlistToImdbCsv} from '../services/imdbImport';
 import {openExternalReaderUrl} from '../services/mangaReader';
 import {isSafeExternalUrl} from '../services/urlSafety';
@@ -442,11 +437,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [communityLinksExpanded, setCommunityLinksExpanded] = useState(false);
   const [signInMethodsExpanded, setSignInMethodsExpanded] = useState(false);
   const [securitySectionExpanded, setSecuritySectionExpanded] = useState(false);
-  const [winterFrostEnabled, setWinterFrostEnabled] = useState<boolean>(() =>
-    readStoredWinterFrostEnabled()
-  );
-
-  useEffect(() => subscribeWinterFrostChange(setWinterFrostEnabled), []);
 
   const filteredGuideFeatures = useMemo(() => {
     const q = guideQuery.trim().toLowerCase();
@@ -485,6 +475,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [spotifyLoadingDevices, setSpotifyLoadingDevices] = useState(false);
   const [copiedSpotifyRedirect, setCopiedSpotifyRedirect] = useState(false);
   const [spotifyMsg, setSpotifyMsg] = useState<{ok: boolean; text: string} | null>(null);
+  const [openPrefRow, setOpenPrefRow] = useState<null | 'font' | 'scale' | 'icon' | 'wave'>(null);
 
   useEffect(() => {
     const resolved = spotifyClientId || getSpotifyClientId();
@@ -3594,300 +3585,477 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       )}
 
       {/* SECTION 2: THEMES, AMOLED MODE, CUSTOM HEX & PLAYBACK PREFERENCES */}
-      {section === 'appearance' && (
-        <div className="space-y-6">
-          <section className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Palette className="w-5 h-5 text-[var(--rx-accent-bright)]" />
+      {section === 'appearance' && (() => {
+        const toggleRow = (key: 'font' | 'scale' | 'icon' | 'wave') =>
+          setOpenPrefRow((prev) => (prev === key ? null : key));
+
+        const activeThemeObj =
+          THEME_OPTIONS.find((t) => t.id === preferences.theme) ?? THEME_OPTIONS[0];
+
+        const activeFontObj =
+          FONT_OPTIONS.find((f) => f.id === (preferences.fontFamily || 'montserrat')) ??
+          FONT_OPTIONS[0];
+        const shortFontName = (label: string) => label.replace(/\s*\(Default\)\s*/i, '');
+
+        const activeScaleOpt =
+          DISPLAY_SCALE_OPTIONS.find(
+            (o) => o.id === normalizeDisplayScale(preferences.displayScale)
+          ) ?? DISPLAY_SCALE_OPTIONS[1];
+
+        const waveSummary = energyWaveEnabled
+          ? `${activeWaveStyle === 'level' ? 'Level' : 'Role'} · ${
+              activeWaveQuality === 'ultra' ? '60fps' : '30fps'
+            }`
+          : 'Off';
+
+        const activeIconId = getIconVariantByIndex(iconRotationState.currentIconIndex);
+        const activeIconNumber = iconRotationState.currentIconIndex + 1;
+        const slotInfo = getRotationSlotInfo(new Date(), iconRotationState.rotationsPerDay);
+        const cadenceOptions: readonly IconRotationsPerDay[] = [3, 4];
+
+        const isLightThemeAccent =
+          preferences.theme === 'obsidian-noir' ||
+          preferences.theme === 'gear_5_dawn' ||
+          preferences.theme === 'sun_breathing';
+
+        const switchTrackStyle = (on: boolean): React.CSSProperties => ({
+          backgroundColor: on ? activeThemeObj.accentHex : '#27272A',
+        });
+
+        const switchKnobCls = (on: boolean) =>
+          `block w-[18px] h-[18px] rounded-full shadow-sm transition-transform duration-200 ${
+            on
+              ? `translate-x-[18px] ${isLightThemeAccent ? 'bg-[#09090B]' : 'bg-white'}`
+              : 'translate-x-0 bg-zinc-200'
+          }`;
+
+        const pillCls = (active: boolean) =>
+          `min-h-[34px] px-3.5 rounded-full text-[12px] transition-colors whitespace-nowrap cursor-pointer ${
+            active
+              ? 'bg-white text-[#08080A] font-semibold'
+              : 'bg-white/[0.06] text-zinc-300 font-medium hover:bg-white/[0.11] hover:text-white'
+          }`;
+
+        const segBtnCls = (active: boolean) =>
+          `flex-1 min-w-0 min-h-[34px] px-2 rounded-lg text-[11.5px] sm:text-[12px] transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer ${
+            active
+              ? 'bg-[#F1F5F9] text-[#08080A] font-semibold'
+              : 'bg-transparent text-white/55 font-medium hover:text-white/85'
+          }`;
+
+        return (
+          <div className="space-y-6 bg-[#050507] -mx-0.5 px-0.5">
+            {/* 1. APPEARANCE — OPEN */}
+            <section className="space-y-3">
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                Appearance
+              </h2>
+
+              {/* Unified seamless 3-way Color Mode track directly on #050507 */}
+              <div
+                role="radiogroup"
+                aria-label="Color Mode"
+                className="bg-[#0F1016] rounded-xl p-1 flex items-center gap-0"
+              >
+                {(
+                  [
+                    {id: 'slate', label: 'Default Dark'},
+                    {id: 'amoled', label: 'AMOLED Black'},
+                    {id: 'light', label: 'Light / White'},
+                  ] as const
+                ).map((mode) => {
+                  const active = preferences.bgMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => updatePreferences({bgMode: mode.id})}
+                      className={segBtnCls(active)}
+                    >
+                      {mode.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* All 8 single-column ambient-wash theme cards directly open */}
+              <div className="pt-0.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {THEME_OPTIONS.map((t) => {
+                        const active = preferences.theme === t.id;
+                        const isObsidian = t.id === 'obsidian-noir';
+                        const hasLightFillAccent =
+                          t.id === 'obsidian-noir' ||
+                          t.id === 'gear_5_dawn' ||
+                          t.id === 'sun_breathing';
+                        const tileVars = {
+                          '--tile-bg': t.bgHex,
+                          '--tile-surface': t.surfaceHex,
+                          '--tile-accent': t.accentHex,
+                          '--tile-secondary': t.secondaryHex,
+                        } as React.CSSProperties;
+
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => updatePreferences({theme: t.id})}
+                            style={tileVars}
+                            className={`rx-theme-tile rx-keep-white rounded-2xl px-3.5 py-3 text-left flex items-center justify-between gap-3 cursor-pointer ${
+                              active ? 'rx-theme-tile-active' : ''
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-display text-[13px] sm:text-sm font-bold text-white whitespace-nowrap">
+                                  {t.name}
+                                </span>
+                                {isObsidian && (
+                                  <>
+                                    <span aria-hidden="true" className="text-[11px] text-[#94a3b8]">
+                                      ·
+                                    </span>
+                                    <span className="text-[10px] font-mono font-semibold uppercase tracking-[0.12em] text-[#cbd5e1] shrink-0">
+                                      OLED
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              <div className="text-[11px] leading-snug text-[#cbd5e1]/80 whitespace-nowrap overflow-hidden text-ellipsis">
+                                {t.subtitle}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              {/* Mini Surface + Jewel Pill/Bar Swatch Preview */}
+                              <div
+                                aria-hidden="true"
+                                className="w-12 h-8 rounded-lg p-1.5 flex flex-col justify-between border"
+                                style={{
+                                  backgroundColor: t.surfaceHex,
+                                  borderColor: `${t.accentHex}38`,
+                                }}
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span
+                                    className="h-1.5 w-5 rounded-full"
+                                    style={{
+                                      background: `linear-gradient(90deg, ${t.accentHex}, ${t.secondaryHex})`,
+                                    }}
+                                  />
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full"
+                                    style={{backgroundColor: t.secondaryHex}}
+                                  />
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <span className="h-1 flex-1 rounded-full bg-white/15" />
+                                  <span
+                                    className="h-1 w-2.5 rounded-full"
+                                    style={{backgroundColor: t.accentHex}}
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Crisp Jewel-Tinted Active Indicator */}
+                              <span
+                                className={`w-5 h-5 rounded-full flex items-center justify-center transition-all shrink-0 ${
+                                  active
+                                    ? 'scale-100 opacity-100'
+                                    : 'scale-90 opacity-40 border border-white/20 bg-white/[0.03]'
+                                }`}
+                                style={
+                                  active
+                                    ? {
+                                        backgroundColor: t.accentHex,
+                                        color:
+                                          t.id === 'gear_5_dawn'
+                                            ? '#0f172a'
+                                            : hasLightFillAccent
+                                            ? '#090a0f'
+                                            : '#ffffff',
+                                      }
+                                    : undefined
+                                }
+                              >
+                                {active && <Check className="w-3 h-3 stroke-[2.75]" />}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                })}
+              </div>
+            </section>
+
+            {/* 2. TYPOGRAPHY & DISPLAY */}
+            <section>
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 pb-1.5">
+                Typography &amp; Display
+              </h2>
+              <div className="divide-y divide-white/[0.07] border-t border-b border-white/[0.07]">
+                {/* Font Family */}
                 <div>
-                  <h2 className="font-display text-base font-semibold text-white">
-                    App Theme, Mode &amp; Typography
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Switch Default Dark, AMOLED Black, or Light mode, 8 luxury presets, or custom accents
-                  </p>
-                </div>
-              </div>
-
-              {/* 3-Mode Background Switcher: Single horizontal row */}
-              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[var(--rx-bg)] border border-white/10 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => updatePreferences({bgMode: 'slate'})}
-                  className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap text-center transition-colors ${
-                    preferences.bgMode === 'slate'
-                      ? 'bg-[var(--rx-accent)] text-white'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Default Dark
-                </button>
-                <button
-                  type="button"
-                  onClick={() => updatePreferences({bgMode: 'amoled'})}
-                  className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 transition-colors ${
-                    preferences.bgMode === 'amoled'
-                      ? 'bg-black text-white rx-keep-white border border-white/25'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <Moon className="w-3.5 h-3.5 shrink-0" />
-                  <span>AMOLED Black</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => updatePreferences({bgMode: 'light'})}
-                  className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 transition-colors ${
-                    preferences.bgMode === 'light'
-                      ? 'bg-[var(--rx-accent)] text-white'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <Sun className="w-3.5 h-3.5 shrink-0" />
-                  <span>Light / White</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {THEME_OPTIONS.map((t) => {
-                const active = preferences.theme === t.id;
-                const isObsidian = t.id === 'obsidian-noir';
-                const hasLightFillAccent =
-                  t.id === 'obsidian-noir' || t.id === 'gear_5_dawn' || t.id === 'sun_breathing';
-                const tileVars = {
-                  '--tile-bg': t.bgHex,
-                  '--tile-surface': t.surfaceHex,
-                  '--tile-accent': t.accentHex,
-                  '--tile-secondary': t.secondaryHex,
-                } as React.CSSProperties;
-
-                return (
                   <button
-                    key={t.id}
                     type="button"
-                    aria-pressed={active}
-                    onClick={() => updatePreferences({theme: t.id})}
-                    style={tileVars}
-                    className={`rx-theme-tile rx-keep-white rounded-2xl px-3.5 py-3 text-left flex items-center justify-between gap-3 cursor-pointer ${
-                      active ? 'rx-theme-tile-active' : ''
-                    }`}
+                    aria-expanded={openPrefRow === 'font'}
+                    onClick={() => toggleRow('font')}
+                    className="w-full min-h-[52px] py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
                   >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-display text-[13px] sm:text-sm font-bold text-white whitespace-nowrap">
-                          {t.name}
-                        </span>
-                        {isObsidian && (
-                          <>
-                            <span aria-hidden="true" className="text-[11px] text-[#94a3b8]">
-                              ·
-                            </span>
-                            <span className="text-[10px] font-mono font-semibold uppercase tracking-[0.12em] text-[#cbd5e1] shrink-0">
-                              OLED
-                            </span>
-                          </>
-                        )}
-                      </div>
-                      <div className="text-[11px] leading-snug text-[#cbd5e1]/80 whitespace-nowrap overflow-hidden text-ellipsis">
-                        {t.subtitle}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      {/* Mini Surface + Jewel Pill/Bar Swatch Preview */}
-                      <div
-                        aria-hidden="true"
-                        className="w-12 h-8 rounded-lg p-1.5 flex flex-col justify-between border"
-                        style={{
-                          backgroundColor: t.surfaceHex,
-                          borderColor: `${t.accentHex}38`,
-                        }}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span
-                            className="h-1.5 w-5 rounded-full"
-                            style={{
-                              background: `linear-gradient(90deg, ${t.accentHex}, ${t.secondaryHex})`,
-                            }}
-                          />
-                          <span
-                            className="w-1.5 h-1.5 rounded-full"
-                            style={{backgroundColor: t.secondaryHex}}
-                          />
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <span className="h-1 flex-1 rounded-full bg-white/15" />
-                          <span
-                            className="h-1 w-2.5 rounded-full"
-                            style={{backgroundColor: t.accentHex}}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Crisp Jewel-Tinted Active Indicator */}
-                      <span
-                        className={`w-5 h-5 rounded-full flex items-center justify-center transition-all shrink-0 ${
-                          active
-                            ? 'scale-100 opacity-100'
-                            : 'scale-90 opacity-40 border border-white/20 bg-white/[0.03]'
-                        }`}
-                        style={
-                          active
-                            ? {
-                                backgroundColor: t.accentHex,
-                                color:
-                                  t.id === 'gear_5_dawn'
-                                    ? '#0f172a'
-                                    : hasLightFillAccent
-                                    ? '#090a0f'
-                                    : '#ffffff',
-                              }
-                            : undefined
-                        }
-                      >
-                        {active && <Check className="w-3 h-3 stroke-[2.75]" />}
+                    <span className="text-[13.5px] font-medium text-white truncate">
+                      Font Family
+                    </span>
+                    <span className="inline-flex items-center gap-2 shrink-0">
+                      <span className="text-[12.5px] text-zinc-400 whitespace-nowrap">
+                        {shortFontName(activeFontObj.label)}
                       </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* 6-Font Typography Picker */}
-            <div className="pt-5 border-t border-white/[0.06] space-y-3">
-              <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                <Type className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                <span>App Font Family (6 Presets)</span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {FONT_OPTIONS.map((f) => {
-                  const active = (preferences.fontFamily || 'montserrat') === f.id;
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => updatePreferences({fontFamily: f.id})}
-                      style={{fontFamily: f.stack}}
-                      className={`min-h-[42px] px-3 rounded-xl text-xs font-semibold border transition-all flex items-center justify-between gap-2 ${
-                        active
-                          ? 'rx-pill-cta text-white'
-                          : 'bg-[var(--rx-surface)] border-white/10 text-slate-200 hover:border-white/25'
-                      }`}
-                    >
-                      <span className="truncate">{f.label}</span>
-                      {active && <Check className="w-3.5 h-3.5 shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Display Scale / Screen Size */}
-            <div className="pt-5 border-t border-white/[0.06] space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                  <Smartphone className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                  <span>Display Scale / Screen Size</span>
-                </div>
-                <span className="text-[11px] font-medium text-slate-400">
-                  {DISPLAY_SCALE_OPTIONS.find(
-                    (o) => o.id === normalizeDisplayScale(preferences.displayScale)
-                  )?.percentLabel ?? '100%'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-400">
-                Scale text, cards, and spacing across the app to match your screen size.
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {DISPLAY_SCALE_OPTIONS.map((opt) => {
-                  const active = normalizeDisplayScale(preferences.displayScale) === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => updatePreferences({displayScale: opt.id})}
-                      className={`min-h-[54px] px-3 py-2 rounded-xl text-left transition-all flex flex-col justify-between gap-0.5 border ${
-                        active
-                          ? 'rx-pill-cta text-white border-transparent'
-                          : 'bg-[var(--rx-surface)] border-white/10 text-slate-200 hover:border-white/25'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1.5 w-full">
-                        <span className="text-xs font-bold">{opt.label}</span>
-                        <span
-                          className={`text-[11px] font-semibold tabular-nums ${
-                            active ? 'text-white/90' : 'text-slate-400'
-                          }`}
-                        >
-                          {opt.percentLabel}
-                        </span>
-                      </div>
-                      <div
-                        className={`text-[10px] truncate ${
-                          active ? 'text-white/80' : 'text-slate-400'
+                      <ChevronDown
+                        className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
+                          openPrefRow === 'font' ? 'rotate-180 text-white' : ''
                         }`}
-                      >
-                        {opt.hint} · {opt.fontSizePx}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Nav Bar & Avatar Energy-Wave Outline */}
-            <div className="pt-5 border-t border-white/[0.06] space-y-2.5">
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-start gap-3 min-w-0">
-                  <Crown className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-white">
-                      Energy-Wave Outline &amp; Avatar Aura ({energyWaveEnabled ? 'ON' : 'OFF'})
+                      />
+                    </span>
+                  </button>
+                  {openPrefRow === 'font' && (
+                    <div className="pb-3.5 pt-0.5 flex flex-wrap gap-2">
+                      {FONT_OPTIONS.map((f) => {
+                        const active = (preferences.fontFamily || 'montserrat') === f.id;
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => updatePreferences({fontFamily: f.id})}
+                            style={{fontFamily: f.stack}}
+                            className={pillCls(active)}
+                          >
+                            {shortFontName(f.label)}
+                          </button>
+                        );
+                      })}
                     </div>
-                    <p className="text-xs text-slate-400">
-                      Animated energy-wave rim around the bottom navigation bar and profile avatars. Turn off to reduce battery usage.
-                    </p>
-                  </div>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-label="Toggle Energy-Wave Outline and Avatar Aura"
-                  aria-checked={energyWaveEnabled}
-                  onClick={() => updatePreferences({navCoatEnabled: !energyWaveEnabled})}
-                  className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
-                    energyWaveEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
-                  }`}
-                >
-                  <span
-                    className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                      energyWaveEnabled ? 'translate-x-6' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
+
+                {/* Display Scale */}
+                <div>
+                  <button
+                    type="button"
+                    aria-expanded={openPrefRow === 'scale'}
+                    onClick={() => toggleRow('scale')}
+                    className="w-full min-h-[52px] py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
+                  >
+                    <span className="text-[13.5px] font-medium text-white truncate">
+                      Display Scale
+                    </span>
+                    <span className="inline-flex items-center gap-2 shrink-0">
+                      <span className="text-[12.5px] text-zinc-400 whitespace-nowrap tabular-nums">
+                        {activeScaleOpt.percentLabel} {activeScaleOpt.label}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
+                          openPrefRow === 'scale' ? 'rotate-180 text-white' : ''
+                        }`}
+                      />
+                    </span>
+                  </button>
+                  {openPrefRow === 'scale' && (
+                    <div className="pb-3.5 pt-0.5 flex flex-wrap gap-2">
+                      {DISPLAY_SCALE_OPTIONS.map((opt) => {
+                        const active = normalizeDisplayScale(preferences.displayScale) === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updatePreferences({displayScale: opt.id})}
+                            className={pillCls(active)}
+                          >
+                            {opt.percentLabel} {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
+            </section>
 
-              {energyWaveEnabled && (() => {
-                const isStaffAuraHolder =
-                  staffAuraEligibility.isMonarch || staffAuraEligibility.isSentinel;
+            {/* 3. VISUALS & APP ICON */}
+            <section>
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 pb-1.5">
+                Visuals &amp; App Icon
+              </h2>
+              <div className="divide-y divide-white/[0.07] border-t border-b border-white/[0.07]">
+                {/* Dynamic App Icon — Automatic 12-Icon Rotation (localStorage-only) */}
+                <div>
+                  <div className="min-h-[58px] py-3 flex items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      aria-expanded={openPrefRow === 'icon'}
+                      onClick={() => toggleRow('icon')}
+                      className="flex-1 min-w-0 flex items-center justify-between gap-3 text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <LauncherMonogramIcon
+                          variantId={activeIconId}
+                          sizePx={34}
+                          roundedClass="rounded-[9px]"
+                          eager
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[13.5px] font-medium text-white truncate">
+                            Dynamic App Icon
+                          </div>
+                          <p className="text-[11.5px] text-zinc-400 truncate">
+                            {iconRotationState.autoRotateEnabled
+                              ? `Icon ${activeIconNumber} of 12 · Next at ${slotInfo.nextChangeLabel}`
+                              : `Icon ${activeIconNumber} of 12 · Paused`}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronDown
+                        className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform duration-200 ${
+                          openPrefRow === 'icon' ? 'rotate-180 text-white' : ''
+                        }`}
+                      />
+                    </button>
 
-                return (
-                  <div className="pt-1.5 pl-8 space-y-2">
-                    {isStaffAuraHolder && (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={iconRotationState.autoRotateEnabled}
+                      aria-label="Auto-Rotate Icons"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const next = setIconRotationEnabled(!iconRotationState.autoRotateEnabled);
+                        setIconRotationState(next);
+                      }}
+                      style={switchTrackStyle(iconRotationState.autoRotateEnabled)}
+                      className="relative w-[42px] h-[24px] rounded-full transition-colors p-[3px] shrink-0 cursor-pointer"
+                    >
+                      <span className={switchKnobCls(iconRotationState.autoRotateEnabled)} />
+                    </button>
+                  </div>
+
+                  {openPrefRow === 'icon' && (
+                    <div className="pb-4 pt-1 space-y-3">
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-xs font-medium text-slate-400 shrink-0">Style</span>
-                        <div className="inline-flex items-center p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
+                        <span className="text-[12px] text-zinc-400 whitespace-nowrap">
+                          Rotation schedule
+                        </span>
+                        <div
+                          role="radiogroup"
+                          aria-label="Daily icon rotation schedule"
+                          className="inline-flex items-center gap-1.5"
+                        >
+                          {cadenceOptions.map((count) => {
+                            const selected = iconRotationState.rotationsPerDay === count;
+                            return (
+                              <button
+                                key={count}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                disabled={!iconRotationState.autoRotateEnabled}
+                                onClick={() => {
+                                  const next = setIconRotationsPerDay(count);
+                                  setIconRotationState(next);
+                                }}
+                                className={`${pillCls(selected)} min-h-[30px] px-3 text-[11.5px] ${
+                                  !iconRotationState.autoRotateEnabled
+                                    ? 'opacity-40 cursor-not-allowed'
+                                    : ''
+                                }`}
+                              >
+                                {count}× Daily
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Read-only 6x2 preview grid (all 12 dragon icons visible with zero clipping) */}
+                      <div
+                        aria-label="12 rotating Ryuxy dragon icons preview"
+                        className="grid grid-cols-6 gap-2.5 justify-items-center py-1"
+                      >
+                        {ANDROID_APP_ICON_VARIANTS.map((variant) => {
+                          const isActive = variant.index === iconRotationState.currentIconIndex;
+                          return (
+                            <div
+                              key={variant.id}
+                              aria-current={isActive ? 'true' : undefined}
+                              title={`${variant.label} · ${variant.subtitle}`}
+                              className={`relative shrink-0 rounded-[9px] transition-all pointer-events-none select-none ${
+                                isActive
+                                  ? 'opacity-100 scale-105 ring-[1.5px] ring-white/90 ring-offset-2 ring-offset-[#050507]'
+                                  : 'opacity-50'
+                              }`}
+                            >
+                              <LauncherMonogramIcon
+                                variantId={variant.id}
+                                sizePx={36}
+                                roundedClass="rounded-[8px]"
+                                showGlow={false}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Energy-Wave Outline & Avatar Aura */}
+                <div>
+                  <div className="min-h-[58px] py-3 flex items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      aria-expanded={openPrefRow === 'wave'}
+                      onClick={() => toggleRow('wave')}
+                      className="flex-1 min-w-0 flex items-center justify-between gap-3 text-left cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-medium text-white leading-snug">
+                          Energy-Wave Outline &amp; Avatar Aura
+                        </div>
+                        <p className="text-[11.5px] text-zinc-400 truncate">
+                          {waveSummary}
+                        </p>
+                      </div>
+                      <ChevronDown
+                        className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform duration-200 ${
+                          openPrefRow === 'wave' ? 'rotate-180 text-white' : ''
+                        }`}
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label="Toggle Energy-Wave Outline and Avatar Aura"
+                      aria-checked={energyWaveEnabled}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        updatePreferences({navCoatEnabled: !energyWaveEnabled});
+                      }}
+                      style={switchTrackStyle(energyWaveEnabled)}
+                      className="relative w-[42px] h-[24px] rounded-full transition-colors p-[3px] shrink-0 cursor-pointer"
+                    >
+                      <span className={switchKnobCls(energyWaveEnabled)} />
+                    </button>
+                  </div>
+
+                  {openPrefRow === 'wave' && (
+                    <div className="pb-4 pt-0.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[12px] text-zinc-400 shrink-0">Style</span>
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             aria-pressed={activeWaveStyle === 'role'}
                             onClick={() => updatePreferences({navWaveStyle: 'role'})}
-                            className={`h-8 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                              activeWaveStyle === 'role'
-                                ? 'rx-pill-cta text-white'
-                                : 'text-slate-400 hover:text-white'
-                            }`}
+                            className={`${pillCls(activeWaveStyle === 'role')} min-h-[30px] px-3 text-[11.5px]`}
                           >
                             Role
                           </button>
@@ -3895,288 +4063,134 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             type="button"
                             aria-pressed={activeWaveStyle === 'level'}
                             onClick={() => updatePreferences({navWaveStyle: 'level'})}
-                            className={`h-8 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                              activeWaveStyle === 'level'
-                                ? 'rx-pill-cta text-white'
-                                : 'text-slate-400 hover:text-white'
-                            }`}
+                            className={`${pillCls(activeWaveStyle === 'level')} min-h-[30px] px-3 text-[11.5px]`}
                           >
                             Level
                           </button>
                         </div>
                       </div>
-                    )}
 
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-medium text-slate-400 shrink-0">Quality</span>
-                      <div className="inline-flex items-center p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.06]">
-                        <button
-                          type="button"
-                          aria-pressed={activeWaveQuality === 'balanced'}
-                          onClick={() => updatePreferences({navWaveQuality: 'balanced'})}
-                          className={`h-8 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                            activeWaveQuality === 'balanced'
-                              ? 'rx-pill-cta text-white'
-                              : 'text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          Balanced · 30fps
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={activeWaveQuality === 'ultra'}
-                          onClick={() => updatePreferences({navWaveQuality: 'ultra'})}
-                          className={`h-8 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                            activeWaveQuality === 'ultra'
-                              ? 'rx-pill-cta text-white'
-                              : 'text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          Ultra · 60fps
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-
-            {/* Dynamic App Icon — Automatic 12-Icon Rotation (localStorage-only) */}
-            {(() => {
-              const activeIconId = getIconVariantByIndex(iconRotationState.currentIconIndex);
-              const activeIconNumber = iconRotationState.currentIconIndex + 1;
-              const slotInfo = getRotationSlotInfo(new Date(), iconRotationState.rotationsPerDay);
-              const cadenceOptions: readonly IconRotationsPerDay[] = [3, 4];
-
-              return (
-                <div className="pt-5 border-t border-white/[0.06]">
-                  <div className="rounded-2xl bg-[#0D101B] border border-white/10 p-3.5 sm:p-4 space-y-3.5">
-                    {/* Top row: active icon preview + title/subtitle + auto-rotate toggle */}
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <LauncherMonogramIcon
-                          variantId={activeIconId}
-                          sizePx={44}
-                          roundedClass="rounded-[12px]"
-                          eager
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-semibold text-white truncate">
-                              Dynamic App Icon
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded bg-white/8 border border-white/10 text-[9px] font-mono uppercase tracking-wider text-slate-300 shrink-0">
-                              {isNativeAndroid ? 'Live' : 'APK'}
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-400 truncate">
-                            {iconRotationState.autoRotateEnabled
-                              ? `Icon ${activeIconNumber} of 12 · Next change at ${slotInfo.nextChangeLabel}`
-                              : `Icon ${activeIconNumber} of 12 · Auto-rotate paused`}
-                          </p>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[12px] text-zinc-400 shrink-0">Quality</span>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-pressed={activeWaveQuality === 'balanced'}
+                            onClick={() => updatePreferences({navWaveQuality: 'balanced'})}
+                            className={`${pillCls(activeWaveQuality === 'balanced')} min-h-[30px] px-3 text-[11.5px]`}
+                          >
+                            30fps
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={activeWaveQuality === 'ultra'}
+                            onClick={() => updatePreferences({navWaveQuality: 'ultra'})}
+                            className={`${pillCls(activeWaveQuality === 'ultra')} min-h-[30px] px-3 text-[11.5px]`}
+                          >
+                            60fps Ultra
+                          </button>
                         </div>
                       </div>
-
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={iconRotationState.autoRotateEnabled}
-                        aria-label="Auto-Rotate Icons"
-                        onClick={() => {
-                          const next = setIconRotationEnabled(!iconRotationState.autoRotateEnabled);
-                          setIconRotationState(next);
-                        }}
-                        className={`relative w-11 h-6 rounded-full border transition-colors shrink-0 cursor-pointer ${
-                          iconRotationState.autoRotateEnabled
-                            ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)]'
-                            : 'bg-white/10 border-white/15'
-                        }`}
-                      >
-                        <span
-                          className={`absolute top-0.5 left-0.5 w-4.5 h-4.5 rounded-full bg-white shadow transition-transform ${
-                            iconRotationState.autoRotateEnabled ? 'translate-x-5' : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
                     </div>
+                  )}
+                </div>
+              </div>
+            </section>
 
-                    {/* Cadence selector row: 3x Daily | 4x Daily */}
-                    <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/[0.055]">
-                      <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
-                        Rotation schedule
-                      </span>
-                      <div
-                        role="radiogroup"
-                        aria-label="Daily icon rotation schedule"
-                        className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-black/40 border border-white/10"
-                      >
-                        {cadenceOptions.map((count) => {
-                          const selected = iconRotationState.rotationsPerDay === count;
-                          return (
-                            <button
-                              key={count}
-                              type="button"
-                              role="radio"
-                              aria-checked={selected}
-                              disabled={!iconRotationState.autoRotateEnabled}
-                              onClick={() => {
-                                const next = setIconRotationsPerDay(count);
-                                setIconRotationState(next);
-                              }}
-                              className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                                !iconRotationState.autoRotateEnabled
-                                  ? 'opacity-45 cursor-not-allowed text-slate-400'
-                                  : selected
-                                  ? 'bg-white/14 text-white border border-white/15 cursor-pointer'
-                                  : 'text-slate-400 hover:text-slate-200 border border-transparent cursor-pointer'
-                              }`}
-                            >
-                              {count}× Daily
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Read-only horizontal thumbnail preview strip (all 12 dragon icons) */}
-                    <div
-                      aria-label="12 rotating Ryuxy dragon icons preview"
-                      className="flex items-center gap-1.5 overflow-x-auto px-0.5 py-1 no-scrollbar"
-                    >
-                      {ANDROID_APP_ICON_VARIANTS.map((variant) => {
-                        const isActive = variant.index === iconRotationState.currentIconIndex;
-                        return (
-                          <div
-                            key={variant.id}
-                            aria-current={isActive ? 'true' : undefined}
-                            title={`${variant.label} · ${variant.subtitle}`}
-                            className={`relative shrink-0 rounded-[7px] transition-all pointer-events-none select-none ${
-                              isActive
-                                ? 'opacity-100 scale-105 ring-[1.5px] ring-white/90 ring-offset-1 ring-offset-[#0D101B]'
-                                : 'opacity-45'
-                            }`}
-                          >
-                            <LauncherMonogramIcon
-                              variantId={variant.id}
-                              sizePx={22}
-                              roundedClass="rounded-[6px]"
-                              showGlow={false}
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
+            {/* 4. PLAYBACK & AUDIO — OPEN */}
+            <section>
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 pb-1.5">
+                Playback &amp; Audio
+              </h2>
+              <div className="divide-y divide-white/[0.07] border-t border-b border-white/[0.07]">
+                {/* Default Audio — open single-row borderless segmented bar */}
+                <div className="py-3.5 space-y-2.5">
+                  <div className="text-[13.5px] font-medium text-white">Default Audio</div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Default Audio"
+                    className="bg-[#0F1016] rounded-xl p-1 flex items-center gap-0"
+                  >
+                    {(['sub', 'multi', 'eng_dub', 'hindi_dub'] as const).map((cat) => {
+                      const active = preferences.defaultAudio === cat;
+                      const shortLabel =
+                        cat === 'eng_dub' ? 'Eng Dub' : LANGUAGE_CATEGORY_LABEL[cat];
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => updatePreferences({defaultAudio: cat})}
+                          className={segBtnCls(active)}
+                        >
+                          {shortLabel}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-              );
-            })()}
-          </section>
 
-          {/* Default Audio, Spoiler Protection, Data Saver */}
-          <section className="pt-6 border-t border-white/[0.06] space-y-6">
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-2">
-                <Headphones className="w-4 h-4 text-[var(--rx-secondary)]" />
-                <h3 className="font-display text-sm sm:text-base font-semibold text-white">
-                  Default Audio Preference
-                </h3>
-              </div>
-              <p className="text-xs text-slate-400">
-                Prioritizes and highlights your preferred audio track first on every Anime detail page.
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                {LANGUAGE_CATEGORY_ORDER.map((cat) => {
-                  const active = preferences.defaultAudio === cat;
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => updatePreferences({defaultAudio: cat})}
-                      className={`min-h-[44px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
-                        active
-                          ? 'rx-pill-cta text-white'
-                          : 'bg-[var(--rx-bg)]/70 text-slate-300 border border-white/8 hover:border-white/25'
-                      }`}
-                    >
-                      {LANGUAGE_CATEGORY_LABEL[cat]}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="pt-5 border-t border-white/[0.06] space-y-2.5">
-              <div className="flex items-center gap-2">
-                <Smartphone className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                <h3 className="font-display text-sm sm:text-base font-semibold text-white">
-                  Preferred Music App
-                </h3>
-              </div>
-              <p className="text-xs text-slate-400">
-                Choose which app receives manual handoffs and background media fallback when a direct in-app stream is unavailable.
-              </p>
-              <div className="grid grid-cols-3 gap-2 pt-1">
-                {MUSIC_APP_OPTIONS.map((opt) => {
-                  const active =
-                    normalizePreferredMusicApp(preferences.preferredMusicApp) === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => updatePreferences({preferredMusicApp: opt.id})}
-                      className={`min-h-[44px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
-                        active
-                          ? 'rx-pill-cta text-white'
-                          : 'bg-[var(--rx-bg)]/70 text-slate-300 border border-white/8 hover:border-white/25'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="pt-5 border-t border-white/[0.06] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Headphones className="w-4 h-4 text-emerald-400" />
-                  <h3 className="font-display text-sm sm:text-base font-semibold text-white">
-                    Connect Spotify (Background Playback)
-                  </h3>
+                {/* Preferred Music App — open single-row borderless segmented bar */}
+                <div className="py-3.5 space-y-2.5">
+                  <div className="text-[13.5px] font-medium text-white">Preferred Music App</div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Preferred Music App"
+                    className="bg-[#0F1016] rounded-xl p-1 flex items-center gap-0"
+                  >
+                    {MUSIC_APP_OPTIONS.map((opt) => {
+                      const active =
+                        normalizePreferredMusicApp(preferences.preferredMusicApp) === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => updatePreferences({preferredMusicApp: opt.id})}
+                          className={segBtnCls(active)}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                {spotifySession && (
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-bold text-emerald-300">
-                    Connected{spotifySession.product ? ` · ${spotifySession.product}` : ''}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-slate-400">
-                Link your Spotify account via OAuth PKCE so Raphael can launch anime tracks
-                directly on your active Spotify device in the background without leaving Ryuxy.
-              </p>
 
-              <div className="space-y-3 pt-1">
-                {spotifySession ? (
-                  <div className="space-y-2.5 pt-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-xs text-slate-200">
-                        Signed in as{' '}
-                        <strong className="text-white">
-                          {spotifySession.displayName || 'Spotify Listener'}
-                        </strong>
+                {/* Connect Spotify (Single inline row) */}
+                <div className="py-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[13.5px] font-medium text-white truncate">
+                          Connect Spotify
+                        </span>
+                        {spotifySession && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-[10px] font-semibold text-emerald-300 shrink-0">
+                            Connected{spotifySession.product ? ` · ${spotifySession.product}` : ''}
+                          </span>
+                        )}
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-[11.5px] text-zinc-400 truncate">
+                        {spotifySession
+                          ? `Signed in as ${spotifySession.displayName || 'Spotify Listener'}`
+                          : 'Background Playback'}
+                      </p>
+                    </div>
+
+                    {spotifySession ? (
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           disabled={spotifyLoadingDevices}
                           onClick={() => void handleRefreshSpotifyDevices()}
-                          className="min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                          className="min-h-[32px] px-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[11.5px] font-medium text-white inline-flex items-center gap-1 disabled:opacity-50"
                         >
                           <RefreshCw
-                            className={`w-3.5 h-3.5 ${spotifyLoadingDevices ? 'animate-spin' : ''}`}
+                            className={`w-3 h-3 ${spotifyLoadingDevices ? 'animate-spin' : ''}`}
                           />
-                          <span>Refresh Devices</span>
+                          <span>Refresh</span>
                         </button>
                         <button
                           type="button"
@@ -4186,165 +4200,120 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             setSpotifyDevices([]);
                             setSpotifyMsg({ok: true, text: 'Spotify account disconnected.'});
                           }}
-                          className="min-h-[36px] px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-xs font-semibold text-rose-200"
+                          className="min-h-[32px] px-2.5 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-[11.5px] font-medium text-rose-300"
                         >
                           Disconnect
                         </button>
                       </div>
-                    </div>
-
-                    {spotifyDevices.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {spotifyDevices.map((dev) => (
-                          <span
-                            key={dev.id}
-                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium ${
-                              dev.is_active
-                                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                                : 'bg-white/5 border-white/10 text-slate-300'
-                            }`}
-                          >
-                            {dev.name} · {dev.type}
-                            {dev.is_active ? ' (Active)' : ''}
-                          </span>
-                        ))}
-                      </div>
                     ) : (
-                      <p className="text-[11px] text-slate-400">
-                        {spotifyLoadingDevices
-                          ? 'Scanning Spotify Connect devices...'
-                          : 'No awake Spotify device found yet — open Spotify on your phone or desktop once to enable instant background playback.'}
-                      </p>
+                      <button
+                        type="button"
+                        disabled={spotifyConnecting}
+                        onClick={() => void handleConnectSpotify()}
+                        className="min-h-[34px] px-3.5 rounded-full bg-white text-[#08080A] text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 hover:bg-zinc-100 transition-colors"
+                      >
+                        {spotifyConnecting ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Headphones className="w-3.5 h-3.5" />
+                        )}
+                        <span>{spotifyConnecting ? 'Connecting...' : 'Connect Spotify'}</span>
+                      </button>
                     )}
                   </div>
-                ) : (
+
+                  {spotifySession && spotifyDevices.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {spotifyDevices.map((dev) => (
+                        <span
+                          key={dev.id}
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                            dev.is_active
+                              ? 'bg-emerald-500/15 text-emerald-200'
+                              : 'bg-white/[0.05] text-zinc-300'
+                          }`}
+                        >
+                          {dev.name} · {dev.type}
+                          {dev.is_active ? ' (Active)' : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {spotifyMsg && (
+                    <p
+                      className={`text-[11.5px] flex items-center gap-1.5 ${
+                        spotifyMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
+                      }`}
+                    >
+                      {spotifyMsg.ok ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>{spotifyMsg.text}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* 5. VIEWING PREFERENCES */}
+            <section>
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 pb-1.5">
+                Viewing Preferences
+              </h2>
+              <div className="divide-y divide-white/[0.07] border-t border-b border-white/[0.07]">
+                {/* Spoiler Protection Toggle */}
+                <div className="min-h-[54px] py-3 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-medium text-white">
+                      Spoiler Protection
+                    </div>
+                    <p className="text-[11.5px] text-zinc-400 truncate">
+                      Blur synopses and review notes until tapped
+                    </p>
+                  </div>
                   <button
                     type="button"
-                    disabled={spotifyConnecting}
-                    onClick={() => void handleConnectSpotify()}
-                    className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-2 disabled:opacity-60"
+                    role="switch"
+                    aria-label="Spoiler Protection"
+                    aria-checked={preferences.spoilerProtection}
+                    onClick={() =>
+                      updatePreferences({spoilerProtection: !preferences.spoilerProtection})
+                    }
+                    style={switchTrackStyle(preferences.spoilerProtection)}
+                    className="relative w-[42px] h-[24px] rounded-full transition-colors p-[3px] shrink-0 cursor-pointer"
                   >
-                    {spotifyConnecting ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Headphones className="w-4 h-4" />
-                    )}
-                    <span>{spotifyConnecting ? 'Connecting Spotify...' : 'Connect Spotify'}</span>
+                    <span className={switchKnobCls(preferences.spoilerProtection)} />
                   </button>
-                )}
+                </div>
 
-                {spotifyMsg && (
-                  <p
-                    className={`text-xs flex items-center gap-1.5 ${
-                      spotifyMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
-                    }`}
+                {/* Data Saver Mode Toggle */}
+                <div className="min-h-[54px] py-3 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-medium text-white">Data Saver Mode</div>
+                    <p className="text-[11.5px] text-zinc-400 truncate">
+                      Skip wide banners and load lighter cover art
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Data Saver Mode"
+                    aria-checked={preferences.dataSaver}
+                    onClick={() => updatePreferences({dataSaver: !preferences.dataSaver})}
+                    style={switchTrackStyle(preferences.dataSaver)}
+                    className="relative w-[42px] h-[24px] rounded-full transition-colors p-[3px] shrink-0 cursor-pointer"
                   >
-                    {spotifyMsg.ok ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <XCircle className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    <span>{spotifyMsg.text}</span>
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="pt-5 border-t border-white/[0.06] divide-y divide-white/[0.06]">
-              {/* Spoiler Protection Toggle */}
-              <div className="flex items-center justify-between gap-4 pb-4">
-                <div className="flex items-start gap-3">
-                  <ShieldAlert className="w-5 h-5 text-[var(--rx-secondary)] shrink-0 mt-0.5" />
-                  <div>
-                    <div className="text-sm font-semibold text-white">Spoiler Protection</div>
-                    <p className="text-xs text-slate-400">
-                      Blur synopses on unfinished titles and hide friend review notes until tapped.
-                    </p>
-                  </div>
+                    <span className={switchKnobCls(preferences.dataSaver)} />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={preferences.spoilerProtection}
-                  onClick={() =>
-                    updatePreferences({spoilerProtection: !preferences.spoilerProtection})
-                  }
-                  className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
-                    preferences.spoilerProtection ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
-                  }`}
-                >
-                  <span
-                    className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                      preferences.spoilerProtection ? 'translate-x-6' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
               </div>
-
-              {/* Data Saver Toggle */}
-              <div className="flex items-center justify-between gap-4 pt-4">
-                <div className="flex items-start gap-3">
-                  <Wifi className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
-                  <div>
-                    <div className="text-sm font-semibold text-white">Data Saver Mode</div>
-                    <p className="text-xs text-slate-400">
-                      Skip wide hero banner backdrops and load lighter cover art on mobile connections.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={preferences.dataSaver}
-                  onClick={() => updatePreferences({dataSaver: !preferences.dataSaver})}
-                  className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
-                    preferences.dataSaver ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
-                  }`}
-                >
-                  <span
-                    className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                      preferences.dataSaver ? 'translate-x-6' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              {/* Winter Frost Overlay Toggle (tucked inside Settings / Appearance) */}
-              <div className="flex items-center justify-between gap-4 pt-4">
-                <div className="flex items-start gap-3">
-                  <Snowflake className="w-5 h-5 text-sky-200 shrink-0 mt-0.5" />
-                  <div>
-                    <div className="text-sm font-semibold text-white">Winter Frost Overlay</div>
-                    <p className="text-xs text-slate-400">
-                      Show multi-depth bokeh snowfall and subtle crystalline frost glow inside Raphael.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={winterFrostEnabled}
-                  aria-label="Toggle Winter Frost Overlay"
-                  onClick={() => {
-                    const next = !winterFrostEnabled;
-                    setWinterFrostEnabled(next);
-                    setStoredWinterFrostEnabled(next);
-                  }}
-                  className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
-                    winterFrostEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
-                  }`}
-                >
-                  <span
-                    className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                      winterFrostEnabled ? 'translate-x-6' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-            </div>
-          </section>
-        </div>
-      )}
+            </section>
+          </div>
+        );
+      })()}
 
       {/* SECTION 3: MANGA EXTENSIONS */}
       {section === 'extensions' && <MangaExtensionsManager />}

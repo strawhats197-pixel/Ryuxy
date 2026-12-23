@@ -26,10 +26,10 @@ interface VariantGlintTheme {
 }
 
 const VARIANT_GLINT_THEMES: Record<AndroidAppIconVariant, VariantGlintTheme> = {
-  ryuxy_01: {motif: 'spark', colors: ['#FCE7F3', '#F472B6', '#C82266'], ringColor: '#F472B6', ringSecondary: '#C82266', bloomHighlight: '#FCE7F3'},
+  ryuxy_01: {motif: 'spark', colors: ['#F3E8FF', '#A855F7', '#5B21B6'], ringColor: '#8B2CFF', ringSecondary: '#320F94', bloomHighlight: '#F5F3FF'},
   ryuxy_02: {motif: 'spark', colors: ['#FFEDD5', '#F9A882', '#9D4EDD'], ringColor: '#F9A882', ringSecondary: '#6B21A8', bloomHighlight: '#FFF1F2'},
   ryuxy_03: {motif: 'spark', colors: ['#CCFBF1', '#2DD4BF', '#059669'], ringColor: '#00F0C8', ringSecondary: '#04573D', bloomHighlight: '#ECFDF5'},
-  ryuxy_04: {motif: 'spark', colors: ['#F3E8FF', '#A855F7', '#5B21B6'], ringColor: '#8B2CFF', ringSecondary: '#320F94', bloomHighlight: '#F5F3FF'},
+  ryuxy_04: {motif: 'spark', colors: ['#FCE7F3', '#F472B6', '#C82266'], ringColor: '#F472B6', ringSecondary: '#C82266', bloomHighlight: '#FCE7F3'},
   ryuxy_05: {motif: 'spark', colors: ['#FCE7F3', '#EC4899', '#7E22CE'], ringColor: '#FF087B', ringSecondary: '#3E0D6B', bloomHighlight: '#FDF2F8'},
   ryuxy_06: {motif: 'ember', colors: ['#FEF3C7', '#FB923C', '#C2410C'], ringColor: '#FB9B18', ringSecondary: '#8B220A', bloomHighlight: '#FFF7ED'},
   ryuxy_07: {motif: 'frost', colors: ['#CFFAFE', '#22D3EE', '#1D4ED8'], ringColor: '#00F0FF', ringSecondary: '#1B2D78', bloomHighlight: '#ECFEFF'},

@@ -4,10 +4,10 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 export const VARIANTS = [
-  {id: 'ryuxy_01', num: '01', alias: 'LauncherRyuxy01', file: 'ryuxy_icon_01.png', label: 'Ryuxy', isDefault: true, bgStart: '#F58BB8', bgEnd: '#C82266'},
+  {id: 'ryuxy_01', num: '01', alias: 'LauncherRyuxy01', file: 'ryuxy_icon_01.png', label: 'Ryuxy', isDefault: true, bgStart: '#8B2CFF', bgEnd: '#320F94'},
   {id: 'ryuxy_02', num: '02', alias: 'LauncherRyuxy02', file: 'ryuxy_icon_02.png', label: 'Ryuxy', isDefault: false, bgStart: '#F9A882', bgEnd: '#461C5E'},
   {id: 'ryuxy_03', num: '03', alias: 'LauncherRyuxy03', file: 'ryuxy_icon_03.png', label: 'Ryuxy', isDefault: false, bgStart: '#00F0C8', bgEnd: '#04573D'},
-  {id: 'ryuxy_04', num: '04', alias: 'LauncherRyuxy04', file: 'ryuxy_icon_04.png', label: 'Ryuxy', isDefault: false, bgStart: '#8B2CFF', bgEnd: '#320F94'},
+  {id: 'ryuxy_04', num: '04', alias: 'LauncherRyuxy04', file: 'ryuxy_icon_04.png', label: 'Ryuxy', isDefault: false, bgStart: '#F58BB8', bgEnd: '#C82266'},
   {id: 'ryuxy_05', num: '05', alias: 'LauncherRyuxy05', file: 'ryuxy_icon_05.png', label: 'Ryuxy', isDefault: false, bgStart: '#FF087B', bgEnd: '#3E0D6B'},
   {id: 'ryuxy_06', num: '06', alias: 'LauncherRyuxy06', file: 'ryuxy_icon_06.png', label: 'Ryuxy', isDefault: false, bgStart: '#FB9B18', bgEnd: '#8B220A'},
   {id: 'ryuxy_07', num: '07', alias: 'LauncherRyuxy07', file: 'ryuxy_icon_07.png', label: 'Ryuxy', isDefault: false, bgStart: '#00F0FF', bgEnd: '#1B2D78'},

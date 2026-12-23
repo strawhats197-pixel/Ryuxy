@@ -5972,17 +5972,33 @@ async function startServer() {
           }
         }
         if (personId) {
-          const creditsR = await fetchTmdbJson(
-            `/person/${personId}/combined_credits`,
-            userTmdbKey
-          );
+          const [creditsR, personR] = await Promise.all([
+            fetchTmdbJson(`/person/${personId}/combined_credits`, userTmdbKey),
+            fetchTmdbJson(`/person/${personId}`, userTmdbKey),
+          ]);
           if (creditsR.ok) {
             const cData = creditsR.data as {
               cast?: Record<string, unknown>[];
               crew?: Record<string, unknown>[];
             };
-            const merged = [...(cData.cast ?? []), ...(cData.crew ?? [])]
-              .filter((r) => r.media_type === 'movie' || r.media_type === 'tv');
+            const talkGenres = new Set([10767, 10763]);
+            const talkTitleRe =
+              /\b(tonight show|late show|late night with|jimmy fallon|jimmy kimmel|stephen colbert|david letterman|conan o'brien|daily show|saturday night live|ellen degeneres|graham norton|kelly clarkson show|watch what happens live|good morning america|today show|entertainment tonight|access hollywood|the view|hot ones|actors on actors|academy awards|golden globes|emmy awards)\b/i;
+            const selfCharRe =
+              /^\s*(self|himself|herself|themselves|guest|host|presenter|special guest|correspondent|panelist)\b/i;
+
+            const merged = [...(cData.cast ?? []), ...(cData.crew ?? [])].filter((r) => {
+              if (r.media_type !== 'movie' && r.media_type !== 'tv') return false;
+              const genres = Array.isArray(r.genre_ids) ? r.genre_ids : [];
+              if (genres.some((g) => talkGenres.has(Number(g)))) return false;
+              const titleStr = String(r.title || r.name || r.original_title || r.original_name || '');
+              if (titleStr && talkTitleRe.test(titleStr)) return false;
+              const charStr = String(r.character || '').trim();
+              if (charStr && (selfCharRe.test(charStr) || /\(archive footage\)/i.test(charStr))) {
+                return false;
+              }
+              return true;
+            });
             const seen = new Set<string>();
             const unique = merged.filter((r) => {
               const k = `${String(r.media_type)}:${Number(r.id)}`;
@@ -5990,12 +6006,43 @@ async function startServer() {
               seen.add(k);
               return true;
             });
-            unique.sort((a, b) => Number(b.popularity || 0) - Number(a.popularity || 0));
+            unique.sort((a, b) => {
+              const scoreA =
+                Math.log10(Math.max(1, Number(a.vote_count || 0)) + 1) * 35 +
+                Number(a.popularity || 0);
+              const scoreB =
+                Math.log10(Math.max(1, Number(b.vote_count || 0)) + 1) * 35 +
+                Number(b.popularity || 0);
+              return scoreB - scoreA;
+            });
+
+            const pRaw = personR.ok ? (personR.data as Record<string, unknown>) : null;
+            const person = pRaw
+              ? {
+                  id: Number(pRaw.id || personId),
+                  name: typeof pRaw.name === 'string' ? pRaw.name : resolvedName,
+                  biography: typeof pRaw.biography === 'string' ? pRaw.biography : '',
+                  birthday: typeof pRaw.birthday === 'string' ? pRaw.birthday : null,
+                  deathday: typeof pRaw.deathday === 'string' ? pRaw.deathday : null,
+                  placeOfBirth:
+                    typeof pRaw.place_of_birth === 'string' ? pRaw.place_of_birth : null,
+                  knownForDepartment:
+                    typeof pRaw.known_for_department === 'string'
+                      ? pRaw.known_for_department
+                      : null,
+                  profilePath:
+                    typeof pRaw.profile_path === 'string' && pRaw.profile_path
+                      ? `https://image.tmdb.org/t/p/w300${pRaw.profile_path}`
+                      : null,
+                }
+              : null;
+
             res.json({
               ok: true,
               kind: 'person',
-              name: resolvedName,
-              results: filterOutJapaneseAnime(unique).slice(0, 24),
+              name: person?.name || resolvedName,
+              person,
+              results: filterOutJapaneseAnime(unique).slice(0, 30),
             });
             return;
           }

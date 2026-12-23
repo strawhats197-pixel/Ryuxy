@@ -10,6 +10,7 @@ import {
   Loader2,
   Maximize2,
   Puzzle,
+  RefreshCw,
   RotateCcw,
   Settings,
   X,
@@ -67,24 +68,212 @@ interface MangaReaderOverlayProps {
 }
 
 const READING_MODES: {value: MangaReadingMode; label: string}[] = [
-  {value: 'longstrip', label: 'Longstrip (Webtoon)'},
+  {value: 'longstrip', label: 'Longstrip'},
   {value: 'vertical_paged', label: 'Vertical Paged'},
-  {value: 'rtl', label: 'Right-to-Left (Manga)'},
+  {value: 'rtl', label: 'Right-to-Left'},
   {value: 'ltr', label: 'Left-to-Right'},
 ];
 
 const FIT_MODES: {value: MangaFitMode; label: string}[] = [
   {value: 'fit_width', label: 'Fit Width'},
   {value: 'fit_height', label: 'Fit Height'},
-  {value: 'original', label: 'Original Size'},
+  {value: 'original', label: 'Original'},
 ];
 
 const BG_OPTIONS: {value: MangaReaderBg; label: string; textDark?: boolean}[] = [
-  {value: '#000000', label: 'Pitch Black'},
+  {value: '#050507', label: 'Obsidian'},
   {value: '#121216', label: 'Dark Gray'},
   {value: '#F4ECD8', label: 'Sepia Warm', textDark: true},
   {value: '#FFFFFF', label: 'White', textDark: true},
 ];
+
+// Session-level memory cache for resolved proxy/referer image URLs.
+const resolvedChapterPageCache = new Map<string, string>();
+
+function appendCacheBust(url: string, attempt: number): string {
+  if (!url || url.startsWith('data:') || url.startsWith('blob:')) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}_ryx_r=${attempt}`;
+}
+
+interface ReaderPageImageProps {
+  chapterId?: string;
+  chapterUrl?: string;
+  page: MangaPage;
+  pageArrayIdx: number;
+  resolvedUrl?: string;
+  onResolvedUrl: (pageIndex: number, url: string) => void;
+  className: string;
+  zoomScale: number;
+  isPriority: boolean;
+  isLightBg: boolean;
+  minSkeletonHeight?: number;
+}
+
+const ReaderPageImage: React.FC<ReaderPageImageProps> = ({
+  chapterId,
+  chapterUrl,
+  page,
+  pageArrayIdx,
+  resolvedUrl,
+  onResolvedUrl,
+  className,
+  zoomScale,
+  isPriority,
+  isLightBg,
+  minSkeletonHeight = 360,
+}) => {
+  const cacheKey = `${chapterId || ''}_${page.index}`;
+  const cachedInitial = resolvedUrl || resolvedChapterPageCache.get(cacheKey);
+  const [activeSrc, setActiveSrc] = useState<string>(cachedInitial || page.imageUrl);
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
+  const [retryCount, setRetryCount] = useState(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const nextUrl = resolvedUrl || resolvedChapterPageCache.get(cacheKey) || page.imageUrl;
+    setActiveSrc(nextUrl);
+    setStatus('loading');
+    setRetryCount(0);
+  }, [cacheKey, page.imageUrl, resolvedUrl]);
+
+  const handleLoad = () => {
+    if (!mountedRef.current) return;
+    setStatus('loaded');
+    if (activeSrc && !activeSrc.includes('_ryx_r=')) {
+      resolvedChapterPageCache.set(cacheKey, activeSrc);
+    }
+  };
+
+  const handleError = () => {
+    if (!mountedRef.current) return;
+    const raw = page.rawUrl || page.imageUrl;
+
+    // Attempt 1: referer/proxy resolution
+    if (retryCount === 0 && raw && !activeSrc.startsWith('data:')) {
+      setRetryCount(1);
+      setStatus('loading');
+      void resolveMangaImageWithReferer(raw, chapterUrl).then((resolved) => {
+        if (!mountedRef.current) return;
+        if (resolved) {
+          resolvedChapterPageCache.set(cacheKey, resolved);
+          onResolvedUrl(page.index, resolved);
+          setActiveSrc(resolved);
+          return;
+        }
+        // If proxy returned nothing, fall through to cache-busted retry.
+        setRetryCount(2);
+        setActiveSrc(appendCacheBust(page.imageUrl, 1));
+      });
+      return;
+    }
+
+    // Attempt 2: cache-bust direct URL
+    if (retryCount === 1 && !activeSrc.startsWith('data:')) {
+      setRetryCount(2);
+      setStatus('loading');
+      setActiveSrc(appendCacheBust(raw || page.imageUrl, 2));
+      return;
+    }
+
+    // All automatic retries exhausted — show clean retry card (never a broken icon)
+    setStatus('error');
+  };
+
+  const handleManualRetry = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const raw = page.rawUrl || page.imageUrl;
+    setRetryCount(0);
+    setStatus('loading');
+    if (raw && !raw.startsWith('data:')) {
+      void resolveMangaImageWithReferer(raw, chapterUrl).then((resolved) => {
+        if (!mountedRef.current) return;
+        if (resolved) {
+          resolvedChapterPageCache.set(cacheKey, resolved);
+          onResolvedUrl(page.index, resolved);
+          setActiveSrc(resolved);
+        } else {
+          setActiveSrc(appendCacheBust(raw, Date.now() % 10000));
+        }
+      });
+    } else {
+      setActiveSrc(appendCacheBust(page.imageUrl, Date.now() % 10000));
+    }
+  };
+
+  if (status === 'error') {
+    return (
+      <div
+        data-page-idx={pageArrayIdx}
+        className="w-full max-w-2xl mx-auto px-4 py-10 flex items-center justify-center"
+        style={{minHeight: minSkeletonHeight}}
+      >
+        <button
+          type="button"
+          onClick={handleManualRetry}
+          className={`w-full max-w-xs rounded-2xl px-5 py-6 flex flex-col items-center justify-center gap-2.5 text-center transition-colors ${
+            isLightBg
+              ? 'bg-black/[0.06] hover:bg-black/[0.1] text-slate-900'
+              : 'bg-[#0D0E12] hover:bg-[#14161D] text-white'
+          }`}
+        >
+          <RefreshCw className={`w-5 h-5 ${isLightBg ? 'text-slate-700' : 'text-zinc-300'}`} />
+          <div className="space-y-0.5">
+            <div className="text-xs font-semibold">Page {page.index} failed to load</div>
+            <div className={`text-[11px] ${isLightBg ? 'text-slate-600' : 'text-zinc-400'}`}>
+              Tap to retry page
+            </div>
+          </div>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-page-idx={pageArrayIdx}
+      className="relative w-full flex items-center justify-center"
+      style={
+        status === 'loading'
+          ? {minHeight: minSkeletonHeight}
+          : undefined
+      }
+    >
+      {status === 'loading' && (
+        <div
+          className={`absolute inset-0 mx-auto max-w-3xl rounded-xl animate-pulse ${
+            isLightBg ? 'bg-black/[0.08]' : 'bg-[#0E0E13]'
+          }`}
+        />
+      )}
+      <img
+        src={activeSrc}
+        alt={`Page ${page.index}`}
+        loading={isPriority ? 'eager' : 'lazy'}
+        decoding="async"
+        fetchPriority={isPriority ? 'high' : 'auto'}
+        referrerPolicy="no-referrer"
+        onLoad={handleLoad}
+        onError={handleError}
+        style={
+          zoomScale > 1
+            ? {width: '100%', maxWidth: 'none', maxHeight: 'none', height: 'auto'}
+            : undefined
+        }
+        className={`${className} transition-opacity duration-200 ${
+          status === 'loaded' ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+    </div>
+  );
+};
 
 export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   anilistId,
@@ -114,7 +303,6 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const [chapterPage, setChapterPage] = useState(() => Math.floor(initialChapterIndex / 50));
   const [zoomScale, setZoomScale] = useState(1);
   const [proxiedPages, setProxiedPages] = useState<Record<number, string>>({});
-  const attemptedImageFallbackRef = useRef<Set<string>>(new Set());
   const [isOfflineCached, setIsOfflineCached] = useState(false);
   const [downloadingChapterId, setDownloadingChapterId] = useState<string | null>(null);
   const [downloadMsgByChapter, setDownloadMsgByChapter] = useState<Record<string, string>>({});
@@ -129,6 +317,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const trackedChaptersRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const preloadedUrlsRef = useRef<Set<string>>(new Set());
   const touchStartRef = useRef<{x: number; y: number; dist: number | null}>({
     x: 0,
     y: 0,
@@ -169,6 +358,34 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     saveReaderSettings(next);
     setSettings(next);
   }, []);
+
+  const handleResolvedPageUrl = useCallback((pageIndex: number, url: string) => {
+    const chId = activeChapterIdRef.current;
+    if (chId) {
+      resolvedChapterPageCache.set(`${chId}_${pageIndex}`, url);
+    }
+    setProxiedPages((prev) => (prev[pageIndex] === url ? prev : {...prev, [pageIndex]: url}));
+  }, []);
+
+  // Preload next 2-3 pages in the background whenever the active page changes.
+  useEffect(() => {
+    if (pages.length === 0 || typeof Image === 'undefined') return;
+    const chId = currentChapter?.id || '';
+    const start = Math.max(0, currentPageIdx);
+    const end = Math.min(pages.length, currentPageIdx + 4);
+    for (let i = start; i < end; i += 1) {
+      const p = pages[i];
+      if (!p) continue;
+      const cacheKey = `${chId}_${p.index}`;
+      const src = proxiedPages[p.index] || resolvedChapterPageCache.get(cacheKey) || p.imageUrl;
+      if (!src || preloadedUrlsRef.current.has(src)) continue;
+      preloadedUrlsRef.current.add(src);
+      const img = new Image();
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
+      img.src = src;
+    }
+  }, [currentPageIdx, pages, proxiedPages, currentChapter?.id]);
 
   useEffect(() => {
     if (!settings.keepScreenAwake) return;
@@ -228,6 +445,15 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         cleanupFn = res.cleanup;
         setPages(res.pages);
         setFallbackUrl(res.fallbackExternalUrl);
+        // Prime memory cache map with any previously resolved URLs for this chapter
+        const hydrated: Record<number, string> = {};
+        for (const p of res.pages) {
+          const cached = resolvedChapterPageCache.get(`${ch.id}_${p.index}`);
+          if (cached) hydrated[p.index] = cached;
+        }
+        if (Object.keys(hydrated).length > 0) {
+          setProxiedPages(hydrated);
+        }
         const nextChapter = chaptersRef.current[chapterIndexRef.current + 1];
         if (res.pages.length > 0 && nextChapter) {
           prefetchMangaPages(nextChapter, dataSaver, anilistId);
@@ -277,7 +503,10 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     try {
       const resolvedPages = pages.map((p) => ({
         ...p,
-        imageUrl: proxiedPages[p.index] || p.imageUrl,
+        imageUrl:
+          proxiedPages[p.index] ||
+          resolvedChapterPageCache.get(`${targetChapterId}_${p.index}`) ||
+          p.imageUrl,
       }));
       await saveOfflineChapter({
         anilistId,
@@ -386,6 +615,13 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     }
     lastTapRef.current = now;
 
+    if (showSettings || showChapterDrawer || showSourceDrawer) {
+      setShowSettings(false);
+      setShowChapterDrawer(false);
+      setShowSourceDrawer(false);
+      return;
+    }
+
     if (!isHorizontal) {
       setShowHud((v) => !v);
       return;
@@ -408,18 +644,18 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     if (isHorizontal || pages.length === 0) return;
     const el = e.currentTarget;
     const mid = el.scrollTop + el.clientHeight * 0.45;
-    const imgs = el.querySelectorAll('img[data-page-idx]');
+    const pageEls = el.querySelectorAll('[data-page-idx]');
     let matchedIdx = -1;
-    for (let i = 0; i < imgs.length; i += 1) {
-      const imgEl = imgs[i] as HTMLElement;
-      if (imgEl.offsetTop + imgEl.offsetHeight >= mid) {
-        const parsed = Number(imgEl.dataset.pageIdx);
+    for (let i = 0; i < pageEls.length; i += 1) {
+      const pageEl = pageEls[i] as HTMLElement;
+      if (pageEl.offsetTop + pageEl.offsetHeight >= mid) {
+        const parsed = Number(pageEl.dataset.pageIdx);
         if (Number.isFinite(parsed)) matchedIdx = parsed;
         break;
       }
     }
-    if (matchedIdx < 0 && imgs.length > 0) {
-      const lastParsed = Number((imgs[imgs.length - 1] as HTMLElement).dataset.pageIdx);
+    if (matchedIdx < 0 && pageEls.length > 0) {
+      const lastParsed = Number((pageEls[pageEls.length - 1] as HTMLElement).dataset.pageIdx);
       if (Number.isFinite(lastParsed)) matchedIdx = lastParsed;
     }
     if (matchedIdx >= 0) {
@@ -497,9 +733,12 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const activePage = pages[currentPageIdx] ?? pages[0];
   const hasPrevChapter = chapterIndex > 0;
   const hasNextChapter = chapterIndex < chapters.length - 1;
+  const anyDrawerOpen = showSourceDrawer || showSettings || showChapterDrawer;
 
   const overlayContent = (
     <div
+      data-testid="manga-reader-overlay"
+      data-ryu-hide="true"
       className="fixed inset-0 z-[100] flex flex-col select-none"
       style={{backgroundColor: settings.backgroundColor}}
       role="dialog"
@@ -507,26 +746,26 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
       aria-label={`Reading ${mangaTitle}`}
     >
       {showHud && (
-        <header className="fixed top-0 left-0 right-0 z-20 pt-[max(env(safe-area-inset-top),2.25rem)] bg-black/85 backdrop-blur-sm border-b border-white/10 px-3 py-2.5 flex items-center justify-between gap-2 text-white">
-          <div className="flex items-center gap-2 min-w-0">
+        <header className="fixed top-0 left-0 right-0 z-20 pt-[max(env(safe-area-inset-top),0.75rem)] bg-[#050507]/80 backdrop-blur-md border-b border-white/[0.06] px-2.5 py-2 flex items-center justify-between gap-2 text-white">
+          <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
               onClick={onClose}
               aria-label="Exit manga reader"
-              className="min-h-[40px] min-w-[40px] rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0"
+              className="min-h-[38px] min-w-[38px] rounded-full hover:bg-white/10 flex items-center justify-center shrink-0 text-white"
             >
-              <X className="w-5 h-5" />
+              <ChevronLeft className="w-5 h-5" />
             </button>
             <div className="min-w-0">
-              <div className="text-xs font-bold truncate">{mangaTitle}</div>
-              <div className="text-[11px] text-slate-300 truncate">
+              <div className="text-[13px] font-semibold truncate leading-tight">{mangaTitle}</div>
+              <div className="text-[11px] text-zinc-400 truncate leading-tight">
                 {currentChapter?.label || 'Chapter'}
                 {activeSourceLabel ? ` · ${activeSourceLabel}` : ''}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
             {onSwitchSource && (
               <button
                 type="button"
@@ -536,12 +775,11 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                   setShowSourceDrawer((v) => !v);
                 }}
                 aria-label="Switch Extension Source"
-                className={`min-h-[38px] px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 ${
-                  showSourceDrawer ? 'bg-[var(--rx-accent)] text-white' : 'bg-white/10 hover:bg-white/20'
+                className={`min-h-[36px] min-w-[36px] rounded-full flex items-center justify-center transition-colors ${
+                  showSourceDrawer ? 'bg-white text-[#08080A]' : 'text-zinc-200 hover:bg-white/10'
                 }`}
               >
-                <Puzzle className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Source</span>
+                <Puzzle className="w-4 h-4" />
               </button>
             )}
             <button
@@ -552,30 +790,11 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                 setShowChapterDrawer((v) => !v);
               }}
               aria-label="Chapter list"
-              className={`min-h-[38px] px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 ${
-                showChapterDrawer ? 'bg-[var(--rx-accent)] text-white' : 'bg-white/10 hover:bg-white/20'
+              className={`min-h-[36px] min-w-[36px] rounded-full flex items-center justify-center transition-colors ${
+                showChapterDrawer ? 'bg-white text-[#08080A]' : 'text-zinc-200 hover:bg-white/10'
               }`}
             >
               <List className="w-4 h-4" />
-              <span className="hidden sm:inline">
-                Ch {chapterIndex + 1}/{chapters.length}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoomScale((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
-              aria-label="Zoom out"
-              className="min-h-[38px] min-w-[38px] rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center"
-            >
-              <ZoomOut className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoomScale((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
-              aria-label="Zoom in"
-              className="min-h-[38px] min-w-[38px] rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center"
-            >
-              <ZoomIn className="w-4 h-4" />
             </button>
             {anilistId && pages.length > 0 && (
               <button
@@ -587,18 +806,18 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                 }}
                 aria-label="Download chapter offline"
                 title={isOfflineCached ? 'Saved offline' : 'Download chapter for offline reading'}
-                className={`min-h-[38px] px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 ${
+                className={`min-h-[36px] px-2 rounded-full flex items-center justify-center gap-1 transition-colors ${
                   isOfflineCached
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                    : 'bg-white/10 hover:bg-white/20'
+                    ? 'text-emerald-400'
+                    : 'text-zinc-200 hover:bg-white/10'
                 }`}
               >
                 {isDownloadingCurrent ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin" />
                 ) : isOfflineCached ? (
-                  <Check className="w-3.5 h-3.5" />
+                  <Check className="w-4 h-4" />
                 ) : (
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-4 h-4" />
                 )}
                 {currentDownloadMsg && (
                   <span className="text-[10px] font-mono">{currentDownloadMsg}</span>
@@ -613,8 +832,8 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                 setShowSettings((v) => !v);
               }}
               aria-label="Reader settings"
-              className={`min-h-[38px] min-w-[38px] rounded-lg flex items-center justify-center ${
-                showSettings ? 'bg-[var(--rx-accent)] text-white' : 'bg-white/10 hover:bg-white/20'
+              className={`min-h-[36px] min-w-[36px] rounded-full flex items-center justify-center transition-colors ${
+                showSettings ? 'bg-white text-[#08080A]' : 'text-zinc-200 hover:bg-white/10'
               }`}
             >
               <Settings className="w-4 h-4" />
@@ -632,15 +851,20 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchCancel}
         className={`flex-1 overflow-auto ${
-          isHorizontal ? 'flex items-center justify-center p-2' : 'pt-14 pb-20'
+          isHorizontal ? 'flex items-center justify-center p-2 pt-16 pb-24' : 'pt-14 pb-28'
         }`}
       >
         {loading ? (
-          <div className="h-full min-h-[60vh] flex flex-col items-center justify-center gap-3 px-6 text-center">
-            <Loader2 className="w-8 h-8 animate-spin text-[var(--rx-accent)]" />
-            <p className={`text-sm font-medium ${isLightBg ? 'text-slate-800' : 'text-slate-200'}`}>
-              Loading chapter pages...
-            </p>
+          <div className="w-full max-w-3xl mx-auto px-3 pt-4 space-y-3">
+            {[420, 520].map((h, i) => (
+              <div
+                key={i}
+                style={{height: h}}
+                className={`w-full rounded-xl animate-pulse ${
+                  isLightBg ? 'bg-black/[0.08]' : 'bg-[#0E0E13]'
+                }`}
+              />
+            ))}
           </div>
         ) : pages.length === 0 ? (
           <div className="h-full min-h-[60vh] flex flex-col items-center justify-center gap-4 px-6 text-center max-w-md mx-auto">
@@ -649,7 +873,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
               <h3 className={`font-display text-base font-bold ${isLightBg ? 'text-slate-900' : 'text-white'}`}>
                 Pages Protected on This Source
               </h3>
-              <p className={`text-xs leading-relaxed ${isLightBg ? 'text-slate-700' : 'text-slate-300'}`}>
+              <p className={`text-xs leading-relaxed ${isLightBg ? 'text-slate-700' : 'text-zinc-400'}`}>
                 Switch extensions in-reader or open this chapter cleanly in the in-app browser without leaving Ryuxy.
               </p>
             </div>
@@ -661,7 +885,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                     e.stopPropagation();
                     setShowSourceDrawer(true);
                   }}
-                  className="min-h-[44px] px-4 rounded-xl bg-white/15 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  className="min-h-[42px] px-4 rounded-xl bg-white/[0.08] text-white text-xs font-semibold inline-flex items-center gap-1.5"
                 >
                   <Puzzle className="w-4 h-4" />
                   <span>Switch Source</span>
@@ -674,7 +898,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                     e.stopPropagation();
                     void openExternalReaderUrl(fallbackUrl);
                   }}
-                  className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-2"
+                  className="min-h-[42px] px-5 rounded-xl bg-white text-[#08080A] text-xs font-semibold inline-flex items-center gap-2"
                 >
                   <span>Open In-App Browser</span>
                   <ExternalLink className="w-4 h-4" />
@@ -687,33 +911,18 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
             className="min-w-full flex items-center justify-center shrink-0"
             style={{width: zoomScale > 1 ? `${Math.round(zoomScale * 100)}%` : '100%'}}
           >
-            <img
-              src={proxiedPages[activePage.index] || activePage.imageUrl}
-              alt={`Page ${activePage.index}`}
-              referrerPolicy="no-referrer"
-              style={
-                zoomScale > 1
-                  ? {width: '100%', maxWidth: 'none', maxHeight: 'none', height: 'auto'}
-                  : undefined
-              }
-              onError={() => {
-                const raw = activePage.rawUrl || activePage.imageUrl;
-                const reqChapterId = currentChapter?.id;
-                const key = `${reqChapterId || ''}_${activePage.index}`;
-                if (
-                  raw &&
-                  !attemptedImageFallbackRef.current.has(key) &&
-                  !proxiedPages[activePage.index]?.startsWith('data:')
-                ) {
-                  attemptedImageFallbackRef.current.add(key);
-                  void resolveMangaImageWithReferer(raw, currentChapter?.url).then((resolved) => {
-                    if (resolved && activeChapterIdRef.current === reqChapterId) {
-                      setProxiedPages((prev) => ({...prev, [activePage.index]: resolved}));
-                    }
-                  });
-                }
-              }}
+            <ReaderPageImage
+              chapterId={currentChapter?.id}
+              chapterUrl={currentChapter?.url}
+              page={activePage}
+              pageArrayIdx={currentPageIdx}
+              resolvedUrl={proxiedPages[activePage.index]}
+              onResolvedUrl={handleResolvedPageUrl}
               className={imageFitClass}
+              zoomScale={zoomScale}
+              isPriority
+              isLightBg={isLightBg}
+              minSkeletonHeight={460}
             />
           </div>
         ) : (
@@ -725,36 +934,19 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
             }}
           >
             {pages.map((page, pageArrayIdx) => (
-              <img
-                key={page.index}
-                data-page-idx={pageArrayIdx}
-                src={proxiedPages[page.index] || page.imageUrl}
-                alt={`Page ${page.index}`}
-                loading="lazy"
-                referrerPolicy="no-referrer"
-                style={
-                  zoomScale > 1
-                    ? {width: '100%', maxWidth: 'none', maxHeight: 'none', height: 'auto'}
-                    : undefined
-                }
-                onError={() => {
-                  const raw = page.rawUrl || page.imageUrl;
-                  const reqChapterId = currentChapter?.id;
-                  const key = `${reqChapterId || ''}_${page.index}`;
-                  if (
-                    raw &&
-                    !attemptedImageFallbackRef.current.has(key) &&
-                    !proxiedPages[page.index]?.startsWith('data:')
-                  ) {
-                    attemptedImageFallbackRef.current.add(key);
-                    void resolveMangaImageWithReferer(raw, currentChapter?.url).then((resolved) => {
-                      if (resolved && activeChapterIdRef.current === reqChapterId) {
-                        setProxiedPages((prev) => ({...prev, [page.index]: resolved}));
-                      }
-                    });
-                  }
-                }}
+              <ReaderPageImage
+                key={`${currentChapter?.id || 'ch'}-${page.index}`}
+                chapterId={currentChapter?.id}
+                chapterUrl={currentChapter?.url}
+                page={page}
+                pageArrayIdx={pageArrayIdx}
+                resolvedUrl={proxiedPages[page.index]}
+                onResolvedUrl={handleResolvedPageUrl}
                 className={imageFitClass}
+                zoomScale={zoomScale}
+                isPriority={Math.abs(pageArrayIdx - currentPageIdx) <= 2}
+                isLightBg={isLightBg}
+                minSkeletonHeight={320}
               />
             ))}
           </div>
@@ -765,26 +957,33 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-[max(calc(env(safe-area-inset-top)+4.5rem),5.25rem)] left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-emerald-500/95 text-white text-xs font-bold shadow-xl border border-emerald-300/50 flex items-center gap-1.5 whitespace-nowrap pointer-events-none"
+          className="fixed top-[max(calc(env(safe-area-inset-top)+4rem),4.75rem)] left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-emerald-500/95 text-white text-xs font-bold shadow-xl flex items-center gap-1.5 whitespace-nowrap pointer-events-none"
         >
           <Check className="w-3.5 h-3.5 shrink-0" />
           <span>{chapterToast}</span>
         </div>
       )}
 
-      {settings.showPageIndicator && pages.length > 0 && (
-        <div className="fixed bottom-16 right-3 z-20 rounded-lg bg-black/75 border border-white/15 px-2.5 py-1 text-[11px] font-mono text-white pointer-events-none">
+      {settings.showPageIndicator && pages.length > 0 && !anyDrawerOpen && (
+        <div
+          data-testid="manga-page-indicator"
+          className={`fixed right-3 z-20 rounded-lg bg-[#0E0E13]/85 backdrop-blur-md px-2.5 py-1 text-[11px] font-mono text-white pointer-events-none transition-all duration-200 ${
+            showHud
+              ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]'
+              : 'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))]'
+          }`}
+        >
           {currentPageIdx + 1} / {pages.length}
         </div>
       )}
 
       {showHud && (
-        <footer className="fixed bottom-0 left-0 right-0 z-20 pb-[env(safe-area-inset-bottom)] bg-black/85 backdrop-blur-sm border-t border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-white">
+        <footer className="fixed bottom-0 left-0 right-0 z-20 pb-[max(env(safe-area-inset-bottom),0.5rem)] bg-[#050507]/85 backdrop-blur-md border-t border-white/[0.06] px-3 pt-2 flex items-center justify-between gap-2 text-white">
           <button
             type="button"
             disabled={!hasPrevChapter}
             onClick={() => setChapterIndex((i) => Math.max(0, i - 1))}
-            className="min-h-[40px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1 disabled:opacity-40"
+            className="min-h-[38px] px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] text-xs font-semibold flex items-center gap-1 disabled:opacity-35"
           >
             <ChevronLeft className="w-4 h-4" />
             <span>Prev Ch</span>
@@ -797,11 +996,11 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
               max={pages.length - 1}
               value={currentPageIdx}
               onChange={(e) => setCurrentPageIdx(Number(e.target.value))}
-              className="flex-1 accent-[var(--rx-accent)]"
+              className="flex-1 accent-white"
               aria-label="Page slider"
             />
           ) : (
-            <span className="text-xs font-mono text-slate-300 truncate">
+            <span className="text-[11px] font-mono text-zinc-400 truncate">
               {currentChapter?.label || ''}
             </span>
           )}
@@ -813,7 +1012,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
               markChapterCompleted();
               setChapterIndex((i) => Math.min(chapters.length - 1, i + 1));
             }}
-            className="rx-pill-cta min-h-[40px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1 disabled:opacity-40"
+            className="min-h-[38px] px-3 rounded-xl bg-white text-[#08080A] text-xs font-semibold flex items-center gap-1 disabled:opacity-35"
           >
             <span>Next Ch</span>
             <ChevronRight className="w-4 h-4" />
@@ -821,31 +1020,46 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         </footer>
       )}
 
+      {anyDrawerOpen && (
+        <div
+          className="fixed inset-0 z-[25] bg-black/60"
+          onClick={() => {
+            setShowSourceDrawer(false);
+            setShowSettings(false);
+            setShowChapterDrawer(false);
+          }}
+        />
+      )}
+
       {showSourceDrawer && onSwitchSource && (
         <div
+          data-ryu-hide="true"
           onClick={(e) => e.stopPropagation()}
-          className="fixed inset-x-0 bottom-0 z-30 max-h-[82vh] overflow-y-auto rounded-t-3xl bg-[#141620] border-t border-white/15 p-5 pb-8 space-y-3 text-white shadow-2xl"
+          className="fixed inset-x-0 bottom-0 z-30 max-h-[82vh] overflow-y-auto rounded-t-[20px] bg-[#0E0E13] px-5 pt-2.5 pb-[max(env(safe-area-inset-bottom),1.5rem)] space-y-4 text-white"
         >
+          <div className="mx-auto h-1 w-9 rounded-full bg-white/20" />
           <div className="flex items-center justify-between">
-            <h3 className="font-display text-base font-bold">Switch Manga Extension</h3>
+            <h3 className="font-display text-base font-semibold">Switch Source</h3>
             <button
               type="button"
               onClick={() => setShowSourceDrawer(false)}
-              className="min-h-[36px] min-w-[36px] rounded-lg bg-white/10 flex items-center justify-center"
+              aria-label="Close source sheet"
+              className="min-h-[34px] min-w-[34px] rounded-full text-zinc-400 hover:text-white flex items-center justify-center"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="divide-y divide-white/[0.08]">
             <button
               type="button"
               onClick={() => {
                 onSwitchSource('auto');
                 setShowSourceDrawer(false);
               }}
-              className="min-h-[42px] px-3.5 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)] text-left text-xs font-semibold"
+              className="w-full py-3 text-left text-[13px] font-medium flex items-center justify-between hover:bg-white/[0.03] px-1"
             >
-              Auto Cascade (Recommended)
+              <span>Auto Cascade</span>
+              <span className="text-[11px] text-emerald-400">Recommended</span>
             </button>
             {sourceAvailability?.mangadex !== false && (
               <button
@@ -854,7 +1068,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                   onSwitchSource('mangadex_only');
                   setShowSourceDrawer(false);
                 }}
-                className="min-h-[42px] px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-left text-xs font-semibold"
+                className="w-full py-3 text-left text-[13px] font-medium text-zinc-200 hover:bg-white/[0.03] px-1"
               >
                 MangaDex
               </button>
@@ -866,7 +1080,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                   onSwitchSource('comick_only');
                   setShowSourceDrawer(false);
                 }}
-                className="min-h-[42px] px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-left text-xs font-semibold"
+                className="w-full py-3 text-left text-[13px] font-medium text-zinc-200 hover:bg-white/[0.03] px-1"
               >
                 ComicK
               </button>
@@ -878,7 +1092,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                   onSwitchSource('weebcentral_only');
                   setShowSourceDrawer(false);
                 }}
-                className="min-h-[42px] px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-left text-xs font-semibold"
+                className="w-full py-3 text-left text-[13px] font-medium text-zinc-200 hover:bg-white/[0.03] px-1"
               >
                 WeebCentral
               </button>
@@ -891,9 +1105,10 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                   onSwitchSource('suwayomi', undefined, src.id);
                   setShowSourceDrawer(false);
                 }}
-                className="min-h-[42px] px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-left text-xs font-semibold"
+                className="w-full py-3 text-left text-[13px] font-medium text-zinc-200 hover:bg-white/[0.03] px-1 flex items-center justify-between"
               >
-                {src.displayName} (Ext)
+                <span>{src.displayName}</span>
+                <span className="text-[11px] text-zinc-500">Extension</span>
               </button>
             ))}
             {(availableExtensions ?? [])
@@ -914,7 +1129,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                     onSwitchSource('extension', ext);
                     setShowSourceDrawer(false);
                   }}
-                  className="min-h-[42px] px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-left text-xs font-semibold"
+                  className="w-full py-3 text-left text-[13px] font-medium text-zinc-200 hover:bg-white/[0.03] px-1"
                 >
                   {ext.name}
                 </button>
@@ -925,42 +1140,68 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
 
       {showSettings && (
         <div
+          data-ryu-hide="true"
           onClick={(e) => e.stopPropagation()}
-          className="fixed inset-x-0 bottom-0 z-30 max-h-[82vh] overflow-y-auto rounded-t-3xl bg-[#141620] border-t border-white/15 p-5 pb-8 space-y-5 text-white shadow-2xl"
+          className="fixed inset-x-0 bottom-0 z-30 max-h-[82vh] overflow-y-auto rounded-t-[20px] bg-[#0E0E13] px-5 pt-2.5 pb-[max(env(safe-area-inset-bottom),1.5rem)] space-y-5 text-white"
         >
+          <div className="mx-auto h-1 w-9 rounded-full bg-white/20" />
           <div className="flex items-center justify-between">
-            <h3 className="font-display text-base font-bold">Reader Settings</h3>
-            <div className="flex items-center gap-2">
+            <h3 className="font-display text-base font-semibold">Reader Settings</h3>
+            <button
+              type="button"
+              onClick={() => setShowSettings(false)}
+              aria-label="Close reader settings"
+              className="min-h-[34px] min-w-[34px] rounded-full text-zinc-400 hover:text-white flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-zinc-400">Zoom</span>
+              <span className="text-[11px] font-mono text-zinc-400">{Math.round(zoomScale * 100)}%</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
-                onClick={() => setZoomScale(1)}
-                className="min-h-[34px] px-2.5 rounded-lg bg-white/10 text-xs flex items-center gap-1"
+                onClick={() => setZoomScale((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
+                className="min-h-[38px] rounded-xl bg-white/[0.06] text-xs font-medium text-zinc-200 flex items-center justify-center gap-1.5"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset Zoom</span>
+                <ZoomOut className="w-3.5 h-3.5" />
+                <span>Out</span>
               </button>
               <button
                 type="button"
-                onClick={() => setShowSettings(false)}
-                className="min-h-[36px] min-w-[36px] rounded-lg bg-white/10 flex items-center justify-center"
+                onClick={() => setZoomScale(1)}
+                className="min-h-[38px] rounded-xl bg-white/[0.06] text-xs font-medium text-zinc-200 flex items-center justify-center gap-1.5"
               >
-                <X className="w-4 h-4" />
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomScale((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
+                className="min-h-[38px] rounded-xl bg-white/[0.06] text-xs font-medium text-zinc-200 flex items-center justify-center gap-1.5"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+                <span>In</span>
               </button>
             </div>
           </div>
 
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-slate-300">Reading Mode</div>
+            <div className="text-xs font-medium text-zinc-400">Reading Mode</div>
             <div className="grid grid-cols-2 gap-2">
               {READING_MODES.map((m) => (
                 <button
                   key={m.value}
                   type="button"
                   onClick={() => updateSettings({readingMode: m.value})}
-                  className={`min-h-[40px] px-3 rounded-xl text-xs font-medium border text-left ${
+                  className={`min-h-[38px] px-3 rounded-xl text-xs font-medium text-left transition-colors ${
                     settings.readingMode === m.value
-                      ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                      : 'bg-white/5 border-white/10 text-slate-300'
+                      ? 'bg-white text-[#08080A] font-semibold'
+                      : 'bg-white/[0.06] text-zinc-300'
                   }`}
                 >
                   {m.label}
@@ -970,17 +1211,17 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
           </div>
 
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-slate-300">Image Fit / Scale</div>
+            <div className="text-xs font-medium text-zinc-400">Image Fit</div>
             <div className="grid grid-cols-3 gap-2">
               {FIT_MODES.map((f) => (
                 <button
                   key={f.value}
                   type="button"
                   onClick={() => updateSettings({fitMode: f.value})}
-                  className={`min-h-[38px] px-2.5 rounded-xl text-xs font-medium border ${
+                  className={`min-h-[38px] px-2.5 rounded-xl text-xs font-medium transition-colors ${
                     settings.fitMode === f.value
-                      ? 'bg-[var(--rx-secondary)] border-[var(--rx-secondary)] text-white'
-                      : 'bg-white/5 border-white/10 text-slate-300'
+                      ? 'bg-white text-[#08080A] font-semibold'
+                      : 'bg-white/[0.06] text-zinc-300'
                   }`}
                 >
                   {f.label}
@@ -990,33 +1231,35 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
           </div>
 
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-slate-300">Reader Background</div>
+            <div className="text-xs font-medium text-zinc-400">Background</div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {BG_OPTIONS.map((bg) => (
-                <button
-                  key={bg.value}
-                  type="button"
-                  onClick={() => updateSettings({backgroundColor: bg.value})}
-                  className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold border flex items-center gap-2 ${
-                    settings.backgroundColor === bg.value
-                      ? 'border-[var(--rx-accent)] ring-2 ring-[var(--rx-accent)]/40'
-                      : 'border-white/15'
-                  }`}
-                  style={{
-                    backgroundColor: bg.value,
-                    color: bg.textDark ? '#111827' : '#F8FAFC',
-                  }}
-                >
-                  <span className="truncate">{bg.label}</span>
-                </button>
-              ))}
+              {BG_OPTIONS.map((bg) => {
+                const active = settings.backgroundColor === bg.value;
+                return (
+                  <button
+                    key={bg.value}
+                    type="button"
+                    onClick={() => updateSettings({backgroundColor: bg.value})}
+                    className={`min-h-[38px] px-3 rounded-xl text-xs font-medium flex items-center justify-between gap-2 ${
+                      active ? 'ring-2 ring-white' : 'ring-1 ring-white/[0.08]'
+                    }`}
+                    style={{
+                      backgroundColor: bg.value,
+                      color: bg.textDark ? '#111827' : '#F8FAFC',
+                    }}
+                  >
+                    <span className="truncate">{bg.label}</span>
+                    {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {!isHorizontal && (
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs text-slate-300">
-                <span className="font-semibold">Page Gap (Longstrip / Vertical)</span>
+              <div className="flex items-center justify-between text-xs text-zinc-400">
+                <span className="font-medium">Page Gap</span>
                 <span className="font-mono">{settings.pageGap}px</span>
               </div>
               <input
@@ -1026,31 +1269,31 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                 step={2}
                 value={settings.pageGap}
                 onChange={(e) => updateSettings({pageGap: Number(e.target.value)})}
-                className="w-full accent-[var(--rx-accent)]"
+                className="w-full accent-white"
               />
             </div>
           )}
 
-          <div className="space-y-2.5">
+          <div className="divide-y divide-white/[0.08]">
             {[
-              {key: 'showPageIndicator' as const, label: 'Show page number indicator', val: settings.showPageIndicator},
-              {key: 'keepScreenAwake' as const, label: 'Keep screen awake while reading', val: settings.keepScreenAwake},
-              {key: 'autoTrackProgress' as const, label: 'Auto-track chapter progress on completion', val: settings.autoTrackProgress},
+              {key: 'showPageIndicator' as const, label: 'Show page indicator', val: settings.showPageIndicator},
+              {key: 'keepScreenAwake' as const, label: 'Keep screen awake', val: settings.keepScreenAwake},
+              {key: 'autoTrackProgress' as const, label: 'Auto-track chapter progress', val: settings.autoTrackProgress},
             ].map((row) => (
-              <div key={row.key} className="flex items-center justify-between gap-3 rounded-xl bg-white/5 px-3.5 py-2.5">
-                <span className="text-xs text-slate-200">{row.label}</span>
+              <div key={row.key} className="flex items-center justify-between gap-3 py-3">
+                <span className="text-[13px] text-zinc-200">{row.label}</span>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={row.val}
                   onClick={() => updateSettings({[row.key]: !row.val})}
-                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
-                    row.val ? 'bg-[var(--rx-accent)]' : 'bg-white/20'
+                  className={`w-10 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                    row.val ? 'bg-white' : 'bg-white/20'
                   }`}
                 >
                   <span
-                    className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                      row.val ? 'translate-x-5' : 'translate-x-0'
+                    className={`block w-5 h-5 rounded-full transition-transform ${
+                      row.val ? 'translate-x-4 bg-[#08080A]' : 'translate-x-0 bg-white'
                     }`}
                   />
                 </button>
@@ -1062,25 +1305,28 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
 
       {showChapterDrawer && (
         <div
+          data-ryu-hide="true"
           onClick={(e) => e.stopPropagation()}
-          className="fixed inset-x-0 bottom-0 z-30 max-h-[82vh] flex flex-col rounded-t-3xl bg-[#141620] border-t border-white/15 p-4 pb-8 text-white shadow-2xl space-y-3"
+          className="fixed inset-x-0 bottom-0 z-30 max-h-[82vh] flex flex-col rounded-t-[20px] bg-[#0E0E13] px-5 pt-2.5 pb-[max(env(safe-area-inset-bottom),1.5rem)] text-white space-y-3"
         >
+          <div className="mx-auto h-1 w-9 rounded-full bg-white/20 shrink-0" />
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h3 className="font-display text-base font-bold">Jump to Chapter</h3>
-              <p className="text-[11px] text-slate-400">{chapters.length} chapters indexed</p>
+              <h3 className="font-display text-base font-semibold">Jump to Chapter</h3>
+              <p className="text-[11px] text-zinc-400">{chapters.length} chapters</p>
             </div>
             <button
               type="button"
               onClick={() => setShowChapterDrawer(false)}
-              className="min-h-[36px] min-w-[36px] rounded-lg bg-white/10 flex items-center justify-center"
+              aria-label="Close chapter list"
+              className="min-h-[34px] min-w-[34px] rounded-full text-zinc-400 hover:text-white flex items-center justify-center"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
           {totalChapterPages > 1 && (
-            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 shrink-0">
               {Array.from({length: totalChapterPages}).map((_, pIdx) => {
                 const start = pIdx * CHAPTERS_PER_PAGE + 1;
                 const end = Math.min(chapters.length, (pIdx + 1) * CHAPTERS_PER_PAGE);
@@ -1089,10 +1335,10 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                     key={pIdx}
                     type="button"
                     onClick={() => setChapterPage(pIdx)}
-                    className={`min-h-[34px] px-3 rounded-lg text-xs font-mono shrink-0 ${
+                    className={`min-h-[32px] px-3 rounded-xl text-xs font-mono shrink-0 transition-colors ${
                       chapterPage === pIdx
-                        ? 'bg-[var(--rx-accent)] text-white font-bold'
-                        : 'bg-white/5 text-slate-300 border border-white/10'
+                        ? 'bg-white text-[#08080A] font-semibold'
+                        : 'bg-white/[0.06] text-zinc-300'
                     }`}
                   >
                     #{start}–{end}
@@ -1102,7 +1348,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
             </div>
           )}
 
-          <div className="flex-1 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-2 pr-1">
+          <div className="flex-1 overflow-y-auto divide-y divide-white/[0.08] pr-1">
             {chapters
               .slice(chapterPage * CHAPTERS_PER_PAGE, (chapterPage + 1) * CHAPTERS_PER_PAGE)
               .map((ch, localIdx) => {
@@ -1116,16 +1362,17 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                       setChapterIndex(absIdx);
                       setShowChapterDrawer(false);
                     }}
-                    className={`min-h-[42px] px-3 py-2 rounded-xl text-left text-xs border transition ${
-                      active
-                        ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)] text-white font-bold'
-                        : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'
+                    className={`w-full py-2.5 px-1 text-left text-[13px] flex items-center justify-between gap-2 transition-colors ${
+                      active ? 'text-white font-semibold' : 'text-zinc-300 hover:text-white'
                     }`}
                   >
-                    <div className="truncate">{ch.label}</div>
-                    {ch.scanlationGroup && (
-                      <div className="text-[10px] text-slate-400 truncate">{ch.scanlationGroup}</div>
-                    )}
+                    <div className="min-w-0">
+                      <div className="truncate">{ch.label}</div>
+                      {ch.scanlationGroup && (
+                        <div className="text-[11px] text-zinc-500 truncate">{ch.scanlationGroup}</div>
+                      )}
+                    </div>
+                    {active && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
                   </button>
                 );
               })}

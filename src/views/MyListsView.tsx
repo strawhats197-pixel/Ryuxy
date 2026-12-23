@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import {MediaPosterImage} from '../components/MediaPosterImage';
 import {MiniSkeletonLoader} from '../components/MiniSkeletonLoader';
+import {ObsidianSortSelect} from '../components/ObsidianPopovers';
 import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
 import {ScrollTopPill} from '../components/ScrollTopPill';
 import {computeAvailableEpisodeCap, useVault} from '../context/VaultContext';
@@ -1433,16 +1434,18 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               }}
             />
           </div>
-          <select
+          <ObsidianSortSelect
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as 'recent' | 'az' | 'rating')}
-            aria-label="Sort my list"
-            className="min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3 text-xs font-semibold text-[var(--rx-text)] focus:outline-none shrink-0"
-          >
-            <option value="recent" className="bg-[var(--rx-surface)]">Recent</option>
-            <option value="az" className="bg-[var(--rx-surface)]">A–Z</option>
-            <option value="rating" className="bg-[var(--rx-surface)]">Rating</option>
-          </select>
+            options={[
+              {value: 'recent', label: 'Recent'},
+              {value: 'az', label: 'A–Z'},
+              {value: 'rating', label: 'Rating'},
+            ]}
+            ariaLabel="Sort my list"
+            align="right"
+            className="min-h-[38px]"
+            onChange={(val) => setSortBy(val)}
+          />
         </div>
 
         <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -1841,27 +1844,30 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         typeof document !== 'undefined' &&
         createPortal(
           <div
+            data-ryu-hide="true"
             onClick={() => setMenuEntry(null)}
-            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            className="fixed inset-0 z-[100] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label={`Manage ${menuEntry.title}`}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md sm:max-w-lg max-h-[82dvh] overflow-y-auto rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-5 space-y-4 shadow-2xl"
+              className="w-full max-w-md sm:max-w-lg max-h-[82dvh] overflow-y-auto rounded-t-[20px] sm:rounded-2xl bg-[#0E0E13] px-5 pt-2.5 pb-[max(env(safe-area-inset-bottom),1.5rem)] space-y-4 shadow-2xl"
             >
+              <div className="mx-auto h-1 w-9 rounded-full bg-white/20 sm:hidden" />
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <h3 className="font-display text-base font-bold text-[var(--rx-text)] truncate">
+                  <h3 className="font-display text-base font-semibold text-white truncate">
                     {menuEntry.title}
                   </h3>
-                  <p className="text-xs text-[var(--rx-text-muted)]">Quick actions, rating, tags &amp; shelf</p>
+                  <p className="text-xs text-zinc-400">Quick actions, rating, tags &amp; shelf</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setMenuEntry(null)}
-                  className="min-h-[36px] min-w-[36px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text)]"
+                  aria-label="Close menu"
+                  className="min-h-[34px] min-w-[34px] rounded-full text-zinc-400 hover:text-white flex items-center justify-center shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>

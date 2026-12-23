@@ -560,33 +560,30 @@ export const ContentMixDonut: React.FC<ContentMixDonutProps> = ({
           </div>
         </div>
 
-        {/* Interactive Legend Pills */}
+        {/* Interactive 3-Column Borderless Legend Strip */}
         <div className="flex-1 w-full space-y-2">
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-3 gap-1.5">
             {segments.map((seg) => {
               const isSelected = selectedMedium === seg.key;
-              const meta = MEDIUM_META[seg.key];
               return (
                 <button
                   key={seg.key}
                   type="button"
                   onClick={() => toggleMedium(seg.key)}
                   aria-pressed={isSelected}
-                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold tabular-nums border transition-all ${
+                  className={`flex flex-col items-center justify-center gap-0.5 px-2 py-2.5 rounded-xl text-center transition-colors ${
                     isSelected
-                      ? meta.activePillClass
-                      : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10 hover:border-white/25'
+                      ? 'bg-white/[0.10] text-white'
+                      : 'bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300'
                   }`}
                 >
-                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${seg.dotClass}`} />
-                  <span>
-                    {seg.label} {seg.pct}% • {seg.count}
+                  <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${seg.dotClass}`} />
+                    <span className="truncate">{seg.label}</span>
                   </span>
-                  {isSelected ? (
-                    <ChevronUp className="w-3.5 h-3.5 opacity-80 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5 opacity-50 shrink-0" />
-                  )}
+                  <span className="font-mono text-[10.5px] text-zinc-400 tabular-nums whitespace-nowrap">
+                    {seg.pct}% · {seg.count}
+                  </span>
                 </button>
               );
             })}

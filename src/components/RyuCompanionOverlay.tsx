@@ -30,6 +30,7 @@ import {
   RyuSpritePose,
   stepRyuSpring2D,
 } from '../services/ryuLogic';
+import {hasBlockingOverlayInDom} from '../services/ryuVisibility';
 import {prefetchAllCoreRyuSprites} from '../services/ryuSpriteEngine';
 
 export interface RyuCompanionOverlayProps {
@@ -616,6 +617,35 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
   const [hasBottomComposer, setHasBottomComposer] = useState<boolean>(() =>
     detectBottomComposerOpen()
   );
+  const [hasBlockingOverlay, setHasBlockingOverlay] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? hasBlockingOverlayInDom(document.body) : false
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    let rafId: number | null = null;
+    const syncOverlayState = () => {
+      rafId = null;
+      const blocked = hasBlockingOverlayInDom(document.body);
+      setHasBlockingOverlay((prev) => (prev === blocked ? prev : blocked));
+    };
+    const schedule = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(syncOverlayState);
+    };
+    syncOverlayState();
+    const observer = new MutationObserver(schedule);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['role', 'aria-modal', 'aria-hidden', 'data-ryu-hide', 'hidden'],
+    });
+    return () => {
+      observer.disconnect();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   const sizePxRef = useRef(sizePx);
   sizePxRef.current = sizePx;
@@ -1602,7 +1632,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
     scheduleManualParachuteAfterDrop();
   };
 
-  if (!enabled || hidden || typeof document === 'undefined') return null;
+  if (!enabled || hidden || hasBlockingOverlay || typeof document === 'undefined') return null;
 
   const useTransformPosition =
     roamingEnabled || manualDisplaced || isDragging || isParachuting;

@@ -31,7 +31,9 @@ import {NavTabIcon, NavTabKey} from './components/NavTabIcon';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {RaphaelHeaderSigil} from './components/RaphaelHeaderSigil';
 import {RyuCompanionOverlay} from './components/RyuCompanionOverlay';
+import {RyuxyLaunchSplash} from './components/RyuxyLaunchSplash';
 import {RyuxyLoader} from './components/RyuxyLoader';
+import {shouldHideRyuFromFlags} from './services/ryuVisibility';
 import {SignInModal} from './components/SignInModal';
 import {UpdateAvailableModal} from './components/UpdateAvailableModal';
 import {WaterRippleOverlay} from './components/WaterRippleOverlay';
@@ -262,6 +264,10 @@ const AppShell: React.FC = () => {
   const [detailScrollTarget, setDetailScrollTarget] = useState<'launcher' | null>(null);
   const [raphaelOpen, setRaphaelOpen] = useState(false);
   const [ryuSanctuaryOpen, setRyuSanctuaryOpen] = useState(false);
+  const [splashFinished, setSplashFinished] = useState(false);
+  const handleSplashFinished = React.useCallback(() => {
+    setSplashFinished(true);
+  }, []);
   const [wallpaperStudioOpen, setWallpaperStudioOpen] = useState(false);
   const [deepLinkMediaId, setDeepLinkMediaId] = useState<string | null>(null);
   const [incomingWallpaperShare, setIncomingWallpaperShare] =
@@ -2455,13 +2461,25 @@ const AppShell: React.FC = () => {
       <OfflineIndicator />
       <RyuCompanionOverlay
         enabled={preferences.ryuCompanionEnabled !== false}
-        hidden={
-          ryuSanctuaryOpen ||
-          isKeyboardOpen ||
-          raphaelOpen ||
-          detailId !== null ||
-          Boolean(publicProfileUid)
-        }
+        hidden={shouldHideRyuFromFlags({
+          enabled: preferences.ryuCompanionEnabled !== false,
+          hiddenProp: !splashFinished,
+          isKeyboardOpen,
+          appLocked,
+          onboardingVisible:
+            !onboardingDone &&
+            ((typeof window !== 'undefined' &&
+              new URLSearchParams(window.location.search).get('onboarding') === '1') ||
+              (isAuthResolved && isCloudProfileSynced && Boolean(user))),
+          detailOpen: detailId !== null,
+          raphaelOpen,
+          wallpaperStudioOpen,
+          sanctuaryOpen: ryuSanctuaryOpen,
+          publicProfileOpen: Boolean(publicProfileUid),
+          sharedPreviewOpen: Boolean(sharedPreview),
+          levelMilestoneOpen: Boolean(pendingLevelMilestone),
+          signInModalOpen: signInPromptOpen,
+        })}
         navVisible={
           activeTab !== 'profile' &&
           !isKeyboardOpen &&
@@ -2552,6 +2570,10 @@ const AppShell: React.FC = () => {
           </form>
         </div>
       )}
+      <RyuxyLaunchSplash
+        ready={Boolean(authReady || watchlistLoaded || isAuthResolved)}
+        onFinished={handleSplashFinished}
+      />
     </div>
   );
 };

@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {MediaPosterImage} from './MediaPosterImage';
+import {PortalAnchoredMenu} from './ObsidianPopovers';
 import {findWatchlistEntryForMedia, useVault} from '../context/VaultContext';
 import {
   formatAniListDate,
@@ -79,6 +80,7 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
   const [optimisticAdded, setOptimisticAdded] = useState(false);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const statusBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const showImdb = badgePrefs?.showImdb !== false;
   const showSeasons = badgePrefs?.showSeasons !== false;
@@ -297,6 +299,36 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
   const watchedProgress = tracked?.episodesWatched ?? 0;
 
   if (density === 'detailed') {
+    const unifiedAudio =
+      groupedAudioPills.length > 0 ? buildUnifiedAudioSegments(groupedAudioPills, false) : null;
+    const inlineAudioParts: string[] = [];
+    if (unifiedAudio) {
+      for (const group of unifiedAudio.segments) {
+        for (const tr of group.tracks) {
+          const label = tr === 'sub' ? 'SUB' : tr === 'eng' ? 'ENG' : 'HINDI';
+          inlineAudioParts.push(group.count !== null ? `${label} ${group.count}` : label);
+        }
+      }
+    }
+    const metaParts: string[] = [];
+    if (showImdb && ratingBadgeLabel) metaParts.push(ratingBadgeLabel);
+    metaParts.push(formatText);
+    metaParts.push(subtitleOverride ?? countText);
+    if (showSeasons && effectiveSeasons >= 2 && !(subtitleOverride ?? countText).includes('Season')) {
+      metaParts.push(`${effectiveSeasons} Seasons`);
+    }
+    if (inlineAudioParts.length > 0) metaParts.push(inlineAudioParts.join(' · '));
+    const progressLabel =
+      watchedProgress > 0
+        ? isCinema && anime.format === 'MOVIE'
+          ? 'Watched'
+          : isBook
+          ? `Pg ${watchedProgress}`
+          : isManga
+          ? `Ch ${watchedProgress}`
+          : `Ep ${watchedProgress}`
+        : null;
+
     return (
       <div
         role="button"
@@ -308,9 +340,9 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
             onSelect(anime);
           }
         }}
-        className="rx-glass-card rx-cv-row group cursor-pointer text-left w-full rounded-2xl p-3 flex items-center gap-3.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] hover:border-[var(--rx-accent)]/60"
+        className="rx-cv-row group cursor-pointer text-left w-full py-3 border-b border-white/[0.08] flex items-center gap-3.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-colors hover:bg-white/[0.025]"
       >
-        <div className="relative w-20 sm:w-24 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)] ring-1 ring-inset ring-white/[0.08]">
+        <div className="relative w-16 sm:w-[72px] aspect-[2/3] rounded-xl overflow-hidden bg-[#0D0E12] shrink-0">
           <MediaPosterImage
             src={coverUrl}
             alt={title}
@@ -323,211 +355,147 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
           />
         </div>
 
-        <div className="flex-1 min-w-0 space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] text-[10px] font-semibold text-[var(--rx-accent-text)]">
-                {formatText}
-              </span>
-              {showImdb && ratingBadgeLabel && (
-                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-[10px] font-bold text-amber-400 font-mono">
-                  {ratingBadgeLabel}
-                </span>
-              )}
-              {showSeasons && effectiveSeasons >= 2 && (
-                <span className="px-1.5 py-0.5 rounded-md bg-[var(--rx-secondary-soft)] text-[10px] font-bold text-[var(--rx-secondary)]">
-                  {effectiveSeasons} Seasons
-                </span>
-              )}
-            </div>
-
-            <div
-              ref={menuRef}
-              onPointerDown={stopBubble}
-              onTouchStart={(e) => e.stopPropagation()}
-              onClick={stopBubble}
-              className="relative shrink-0"
-            >
-              {tracked ? (
-                <button
-                  type="button"
-                  onPointerDown={stopBubble}
-                  onTouchStart={(e) => e.stopPropagation()}
-                  onClick={(e) => handleQuickAdd(e)}
-                  onKeyDown={(e) => e.stopPropagation()}
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold ${STATUS_PILL_STYLE[tracked.status]}`}
-                >
-                  <BookmarkCheck className="w-3 h-3" />
-                  <span>{statusText}</span>
-                  <ChevronDown className="w-2.5 h-2.5 opacity-85" />
-                </button>
-              ) : optimisticAdded ? (
-                <button
-                  type="button"
-                  onPointerDown={stopBubble}
-                  onTouchStart={(e) => e.stopPropagation()}
-                  onClick={(e) => handleQuickAdd(e)}
-                  onKeyDown={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/80 border border-emerald-300/60 text-[10px] font-bold text-white transition"
-                >
-                  <Check className="w-3 h-3" />
-                  <span>{isManga || isBook ? 'Read Later' : 'Watch Later'}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onPointerDown={stopBubble}
-                  onTouchStart={(e) => e.stopPropagation()}
-                  onClick={(e) => handleQuickAdd(e)}
-                  onKeyDown={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 hover:bg-[var(--rx-accent)] border border-white/20 text-[10px] font-semibold text-white transition"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>Add</span>
-                </button>
-              )}
-
-              {statusMenuOpen && tracked && (
-                <div
-                  onPointerDown={stopBubble}
-                  onTouchStart={(e) => e.stopPropagation()}
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute right-0 top-full mt-1.5 w-40 rounded-xl bg-[#0D101B] border border-white/15 shadow-2xl p-1.5 space-y-1 z-30"
-                >
-                  {STATUS_ORDER.map((st) => {
-                    const active = tracked.status === st;
-                    const lockedUnreleased =
-                      unreleased && (st === 'watching' || st === 'completed' || st === 'dropped');
-                    const lockedOngoing = st === 'completed' && isReleasing;
-                    const lockedOption = lockedUnreleased || lockedOngoing;
-                    return (
-                      <button
-                        key={st}
-                        type="button"
-                        disabled={lockedOption}
-                        title={
-                          lockedUnreleased
-                            ? 'Upcoming title — stays in Later until it premieres'
-                            : lockedOngoing
-                            ? 'Ongoing titles cannot be marked Completed'
-                            : undefined
-                        }
-                        onClick={(e) => void handleSelectShelf(e, st)}
-                        className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-between gap-1.5 transition-colors ${
-                          lockedOption
-                            ? 'text-slate-500 opacity-50 cursor-not-allowed'
-                            : active
-                            ? 'bg-[var(--rx-accent)] text-white'
-                            : 'text-slate-200 hover:bg-white/10'
-                        }`}
-                      >
-                        <span className="truncate">
-                          {statusLabels[st]}
-                          {lockedUnreleased ? ' (Upcoming)' : lockedOngoing ? ' (Ongoing)' : ''}
-                        </span>
-                        {active && <Check className="w-3 h-3 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={(e) => void handleRemoveFromShelf(e)}
-                    className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20 flex items-center gap-1.5 border-t border-white/10 mt-1 pt-1.5"
-                  >
-                    <Trash2 className="w-3 h-3 shrink-0" />
-                    <span>Remove</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <h3 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)] line-clamp-1 group-hover:text-[var(--rx-accent-text)]">
+        <div className="flex-1 min-w-0 space-y-1">
+          <h3 className="font-display text-[14.5px] sm:text-[15px] font-bold text-white line-clamp-1 group-hover:text-zinc-200">
             {title}
           </h3>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--rx-text-muted)]">
-            <span>{subtitleOverride ?? countText}</span>
-            {watchedProgress > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono text-[11px] font-semibold text-emerald-400">
-                  {isCinema && anime.format === 'MOVIE'
-                    ? 'Watched'
-                    : isBook
-                    ? `Pg ${watchedProgress}`
-                    : isManga
-                    ? `Ch ${watchedProgress}`
-                    : `Ep ${watchedProgress}`}
+          <div className="text-[11.5px] text-zinc-300 leading-snug flex flex-wrap items-center gap-x-1 gap-y-0.5 tabular-nums">
+            {metaParts
+              .flatMap((part) => part.split(' · '))
+              .map((part, idx) => (
+                <span
+                  key={`${part}-${idx}`}
+                  className="inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  {idx > 0 && <span className="text-zinc-600">·</span>}
+                  <span className={part.startsWith('★') ? 'text-amber-300 font-semibold' : ''}>
+                    {part}
+                  </span>
                 </span>
-              </>
-            )}
-            {anime.genres.length > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="truncate">{anime.genres.slice(0, 3).join(', ')}</span>
-              </>
+              ))}
+            {progressLabel && (
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <span className="text-zinc-600">·</span>
+                <span className="text-emerald-400 font-semibold font-mono">{progressLabel}</span>
+              </span>
             )}
           </div>
 
-          {groupedAudioPills.length > 0 && (() => {
-            const unified = buildUnifiedAudioSegments(groupedAudioPills, false);
-            return (
-              <div className="flex items-center min-w-0">
-                <span
-                  data-testid="unified-audio-pill"
-                  title={unified.title}
-                  className="inline-flex items-center gap-[4px] px-1.5 py-[3px] rounded-md text-[10px] leading-none font-bold bg-[#0b0f18]/90 backdrop-blur-sm border border-white/[0.12] whitespace-nowrap"
-                >
-                  {unified.segments.map((group, segIdx) => (
-                    <span
-                      key={`${group.tracks.join('-')}-${group.count ?? 'na'}-${segIdx}`}
-                      className="inline-flex items-center gap-[3px]"
+          {anime.genres.length > 0 && (
+            <p className="text-[11px] text-zinc-500 truncate">
+              {anime.genres.slice(0, 3).join(' · ')}
+            </p>
+          )}
+        </div>
+
+        <div
+          ref={menuRef}
+          onPointerDown={stopBubble}
+          onTouchStart={(e) => e.stopPropagation()}
+          onClick={stopBubble}
+          className="relative shrink-0 self-center"
+        >
+          {tracked ? (
+            <button
+              ref={statusBtnRef}
+              type="button"
+              onPointerDown={stopBubble}
+              onTouchStart={(e) => e.stopPropagation()}
+              onClick={(e) => handleQuickAdd(e)}
+              onKeyDown={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.12] text-[11px] font-semibold text-zinc-100 whitespace-nowrap transition-colors"
+            >
+              <span className="truncate max-w-[78px]">{statusText}</span>
+              <ChevronDown className="w-3 h-3 text-zinc-400 shrink-0" />
+            </button>
+          ) : optimisticAdded ? (
+            <button
+              ref={statusBtnRef}
+              type="button"
+              onPointerDown={stopBubble}
+              onTouchStart={(e) => e.stopPropagation()}
+              onClick={(e) => handleQuickAdd(e)}
+              onKeyDown={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-full bg-emerald-500/20 text-[11px] font-semibold text-emerald-300 whitespace-nowrap"
+            >
+              <Check className="w-3 h-3 shrink-0" />
+              <span>{isManga || isBook ? 'Saved' : 'Later'}</span>
+            </button>
+          ) : (
+            <button
+              ref={statusBtnRef}
+              type="button"
+              onPointerDown={stopBubble}
+              onTouchStart={(e) => e.stopPropagation()}
+              onClick={(e) => handleQuickAdd(e)}
+              onKeyDown={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1 min-h-[32px] px-3 rounded-full bg-white/[0.07] hover:bg-white hover:text-[#08080A] text-[11px] font-semibold text-white whitespace-nowrap transition-colors"
+            >
+              <Plus className="w-3 h-3 shrink-0" />
+              <span>Add</span>
+            </button>
+          )}
+
+          {tracked && (
+            <PortalAnchoredMenu
+              open={statusMenuOpen}
+              anchorEl={statusBtnRef.current}
+              onClose={() => setStatusMenuOpen(false)}
+              align="right"
+              menuWidth={196}
+              estimatedHeight={225}
+              role="menu"
+              ariaLabel={`Change status for ${title}`}
+            >
+              <div className="space-y-0.5">
+                {STATUS_ORDER.map((st) => {
+                  const active = tracked.status === st;
+                  const lockedUnreleased =
+                    unreleased && (st === 'watching' || st === 'completed' || st === 'dropped');
+                  const lockedOngoing = st === 'completed' && isReleasing;
+                  const lockedOption = lockedUnreleased || lockedOngoing;
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      disabled={lockedOption}
+                      title={
+                        lockedUnreleased
+                          ? 'Upcoming title — stays in Later until it premieres'
+                          : lockedOngoing
+                          ? 'Ongoing titles cannot be marked Completed'
+                          : undefined
+                      }
+                      onClick={(e) => void handleSelectShelf(e, st)}
+                      className={`w-full min-h-[36px] px-3 rounded-lg text-[12.5px] flex items-center justify-between gap-2 transition-colors ${
+                        lockedOption
+                          ? 'text-zinc-500 opacity-50 cursor-not-allowed'
+                          : active
+                          ? 'bg-white/[0.10] text-white font-semibold'
+                          : 'text-zinc-200 hover:bg-white/[0.06]'
+                      }`}
                     >
-                      {group.tracks.map((track) =>
-                        track === 'sub' ? (
-                          <span
-                            key={track}
-                            aria-label="Subbed"
-                            className="inline-flex items-center text-emerald-300"
-                          >
-                            <Subtitles className="w-3 h-3 stroke-[2.2] shrink-0" />
-                          </span>
-                        ) : track === 'eng' ? (
-                          <span
-                            key={track}
-                            aria-label="English Dub"
-                            className="inline-flex items-center text-sky-300"
-                          >
-                            <Headphones className="w-3 h-3 stroke-[2.2] shrink-0" />
-                          </span>
-                        ) : (
-                          <span
-                            key={track}
-                            aria-label="Hindi Dub"
-                            title={hasSavedHindiLink ? 'Hindi link saved in Ryuxy' : 'Hindi Dub'}
-                            className="inline-flex items-center gap-0.5 text-amber-300"
-                          >
-                            <span aria-hidden="true" className="text-[10.5px] font-bold leading-none">
-                              हि
-                            </span>
-                            {hasSavedHindiLink && (
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)] shrink-0" />
-                            )}
-                          </span>
-                        )
-                      )}
-                      {group.count !== null && (
-                        <span className="text-white/90 font-mono tabular-nums leading-none tracking-normal">
-                          {group.count}
-                        </span>
-                      )}
-                    </span>
-                  ))}
-                </span>
+                      <span className="truncate">
+                        {statusLabels[st]}
+                        {lockedUnreleased ? ' (Upcoming)' : lockedOngoing ? ' (Ongoing)' : ''}
+                      </span>
+                      {active && <Check className="w-3.5 h-3.5 text-white shrink-0" />}
+                    </button>
+                  );
+                })}
+                <div className="my-1 border-t border-white/[0.08]" />
+                <button
+                  type="button"
+                  onClick={(e) => void handleRemoveFromShelf(e)}
+                  className="w-full min-h-[36px] px-3 rounded-lg text-[12.5px] font-medium text-rose-400 hover:bg-rose-500/15 flex items-center gap-2 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Remove from List</span>
+                </button>
               </div>
-            );
-          })()}
+            </PortalAnchoredMenu>
+          )}
         </div>
       </div>
     );

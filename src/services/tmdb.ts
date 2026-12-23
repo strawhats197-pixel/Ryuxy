@@ -1988,15 +1988,26 @@ export async function fetchCinemaCollection(collectionId: number): Promise<Anime
   );
 }
 
-export async function fetchCinemaCreditWorks(params: {
+export interface PersonCreditProfile {
+  id: number;
+  name: string;
+  biography: string;
+  birthday: string | null;
+  deathday: string | null;
+  placeOfBirth: string | null;
+  knownForDepartment: string | null;
+  profilePath: string | null;
+}
+
+export async function fetchCinemaCreditDetails(params: {
   kind: 'person' | 'company';
   id?: number;
   name: string;
-}): Promise<AnimeMedia[]> {
+}): Promise<{person: PersonCreditProfile | null; works: AnimeMedia[]}> {
   const cleanName = params.name.trim();
-  if (!cleanName && !params.id) return [];
-  const swrKey = `tmdb:credit_works:${params.kind}:${params.id || cleanName.toLowerCase()}`;
-  return swrFetch<AnimeMedia[]>(
+  if (!cleanName && !params.id) return {person: null, works: []};
+  const swrKey = `tmdb:credit_details_v2:${params.kind}:${params.id || cleanName.toLowerCase()}`;
+  return swrFetch<{person: PersonCreditProfile | null; works: AnimeMedia[]}>(
     swrKey,
     async (sig) => {
       try {
@@ -2007,13 +2018,18 @@ export async function fetchCinemaCreditWorks(params: {
           signal: buildTmdbSignal(sig, 7500),
         });
         if (res.ok) {
-          const json = (await res.json()) as {ok?: boolean; results?: RawTmdbResult[]};
-          if (json.ok && Array.isArray(json.results) && json.results.length > 0) {
-            return filterOutJapaneseAnimeMedia(
+          const json = (await res.json()) as {
+            ok?: boolean;
+            person?: PersonCreditProfile | null;
+            results?: RawTmdbResult[];
+          };
+          if (json.ok && Array.isArray(json.results)) {
+            const works = filterOutJapaneseAnimeMedia(
               json.results.map((r) =>
                 normalizeTmdbToAnimeMedia(r, r.media_type === 'tv' ? 'tv' : 'movie')
               )
             );
+            return {person: json.person ?? null, works};
           }
         }
       } catch {
@@ -2022,13 +2038,23 @@ export async function fetchCinemaCreditWorks(params: {
       if (params.kind === 'company' && cleanName) {
         const studio = matchClientCinemaStudio(cleanName);
         if (studio) {
-          return fetchClientStudioSamples(studio, 'all');
+          const works = await fetchClientStudioSamples(studio, 'all');
+          return {person: null, works};
         }
       }
-      return [];
+      return {person: null, works: []};
     },
     {ttlMs: SWR_DEFAULT_TTL_MS}
   );
+}
+
+export async function fetchCinemaCreditWorks(params: {
+  kind: 'person' | 'company';
+  id?: number;
+  name: string;
+}): Promise<AnimeMedia[]> {
+  const details = await fetchCinemaCreditDetails(params);
+  return details.works;
 }
 
 export async function fetchCinemaRecommendations(

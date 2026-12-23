@@ -19,6 +19,7 @@ import {
   Send,
   Share2,
   ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Trash2,
@@ -41,6 +42,7 @@ import {
   where,
 } from 'firebase/firestore';
 import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
+import {ObsidianBottomSheet} from '../components/ObsidianPopovers';
 import {useVault} from '../context/VaultContext';
 import {db, formatFirestoreErrorMessage, isOwnerAuthUser} from '../lib/firebase';
 import {isSafeWallpaperImageSrc} from '../services/exploreHelpers';
@@ -524,6 +526,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   const [matchingThemeId, setMatchingThemeId] = useState<string | null>(null);
   const [moderatingId, setModeratingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [galleryFilterOpen, setGalleryFilterOpen] = useState(false);
   const [toast, setToast] = useState<StudioToast | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -1877,75 +1880,63 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     [studioItems]
   );
 
+  const activeFilterCount = (communityOnly ? 1 : 0) + (unifiedFilter !== 'all' ? 1 : 0);
+
   return (
     <div
-      className="fixed inset-0 z-[55] w-full max-w-[100vw] min-w-0 box-border bg-[var(--rx-bg)] text-[var(--rx-text)] flex flex-col overflow-hidden"
+      data-ryu-hide="true"
+      className="fixed inset-0 z-[55] w-full max-w-[100vw] min-w-0 box-border bg-[#050507] text-white flex flex-col overflow-hidden"
       role="region"
       aria-label="Wallpapers and PFPs Studio"
     >
-      {/* Sticky Top Header */}
-      <header className="shrink-0 bg-[#090d16] rx-sticky-topbar border-b border-[var(--rx-border)] shadow-sm pt-[max(env(safe-area-inset-top,0px),1rem)] lg:pt-0">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+      {/* Clean Borderless Top Header */}
+      <header className="shrink-0 bg-[#050507]/95 backdrop-blur-md border-b border-white/[0.06] pt-[max(env(safe-area-inset-top,0px),0.75rem)] lg:pt-0">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 h-12 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
               onClick={onBack}
               aria-label="Back to previous view"
-              className="min-h-[44px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 shrink-0 transition-colors"
+              className="min-h-[40px] min-w-[40px] rounded-full hover:bg-white/[0.08] text-white flex items-center justify-center shrink-0 transition-colors"
             >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Back</span>
+              <ArrowLeft className="w-5 h-5" />
             </button>
-
-            <div className="min-w-0">
-              <h1 className="font-display text-base sm:text-lg font-bold text-white truncate">
-                Wallpapers &amp; PFPs
-              </h1>
-              <p className="text-[11px] text-slate-400 truncate hidden sm:block">
-                4K Backdrops, Collector PFPs &amp; Community Artwork Vault
-              </p>
-            </div>
+            <h1 className="font-display text-[16px] sm:text-lg font-semibold text-white truncate">
+              Wallpapers &amp; PFPs
+            </h1>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={openUploadModal}
-              className="min-h-[40px] px-3 rounded-xl bg-white/10 hover:bg-white/16 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-              <span>Upload</span>
-            </button>
-
-            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] border border-white/10 px-2.5 py-1.5 text-[11px] font-medium text-[var(--rx-accent-text)] shrink-0">
-              <Palette className="w-3.5 h-3.5 shrink-0" />
-              <span className="max-w-[110px] sm:max-w-none truncate">{activeTheme.name}</span>
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={openUploadModal}
+            className="min-h-[34px] px-3.5 rounded-full bg-white text-[#08080A] hover:bg-zinc-200 text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Upload</span>
+          </button>
         </div>
 
-        {/* Studio Mode Switcher */}
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        {/* Crisp Underline Tabs */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div
             role="tablist"
             aria-label="Wallpaper Studio Modes"
-            className="flex items-center gap-2 overflow-x-auto no-scrollbar"
+            className="flex items-center gap-6 overflow-x-auto no-scrollbar"
           >
             <button
               type="button"
               role="tab"
               aria-selected={studioTab === 'gallery'}
               onClick={() => setStudioTab('gallery')}
-              className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer select-none touch-manipulation ${
+              className={`relative py-2.5 text-[13.5px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 studioTab === 'gallery'
-                  ? 'text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'text-white font-semibold'
+                  : 'text-zinc-400 hover:text-zinc-200 font-medium'
               }`}
             >
-              <ImageIcon className={`w-4 h-4 shrink-0 ${studioTab === 'gallery' ? 'text-[var(--rx-accent-bright)]' : ''}`} />
               <span>Gallery</span>
               {studioTab === 'gallery' && (
-                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[var(--rx-accent)]" />
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-white" />
               )}
             </button>
             <button
@@ -1953,21 +1944,20 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
               role="tab"
               aria-selected={studioTab === 'shared'}
               onClick={() => setStudioTab('shared')}
-              className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer select-none touch-manipulation ${
+              className={`relative py-2.5 text-[13.5px] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 studioTab === 'shared'
-                  ? 'text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'text-white font-semibold'
+                  : 'text-zinc-400 hover:text-zinc-200 font-medium'
               }`}
             >
-              <Inbox className={`w-4 h-4 shrink-0 ${studioTab === 'shared' ? 'text-[var(--rx-accent-bright)]' : ''}`} />
               <span>Shared</span>
               {sharedWithMe.length > 0 && (
-                <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-mono tabular-nums leading-none">
+                <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
                   {sharedWithMe.length}
                 </span>
               )}
               {studioTab === 'shared' && (
-                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[var(--rx-accent)]" />
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-white" />
               )}
             </button>
             <button
@@ -1975,16 +1965,15 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
               role="tab"
               aria-selected={studioTab === 'finder'}
               onClick={() => setStudioTab('finder')}
-              className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer select-none touch-manipulation ${
+              className={`relative py-2.5 text-[13.5px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 studioTab === 'finder'
-                  ? 'text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'text-white font-semibold'
+                  : 'text-zinc-400 hover:text-zinc-200 font-medium'
               }`}
             >
-              <Sparkles className={`w-4 h-4 shrink-0 ${studioTab === 'finder' ? 'text-[var(--rx-accent-bright)]' : ''}`} />
               <span>Finder</span>
               {studioTab === 'finder' && (
-                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[var(--rx-accent)]" />
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-white" />
               )}
             </button>
           </div>
@@ -1997,116 +1986,72 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         className="flex-1 overflow-y-auto"
         style={{paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)'}}
       >
-        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-3.5 sm:py-5">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3.5 sm:py-5">
           {studioTab === 'gallery' ? (
             <div className="space-y-3.5">
-              {/* Compact Search + Category Pills + Format Filter Strip */}
-              <div className="space-y-2">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              {/* Clean Search + ONE Single-Line Filter Bar */}
+              <div className="space-y-2.5">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filter anime, cinema, aesthetic, or uploader..."
-                    className="w-full min-h-[42px] rounded-xl bg-[#0D101B] border border-white/10 pl-10 pr-9 text-xs sm:text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
+                    placeholder="Search wallpapers, series, or creators..."
+                    className="w-full min-h-[40px] rounded-xl bg-[#0D0E12] pl-10 pr-9 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-white/25"
                   />
                   {searchQuery && (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
                       aria-label="Clear filter"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
 
-                {/* Borderless-Feel Horizontal Media Category Pills */}
-                <div
-                  role="tablist"
-                  aria-label="Media category filter"
-                  className="flex overflow-x-auto no-scrollbar items-center gap-1.5 pt-0.5 pb-2 border-b border-white/[0.06]"
-                >
+                {/* Single-line Horizontal Category + Filter Trigger Bar */}
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+                  <button
+                    type="button"
+                    onClick={() => setGalleryFilterOpen(true)}
+                    className={`min-h-[32px] px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                      activeFilterCount > 0
+                        ? 'bg-white text-[#08080A] font-semibold'
+                        : 'bg-white/[0.08] text-zinc-200 hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>Filter</span>
+                    {activeFilterCount > 0 && (
+                      <span className="font-mono text-[10.5px]">{activeFilterCount}</span>
+                    )}
+                  </button>
+
                   {MEDIA_CATEGORY_CHIPS.map((cat) => {
                     const active = mediaCategoryFilter === cat.value;
                     return (
                       <button
                         key={cat.value}
                         type="button"
-                        role="tab"
-                        aria-selected={active}
                         onClick={() => setMediaCategoryFilter(cat.value)}
-                        className={`min-h-[34px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-[0.98] whitespace-nowrap shrink-0 select-none touch-manipulation ${
+                        className={`min-h-[32px] px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                           active
-                            ? 'rx-pill-cta text-white'
-                            : 'bg-[#0D101B]/80 text-[var(--rx-text-muted)] hover:bg-[#14192b] hover:text-white'
+                            ? 'bg-white text-[#08080A] font-semibold'
+                            : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.09]'
                         }`}
                       >
-                        <span>{cat.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Single-Row Horizontal Scrollable Format Strip */}
-                <div
-                  role="toolbar"
-                  aria-label="Gallery filters"
-                  className="flex overflow-x-auto no-scrollbar gap-2 py-0.5 items-center"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={communityOnly}
-                    onClick={handleToggleCommunityOnly}
-                    className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 border select-none touch-manipulation ${
-                      communityOnly
-                        ? 'bg-gradient-to-r from-amber-500/25 via-rose-500/20 to-violet-500/25 border-amber-400/60 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.2)]'
-                        : 'bg-[#0D101B] text-[var(--rx-text-muted)] border-white/10 hover:text-[var(--rx-text)] hover:border-white/25'
-                    }`}
-                  >
-                    <Users
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        communityOnly ? 'text-amber-300' : ''
-                      }`}
-                    />
-                    <span>Community Only</span>
-                    <span
-                      className={`ml-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-mono ${
-                        communityOnly
-                          ? 'bg-amber-400/20 text-amber-200'
-                          : 'bg-white/[0.06] text-slate-400'
-                      }`}
-                    >
-                      {communityCount}
-                    </span>
-                  </button>
-
-                  {UNIFIED_FILTER_CHIPS.map((chip) => {
-                    const Icon = chip.icon;
-                    const active = unifiedFilter === chip.value;
-                    return (
-                      <button
-                        key={chip.value}
-                        type="button"
-                        onClick={() => setUnifiedFilter(chip.value)}
-                        className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border select-none touch-manipulation ${
-                          active
-                            ? 'rx-pill-cta border-transparent text-white'
-                            : 'bg-[#0D101B] text-[var(--rx-text-muted)] border-white/10 hover:text-[var(--rx-text)] hover:border-white/25'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5 shrink-0" />
-                        <span>{chip.label}</span>
+                        {cat.label}
                       </button>
                     );
                   })}
                 </div>
 
                 {myPendingCount > 0 && (
-                  <div className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 px-2.5 py-1.5 text-[11px] font-medium text-amber-200">
-                    <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
                     <span>
                       {myPendingCount} upload{myPendingCount > 1 ? 's' : ''} awaiting approval
                     </span>
@@ -2266,6 +2211,16 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                     {windowedItems.map((item) => {
                       const isAvatarActive = activeAvatarUrl === item.imageUrl;
                       const gridSrc = item.thumbnailUrl || item.imageUrl;
+                      const compactAspect =
+                        item.format === 'pfp' ? '1:1' : item.format === 'desktop' ? '16:9' : '9:16';
+                      const creatorLabel =
+                        item.source === 'community'
+                          ? item.uploaderRole === 'monarch'
+                            ? 'Monarch'
+                            : item.uploaderRole === 'sentinel'
+                            ? 'Sentinel'
+                            : item.uploaderName || 'Community'
+                          : item.sourceLabel;
 
                       return (
                         <article
@@ -2275,13 +2230,13 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                             contentVisibility: 'auto',
                             containIntrinsicSize: '240px 320px',
                           }}
-                          className="relative rounded-2xl overflow-hidden bg-[#0D101B] border border-white/10 hover:border-[var(--rx-accent)]/60 transition-colors rx-keep-white select-none"
+                          className="relative rounded-2xl overflow-hidden bg-[#0D0E12] select-none"
                         >
                           <button
                             type="button"
                             onClick={() => setPreviewItem(item)}
                             aria-label={`Inspect ${item.title}`}
-                            className="relative block w-full aspect-[3/4] overflow-hidden bg-[#06080f] text-left focus:outline-none touch-manipulation"
+                            className="relative block w-full aspect-[3/4] overflow-hidden bg-[#08090C] text-left focus:outline-none touch-manipulation active:scale-[0.98] transition-transform"
                           >
                             <img
                               src={gridSrc}
@@ -2310,93 +2265,19 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                               className="w-full h-full object-cover"
                             />
 
-                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
 
-                            <div className="pointer-events-none absolute inset-x-0 top-0 p-2 flex items-center justify-between gap-1.5">
-                              <span className="rounded-md bg-black/75 border border-white/15 px-1.5 py-0.5 text-[9.5px] font-mono font-semibold text-slate-100">
-                                {getAspectLabel(item.format)}
-                              </span>
-                              {isAvatarActive && (
-                                <span className="rounded-md bg-black/75 border border-emerald-400/50 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-200 inline-flex items-center gap-1">
-                                  <Check className="w-2.5 h-2.5" />
-                                  <span>PFP</span>
-                                </span>
-                              )}
-                            </div>
-
-                            <div
-                              className={`pointer-events-none absolute inset-x-0 bottom-0 p-2.5 space-y-0.5 ${
-                                canDeleteAll ? 'pr-24' : 'pr-16'
-                              }`}
-                            >
-                              <h2 className="font-display text-xs sm:text-[13px] font-bold text-white line-clamp-1 drop-shadow">
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 px-2.5 pb-2.5 pt-2 space-y-0.5 min-w-0">
+                              <h2 className="font-display text-xs sm:text-[13px] font-semibold text-white truncate">
                                 {item.title}
                               </h2>
-                              <div className="flex items-center gap-1.5">
-                                {item.source === 'community' ? (
-                                  renderRoleBadge(item.uploaderRole, item.uploaderName)
-                                ) : (
-                                  <span className="text-[10px] text-slate-300 truncate">
-                                    {item.sourceLabel}
-                                  </span>
-                                )}
-                              </div>
+                              <p className="text-[10.5px] text-zinc-300/80 truncate">
+                                {[compactAspect, creatorLabel, isAvatarActive ? 'Active PFP' : '']
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </p>
                             </div>
                           </button>
-
-                          {/* Crisp Overlay Quick Actions (Download, Share & Monarch/Admin Delete) */}
-                          <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleDownload(item);
-                              }}
-                              disabled={downloadingId === item.id}
-                              aria-label={`Download ${item.title}`}
-                              title="Download"
-                              className="w-8 h-8 rounded-xl bg-black/75 hover:bg-black/90 border border-white/20 text-white flex items-center justify-center transition-colors disabled:opacity-60 touch-manipulation"
-                            >
-                              {downloadingId === item.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Download className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openShareSheet(item);
-                              }}
-                              aria-label={`Share ${item.title}`}
-                              title="Share"
-                              className="w-8 h-8 rounded-xl bg-black/75 hover:bg-black/90 border border-white/20 text-white flex items-center justify-center transition-colors touch-manipulation"
-                            >
-                              <Share2 className="w-3.5 h-3.5" />
-                            </button>
-
-                            {canDeleteAll && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleMonarchDeleteItem(item);
-                                }}
-                                disabled={deletingId === item.id}
-                                aria-label={`Delete ${item.title}`}
-                                title="Delete"
-                                className="w-8 h-8 rounded-xl bg-black/75 hover:bg-rose-700 border border-rose-400/40 text-rose-200 hover:text-white flex items-center justify-center transition-colors disabled:opacity-60 touch-manipulation"
-                              >
-                                {deletingId === item.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-                            )}
-                          </div>
                         </article>
                       );
                     })}
@@ -2599,57 +2480,206 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         </div>
       </div>
 
-      {/* Upload Wallpaper / PFP Modal */}
+      {/* Gallery Format & Community Filter Bottom Sheet */}
+      <ObsidianBottomSheet
+        open={galleryFilterOpen}
+        onClose={() => setGalleryFilterOpen(false)}
+        title="Filter Gallery"
+        ariaLabel="Filter Gallery"
+      >
+        <div className="space-y-5">
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-zinc-400">Format</div>
+            <div className="grid grid-cols-2 gap-2">
+              {UNIFIED_FILTER_CHIPS.map((chip) => {
+                const Icon = chip.icon;
+                const active = unifiedFilter === chip.value;
+                return (
+                  <button
+                    key={chip.value}
+                    type="button"
+                    onClick={() => setUnifiedFilter(chip.value)}
+                    className={`min-h-[40px] px-3 rounded-xl text-xs font-medium inline-flex items-center gap-2 transition-colors ${
+                      active
+                        ? 'bg-white text-[#08080A] font-semibold'
+                        : 'bg-white/[0.06] text-zinc-300'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{chip.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="divide-y divide-white/[0.08] border-t border-white/[0.08]">
+            <div className="flex items-center justify-between gap-3 py-3">
+              <div>
+                <div className="text-[13px] font-medium text-white">Community Only</div>
+                <div className="text-[11px] text-zinc-400">{communityCount} member uploads</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={communityOnly}
+                onClick={handleToggleCommunityOnly}
+                className={`w-10 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                  communityOnly ? 'bg-white' : 'bg-white/20'
+                }`}
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full transition-transform ${
+                    communityOnly ? 'translate-x-4 bg-[#08080A]' : 'translate-x-0 bg-white'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setUnifiedFilter('all');
+                  setCommunityOnly(false);
+                }}
+                className="flex-1 min-h-[42px] rounded-xl bg-white/[0.06] text-xs font-medium text-zinc-200"
+              >
+                Reset
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setGalleryFilterOpen(false)}
+              className="flex-1 min-h-[42px] rounded-xl bg-white text-[#08080A] text-xs font-semibold"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </ObsidianBottomSheet>
+
+      {/* Dedicated Full-Screen Upload Artwork Page */}
       {uploadOpen &&
         typeof document !== 'undefined' &&
         createPortal(
-          <div
-            onClick={(e) => {
-              if (e.target === e.currentTarget && !submittingUpload) setUploadOpen(false);
-            }}
-            className="fixed inset-0 z-[115] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+          <form
+            data-testid="upload-artwork-page"
+            data-ryu-hide="true"
+            onSubmit={(e) => void handleSubmitCommunityUpload(e)}
+            className="fixed inset-0 z-[120] bg-[#050507] flex flex-col overflow-hidden text-white"
             role="dialog"
             aria-modal="true"
-            aria-label="Upload Community Wallpaper or PFP"
+            aria-label="Upload Artwork"
           >
-            <form
-              onSubmit={(e) => void handleSubmitCommunityUpload(e)}
-              className="w-full max-w-lg rounded-3xl bg-[#0D101B] border border-white/15 p-5 sm:p-6 space-y-4 my-auto rx-keep-white"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-200 bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 rounded-md mb-1.5">
-                    <Users className="w-3 h-3 text-amber-300" />
-                    <span>
-                      {isStaff ? 'Instant Staff Publish' : 'Community Vault Submission'}
-                    </span>
-                  </span>
-                  <h2 className="font-display text-lg font-bold text-white">
-                    Upload Wallpaper or PFP
+            <header className="shrink-0 sticky top-0 z-10 pt-[max(env(safe-area-inset-top),0.75rem)] bg-[#050507]/95 backdrop-blur-md border-b border-white/[0.06] px-2.5 sm:px-6">
+              <div className="max-w-2xl mx-auto h-12 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setUploadOpen(false)}
+                    disabled={submittingUpload}
+                    aria-label="Back from upload"
+                    className="min-h-[40px] min-w-[40px] rounded-full hover:bg-white/[0.08] flex items-center justify-center text-white shrink-0"
+                  >
+                    <ArrowLeft className="w-5 h-5" />
+                  </button>
+                  <h2 className="font-display text-[15px] font-semibold text-white truncate">
+                    Upload Artwork
                   </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    {isStaff
-                      ? 'Monarch & Sentinel uploads appear immediately in Community Only.'
-                      : 'Submissions go to Sentinel & Monarch review before appearing in Community Only.'}
-                  </p>
                 </div>
+                {isStaff && (
+                  <span className="text-[11px] font-medium text-amber-300 bg-amber-500/12 px-2.5 py-1 rounded-full shrink-0">
+                    Instant Staff Publish
+                  </span>
+                )}
+              </div>
+            </header>
 
-                <button
-                  type="button"
-                  onClick={() => setUploadOpen(false)}
-                  disabled={submittingUpload}
-                  aria-label="Close upload modal"
-                  className="min-h-[40px] min-w-[40px] rounded-xl bg-white/8 hover:bg-white/15 text-slate-200 flex items-center justify-center shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-5 max-w-2xl w-full mx-auto">
+              {/* Top Tap-to-Upload Dropzone + Live Aspect-Ratio Preview */}
+              <div className="space-y-2.5">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={(e) => void handleSelectUploadFile(e)}
+                  className="hidden"
+                />
+                {uploadImageUrl ? (
+                  <div className="relative flex flex-col items-center gap-2">
+                    <div
+                      className={`relative overflow-hidden rounded-2xl bg-[#0D0E12] mx-auto ${
+                        uploadFormat === 'pfp'
+                          ? 'w-44 aspect-square'
+                          : uploadFormat === 'desktop'
+                          ? 'w-full aspect-video'
+                          : 'w-40 aspect-[9/16]'
+                      }`}
+                    >
+                      <img
+                        src={uploadImageUrl}
+                        alt="Upload preview"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setUploadImageUrl('')}
+                        aria-label="Clear selected artwork"
+                        className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/75 text-white flex items-center justify-center"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-zinc-400">
+                      {uploadImageUrl.startsWith('data:')
+                        ? `Ready · ${Math.round(uploadImageUrl.length / 1024)} KB`
+                        : 'HTTPS link preview ready'}
+                    </p>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={compressingUpload}
+                    className="w-full rounded-2xl bg-[#0D0E12] hover:bg-[#13151C] px-5 py-8 flex flex-col items-center justify-center gap-2 text-center transition-colors disabled:opacity-60"
+                  >
+                    {compressingUpload ? (
+                      <Loader2 className="w-6 h-6 animate-spin text-zinc-300" />
+                    ) : (
+                      <Upload className="w-6 h-6 text-zinc-300" />
+                    )}
+                    <div className="space-y-0.5">
+                      <div className="text-sm font-semibold text-white">
+                        {compressingUpload ? 'Optimizing image...' : 'Tap to choose image'}
+                      </div>
+                      <div className="text-xs text-zinc-500">PNG, JPG, or WebP</div>
+                    </div>
+                  </button>
+                )}
+
+                <input
+                  type="url"
+                  value={uploadImageUrl.startsWith('data:') ? '' : uploadImageUrl}
+                  onChange={(e) => setUploadImageUrl(e.target.value)}
+                  placeholder="Or paste an https:// image URL..."
+                  className="w-full min-h-[42px] rounded-xl bg-[#0D0E12] px-3.5 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-white/25"
+                />
+
+                {resolvingShareUrl && (
+                  <div className="flex items-center gap-2 text-xs text-zinc-400 px-1">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <span>Resolving shared artwork preview…</span>
+                  </div>
+                )}
               </div>
 
-              {/* Format picker */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-200">
-                  Artwork Format
-                </label>
+              {/* Borderless Soft-Tinted Format Selector */}
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-zinc-400">Format</label>
                 <div className="grid grid-cols-3 gap-2">
                   {(
                     [
@@ -2665,10 +2695,10 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                         key={opt.value}
                         type="button"
                         onClick={() => setUploadFormat(opt.value)}
-                        className={`min-h-[42px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-colors ${
+                        className={`min-h-[40px] px-2.5 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
                           active
-                            ? 'rx-pill-cta border-transparent text-white'
-                            : 'bg-[#070911] border-white/12 text-slate-300 hover:text-white'
+                            ? 'bg-white text-[#08080A] font-semibold'
+                            : 'bg-white/[0.06] text-zinc-300'
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -2679,11 +2709,9 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                 </div>
               </div>
 
-              {/* Media Category selector */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-200">
-                  Category
-                </label>
+              {/* Borderless Soft-Tinted Category Selector */}
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-zinc-400">Category</label>
                 <div className="grid grid-cols-4 gap-1.5">
                   {UPLOAD_CATEGORY_OPTIONS.map((opt) => {
                     const active = uploadCategory === opt.value;
@@ -2692,10 +2720,10 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                         key={opt.value}
                         type="button"
                         onClick={() => setUploadCategory(opt.value)}
-                        className={`min-h-[36px] px-2 rounded-xl text-xs font-semibold transition-all active:scale-[0.98] border ${
+                        className={`min-h-[36px] px-2 rounded-xl text-xs font-medium transition-colors ${
                           active
-                            ? 'rx-pill-cta border-transparent text-white'
-                            : 'bg-[#070911] border-white/12 text-slate-300 hover:text-white hover:border-white/25'
+                            ? 'bg-white text-[#08080A] font-semibold'
+                            : 'bg-white/[0.06] text-zinc-300'
                         }`}
                       >
                         {opt.label}
@@ -2705,9 +2733,10 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Clean Obsidian Inputs */}
+              <div className="space-y-3">
                 <div className="space-y-1.5">
-                  <label htmlFor="cw-title" className="block text-xs font-semibold text-slate-200">
+                  <label htmlFor="cw-title" className="block text-xs font-medium text-zinc-400">
                     Title
                   </label>
                   <input
@@ -2718,13 +2747,13 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                     value={uploadTitle}
                     onChange={(e) => setUploadTitle(e.target.value)}
                     placeholder="e.g. Sung Jin-Woo Abyssal Shadow"
-                    className="w-full min-h-[42px] rounded-xl bg-[#070911] border border-white/15 px-3 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                    className="w-full min-h-[42px] rounded-xl bg-[#0D0E12] px-3.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-white/25"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="cw-sub" className="block text-xs font-semibold text-slate-200">
-                    Series / Vibe <span className="text-slate-500 font-normal">(optional)</span>
+                  <label htmlFor="cw-sub" className="block text-xs font-medium text-zinc-400">
+                    Series / Vibe <span className="text-zinc-600 font-normal">(optional)</span>
                   </label>
                   <input
                     id="cw-sub"
@@ -2733,105 +2762,24 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                     value={uploadSubtitle}
                     onChange={(e) => setUploadSubtitle(e.target.value)}
                     placeholder="e.g. Solo Leveling · Dark AMOLED"
-                    className="w-full min-h-[42px] rounded-xl bg-[#070911] border border-white/15 px-3 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                    className="w-full min-h-[42px] rounded-xl bg-[#0D0E12] px-3.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-white/25"
                   />
                 </div>
-              </div>
-
-              {/* Image file or HTTPS URL */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-slate-200">
-                    Artwork Image
-                  </label>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    onChange={(e) => void handleSelectUploadFile(e)}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={compressingUpload}
-                    className="min-h-[34px] px-3 rounded-lg bg-white/10 hover:bg-white/16 border border-white/15 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
-                  >
-                    {compressingUpload ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Upload className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                    )}
-                    <span>{compressingUpload ? 'Optimizing...' : 'Choose File'}</span>
-                  </button>
-                </div>
-
-                <input
-                  type="url"
-                  value={uploadImageUrl.startsWith('data:') ? '' : uploadImageUrl}
-                  onChange={(e) => setUploadImageUrl(e.target.value)}
-                  placeholder="Or paste an https:// image URL..."
-                  className="w-full min-h-[42px] rounded-xl bg-[#070911] border border-white/15 px-3 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                />
-
-                {resolvingShareUrl && (
-                  <div className="rounded-xl bg-[#070911] border border-white/10 px-3 py-2.5 flex items-center gap-2.5 text-xs text-slate-300">
-                    <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
-                    <span>Resolving shared artwork preview…</span>
-                  </div>
-                )}
-
-                {uploadImageUrl && (
-                  <div className="rounded-xl bg-[#070911] border border-white/10 p-2.5 flex items-center gap-3">
-                    <img
-                      src={uploadImageUrl}
-                      alt="Upload preview"
-                      referrerPolicy="no-referrer"
-                      className="w-16 h-16 rounded-lg object-cover border border-white/10 bg-black shrink-0"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-emerald-300">
-                        {uploadImageUrl.startsWith('data:')
-                          ? 'Image optimized & ready'
-                          : 'HTTPS artwork link ready'}
-                      </p>
-                      <p className="text-[11px] text-slate-400 truncate">
-                        {uploadImageUrl.startsWith('data:')
-                          ? `${Math.round(uploadImageUrl.length / 1024)} KB encoded payload`
-                          : uploadImageUrl}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setUploadImageUrl('')}
-                      aria-label="Clear selected artwork"
-                      className="w-8 h-8 rounded-lg bg-white/6 hover:bg-white/12 text-slate-300 flex items-center justify-center shrink-0"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
               </div>
 
               {uploadError && (
-                <p className="text-xs text-rose-300 bg-rose-500/12 border border-rose-400/30 rounded-xl px-3 py-2">
+                <p className="text-xs text-rose-300 bg-rose-500/10 rounded-xl px-3.5 py-2.5">
                   {uploadError}
                 </p>
               )}
+            </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setUploadOpen(false)}
-                  disabled={submittingUpload}
-                  className="min-h-[42px] px-4 rounded-xl bg-white/8 hover:bg-white/14 text-xs font-semibold text-slate-200"
-                >
-                  Cancel
-                </button>
+            <footer className="shrink-0 px-4 sm:px-6 pt-3 pb-[max(env(safe-area-inset-bottom),1.25rem)] bg-[#050507]/95 border-t border-white/[0.06]">
+              <div className="max-w-2xl mx-auto">
                 <button
                   type="submit"
                   disabled={submittingUpload || compressingUpload}
-                  className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-2 disabled:opacity-60"
+                  className="w-full min-h-[46px] rounded-xl bg-white hover:bg-zinc-200 text-[#08080A] text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-55 transition-colors"
                 >
                   {submittingUpload ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -2841,119 +2789,140 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   <span>{isStaff ? 'Publish Now' : 'Submit to Vault'}</span>
                 </button>
               </div>
-            </form>
-          </div>,
+            </footer>
+          </form>,
           document.body
         )}
 
-      {/* Full-Screen Artwork Detail Lightbox */}
+      {/* True Full-Screen Edge-to-Edge Wallpaper Preview Lightbox */}
       {previewItem &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setPreviewItem(null);
-            }}
-            className="fixed inset-0 z-[110] bg-black/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+            data-testid="wallpaper-lightbox"
+            data-ryu-hide="true"
+            className="fixed inset-0 z-[120] bg-[#050507] flex flex-col overflow-hidden text-white"
             role="dialog"
             aria-modal="true"
             aria-label={previewItem.title}
           >
-            <div className="w-full max-w-3xl rounded-3xl bg-[#0D101B] border border-white/15 p-4 sm:p-6 space-y-4 my-auto rx-keep-white">
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-block text-[11px] font-mono font-semibold text-[var(--rx-accent-text)] bg-[var(--rx-accent-soft)] px-2 py-0.5 rounded-md">
-                      {getAspectLabel(previewItem.format)} · {previewItem.sourceLabel}
-                    </span>
-                    {previewItem.source === 'community' &&
-                      renderRoleBadge(previewItem.uploaderRole, previewItem.uploaderName)}
-                  </div>
-                  <h2 className="font-display text-lg sm:text-xl font-bold text-white">
-                    {previewItem.title}
-                  </h2>
-                  <p className="text-xs text-slate-400">{previewItem.subtitle}</p>
-                </div>
-
+            {/* Floating Minimal Top Bar */}
+            <header className="shrink-0 flex items-center justify-between gap-2 px-2.5 sm:px-6 pt-[max(env(safe-area-inset-top),0.75rem)] pb-2 bg-[#050507]/85 backdrop-blur-md">
+              <div className="flex items-center gap-1.5 min-w-0">
                 <button
                   type="button"
                   onClick={() => setPreviewItem(null)}
                   aria-label="Close artwork detail view"
-                  className="min-h-[44px] min-w-[44px] rounded-xl bg-white/8 hover:bg-white/15 text-slate-200 hover:text-white flex items-center justify-center shrink-0"
+                  className="min-h-[40px] min-w-[40px] rounded-full hover:bg-white/10 text-white flex items-center justify-center shrink-0"
                 >
-                  <X className="w-5 h-5" />
+                  <ArrowLeft className="w-5 h-5" />
                 </button>
+                <div className="min-w-0">
+                  <h2 className="font-display text-[15px] font-semibold text-white truncate">
+                    {previewItem.title}
+                  </h2>
+                  <p className="text-[11px] text-zinc-400 truncate">
+                    {(() => {
+                      const ratio =
+                        previewItem.format === 'pfp'
+                          ? '1:1'
+                          : previewItem.format === 'desktop'
+                          ? '16:9'
+                          : '9:16';
+                      const by =
+                        previewItem.source === 'community' && previewItem.uploaderName
+                          ? `Shared by ${previewItem.uploaderName}`
+                          : previewItem.sourceLabel;
+                      return [by, ratio].filter(Boolean).join(' · ');
+                    })()}
+                  </p>
+                </div>
               </div>
+              {previewItem.externalUrl && isSafeExternalUrl(previewItem.externalUrl, false) && (
+                <a
+                  href={previewItem.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Open source"
+                  className="min-h-[36px] min-w-[36px] rounded-full hover:bg-white/10 text-zinc-300 flex items-center justify-center shrink-0"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                </a>
+              )}
+            </header>
 
-              <div className="rounded-2xl bg-[#06080f] border border-white/10 overflow-hidden flex items-center justify-center max-h-[58vh] p-2">
-                {!brokenIds[previewItem.id] ? (
-                  <img
-                    src={previewItem.imageUrl}
-                    alt={previewItem.title}
-                    referrerPolicy="no-referrer"
-                    onError={() =>
-                      setBrokenIds((prev) => ({...prev, [previewItem.id]: true}))
-                    }
-                    className="max-h-[54vh] w-auto max-w-full rounded-xl object-contain"
-                  />
-                ) : (
-                  <div className="py-16 px-6 text-center space-y-2">
-                    <Sparkles className="w-8 h-8 text-amber-300 mx-auto" />
-                    <p className="text-sm font-semibold text-white">{previewItem.title}</p>
-                  </div>
-                )}
-              </div>
+            {/* Centered Full-Height Borderless Preview */}
+            <div className="flex-1 min-h-0 flex items-center justify-center p-2">
+              {!brokenIds[previewItem.id] ? (
+                <img
+                  src={previewItem.imageUrl}
+                  alt={previewItem.title}
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setBrokenIds((prev) => ({...prev, [previewItem.id]: true}))
+                  }
+                  className="max-h-full max-w-full w-auto h-auto rounded-xl object-contain"
+                />
+              ) : (
+                <div className="py-16 px-6 text-center space-y-2">
+                  <Sparkles className="w-8 h-8 text-zinc-400 mx-auto" />
+                  <p className="text-sm font-semibold text-white">{previewItem.title}</p>
+                </div>
+              )}
+            </div>
 
-              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+            {/* Translucent Bottom Action Dock — Primary White Download + High-Contrast Dark Actions */}
+            <footer className="shrink-0 px-4 pt-2.5 pb-[max(env(safe-area-inset-bottom),1rem)] bg-[#0E0E13]/90 backdrop-blur-md border-t border-white/[0.06]">
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-3xl mx-auto">
                 <button
                   type="button"
                   onClick={() => void handleDownload(previewItem)}
                   disabled={downloadingId === previewItem.id}
-                  className="min-h-[44px] px-4 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60"
+                  className="min-h-[42px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-[#08080A] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 transition-colors"
                 >
                   {downloadingId === previewItem.id ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <Download className="w-4 h-4" />
                   )}
-                  <span>Download to Gallery</span>
+                  <span>Download</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => void handleSetAvatar(previewItem)}
                   disabled={settingAvatarId === previewItem.id}
-                  className="min-h-[44px] px-4 rounded-xl bg-[var(--rx-secondary)] hover:opacity-90 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60"
+                  className="min-h-[42px] px-3.5 rounded-xl bg-white/[0.12] hover:bg-white/[0.18] text-white text-xs font-medium inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 transition-colors"
                 >
                   {settingAvatarId === previewItem.id ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <UserCheck className="w-4 h-4" />
                   )}
-                  <span>Set as Profile PFP</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openShareSheet(previewItem)}
-                  className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2"
-                >
-                  <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                  <span>Share</span>
+                  <span>Set PFP</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => void handleMatchTheme(previewItem)}
                   disabled={matchingThemeId === previewItem.id}
-                  className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60"
+                  className="min-h-[42px] px-3.5 rounded-xl bg-white/[0.12] hover:bg-white/[0.18] text-white text-xs font-medium inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 transition-colors"
                 >
                   {matchingThemeId === previewItem.id ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <Palette className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                    <Palette className="w-4 h-4" />
                   )}
                   <span>Match Theme</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openShareSheet(previewItem)}
+                  className="min-h-[42px] px-3.5 rounded-xl bg-white/[0.12] hover:bg-white/[0.18] text-white text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>Share</span>
                 </button>
 
                 {canDeleteAll ? (
@@ -2961,7 +2930,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                     type="button"
                     onClick={() => void handleMonarchDeleteItem(previewItem)}
                     disabled={deletingId === previewItem.id}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-rose-500/18 hover:bg-rose-500/30 border border-rose-400/45 text-rose-200 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                    className="min-h-[42px] px-3.5 rounded-xl bg-rose-500/18 hover:bg-rose-500/28 text-rose-300 text-xs font-medium inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 transition-colors"
                   >
                     {deletingId === previewItem.id ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -2978,31 +2947,19 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                       type="button"
                       onClick={() => void handleDeleteCommunityItem(previewItem)}
                       disabled={deletingId === previewItem.id}
-                      className="min-h-[44px] px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                      className="min-h-[42px] px-3.5 rounded-xl bg-rose-500/18 hover:bg-rose-500/28 text-rose-300 text-xs font-medium inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 transition-colors"
                     >
                       {deletingId === previewItem.id ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
                         <Trash2 className="w-4 h-4" />
                       )}
-                      <span>Remove</span>
+                      <span>Delete</span>
                     </button>
                   )
                 )}
-
-                {previewItem.externalUrl && isSafeExternalUrl(previewItem.externalUrl, false) && (
-                  <a
-                    href={previewItem.externalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[44px] px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5"
-                  >
-                    <span>Source</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                )}
               </div>
-            </div>
+            </footer>
           </div>,
           document.body
         )}

@@ -1122,7 +1122,7 @@ export interface StoryArc {
 
 export type MangaReadingMode = 'longstrip' | 'vertical_paged' | 'rtl' | 'ltr';
 export type MangaFitMode = 'fit_width' | 'fit_height' | 'original';
-export type MangaReaderBg = '#000000' | '#121216' | '#F4ECD8' | '#FFFFFF';
+export type MangaReaderBg = '#000000' | '#050507' | '#121216' | '#F4ECD8' | '#FFFFFF';
 
 export interface MangaReaderSettings {
   readingMode: MangaReadingMode;

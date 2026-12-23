@@ -120,34 +120,31 @@ export const TasteAnalyticsPage: React.FC<TasteAnalyticsPageProps> = ({
   return createPortal(
     <div
       data-testid="taste-analytics-page"
+      data-ryu-hide="true"
       role="region"
       aria-label="Taste Analytics and Stats"
-      className="fixed inset-0 z-[95] w-full max-w-full min-w-0 box-border bg-[#06080f] text-white flex flex-col overflow-hidden"
+      className="fixed inset-0 z-[95] w-full max-w-full min-w-0 box-border bg-[#050507] text-white flex flex-col overflow-hidden"
     >
       {/* Dedicated Sticky Page Header */}
-      <header className="sticky top-0 z-30 shrink-0 w-full max-w-full min-w-0 box-border bg-[#080b14]/98 border-b border-white/[0.08] px-3.5 sm:px-6 pb-3 pt-[max(env(safe-area-inset-top,0px),1.25rem)] lg:pt-[max(env(safe-area-inset-top,0px),0.9rem)]">
-        <div className="max-w-2xl mx-auto flex items-center justify-between gap-3 w-full min-w-0">
+      <header className="sticky top-0 z-30 shrink-0 w-full max-w-full min-w-0 box-border bg-[#050507]/95 backdrop-blur-md border-b border-white/[0.08] px-3 sm:px-6 pb-3 pt-[max(env(safe-area-inset-top,0px),1.25rem)] lg:pt-[max(env(safe-area-inset-top,0px),0.9rem)]">
+        <div className="max-w-2xl mx-auto flex items-center gap-2.5 w-full min-w-0">
           <button
             type="button"
             onClick={onClose}
             aria-label="Back to Profile"
-            className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/12 text-xs font-semibold text-white transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+            className="w-9 h-9 -ml-1 rounded-full hover:bg-white/[0.08] flex items-center justify-center text-white transition-colors shrink-0 cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-            <span>Back to Profile</span>
+            <ArrowLeft className="w-5 h-5" />
           </button>
 
-          <div className="flex items-center gap-1.5 min-w-0">
-            <BarChart3 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-            <h1 className="font-display text-sm sm:text-base font-bold text-white truncate">
-              Taste Analytics &amp; Stats
-            </h1>
-          </div>
+          <h1 className="font-display text-base sm:text-lg font-bold text-white truncate">
+            Taste Analytics
+          </h1>
         </div>
       </header>
 
       {/* Scrollable Analytics Content */}
-      <main className="flex-1 overflow-y-auto overflow-x-hidden px-3.5 sm:px-6 pt-5 pb-12">
+      <main className="flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-5 pb-[calc(4rem+env(safe-area-inset-bottom,0px))]">
         <div className="max-w-2xl mx-auto w-full space-y-6">
           {/* Interactive Content Mix Donut & Tap-to-Inspect Medium Genres */}
           <section>

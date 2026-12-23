@@ -1562,10 +1562,20 @@ export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia
   return res.items;
 }
 
+export interface AniListStaffProfile {
+  id?: number;
+  name: string;
+  description: string;
+  imageUrl: string | null;
+  primaryOccupations: string[];
+  birthDate: string | null;
+  homeTown: string | null;
+}
+
 export async function fetchStaffWorks(
   staffName: string,
   opts: {staffId?: number; signal?: AbortSignal} = {}
-): Promise<{staffName: string; items: AnimeMedia[]} | null> {
+): Promise<{staffName: string; profile?: AniListStaffProfile; items: AnimeMedia[]} | null> {
   const clean = staffName.trim();
   if (!clean && !opts.staffId) return null;
   const gql = `
@@ -1573,6 +1583,11 @@ export async function fetchStaffWorks(
       Staff(search: $search, id: $id) {
         id
         name { full }
+        image { large }
+        description(asHtml: false)
+        primaryOccupations
+        dateOfBirth { year month day }
+        homeTown
         staffMedia(page: 1, perPage: 24, sort: [POPULARITY_DESC]) {
           nodes {
             ${MEDIA_SEARCH_FRAGMENT}
@@ -1587,17 +1602,43 @@ export async function fetchStaffWorks(
       Staff?: {
         id?: number;
         name?: {full?: string | null};
+        image?: {large?: string | null};
+        description?: string | null;
+        primaryOccupations?: string[] | null;
+        dateOfBirth?: {year?: number | null; month?: number | null; day?: number | null} | null;
+        homeTown?: string | null;
         staffMedia?: {nodes?: AnimeMedia[]};
       } | null;
-    }>(gql, vars, `staff_works_${opts.staffId || clean.toLowerCase()}`, {
+    }>(gql, vars, `staff_works_v2_${opts.staffId || clean.toLowerCase()}`, {
       signal: opts.signal,
       timeoutMs: 7500,
     });
+    const st = data?.Staff;
     const nodes = dedupeAnimeResults(
-      (data?.Staff?.staffMedia?.nodes ?? []).filter((m) => Boolean(m && m.format !== 'MUSIC'))
+      (st?.staffMedia?.nodes ?? []).filter((m) => Boolean(m && m.format !== 'MUSIC'))
     );
-    if (nodes.length > 0) {
-      return {staffName: data?.Staff?.name?.full || clean, items: nodes};
+    const dob = st?.dateOfBirth;
+    const birthDate =
+      dob?.year && dob?.month && dob?.day
+        ? `${dob.year}-${String(dob.month).padStart(2, '0')}-${String(dob.day).padStart(2, '0')}`
+        : dob?.year
+        ? String(dob.year)
+        : null;
+    const profile: AniListStaffProfile | undefined = st
+      ? {
+          id: st.id,
+          name: st.name?.full || clean,
+          description: (st.description || '').replace(/<[^>]+>/g, '').trim(),
+          imageUrl: st.image?.large || null,
+          primaryOccupations: Array.isArray(st.primaryOccupations)
+            ? st.primaryOccupations.filter(Boolean)
+            : [],
+          birthDate,
+          homeTown: st.homeTown || null,
+        }
+      : undefined;
+    if (nodes.length > 0 || profile) {
+      return {staffName: st?.name?.full || clean, profile, items: nodes};
     }
   } catch {
     // ignore and return null
