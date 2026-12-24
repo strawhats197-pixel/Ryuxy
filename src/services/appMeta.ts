@@ -13,6 +13,25 @@ import {resolveCompleteAnimeEpisodes} from './fillerList';
 import {fetchMalScore} from './jikan';
 import {isBookMedia, isCinemaMedia} from './mediaUtils';
 import {
+  SEQUENCE_TIERS,
+  XP_MOVIE_COMPLETION,
+  XP_PER_CHAPTER,
+  XP_PER_EPISODE,
+  XP_SERIES_COMPLETION,
+  computeProgressiveLevel,
+  formatSequenceBadge,
+  formatSequenceLabel,
+  getCrossedSequences,
+  getCumulativeXpForLevelCurve,
+  getNextSequenceByXp,
+  getSequenceByNumber,
+  getSequenceByXp,
+  getSequenceForLevel,
+  getSequenceProgress,
+  getStepXpForLevelCurve,
+  xpForNextLevel,
+} from './xpConstants';
+import {
   AIProviderId,
   AnimeEpisodeInfo,
   AnimeMedia,
@@ -563,7 +582,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
         sidebarHex: '#0B0C15',
         surfaceHex: '#10121E',
         surfaceHoverHex: '#191C2E',
-        borderHex: 'rgba(225, 29, 72, 0.18)',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
         accentHex: '#E11D48',
         accentHoverHex: '#BE123C',
         secondaryHex: '#FB7185',
@@ -578,7 +597,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
         sidebarHex: '#060408',
         surfaceHex: '#0B080D',
         surfaceHoverHex: '#16101B',
-        borderHex: 'rgba(225, 29, 72, 0.18)',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
         accentHex: '#E11D48',
         accentHoverHex: '#BE123C',
         secondaryHex: '#FB7185',
@@ -627,7 +646,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
         sidebarHex: '#070D21',
         surfaceHex: '#0B1430',
         surfaceHoverHex: '#132048',
-        borderHex: 'rgba(59, 130, 246, 0.24)',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
         accentHex: '#3B82F6',
         accentHoverHex: '#2563EB',
         secondaryHex: '#38BDF8',
@@ -642,7 +661,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
         sidebarHex: '#030714',
         surfaceHex: '#070E22',
         surfaceHoverHex: '#0E1A3D',
-        borderHex: 'rgba(59, 130, 246, 0.22)',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
         accentHex: '#3B82F6',
         accentHoverHex: '#2563EB',
         secondaryHex: '#38BDF8',
@@ -691,7 +710,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
         sidebarHex: '#0D081B',
         surfaceHex: '#130C26',
         surfaceHoverHex: '#1D133A',
-        borderHex: 'rgba(147, 51, 234, 0.22)',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
         accentHex: '#9333EA',
         accentHoverHex: '#7E22CE',
         secondaryHex: '#E879F9',
@@ -706,7 +725,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
         sidebarHex: '#07040F',
         surfaceHex: '#0C0818',
         surfaceHoverHex: '#170F2D',
-        borderHex: 'rgba(147, 51, 234, 0.20)',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
         accentHex: '#9333EA',
         accentHoverHex: '#7E22CE',
         secondaryHex: '#E879F9',
@@ -755,7 +774,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
         sidebarHex: '#120B07',
         surfaceHex: '#160F0A',
         surfaceHoverHex: '#21160F',
-        borderHex: 'rgba(245, 158, 11, 0.22)',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
         accentHex: '#F59E0B',
         accentHoverHex: '#D97706',
         secondaryHex: '#FBBF24',
@@ -770,7 +789,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
         sidebarHex: '#070403',
         surfaceHex: '#0D0805',
         surfaceHoverHex: '#18100A',
-        borderHex: 'rgba(245, 158, 11, 0.20)',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
         accentHex: '#F59E0B',
         accentHoverHex: '#D97706',
         secondaryHex: '#FBBF24',
@@ -819,7 +838,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
         sidebarHex: '#07110D',
         surfaceHex: '#0B1812',
         surfaceHoverHex: '#11251C',
-        borderHex: 'rgba(16, 185, 129, 0.20)',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
         accentHex: '#10B981',
         accentHoverHex: '#059669',
         secondaryHex: '#34D399',
@@ -834,7 +853,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
         sidebarHex: '#040907',
         surfaceHex: '#070E0B',
         surfaceHoverHex: '#0E1C16',
-        borderHex: 'rgba(16, 185, 129, 0.18)',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
         accentHex: '#10B981',
         accentHoverHex: '#059669',
         secondaryHex: '#34D399',
@@ -865,60 +884,60 @@ export const THEME_OPTIONS: ThemeOption[] = [
   {
     id: 'gear_5_dawn',
     name: 'Gear 5 Dawn',
-    subtitle: 'Storm-navy, Nika cloud-pearl & sky-lightning',
-    bgHex: '#070B18',
-    sidebarHex: '#0A1022',
-    surfaceHex: '#0E162E',
-    surfaceHoverHex: '#162142',
-    accentHex: '#F8FAFC',
-    accentHoverHex: '#E2E8F0',
-    secondaryHex: '#93C5FD',
-    glowHex: '#A5B4FC',
-    headerGlow: 'rgba(147, 197, 253, 0.16)',
+    subtitle: 'Storm-indigo, celestial sky & dawn lavender',
+    bgHex: '#060A1A',
+    sidebarHex: '#090F26',
+    surfaceHex: '#0D1530',
+    surfaceHoverHex: '#152048',
+    accentHex: '#60A5FA',
+    accentHoverHex: '#3B82F6',
+    secondaryHex: '#C4B5FD',
+    glowHex: '#818CF8',
+    headerGlow: 'rgba(129, 140, 248, 0.18)',
     textHex: '#F8FAFC',
-    swatchHexes: ['#070B18', '#F8FAFC', '#93C5FD'],
+    swatchHexes: ['#060A1A', '#60A5FA', '#C4B5FD'],
     modePalettes: {
       slate: {
-        bgHex: '#070B18',
-        sidebarHex: '#0A1022',
-        surfaceHex: '#0E162E',
-        surfaceHoverHex: '#162142',
-        borderHex: 'rgba(147, 197, 253, 0.22)',
-        accentHex: '#F8FAFC',
-        accentHoverHex: '#E2E8F0',
-        secondaryHex: '#93C5FD',
-        glowHex: '#A5B4FC',
-        headerGlow: 'rgba(147, 197, 253, 0.16)',
+        bgHex: '#060A1A',
+        sidebarHex: '#090F26',
+        surfaceHex: '#0D1530',
+        surfaceHoverHex: '#152048',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
+        accentHex: '#60A5FA',
+        accentHoverHex: '#3B82F6',
+        secondaryHex: '#C4B5FD',
+        glowHex: '#818CF8',
+        headerGlow: 'rgba(129, 140, 248, 0.18)',
         textHex: '#F8FAFC',
         mutedTextHex: '#CBD5E1',
-        dockBg: 'rgba(10, 16, 34, 0.92)',
+        dockBg: 'rgba(9, 15, 38, 0.92)',
       },
       amoled: {
         bgHex: '#000000',
-        sidebarHex: '#050812',
-        surfaceHex: '#090E1D',
-        surfaceHoverHex: '#121B36',
-        borderHex: 'rgba(147, 197, 253, 0.18)',
-        accentHex: '#F8FAFC',
-        accentHoverHex: '#E2E8F0',
-        secondaryHex: '#93C5FD',
-        glowHex: '#A5B4FC',
-        headerGlow: 'rgba(147, 197, 253, 0.12)',
+        sidebarHex: '#040714',
+        surfaceHex: '#080D1F',
+        surfaceHoverHex: '#111A38',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
+        accentHex: '#60A5FA',
+        accentHoverHex: '#3B82F6',
+        secondaryHex: '#C4B5FD',
+        glowHex: '#818CF8',
+        headerGlow: 'rgba(129, 140, 248, 0.13)',
         textHex: '#F8FAFC',
         mutedTextHex: '#CBD5E1',
-        dockBg: 'rgba(5, 8, 18, 0.94)',
+        dockBg: 'rgba(4, 7, 20, 0.94)',
       },
       light: {
-        bgHex: '#F4F7FF',
+        bgHex: '#F3F6FF',
         sidebarHex: '#FFFFFF',
         surfaceHex: '#FFFFFF',
         surfaceHoverHex: '#E0E7FF',
         borderHex: '#CBD5E1',
-        accentHex: '#0F172A',
-        accentHoverHex: '#1E293B',
-        secondaryHex: '#6366F1',
-        glowHex: '#93C5FD',
-        headerGlow: 'rgba(147, 197, 253, 0.12)',
+        accentHex: '#2563EB',
+        accentHoverHex: '#1D4ED8',
+        secondaryHex: '#7C3AED',
+        glowHex: '#60A5FA',
+        headerGlow: 'rgba(96, 165, 250, 0.12)',
         textHex: '#070B18',
         mutedTextHex: '#475569',
         dockBg: 'rgba(255, 255, 255, 0.92)',
@@ -929,64 +948,64 @@ export const THEME_OPTIONS: ThemeOption[] = [
   {
     id: 'sukuna_shrine',
     name: 'Sukuna Shrine',
-    subtitle: 'Shrine abyss, blood-scarlet & bone-ash',
-    bgHex: '#070405',
-    sidebarHex: '#0C0607',
-    surfaceHex: '#12090A',
-    surfaceHoverHex: '#1D0F10',
-    accentHex: '#DC2626',
-    accentHoverHex: '#B91C1C',
-    secondaryHex: '#A8A29E',
-    glowHex: '#EF4444',
-    headerGlow: 'rgba(220, 38, 38, 0.19)',
-    textHex: '#FEF2F2',
-    swatchHexes: ['#070405', '#DC2626', '#A8A29E'],
+    subtitle: 'Scorched basalt, vermilion & bone',
+    bgHex: '#0B0504',
+    sidebarHex: '#110806',
+    surfaceHex: '#170B08',
+    surfaceHoverHex: '#24120D',
+    accentHex: '#EA580C',
+    accentHoverHex: '#C2410C',
+    secondaryHex: '#D6B89C',
+    glowHex: '#FB923C',
+    headerGlow: 'rgba(234, 88, 12, 0.18)',
+    textHex: '#FFF7ED',
+    swatchHexes: ['#0B0504', '#EA580C', '#D6B89C'],
     modePalettes: {
       slate: {
-        bgHex: '#070405',
-        sidebarHex: '#0C0607',
-        surfaceHex: '#12090A',
-        surfaceHoverHex: '#1D0F10',
-        borderHex: 'rgba(220, 38, 38, 0.24)',
-        accentHex: '#DC2626',
-        accentHoverHex: '#B91C1C',
-        secondaryHex: '#A8A29E',
-        glowHex: '#EF4444',
-        headerGlow: 'rgba(220, 38, 38, 0.19)',
-        textHex: '#FEF2F2',
-        mutedTextHex: '#C4B5B5',
-        dockBg: 'rgba(12, 6, 7, 0.92)',
+        bgHex: '#0B0504',
+        sidebarHex: '#110806',
+        surfaceHex: '#170B08',
+        surfaceHoverHex: '#24120D',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
+        accentHex: '#EA580C',
+        accentHoverHex: '#C2410C',
+        secondaryHex: '#D6B89C',
+        glowHex: '#FB923C',
+        headerGlow: 'rgba(234, 88, 12, 0.18)',
+        textHex: '#FFF7ED',
+        mutedTextHex: '#C9B8A8',
+        dockBg: 'rgba(17, 8, 6, 0.92)',
       },
       amoled: {
         bgHex: '#000000',
-        sidebarHex: '#060304',
-        surfaceHex: '#0B0506',
-        surfaceHoverHex: '#160B0C',
-        borderHex: 'rgba(220, 38, 38, 0.22)',
-        accentHex: '#DC2626',
-        accentHoverHex: '#B91C1C',
-        secondaryHex: '#A8A29E',
-        glowHex: '#EF4444',
-        headerGlow: 'rgba(220, 38, 38, 0.14)',
-        textHex: '#FEF2F2',
-        mutedTextHex: '#C4B5B5',
-        dockBg: 'rgba(6, 3, 4, 0.94)',
+        sidebarHex: '#070302',
+        surfaceHex: '#0D0604',
+        surfaceHoverHex: '#190C08',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
+        accentHex: '#EA580C',
+        accentHoverHex: '#C2410C',
+        secondaryHex: '#D6B89C',
+        glowHex: '#FB923C',
+        headerGlow: 'rgba(234, 88, 12, 0.13)',
+        textHex: '#FFF7ED',
+        mutedTextHex: '#C9B8A8',
+        dockBg: 'rgba(7, 3, 2, 0.94)',
       },
       light: {
-        bgHex: '#FAF7F7',
+        bgHex: '#FAF6F2',
         sidebarHex: '#FFFFFF',
         surfaceHex: '#FFFFFF',
-        surfaceHoverHex: '#FEE2E2',
-        borderHex: '#FECACA',
-        accentHex: '#B91C1C',
-        accentHoverHex: '#991B1B',
-        secondaryHex: '#57534E',
-        glowHex: '#EF4444',
-        headerGlow: 'rgba(185, 28, 28, 0.08)',
-        textHex: '#2B0909',
-        mutedTextHex: '#6B4E4E',
+        surfaceHoverHex: '#FFEDD5',
+        borderHex: '#E7D5C5',
+        accentHex: '#C2410C',
+        accentHoverHex: '#9A3412',
+        secondaryHex: '#785A44',
+        glowHex: '#EA580C',
+        headerGlow: 'rgba(234, 88, 12, 0.08)',
+        textHex: '#2A1206',
+        mutedTextHex: '#6E4E3A',
         dockBg: 'rgba(255, 255, 255, 0.92)',
-        softBgHex: '#FEE2E2',
+        softBgHex: '#FFEDD5',
       },
     },
   },
@@ -1011,10 +1030,10 @@ export const THEME_OPTIONS: ThemeOption[] = [
         sidebarHex: '#040406',
         surfaceHex: '#08090C',
         surfaceHoverHex: '#111319',
-        borderHex: 'rgba(241, 245, 249, 0.16)',
+        borderHex: 'rgba(255, 255, 255, 0.09)',
         accentHex: '#F1F5F9',
         accentHoverHex: '#CBD5E1',
-        secondaryHex: '#CBD5E1',
+        secondaryHex: '#94A3B8',
         glowHex: '#FFFFFF',
         headerGlow: 'rgba(241, 245, 249, 0.10)',
         textHex: '#F8FAFC',
@@ -1027,7 +1046,7 @@ export const THEME_OPTIONS: ThemeOption[] = [
         sidebarHex: '#020203',
         surfaceHex: '#06070A',
         surfaceHoverHex: '#0E1016',
-        borderHex: 'rgba(241, 245, 249, 0.14)',
+        borderHex: 'rgba(255, 255, 255, 0.09)',
         accentHex: '#F1F5F9',
         accentHoverHex: '#CBD5E1',
         secondaryHex: '#CBD5E1',
@@ -1278,78 +1297,68 @@ export function extractDominantHexFromImage(imageUrl: string): Promise<CustomThe
   });
 }
 
-// Permanent Named Lifetime Level Milestones (Lv. 1 -> Lv. 199+)
+// Pure 10-Sequence Milestones (Sequence 9 -> Sequence 0, 1,000,000 XP pinnacle)
+export {
+  xpForNextLevel,
+  getSequenceForLevel,
+  getSequenceByNumber,
+  getSequenceByXp,
+  getNextSequenceByXp,
+  getSequenceProgress,
+  getCrossedSequences,
+  formatSequenceLabel,
+  formatSequenceBadge,
+  SEQUENCE_TIERS,
+};
+
 export interface LevelMilestoneTitleMeta {
   minLevel: number;
+  minXp: number;
   title: string;
+  materialName: string;
   color: string;
   secondaryColor: string;
+  sequenceNumber: number;
+  sequenceLabel: string;
+  shortSequenceLabel: string;
+  fullLabel: string;
+  compactBadge: string;
+  maxLevel: number | null;
 }
 
-export const LEVEL_MILESTONE_TITLES: readonly LevelMilestoneTitleMeta[] = [
-  {minLevel: 1, title: 'Newbie', color: '#94a3b8', secondaryColor: '#f1f5f9'},
-  {minLevel: 25, title: 'Wanderer', color: '#2dd4bf', secondaryColor: '#ccfbf1'},
-  {minLevel: 50, title: 'Awakened', color: '#f43f5e', secondaryColor: '#ffe4e6'},
-  {minLevel: 75, title: 'Knight', color: '#60a5fa', secondaryColor: '#e2e8f0'},
-  {minLevel: 100, title: 'Elite', color: '#a855f7', secondaryColor: '#f3e8ff'},
-  {minLevel: 150, title: 'Emperor', color: '#fb923c', secondaryColor: '#fef08a'},
-  {minLevel: 199, title: 'Transcended', color: '#a5f3fc', secondaryColor: '#f5d0fe'},
-] as const;
+export const LEVEL_MILESTONE_TITLES: readonly LevelMilestoneTitleMeta[] = SEQUENCE_TIERS.map(
+  (seq) => ({
+    minLevel: seq.minLevel,
+    minXp: seq.minXp,
+    maxLevel: seq.maxLevel,
+    title: seq.title,
+    materialName: seq.materialName,
+    color: seq.color,
+    secondaryColor: seq.secondaryColor,
+    sequenceNumber: seq.sequenceNumber,
+    sequenceLabel: seq.label,
+    shortSequenceLabel: seq.shortLabel,
+    fullLabel: seq.fullLabel,
+    compactBadge: seq.compactBadge,
+  })
+);
 
-export function getLevelTitle(level: number): LevelMilestoneTitleMeta {
-  const safeLevel = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
-  for (let i = LEVEL_MILESTONE_TITLES.length - 1; i >= 0; i -= 1) {
-    if (safeLevel >= LEVEL_MILESTONE_TITLES[i].minLevel) {
-      return LEVEL_MILESTONE_TITLES[i];
-    }
-  }
-  return LEVEL_MILESTONE_TITLES[0];
+export function getLevelTitle(rankIndex: number): LevelMilestoneTitleMeta {
+  const safe = Number.isFinite(rankIndex) ? Math.max(1, Math.min(10, Math.floor(rankIndex))) : 1;
+  return LEVEL_MILESTONE_TITLES[safe - 1] ?? LEVEL_MILESTONE_TITLES[0];
 }
 
-export function getNextLevelMilestoneTitle(level: number): LevelMilestoneTitleMeta | null {
-  const safeLevel = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
-  for (const milestone of LEVEL_MILESTONE_TITLES) {
-    if (milestone.minLevel > safeLevel) {
-      return milestone;
-    }
-  }
-  return null;
+export function getNextLevelMilestoneTitle(rankIndex: number): LevelMilestoneTitleMeta | null {
+  const safe = Number.isFinite(rankIndex) ? Math.max(1, Math.min(10, Math.floor(rankIndex))) : 1;
+  return LEVEL_MILESTONE_TITLES[safe] ?? null;
 }
-
-export const LIFETIME_LEVEL_STEPS_1_TO_15 = [
-  0, // L1
-  150, // L2
-  250, // L3
-  350, // L4
-  450, // L5
-  550, // L6
-  650, // L7
-  750, // L8
-  850, // L9
-  950, // L10
-  1050, // L11
-  1150, // L12
-  1250, // L13
-  1350, // L14
-  1500, // L15
-] as const;
-
-export const LIFETIME_LEVEL_THRESHOLDS = [
-  0, 150, 400, 750, 1200, 1750, 2400, 3150, 4000, 4950, 6000, 7150, 8400, 9750, 11250,
-] as const;
 
 export function getStepXpForLevel(level: number): number {
-  const safe = Math.max(1, Math.floor(level));
-  if (safe === 1) return 0;
-  if (safe <= 15) return LIFETIME_LEVEL_STEPS_1_TO_15[safe - 1];
-  return 1500 + 200 * (safe - 15);
+  return getStepXpForLevelCurve(level);
 }
 
 export function getCumulativeXpForLevel(level: number): number {
-  const safe = Math.max(1, Math.floor(level));
-  if (safe <= 15) return LIFETIME_LEVEL_THRESHOLDS[safe - 1];
-  const k = safe - 15;
-  return 11250 + 1500 * k + 100 * k * (k + 1);
+  return getCumulativeXpForLevelCurve(level);
 }
 
 export function computeLifetimeLevel(lifetimeXP: number): {
@@ -1358,27 +1367,19 @@ export function computeLifetimeLevel(lifetimeXP: number): {
   nextLevelXp: number;
   stepXp: number;
   progressPct: number;
+  sequenceNumber: number;
+  sequenceLabel: string;
 } {
-  const xp = Math.max(0, Math.floor(lifetimeXP));
-  let level = 1;
-  if (xp < 11250) {
-    for (let i = LIFETIME_LEVEL_THRESHOLDS.length - 1; i >= 0; i -= 1) {
-      if (xp >= LIFETIME_LEVEL_THRESHOLDS[i]) {
-        level = i + 1;
-        break;
-      }
-    }
-  } else {
-    level = 15;
-    while (getCumulativeXpForLevel(level + 1) <= xp && level < 10000) {
-      level += 1;
-    }
-  }
-  const currentFloor = getCumulativeXpForLevel(level);
-  const nextCeil = getCumulativeXpForLevel(level + 1);
-  const stepXp = Math.max(1, nextCeil - currentFloor);
-  const progressPct = Math.min(100, Math.max(0, Math.round(((xp - currentFloor) / stepXp) * 100)));
-  return {level, currentLevelXp: currentFloor, nextLevelXp: nextCeil, stepXp, progressPct};
+  const res = computeProgressiveLevel(lifetimeXP);
+  return {
+    level: res.level,
+    currentLevelXp: res.currentLevelXp,
+    nextLevelXp: res.nextLevelXp,
+    stepXp: res.stepXp,
+    progressPct: res.progressPct,
+    sequenceNumber: res.sequenceNumber,
+    sequenceLabel: res.sequenceLabel,
+  };
 }
 
 export function computeStreakMilestoneXp(dailyStreak: number): number {
@@ -1444,7 +1445,12 @@ export function computeEffectiveXp(input?: EffectiveXpInput | null): EffectiveXp
 
   const nonBookOrMovieCompleted = Math.max(0, comp - books - mov);
   const statsFallback =
-    eps * 40 + ch * 35 + mov * 180 + books * 350 + nonBookOrMovieCompleted * 350 + arena;
+    eps * XP_PER_EPISODE +
+    ch * XP_PER_CHAPTER +
+    mov * XP_MOVIE_COMPLETION +
+    books * XP_SERIES_COMPLETION +
+    nonBookOrMovieCompleted * XP_SERIES_COMPLETION +
+    arena;
   const fallbackXp = Math.max(statsFallback, storedCatSum);
 
   const storedLifetime = Math.max(0, Math.floor(input?.lifetimeXP ?? input?.xp ?? 0));
@@ -3091,23 +3097,41 @@ export async function streamRaphaelAi(params: {
       headers.Authorization = `Bearer ${token}`;
     }
 
-    const res = await fetch(apiUrl('/api/ai/raphael/stream'), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        query: params.query,
-        imageBase64: params.imageBase64 || '',
-        imageMimeType: params.imageMimeType || 'image/jpeg',
-        history: recentHistory,
-        watchlistSummary: params.watchlist.slice(0, 20).map((w) => ({
+    const needsListContext = /\b(my list|watchlist|my library|my stats|my taste|recommend|suggestion|suggest|what should i|similar to what|like death note|watch next|read next|favorite|add|mark|completed|watching|dropped|plan to|watch later)\b/i.test(
+      params.query
+    );
+    const compactWatchlist = needsListContext
+      ? params.watchlist.slice(0, 15).map((w) => ({
           title: w.title,
           format: w.format,
           status: w.status,
           rating: w.rating ?? null,
-        })),
-      }),
-      signal: params.signal,
-    });
+        }))
+      : [];
+
+    const firstByteAbort = new AbortController();
+    const firstByteTimer = setTimeout(() => firstByteAbort.abort(new Error('timeout')), 8500);
+    const onParentAbort = () => firstByteAbort.abort(params.signal?.reason);
+    params.signal?.addEventListener('abort', onParentAbort, {once: true});
+
+    let res: Response;
+    try {
+      res = await fetch(apiUrl('/api/ai/raphael/stream'), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          query: params.query,
+          imageBase64: params.imageBase64 || '',
+          imageMimeType: params.imageMimeType || 'image/jpeg',
+          history: recentHistory,
+          watchlistSummary: compactWatchlist,
+        }),
+        signal: firstByteAbort.signal,
+      });
+    } finally {
+      clearTimeout(firstByteTimer);
+      params.signal?.removeEventListener('abort', onParentAbort);
+    }
 
     const contentType = res.headers.get('content-type') || '';
     if (!res.ok || !res.body || !contentType.includes('text/event-stream')) {

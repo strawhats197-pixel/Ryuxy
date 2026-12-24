@@ -1645,14 +1645,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                           {dicePick.chapters} ch
                         </span>
                       ) : null}
-                      {diceResolvedRating ? (
+                      {diceResolvedRating && diceResolvedRating.source !== 'tmdb' ? (
                         <span className="text-[11px] font-semibold font-mono tabular-nums text-amber-300">
                           ★ {diceResolvedRating.rating.toFixed(1)}
-                          {diceResolvedRating.source === 'imdb'
-                            ? ' IMDb'
-                            : diceResolvedRating.source === 'tmdb'
-                            ? ' TMDB'
-                            : ''}
+                          {diceResolvedRating.source === 'imdb' ? ' IMDb' : ''}
                         </span>
                       ) : isMangaMedia(dicePick) && dicePick.averageScore ? (
                         <span className="text-[11px] font-semibold text-amber-300">

@@ -2,6 +2,9 @@ import React, {Suspense, useCallback, useEffect, useMemo, useRef, useState} from
 import {createPortal} from 'react-dom';
 import {Capacitor} from '@capacitor/core';
 import {Share} from '@capacitor/share';
+import {doc, getDoc} from 'firebase/firestore';
+import {db} from '../lib/firebase';
+import {resolveCanonicalCinemaId} from '../services/tmdb';
 import {
   BarChart3,
   Check,
@@ -578,12 +581,104 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     return true;
   };
 
+  const AVATAR_CACHE_KEY = 'ryuxy_friend_avatar_cache_v1';
+  const AVATAR_CACHE_TTL_MS = 15 * 60 * 1000;
+  const [hydratedAvatars, setHydratedAvatars] = useState<Record<string, string>>(() => {
+    try {
+      if (typeof localStorage === 'undefined') return {};
+      const raw = localStorage.getItem(AVATAR_CACHE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Record<string, {url: string; ts: number}>;
+      const now = Date.now();
+      const out: Record<string, string> = {};
+      for (const [uid, rec] of Object.entries(parsed || {})) {
+        if (rec && typeof rec.url === 'string' && rec.url.trim() && now - (rec.ts || 0) < AVATAR_CACHE_TTL_MS) {
+          out[uid] = rec.url;
+        }
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  });
+  const attemptedAvatarHydrationRef = useRef<Set<string>>(new Set());
+
+  const extractProfileAvatar = (raw: FriendProfile): string => {
+    const ext = raw as FriendProfile & {avatarUrl?: string; pfp?: string};
+    return (
+      ext.photoURL ||
+      ext.avatarUrl ||
+      ext.avatar ||
+      ext.pfp ||
+      hydratedAvatars[raw.uid] ||
+      ''
+    ).trim();
+  };
+
+  useEffect(() => {
+    if (!myFriendUids.length) return;
+    const missing = myFriendUids.filter((uid) => {
+      if (!uid || bannedUidSet.has(uid) || deletedUidSet.has(uid)) return false;
+      if (attemptedAvatarHydrationRef.current.has(uid)) return false;
+      if (hydratedAvatars[uid]) return false;
+      const fp = friendProfiles.find((p) => p.uid === uid) as
+        | (FriendProfile & {avatarUrl?: string; pfp?: string})
+        | undefined;
+      if (fp && (fp.photoURL || fp.avatarUrl || fp.avatar || fp.pfp)) return false;
+      return true;
+    });
+    if (missing.length === 0) return;
+    missing.forEach((uid) => attemptedAvatarHydrationRef.current.add(uid));
+
+    let cancelled = false;
+    void Promise.allSettled(
+      missing.slice(0, 20).map(async (uid) => {
+        const snap = await getDoc(doc(db, 'users', uid));
+        if (!snap.exists()) return null;
+        const data = snap.data() as {
+          photoURL?: string;
+          avatarUrl?: string;
+          avatar?: string;
+          pfp?: string;
+        };
+        const url = (data.photoURL || data.avatarUrl || data.avatar || data.pfp || '').trim();
+        return url ? {uid, url} : null;
+      })
+    ).then((results) => {
+      if (cancelled) return;
+      const updates: Record<string, string> = {};
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value) {
+          updates[r.value.uid] = r.value.url;
+        }
+      }
+      if (Object.keys(updates).length === 0) return;
+      setHydratedAvatars((prev) => {
+        const next = {...prev, ...updates};
+        try {
+          const now = Date.now();
+          const serialized: Record<string, {url: string; ts: number}> = {};
+          for (const [k, v] of Object.entries(next)) {
+            serialized[k] = {url: v, ts: now};
+          }
+          localStorage.setItem(AVATAR_CACHE_KEY, JSON.stringify(serialized));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [myFriendUids, friendProfiles, hydratedAvatars, bannedUidSet, deletedUidSet]);
+
   const withSafeAvatar = (fp: FriendProfile): FriendProfile => ({
     ...fp,
     photoURL:
       resolveSafeMemberAvatar(
         fp.uid,
-        fp.avatar || fp.photoURL,
+        extractProfileAvatar(fp),
         user?.uid,
         activeAvatarUrl
       ) || undefined,
@@ -648,7 +743,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       }
     }
     return resolved;
-  }, [friendProfiles, myFriendUids, bannedUidSet, deletedUidSet, user?.uid, activeAvatarUrl]);
+  }, [friendProfiles, myFriendUids, bannedUidSet, deletedUidSet, user?.uid, activeAvatarUrl, hydratedAvatars]);
 
   const friendSearchMatches = useMemo(() => {
     const q = friendSearch.trim().toLowerCase().replace(/^@+/, '');
@@ -1956,7 +2051,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   </span>
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Tap any member to inspect their Level, Global badge &amp; favorites
+                  Tap any member to inspect their Sequence, Global badge &amp; favorites
                 </p>
               </div>
 
@@ -2539,7 +2634,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           >
                             <button
                               type="button"
-                              onClick={() => onSelectAnimeId(entry.anilistId)}
+                              onClick={() =>
+                                onSelectAnimeId(
+                                  resolveCanonicalCinemaId(entry.anilistId, {
+                                    mediaType: entry.mediaType,
+                                  })
+                                )
+                              }
                               className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
                             >
                               {entry.coverImage && (

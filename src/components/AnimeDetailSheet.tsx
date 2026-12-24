@@ -61,6 +61,7 @@ import {MiniSkeletonLoader} from './MiniSkeletonLoader';
 import {RyuxyLoader} from './RyuxyLoader';
 import {ShareCardPreviewModal} from './ShareCardPreviewModal';
 import {SubmitLinkModal} from './SubmitLinkModal';
+import {TabPillGlide} from './MicroInteractions';
 import {EpisodeGuideModal, EpisodeGuideSeasonOption} from './EpisodeGuideModal';
 import {inferAnimeSeasonNumber} from '../services/episodeGuideMeta';
 import {CommunityCommentsSection} from './CommunityCommentsSection';
@@ -582,11 +583,26 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     };
   }, []);
 
+  const scrollRafRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, []);
   const [detail, setDetail] = useState<AnimeMedia | null>(initialMedia ?? null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [expandSynopsis, setExpandSynopsis] = useState(false);
   const [revealSpoiler, setRevealSpoiler] = useState(false);
   const [episodeGuideOpen, setEpisodeGuideOpen] = useState(false);
+  const [episodeGuideSeasonOverride, setEpisodeGuideSeasonOverride] = useState<number | null>(null);
+  const [collectionQuickAdd, setCollectionQuickAdd] = useState<{
+    media: AnimeMedia;
+    top: number;
+    left: number;
+  } | null>(null);
   const [communityAggregate, setCommunityAggregate] = useState<MediaRatingsDoc>({
     titleSum: 0,
     titleCount: 0,
@@ -3263,26 +3279,31 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       data-ryu-hide="true"
       onScroll={(e) => {
         const el = e.currentTarget;
-        const heading = heroTitleRef.current;
-        if (!heading) return;
-        const rect = heading.getBoundingClientRect();
-        const containerTop = el.getBoundingClientRect().top;
-        setHeaderTitleVisible(rect.bottom < containerTop + 68);
+        if (scrollRafRef.current !== null) return;
+        scrollRafRef.current = window.requestAnimationFrame(() => {
+          scrollRafRef.current = null;
+          const heading = heroTitleRef.current;
+          if (!heading) return;
+          const rect = heading.getBoundingClientRect();
+          const containerTop = el.getBoundingClientRect().top;
+          const nextVisible = rect.top < containerTop + 60;
+          setHeaderTitleVisible((prev) => (prev === nextVisible ? prev : nextVisible));
+        });
       }}
       className="fixed inset-0 z-[100] w-full max-w-full overflow-x-hidden overflow-y-auto bg-[#050507]"
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
-      {/* Clean Sticky Header — title hidden until scrolling past hero title */}
+      {/* Clean Slim Sticky Header — transparent at top, slim blur only after scrolling past hero */}
       <div
-        className={`sticky top-0 z-30 pt-[max(env(safe-area-inset-top),0.75rem)] transition-colors duration-200 ${
+        className={`sticky top-0 z-30 pt-[env(safe-area-inset-top)] transition-colors duration-200 ${
           headerTitleVisible
-            ? 'bg-[#050507]/95 backdrop-blur-md border-b border-white/[0.06]'
-            : 'bg-[#050507]/70 backdrop-blur-sm'
+            ? 'bg-[#050507]/88 backdrop-blur-md border-b border-white/[0.06]'
+            : 'bg-transparent border-b border-transparent'
         }`}
       >
-        <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between px-2.5 sm:px-6 h-12 gap-2">
+        <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between px-2.5 sm:px-6 h-11 gap-2">
           <button
             type="button"
             onClick={onClose}
@@ -3478,13 +3499,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           </span>
                         );
                       }
-                    } else if (resolvedRating) {
-                      const sourceLabel =
-                        resolvedRating.source === 'imdb'
-                          ? 'IMDb'
-                          : resolvedRating.source === 'tmdb'
-                          ? 'TMDB'
-                          : '';
+                    } else if (resolvedRating && resolvedRating.source !== 'tmdb') {
+                      const sourceLabel = resolvedRating.source === 'imdb' ? 'IMDb' : '';
                       const label = `★ ${resolvedRating.rating.toFixed(1)}${sourceLabel ? ` ${sourceLabel}` : ''}`;
                       if (resolvedRating.source === 'imdb') {
                         const rawImdbUrl =
@@ -3517,6 +3533,16 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           </span>
                         );
                       }
+                    }
+                    if (communityAggregate.titleCount >= 1 && communityAggregate.titleAvg > 0) {
+                      segments.push(
+                        <span
+                          key="ryuxy-rating"
+                          className="text-[var(--rx-accent-text)] font-semibold tabular-nums"
+                        >
+                          ★ {communityAggregate.titleAvg.toFixed(1)} Ryuxy ({communityAggregate.titleCount})
+                        </span>
+                      );
                     }
                   }
                   if (showSubBadge) {
@@ -4200,17 +4226,21 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       </div>
                     </div>
 
-                    {/* Inline Text Actions separated by hairline */}
+                    {/* Soft-fill Quick Action Micro-Pills */}
                     {(hasCatchUpBtn || user || entry?.status === 'completed') && (
-                      <div className="pt-2 border-t border-white/[0.08] flex items-center gap-4 flex-wrap">
+                      <div className="pt-2.5 border-t border-white/[0.08] flex items-center gap-2 flex-wrap">
                         {hasCatchUpBtn && (
                           <button
                             type="button"
                             disabled={catchUpLoading}
                             onClick={() => void handleCatchMeUp()}
-                            className="text-xs font-medium text-zinc-300 hover:text-white inline-flex items-center gap-1 disabled:opacity-50 transition-colors cursor-pointer"
+                            className="bg-white/[0.06] hover:bg-white/[0.11] active:scale-[0.97] rounded-lg px-2.5 py-1.5 text-xs font-medium text-white/85 hover:text-white inline-flex items-center gap-1.5 disabled:opacity-50 transition-all cursor-pointer"
                           >
-                            {catchUpLoading && <Loader2 className="w-3 h-3 animate-spin" />}
+                            {catchUpLoading ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <BookOpen className="w-3.5 h-3.5 text-white/75" />
+                            )}
                             <span>Catch Me Up</span>
                           </button>
                         )}
@@ -4219,9 +4249,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             <button
                               type="button"
                               onClick={() => setCustomListPickerOpen((v) => !v)}
-                              className="text-xs font-medium text-zinc-300 hover:text-white inline-flex items-center gap-1 transition-colors cursor-pointer"
+                              className="bg-white/[0.06] hover:bg-white/[0.11] active:scale-[0.97] rounded-lg px-2.5 py-1.5 text-xs font-medium text-white/85 hover:text-white inline-flex items-center gap-1.5 transition-all cursor-pointer"
                             >
-                              <Plus className="w-3.5 h-3.5" />
+                              <Plus className="w-3.5 h-3.5 text-white/75" />
                               <span>Custom List</span>
                             </button>
                             {customListPickerOpen && (
@@ -4300,7 +4330,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                   }
                                 });
                             }}
-                            className="text-xs font-medium text-zinc-300 hover:text-white inline-flex items-center gap-1 disabled:opacity-50 transition-colors cursor-pointer"
+                            className="bg-white/[0.06] hover:bg-white/[0.11] active:scale-[0.97] rounded-lg px-2.5 py-1.5 text-xs font-medium text-white/85 hover:text-white inline-flex items-center gap-1.5 disabled:opacity-50 transition-all cursor-pointer"
                           >
                             {sharingCard ? (
                               <Loader2 className="w-3 h-3 animate-spin" />
@@ -4351,7 +4381,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 </div>
               )}
 
-              {/* Flat Hairline Rows: Next in Franchise, Rating & Notes, Episode Journal */}
+              {/* Flat Hairline Accordions: Rating & Notes expands ABOVE Episode Journal */}
               <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
                 {nextFranchiseSequel && (
                   <button
@@ -4366,179 +4396,198 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => setShowReviewPanel((v) => !v)}
-                  className="w-full py-2.5 text-left text-[13px] font-medium text-zinc-200 hover:text-white flex items-center justify-between gap-2 transition-colors"
-                >
-                  <span className="inline-flex items-center gap-2 min-w-0 truncate">
-                    <Star className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span className="truncate">
-                      {entry?.rating
-                        ? `Rating & Notes · ${entry.rating}/10`
-                        : 'Rating & Notes'}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setShowReviewPanel((v) => !v)}
+                    className="w-full py-2.5 text-left text-[13px] font-medium text-zinc-200 hover:text-white flex items-center justify-between gap-2 transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0 truncate">
+                      <Star className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span className="truncate">
+                        {entry?.rating
+                          ? `Rating & Notes · ${entry.rating}/10`
+                          : 'Rating & Notes'}
+                      </span>
                     </span>
-                  </span>
-                  {showReviewPanel ? (
-                    <ChevronUp className="w-4 h-4 text-zinc-500 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-zinc-500 shrink-0" />
-                  )}
-                </button>
+                    {showReviewPanel ? (
+                      <ChevronUp className="w-4 h-4 text-zinc-500 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-zinc-500 shrink-0" />
+                    )}
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => setJournalOpen((v) => !v)}
-                  className="w-full py-2.5 text-left text-[13px] font-medium text-zinc-200 hover:text-white flex items-center justify-between gap-2 transition-colors"
-                >
-                  <span className="inline-flex items-center gap-2 min-w-0 truncate">
-                    <Pencil className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                    <span className="truncate">
-                      {isManga ? 'Chapter Journal' : 'Episode Journal'}
-                      {(entry?.episodeJournal?.length ?? 0) > 0
-                        ? ` (${entry!.episodeJournal!.length})`
-                        : ''}
-                    </span>
-                  </span>
-                  {journalOpen ? (
-                    <ChevronUp className="w-4 h-4 text-zinc-500 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-zinc-500 shrink-0" />
-                  )}
-                </button>
-              </div>
-
-              {showReviewPanel && (
-                <div className="space-y-3 pt-2.5 border-t border-white/[0.06]">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <Star className="w-4 h-4 text-amber-400" />
-                      <span className="text-xs text-[var(--rx-text-muted)]">Your Rating:</span>
-                      <select
-                        value={ratingInput ?? ''}
-                        onChange={(e) => setRatingInput(e.target.value ? Number(e.target.value) : null)}
-                        aria-label="Rating out of 10"
-                        className="min-h-[36px] rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] px-2.5 text-xs font-mono text-[var(--rx-text)] focus:outline-none focus:border-[var(--rx-accent)]"
-                      >
-                        <option value="">Unrated</option>
-                        {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => (
-                          <option key={n} value={n}>
-                            {n} / 10
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setMustWatchInput((v) => !v)}
-                      className={`min-h-[36px] px-3 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors ${
-                        mustWatchInput
-                          ? 'bg-[var(--rx-secondary-soft)] ring-1 ring-[var(--rx-secondary)]/60 text-[var(--rx-secondary-text)]'
-                          : 'bg-white/[0.06] hover:bg-white/[0.11] text-[var(--rx-text-muted)] hover:text-white'
-                      }`}
-                    >
-                      <Flame className="w-3.5 h-3.5" />
-                      <span>{isManga ? 'Must Read Tag' : 'Must Watch Tag'}</span>
-                    </button>
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="text"
-                      value={noteInput}
-                      onChange={(e) => setNoteInput(e.target.value)}
-                      maxLength={400}
-                      placeholder="Add a quick review note for your friend group..."
-                      className="flex-1 min-h-[40px] rounded-xl bg-white/[0.05] px-3 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--rx-accent)]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void handleSaveReview()}
-                      disabled={savingReview}
-                      className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-white font-medium text-xs transition-colors whitespace-nowrap disabled:opacity-60"
-                    >
-                      {savingReview ? 'Saving...' : 'Save & Share'}
-                    </button>
-                  </div>
-
-                  {savedBanner && (
-                    <p className="text-xs text-emerald-400 flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{savedBanner}</span>
-                    </p>
-                  )}
-
-                  {/* Custom Personal Tags */}
-                  <div className="pt-2.5 border-t border-white/[0.06] space-y-2">
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--rx-text-muted)]">
-                      <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                      <span>Personal Mini-List Tags</span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {(entry?.customTags ?? []).map((tag) => (
-                        <span
-                          key={tag}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] text-xs text-[var(--rx-text)]"
-                        >
-                          <span>{tag}</span>
+                  {showReviewPanel && (
+                    <div className="space-y-3 pt-2 pb-3.5">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <Star className="w-3.5 h-3.5 text-amber-400" />
+                            <span className="text-xs text-[var(--rx-text-muted)]">
+                              Your Rating{ratingInput ? `: ${ratingInput}/10` : ''}
+                            </span>
+                          </div>
                           <button
                             type="button"
-                            onClick={() => void handleRemoveTag(tag)}
-                            aria-label={`Remove tag ${tag}`}
-                            className="text-[var(--rx-text-muted)] hover:text-rose-400"
+                            onClick={() => setMustWatchInput((v) => !v)}
+                            className={`min-h-[30px] px-2.5 rounded-lg text-[11.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                              mustWatchInput
+                                ? 'bg-[var(--rx-secondary-soft)] text-[var(--rx-secondary-text)]'
+                                : 'bg-white/[0.06] hover:bg-white/[0.11] text-[var(--rx-text-muted)] hover:text-white'
+                            }`}
                           >
-                            <X className="w-3 h-3" />
+                            <Flame className="w-3 h-3" />
+                            <span>{isManga ? 'Must Read' : 'Must Watch'}</span>
                           </button>
-                        </span>
-                      ))}
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void handleAddTag(newTagInput);
-                        }}
-                        className="inline-flex items-center gap-1.5"
-                      >
+                        </div>
+
+                        <div
+                          role="radiogroup"
+                          aria-label="Rating out of 10"
+                          className="grid grid-cols-10 gap-1"
+                        >
+                          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => {
+                            const active = ratingInput === n;
+                            return (
+                              <button
+                                key={n}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                aria-label={`Rate ${n} out of 10`}
+                                onClick={() => setRatingInput((prev) => (prev === n ? null : n))}
+                                className={`h-8 rounded-lg text-xs font-mono font-semibold transition-all active:scale-95 cursor-pointer ${
+                                  active
+                                    ? 'bg-[#F1F5F9] text-[#08080A]'
+                                    : 'bg-white/[0.055] hover:bg-white/[0.12] text-white/75'
+                                }`}
+                              >
+                                {n}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row gap-2">
                         <input
                           type="text"
-                          value={newTagInput}
-                          onChange={(e) => setNewTagInput(e.target.value)}
-                          placeholder="+ Add tag..."
-                          maxLength={32}
-                          className="w-32 min-h-[30px] rounded-lg bg-white/[0.05] px-2.5 text-xs text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--rx-accent)]"
+                          value={noteInput}
+                          onChange={(e) => setNoteInput(e.target.value)}
+                          maxLength={400}
+                          placeholder="Add a quick review note..."
+                          className="flex-1 min-h-[40px] rounded-xl bg-white/[0.05] px-3 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--rx-accent)]"
                         />
-                        {newTagInput.trim() && (
-                          <button
-                            type="submit"
-                            className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent)] text-white text-xs font-semibold"
-                          >
-                            Add
-                          </button>
-                        )}
-                      </form>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {QUICK_PERSONAL_TAGS.filter((t) => !(entry?.customTags ?? []).includes(t)).map(
-                        (sug) => (
-                          <button
-                            key={sug}
-                            type="button"
-                            onClick={() => void handleAddTag(sug)}
-                            className="px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.10] text-[11px] text-[var(--rx-text-muted)] hover:text-white transition-colors"
-                          >
-                            + {sug}
-                          </button>
-                        )
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveReview()}
+                          disabled={savingReview}
+                          className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-white font-medium text-xs transition-colors whitespace-nowrap disabled:opacity-60"
+                        >
+                          {savingReview ? 'Saving...' : 'Save & Share'}
+                        </button>
+                      </div>
 
-              {journalOpen && (
-                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.06]">
-                  <form
-                    onSubmit={(e) => void handleSaveJournalNote(e)}
+                      {savedBanner && (
+                        <p className="text-xs text-emerald-400 flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{savedBanner}</span>
+                        </p>
+                      )}
+
+                      {/* Custom Personal Tags */}
+                      <div className="pt-2.5 border-t border-white/[0.06] space-y-2">
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--rx-text-muted)]">
+                          <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                          <span>Personal Mini-List Tags</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(entry?.customTags ?? []).map((tag) => (
+                            <span
+                              key={tag}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] text-xs text-[var(--rx-text)]"
+                            >
+                              <span>{tag}</span>
+                              <button
+                                type="button"
+                                onClick={() => void handleRemoveTag(tag)}
+                                aria-label={`Remove tag ${tag}`}
+                                className="text-[var(--rx-text-muted)] hover:text-rose-400"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </span>
+                          ))}
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void handleAddTag(newTagInput);
+                            }}
+                            className="inline-flex items-center gap-1.5"
+                          >
+                            <input
+                              type="text"
+                              value={newTagInput}
+                              onChange={(e) => setNewTagInput(e.target.value)}
+                              placeholder="+ Add tag..."
+                              maxLength={32}
+                              className="w-32 min-h-[30px] rounded-lg bg-white/[0.05] px-2.5 text-xs text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--rx-accent)]"
+                            />
+                            {newTagInput.trim() && (
+                              <button
+                                type="submit"
+                                className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent)] text-white text-xs font-semibold"
+                              >
+                                Add
+                              </button>
+                            )}
+                          </form>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {QUICK_PERSONAL_TAGS.filter((t) => !(entry?.customTags ?? []).includes(t)).map(
+                            (sug) => (
+                              <button
+                                key={sug}
+                                type="button"
+                                onClick={() => void handleAddTag(sug)}
+                                className="px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.10] text-[11px] text-[var(--rx-text-muted)] hover:text-white transition-colors"
+                              >
+                                + {sug}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setJournalOpen((v) => !v)}
+                    className="w-full py-2.5 text-left text-[13px] font-medium text-zinc-200 hover:text-white flex items-center justify-between gap-2 transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0 truncate">
+                      <Pencil className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                      <span className="truncate">
+                        {isManga ? 'Chapter Journal' : 'Episode Journal'}
+                        {(entry?.episodeJournal?.length ?? 0) > 0
+                          ? ` (${entry!.episodeJournal!.length})`
+                          : ''}
+                      </span>
+                    </span>
+                    {journalOpen ? (
+                      <ChevronUp className="w-4 h-4 text-zinc-500 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-zinc-500 shrink-0" />
+                    )}
+                  </button>
+
+                  {journalOpen && (
+                    <div className="space-y-2.5 pt-2 pb-3">
+                      <form
+                        onSubmit={(e) => void handleSaveJournalNote(e)}
                     className="flex flex-wrap sm:flex-nowrap items-center gap-2"
                   >
                     <input
@@ -4592,8 +4641,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       ))}
                     </div>
                   )}
+                  </div>
+                )}
                 </div>
-              )}
+              </div>
             </section>
           )}
 
@@ -5117,10 +5168,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   data-testid="watch-stream-launcher"
                   className="scroll-mt-24 rounded-2xl rx-obsidian-stream-card p-4 space-y-3.5"
                 >
-                  {/* Header: Dark-Smoke Play Badge + Watch & Stream + Neutral Copy Title */}
+                  {/* Header: Soft-Fill Play Badge + Watch & Stream + Borderless Copy Title */}
                   <div className="flex items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-7 h-7 rounded-lg bg-[#161820] border border-white/[0.08] text-white/90 flex items-center justify-center shrink-0">
+                      <span className="w-7 h-7 rounded-lg bg-white/[0.06] text-white/90 flex items-center justify-center shrink-0">
                         <Play className="w-3.5 h-3.5 fill-current" />
                       </span>
                       <h2 className="font-display text-[14.5px] font-bold text-white truncate">
@@ -5131,7 +5182,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     <button
                       type="button"
                       onClick={() => void copyText(title, 'title')}
-                      className="bg-[#15171F] hover:bg-[#1C1F2A] border border-white/[0.09] text-white/85 hover:text-white min-h-[30px] px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                      className="bg-white/[0.06] hover:bg-white/[0.11] text-white/85 hover:text-white min-h-[30px] px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                     >
                       {copiedKey === 'title' ? (
                         <Check className="w-3 h-3 text-emerald-300" />
@@ -5142,41 +5193,31 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </button>
                   </div>
 
-                  {/* Recessed Neutral #07080B Segmented Audio Bar */}
-                  <div
-                    role="tablist"
-                    aria-label="Audio tracks"
-                    className="bg-[#07080B] border border-white/[0.07] rounded-xl p-1 grid grid-cols-3 gap-1"
-                  >
-                    {mirrorTabs.map((tab) => {
+                  {/* Borderless Unified Segmented Audio Track with Liquid Pill Glide */}
+                  <TabPillGlide<AudioTrackOption>
+                    ariaLabel="Audio tracks"
+                    variant="obsidian"
+                    value={watchMirrorTab}
+                    onChange={(next) => setWatchMirrorTab(next)}
+                    options={mirrorTabs.map((tab) => {
                       const active = watchMirrorTab === tab.track;
-                      return (
-                        <button
-                          key={tab.track}
-                          role="tab"
-                          aria-selected={active}
-                          type="button"
-                          onClick={() => setWatchMirrorTab(tab.track)}
-                          className={`min-h-[34px] px-2 rounded-lg text-[12.5px] transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap border ${
-                            active
-                              ? 'bg-[#191B23] border-white/[0.11] text-white font-semibold'
-                              : 'bg-transparent border-transparent text-white/50 hover:text-white/80 font-medium'
-                          }`}
-                        >
-                          <span>{tab.label}</span>
+                      return {
+                        value: tab.track,
+                        label: tab.label,
+                        badge: (
                           <span
                             className={`font-mono text-[10.5px] px-1.5 py-0.5 rounded-md leading-none ${
                               active
-                                ? 'bg-white/[0.09] text-white/85'
-                                : 'bg-white/[0.04] text-white/45'
+                                ? 'bg-white/[0.10] text-white/90'
+                                : 'bg-white/[0.045] text-white/45'
                             }`}
                           >
                             {tab.count}
                           </span>
-                        </button>
-                      );
+                        ),
+                      };
                     })}
-                  </div>
+                  />
 
                   {checkingGlobalSites && activeTabDirect.length === 0 && activeTabSites.length === 0 ? (
                     <div className="rx-obsidian-source-tile rounded-xl p-4 flex items-center justify-center gap-2 text-xs text-white/60">
@@ -5218,7 +5259,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                   }}
                                   className="flex items-center gap-2.5 min-w-0 flex-1 text-left group cursor-pointer"
                                 >
-                                  <span className="w-7 h-7 rounded-lg bg-[#161820] border border-white/[0.08] text-white/80 flex items-center justify-center shrink-0">
+                                  <span className="w-7 h-7 rounded-lg bg-white/[0.06] text-white/80 flex items-center justify-center shrink-0">
                                     {isTg ? <Send className="w-3.5 h-3.5" /> : <Globe className="w-3.5 h-3.5" />}
                                   </span>
                                   <div className="min-w-0 flex-1">
@@ -5436,7 +5477,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           setEditingLink(null);
                           setLinkModalOpen(true);
                         }}
-                        className="bg-[#14161E] hover:bg-[#1B1E28] border border-white/[0.09] text-white/90 min-h-[36px] px-3 rounded-xl text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                        className="bg-white/[0.06] hover:bg-white/[0.10] text-white/90 min-h-[36px] px-3 rounded-xl text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Add Link</span>
@@ -5445,7 +5486,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       <button
                         type="button"
                         onClick={() => setSubmitLinkModalOpen(true)}
-                        className="bg-[#14161E] hover:bg-[#1B1E28] border border-white/[0.09] text-white/90 min-h-[36px] px-3 rounded-xl text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                        className="bg-white/[0.06] hover:bg-white/[0.10] text-white/90 min-h-[36px] px-3 rounded-xl text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>
@@ -5458,10 +5499,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     <button
                       type="button"
                       onClick={() => setRequestOpen((v) => !v)}
-                      className={`min-h-[36px] px-3 rounded-xl text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer border ${
+                      className={`min-h-[36px] px-3 rounded-xl text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
                         requestOpen
-                          ? 'bg-[#1C1F2A] border-white/[0.18] text-white'
-                          : 'bg-[#14161E] hover:bg-[#1B1E28] border-white/[0.09] text-white/90'
+                          ? 'bg-white/[0.14] text-white'
+                          : 'bg-white/[0.06] hover:bg-white/[0.10] text-white/90'
                       }`}
                     >
                       <MessageSquarePlus className="w-3.5 h-3.5 opacity-80" />
@@ -5998,20 +6039,37 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           const partCover =
                             part.coverImage?.extraLarge || part.coverImage?.large || '';
                           const partYear = part.startDate?.year || part.seasonYear || null;
+                          const savedPart = findWatchlistEntryForMedia(watchlist, part);
+                          const statusBadgeText = savedPart
+                            ? savedPart.status === 'watch_later'
+                              ? 'Watch Later'
+                              : savedPart.status === 'completed'
+                              ? 'Completed'
+                              : savedPart.status === 'dropped'
+                              ? 'Dropped'
+                              : 'Watching'
+                            : null;
                           return (
-                            <button
+                            <div
                               key={`col-${part.id}`}
-                              type="button"
+                              role="button"
+                              tabIndex={0}
                               onClick={() => {
                                 if (!isCurrent) onNavigateAnime(part.id);
                               }}
-                              className={`w-36 shrink-0 text-left group rounded-xl overflow-hidden transition-all duration-150 active:scale-[0.98] ${
+                              onKeyDown={(e) => {
+                                if ((e.key === 'Enter' || e.key === ' ') && !isCurrent) {
+                                  e.preventDefault();
+                                  onNavigateAnime(part.id);
+                                }
+                              }}
+                              className={`w-36 shrink-0 text-left group rounded-xl overflow-hidden transition-all duration-150 cursor-pointer flex flex-col ${
                                 isCurrent
                                   ? 'ring-2 ring-[var(--rx-accent)] bg-[var(--rx-accent-soft)]/25'
                                   : 'bg-white/[0.04] hover:bg-white/[0.08]'
                               }`}
                             >
-                              <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] ring-1 ring-inset ring-white/[0.08] overflow-hidden">
+                              <div className="relative aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
                                 {partCover ? (
                                   <img
                                     src={partCover}
@@ -6027,7 +6085,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                   </div>
                                 )}
                               </div>
-                              <div className="p-2.5 space-y-1">
+                              <div className="p-2.5 space-y-1 flex-1 flex flex-col">
                                 <div className="text-[11px] font-semibold text-[var(--rx-secondary)] truncate">
                                   Part {idx + 1}
                                 </div>
@@ -6037,8 +6095,44 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                 <div className="text-[11px] text-slate-400 truncate tabular-nums">
                                   {partYear || 'Movie'}
                                 </div>
+                                <div className="pt-1 mt-auto">
+                                  {statusBadgeText ? (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        const rect = e.currentTarget.getBoundingClientRect();
+                                        setCollectionQuickAdd({
+                                          media: part,
+                                          top: rect.bottom + 6,
+                                          left: Math.max(12, Math.min(rect.left, window.innerWidth - 172)),
+                                        });
+                                      }}
+                                      className="w-full py-1 px-2 rounded-lg bg-emerald-500/15 text-emerald-300 text-[10.5px] font-semibold truncate text-center hover:bg-emerald-500/25 transition-colors cursor-pointer"
+                                    >
+                                      {statusBadgeText}
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        const rect = e.currentTarget.getBoundingClientRect();
+                                        setCollectionQuickAdd({
+                                          media: part,
+                                          top: rect.bottom + 6,
+                                          left: Math.max(12, Math.min(rect.left, window.innerWidth - 172)),
+                                        });
+                                      }}
+                                      className="w-full py-1 px-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-white text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                      <span>Add</span>
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-                            </button>
+                            </div>
                           );
                         })}
 
@@ -6048,14 +6142,31 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           item.coverImage?.extraLarge || item.coverImage?.large || '';
                         const relYear = item.startDate?.year || item.seasonYear || null;
                         const relType = item.format === 'MOVIE' ? 'Movie' : 'TV Series';
+                        const savedRel = findWatchlistEntryForMedia(watchlist, item);
+                        const relStatusText = savedRel
+                          ? savedRel.status === 'watch_later'
+                            ? 'Watch Later'
+                            : savedRel.status === 'completed'
+                            ? 'Completed'
+                            : savedRel.status === 'dropped'
+                            ? 'Dropped'
+                            : 'Watching'
+                          : null;
                         return (
-                          <button
+                          <div
                             key={`sim-${item.id}`}
-                            type="button"
+                            role="button"
+                            tabIndex={0}
                             onClick={() => onNavigateAnime(item.id)}
-                            className="w-36 shrink-0 text-left group rounded-xl bg-white/[0.04] hover:bg-white/[0.08] overflow-hidden transition-all duration-150 active:scale-[0.98]"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                onNavigateAnime(item.id);
+                              }
+                            }}
+                            className="w-36 shrink-0 text-left group rounded-xl bg-white/[0.04] hover:bg-white/[0.08] overflow-hidden transition-all duration-150 cursor-pointer flex flex-col"
                           >
-                            <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] ring-1 ring-inset ring-white/[0.08] overflow-hidden">
+                            <div className="relative aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
                               {relCover ? (
                                 <img
                                   src={relCover}
@@ -6071,7 +6182,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                 </div>
                               )}
                             </div>
-                            <div className="p-2.5 space-y-1">
+                            <div className="p-2.5 space-y-1 flex-1 flex flex-col">
                               <div className="text-[11px] font-medium text-[var(--rx-secondary)] truncate">
                                 {relType}
                               </div>
@@ -6080,12 +6191,48 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                               </div>
                               <div className="text-[11px] text-slate-400 truncate tabular-nums">
                                 {relYear || relType}
-                                {item.tmdbRating && item.tmdbRating > 0
-                                  ? ` · ★ ${item.tmdbRating.toFixed(1)}`
+                                {item.imdbRating && item.imdbRating > 0 && item.ratingSource !== 'tmdb'
+                                  ? ` · ★ ${item.imdbRating.toFixed(1)}`
                                   : ''}
                               </div>
+                              <div className="pt-1 mt-auto">
+                                {relStatusText ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const rect = e.currentTarget.getBoundingClientRect();
+                                      setCollectionQuickAdd({
+                                        media: item,
+                                        top: rect.bottom + 6,
+                                        left: Math.max(12, Math.min(rect.left, window.innerWidth - 172)),
+                                      });
+                                    }}
+                                    className="w-full py-1 px-2 rounded-lg bg-emerald-500/15 text-emerald-300 text-[10.5px] font-semibold truncate text-center hover:bg-emerald-500/25 transition-colors cursor-pointer"
+                                  >
+                                    {relStatusText}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const rect = e.currentTarget.getBoundingClientRect();
+                                      setCollectionQuickAdd({
+                                        media: item,
+                                        top: rect.bottom + 6,
+                                        left: Math.max(12, Math.min(rect.left, window.innerWidth - 172)),
+                                      });
+                                    }}
+                                    className="w-full py-1 px-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-white text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                    <span>Add</span>
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                          </button>
+                          </div>
                         );
                       })}
                     </div>
@@ -6100,7 +6247,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             !isBook &&
             !isManga &&
             !isCinema &&
-            (loadingThemes || themesError || themes.openings.length > 0 || themes.endings.length > 0) && (() => {
+            (loadingThemes || themes.openings.length > 0 || themes.endings.length > 0) && (() => {
               const activeTracks = themeTab === 'OP' ? themes.openings : themes.endings;
               const visibleTracks = showAllThemes ? activeTracks : activeTracks.slice(0, 5);
               return (
@@ -6812,7 +6959,16 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     })
                   ) : (
                     (detail.cinemaSeasons ?? []).map((cs) => (
-                      <div key={cs.seasonNumber} className="w-full py-3 flex items-center gap-3 px-1">
+                      <button
+                        key={cs.seasonNumber}
+                        type="button"
+                        onClick={() => {
+                          setWatchOrderOpen(false);
+                          setEpisodeGuideSeasonOverride(cs.seasonNumber);
+                          setEpisodeGuideOpen(true);
+                        }}
+                        className="w-full py-3 flex items-center gap-3 px-1 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+                      >
                         <span className="w-6 font-mono text-xs text-zinc-500 tabular-nums shrink-0">
                           {String(cs.seasonNumber).padStart(2, '0')}
                         </span>
@@ -6833,7 +6989,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             {cs.episodeCount} Episodes{cs.airDate ? ` · ${cs.airDate.slice(0, 4)}` : ''}
                           </div>
                         </div>
-                      </div>
+                        <ChevronRight className="w-4 h-4 text-zinc-600 shrink-0" />
+                      </button>
                     ))
                   )
                 ) : watchOrderList.length === 0 ? (
@@ -7112,7 +7269,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       {detail && activeMediaKey && (
         <EpisodeGuideModal
           open={episodeGuideOpen}
-          onClose={() => setEpisodeGuideOpen(false)}
+          onClose={() => {
+            setEpisodeGuideOpen(false);
+            setEpisodeGuideSeasonOverride(null);
+          }}
           title={title}
           altTitle={
             detail.title?.english && detail.title.english !== title
@@ -7132,7 +7292,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           runtimeMinutes={detail.duration || null}
           totalEpisodes={totalCount || detail.episodes || episodeGuideEpisodes.length}
           seasons={episodeGuideSeasons}
-          activeSeasonNumber={detectedAnimeSeason}
+          activeSeasonNumber={episodeGuideSeasonOverride ?? detectedAnimeSeason}
           episodes={episodeGuideEpisodes}
           arcs={storyArcs}
           episodesLoading={loadingEps}
@@ -7159,6 +7319,56 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           onRequireSignIn={() => requestSignIn('Sign in to rate episodes and post comments.')}
         />
       )}
+      {collectionQuickAdd &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[130]"
+            onClick={() => setCollectionQuickAdd(null)}
+          >
+            <div
+              role="menu"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                top: Math.max(12, Math.min(collectionQuickAdd.top, window.innerHeight - 196)),
+                left: Math.max(12, Math.min(collectionQuickAdd.left, window.innerWidth - 172)),
+              }}
+              className="fixed w-40 rounded-xl bg-[#12131A] border border-white/[0.10] p-1.5 shadow-2xl space-y-0.5 rx-origin-menu"
+            >
+              {(
+                [
+                  {status: 'watching', label: 'Watching'},
+                  {status: 'watch_later', label: 'Watch Later'},
+                  {status: 'completed', label: 'Completed'},
+                  {status: 'dropped', label: 'Dropped'},
+                ] as {status: WatchStatus; label: string}[]
+              ).map((opt) => {
+                const existingItem = findWatchlistEntryForMedia(watchlist, collectionQuickAdd.media);
+                const isSelected = existingItem?.status === opt.status;
+                return (
+                  <button
+                    key={opt.status}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const target = collectionQuickAdd.media;
+                      setCollectionQuickAdd(null);
+                      void upsertWatchlist(target, {status: opt.status}, true);
+                    }}
+                    className={`w-full px-2.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-white/[0.12] text-white'
+                        : 'text-white/80 hover:bg-white/[0.07] hover:text-white'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {isSelected && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>,
     document.body
   );

@@ -173,9 +173,9 @@ export const LevelTitlePill: React.FC<LevelTitlePillProps> = ({
   showPrefix = true,
   className = '',
 }) => {
-  const safeLevel = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
-  const meta = getLevelTitle(safeLevel);
-  const emblemMeta = getCollectorEmblemForLevel(safeLevel);
+  const safeRankIndex = Number.isFinite(level) ? Math.max(1, Math.min(10, Math.floor(level))) : 1;
+  const meta = getLevelTitle(safeRankIndex);
+  const emblemMeta = getCollectorEmblemForLevel(safeRankIndex);
   const resolvedTitle = (title || meta.title).toUpperCase();
   const resolvedColor = color || emblemMeta.midHex;
   const textCls =
@@ -185,15 +185,15 @@ export const LevelTitlePill: React.FC<LevelTitlePillProps> = ({
 
   return (
     <span
-      className={`inline-flex items-center rounded-full font-mono font-bold uppercase tracking-[0.1em] border shrink-0 tabular-nums ${textCls} ${className}`}
+      className={`inline-flex items-center rounded-full font-mono font-bold uppercase tracking-[0.1em] border shrink-0 tabular-nums whitespace-nowrap ${textCls} ${className}`}
       style={{
         backgroundColor: emblemMeta.surfaceTintRgba,
         borderColor: emblemMeta.rimRgba,
         color: resolvedColor,
       }}
     >
-      {showPrefix && <span className="text-white/95">LV. {safeLevel}</span>}
-      {showPrefix && <span className="opacity-45">•</span>}
+      {showPrefix && <span className="text-white/95">{meta.shortSequenceLabel}</span>}
+      {showPrefix && <span className="opacity-45">·</span>}
       <span className={`bg-gradient-to-r ${emblemMeta.titleGradientClass} bg-clip-text text-transparent`}>
         {resolvedTitle}
       </span>

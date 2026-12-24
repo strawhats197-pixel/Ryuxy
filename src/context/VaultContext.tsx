@@ -32,6 +32,7 @@ import {
 } from 'firebase/firestore';
 import {syncAiringNotifications} from '../services/notifications';
 import {HAPTIC_COMPLETE_PATTERN, triggerHaptic} from '../services/haptics';
+import {scheduleLocalStorageWrite} from '../services/debouncedStorage';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {
   ADMIN_OWNER_EMAIL,
@@ -211,6 +212,10 @@ import {
 import {
   computeRebalancedLifetimeXp,
   evaluateOneTimeRatingXp,
+  getCrossedSequences,
+  getSequenceByNumber,
+  getSequenceByXp,
+  type SequenceNumber,
   XP_APPROVED_LINK,
   XP_RATE_EPISODE,
   XP_RATE_TITLE,
@@ -368,14 +373,17 @@ interface VaultContextValue {
   isCloudProfileSynced: boolean;
   pendingLevelMilestone: {
     level: number;
+    sequenceNumber?: SequenceNumber;
     totalXp: number;
     levelTitle: string;
     isPreview?: boolean;
     isNamedLevelUnlock?: boolean;
     namedLevelThreshold?: number;
   } | null;
+  ascensionQueue: SequenceNumber[];
   dismissLevelMilestone: () => void;
-  triggerLevelMilestonePreview: (targetLevel?: number, options?: {namedUnlock?: boolean}) => void;
+  skipAllAscensions: () => void;
+  triggerLevelMilestonePreview: (targetLevel?: number, options?: {namedUnlock?: boolean; sequenceNumber?: SequenceNumber}) => void;
   globalTop5Badges: GlobalPrestigeBadge[];
   isOnline: boolean;
   pendingSyncCount: number;
@@ -782,6 +790,7 @@ interface LocalUserAppSettingsState {
   onboardingDone: boolean;
   lastCelebratedMilestoneLevel?: number;
   lastCelebratedNamedLevel?: number;
+  lastCelebratedSequence?: number;
   awardedTitleKeys: string[];
   highestRewardedProgress: Record<string, number>;
   completedRewardedKeys: string[];
@@ -803,6 +812,7 @@ const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
   onboardingDone: false,
   lastCelebratedMilestoneLevel: undefined,
   lastCelebratedNamedLevel: undefined,
+  lastCelebratedSequence: undefined,
   awardedTitleKeys: [],
   highestRewardedProgress: {},
   completedRewardedKeys: [],
@@ -972,6 +982,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   ryuAuraTheme: 'cyan',
   ryuPreferredStage: null,
   hapticsEnabled: true,
+  soundEffectsEnabled: true,
 };
 
 const DEFAULT_XP_STATS = (): XpStats => ({
@@ -1315,17 +1326,23 @@ function persistWatchlistCache(
   const lsKey = scopedStorageKey(OFFLINE_WATCHLIST_CACHE_KEY, uid);
   if (!idbKey || !lsKey) return;
   void saveUserCacheToIdb(idbKey, nextMap);
-  try {
-    const serialized = JSON.stringify(nextMap);
-    if (serialized.length <= WATCHLIST_LOCAL_STORAGE_MAX_CHARS) {
-      localStorage.setItem(lsKey, serialized);
-    } else {
-      // Full watchlist is stored in IndexedDB above; keep oversized mirror out of localStorage
-      localStorage.removeItem(lsKey);
-    }
-  } catch {
-    // IndexedDB copy remains intact even if localStorage quota is tight
-  }
+  scheduleLocalStorageWrite(
+    lsKey,
+    () => {
+      try {
+        const serialized = JSON.stringify(nextMap);
+        if (serialized.length <= WATCHLIST_LOCAL_STORAGE_MAX_CHARS) {
+          localStorage.setItem(lsKey, serialized);
+        } else {
+          // Full watchlist is stored in IndexedDB above; keep oversized mirror out of localStorage
+          localStorage.removeItem(lsKey);
+        }
+      } catch {
+        // IndexedDB copy remains intact even if localStorage quota is tight
+      }
+    },
+    500
+  );
 }
 
 export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
@@ -1338,12 +1355,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [appSettingsLoaded, setAppSettingsLoaded] = useState(false);
   const [pendingLevelMilestone, setPendingLevelMilestone] = useState<{
     level: number;
+    sequenceNumber?: SequenceNumber;
     totalXp: number;
     levelTitle: string;
     isPreview?: boolean;
     isNamedLevelUnlock?: boolean;
     namedLevelThreshold?: number;
   } | null>(null);
+  const [ascensionQueue, setAscensionQueue] = useState<SequenceNumber[]>([]);
+  const ascensionQueueRef = useRef<SequenceNumber[]>([]);
+  ascensionQueueRef.current = ascensionQueue;
+  const celebratedSeqFloorRef = useRef<number>(10);
+  const seqInitUidRef = useRef<string>('');
   const milestoneInitUidRef = useRef<string>('');
   const milestoneTriggeredFloorRef = useRef<number>(-1);
   const namedMilestoneTriggeredFloorRef = useRef<number>(-1);
@@ -1454,6 +1477,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               ? parsed.ryuPreferredStage
               : null,
           hapticsEnabled: parsed.hapticsEnabled !== false,
+          soundEffectsEnabled: parsed.soundEffectsEnabled !== false,
         };
       }
     } catch {
@@ -1627,6 +1651,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         typeof parsed.lastCelebratedNamedLevel === 'number' &&
         Number.isFinite(parsed.lastCelebratedNamedLevel)
           ? Math.floor(parsed.lastCelebratedNamedLevel)
+          : undefined,
+      lastCelebratedSequence:
+        typeof parsed.lastCelebratedSequence === 'number' &&
+        Number.isFinite(parsed.lastCelebratedSequence) &&
+        parsed.lastCelebratedSequence >= 0 &&
+        parsed.lastCelebratedSequence <= 9
+          ? Math.floor(parsed.lastCelebratedSequence)
           : undefined,
       awardedTitleKeys: toSafeArray<string>(parsed.awardedTitleKeys),
       highestRewardedProgress:
@@ -1972,13 +2003,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     if (themeMetaEl) {
       themeMetaEl.setAttribute('content', statusHex || meta.bgHex);
     }
-    try {
-      localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
-      localStorage.setItem(DISPLAY_SCALE_STORAGE_KEY, activeDisplayScale);
-      saveStoredPreferredMusicApp(normalizePreferredMusicApp(preferences.preferredMusicApp));
-    } catch {
-      // ignore
-    }
+    scheduleLocalStorageWrite(
+      PREFERENCES_STORAGE_KEY,
+      () => {
+        try {
+          localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
+          localStorage.setItem(DISPLAY_SCALE_STORAGE_KEY, activeDisplayScale);
+          saveStoredPreferredMusicApp(normalizePreferredMusicApp(preferences.preferredMusicApp));
+        } catch {
+          // ignore
+        }
+      },
+      450
+    );
     if (Capacitor.isNativePlatform()) {
       void StatusBar.setOverlaysWebView({overlay: false}).catch(() => undefined);
       void StatusBar.setStyle({
@@ -1989,50 +2026,69 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   }, [preferences]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(MANGA_EXTENSIONS_KEY, JSON.stringify(mangaExtensions));
-    } catch {
-      // ignore
-    }
+    scheduleLocalStorageWrite(
+      MANGA_EXTENSIONS_KEY,
+      () => {
+        try {
+          localStorage.setItem(MANGA_EXTENSIONS_KEY, JSON.stringify(mangaExtensions));
+        } catch {
+          // ignore
+        }
+      },
+      450
+    );
   }, [mangaExtensions]);
 
   useEffect(() => {
     if (!user?.uid) return;
-    try {
-      localStorage.setItem(
-        scopedStorageKey(LOCAL_PROFILE_META_KEY, user.uid),
-        JSON.stringify(localProfileMeta)
-      );
-    } catch {
-      // ignore
-    }
+    const key = scopedStorageKey(LOCAL_PROFILE_META_KEY, user.uid);
+    scheduleLocalStorageWrite(
+      key,
+      () => {
+        try {
+          localStorage.setItem(key, JSON.stringify(localProfileMeta));
+        } catch {
+          // ignore
+        }
+      },
+      450
+    );
   }, [localProfileMeta, user?.uid]);
 
   useEffect(() => {
     if (!user?.uid) return;
-    try {
-      localStorage.setItem(
-        scopedStorageKey(LOCAL_XP_KEY, user.uid),
-        JSON.stringify(localXpStats)
-      );
-    } catch {
-      // ignore
-    }
+    const key = scopedStorageKey(LOCAL_XP_KEY, user.uid);
+    scheduleLocalStorageWrite(
+      key,
+      () => {
+        try {
+          localStorage.setItem(key, JSON.stringify(localXpStats));
+        } catch {
+          // ignore
+        }
+      },
+      450
+    );
   }, [localXpStats, user?.uid]);
 
   useEffect(() => {
     if (!user?.uid) return;
-    try {
-      localStorage.setItem(
-        scopedStorageKey(LOCAL_USER_SETTINGS_KEY, user.uid),
-        JSON.stringify(userSettings)
-      );
-      if (userSettings.onboardingDone) {
-        localStorage.setItem(scopedStorageKey(LOCAL_ONBOARDING_KEY, user.uid), 'true');
-      }
-    } catch {
-      // ignore
-    }
+    const settingsKey = scopedStorageKey(LOCAL_USER_SETTINGS_KEY, user.uid);
+    const onboardingKey = scopedStorageKey(LOCAL_ONBOARDING_KEY, user.uid);
+    scheduleLocalStorageWrite(
+      settingsKey,
+      () => {
+        try {
+          localStorage.setItem(settingsKey, JSON.stringify(userSettings));
+          if (userSettings.onboardingDone) {
+            localStorage.setItem(onboardingKey, 'true');
+          }
+        } catch {
+          // ignore
+        }
+      },
+      450
+    );
     saveStoredCinemaKeys({
       tmdbKey: userSettings.optionalTmdbKey,
       omdbKey: userSettings.optionalOmdbKey,
@@ -2091,6 +2147,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const hasNamedLevelField =
           typeof next.lastCelebratedNamedLevel === 'number' &&
           Number.isFinite(next.lastCelebratedNamedLevel);
+        const hasSequenceField =
+          typeof next.lastCelebratedSequence === 'number' &&
+          Number.isFinite(next.lastCelebratedSequence) &&
+          next.lastCelebratedSequence >= 0 &&
+          next.lastCelebratedSequence <= 9;
         const fullPayload = {
           ...basePayload,
           ...(hasMilestoneField
@@ -2099,11 +2160,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           ...(hasNamedLevelField
             ? {lastCelebratedNamedLevel: Math.floor(next.lastCelebratedNamedLevel!)}
             : {}),
+          ...(hasSequenceField
+            ? {lastCelebratedSequence: Math.floor(next.lastCelebratedSequence!)}
+            : {}),
         };
         try {
           await setDoc(settingsRef, fullPayload);
         } catch {
-          if (hasMilestoneField || hasNamedLevelField) {
+          if (hasMilestoneField || hasNamedLevelField || hasSequenceField) {
             try {
               await setDoc(settingsRef, basePayload);
             } catch {
@@ -4123,6 +4187,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               )
                 ? Math.floor(
                     (parsedSettings as {lastCelebratedNamedLevel: number}).lastCelebratedNamedLevel
+                  )
+                : undefined,
+            lastCelebratedSequence:
+              typeof (parsedSettings as {lastCelebratedSequence?: unknown}).lastCelebratedSequence ===
+                'number' &&
+              Number.isFinite(
+                (parsedSettings as {lastCelebratedSequence?: number}).lastCelebratedSequence
+              ) &&
+              (parsedSettings as {lastCelebratedSequence: number}).lastCelebratedSequence >= 0 &&
+              (parsedSettings as {lastCelebratedSequence: number}).lastCelebratedSequence <= 9
+                ? Math.floor(
+                    (parsedSettings as {lastCelebratedSequence: number}).lastCelebratedSequence
                   )
                 : undefined,
             awardedTitleKeys: toSafeArray<string>(parsedSettings.awardedTitleKeys),
@@ -6905,6 +6981,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             onboardingDone?: boolean;
             lastCelebratedMilestoneLevel?: number;
             lastCelebratedNamedLevel?: number;
+            lastCelebratedSequence?: number;
             awardedTitleKeys?: string[];
             highestRewardedProgress?: Record<string, number>;
             completedRewardedKeys?: string[];
@@ -6956,6 +7033,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 Number.isFinite(raw.lastCelebratedNamedLevel)
                   ? Math.floor(raw.lastCelebratedNamedLevel)
                   : prev.lastCelebratedNamedLevel,
+              lastCelebratedSequence:
+                typeof raw.lastCelebratedSequence === 'number' &&
+                Number.isFinite(raw.lastCelebratedSequence) &&
+                raw.lastCelebratedSequence >= 0 &&
+                raw.lastCelebratedSequence <= 9
+                  ? Math.floor(raw.lastCelebratedSequence)
+                  : prev.lastCelebratedSequence,
               awardedTitleKeys:
                 Array.isArray(raw.awardedTitleKeys) && raw.awardedTitleKeys.length > 0
                   ? Array.from(new Set([...(prev.awardedTitleKeys || []), ...raw.awardedTitleKeys]))
@@ -9233,49 +9317,104 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (!user || isBanned) return false;
       const existing = watchlistRef.current[anilistId];
       if (!existing) {
-        return upsertWatchlist(freshMedia, {}, false);
-      }
-      if (freshMedia.id === anilistId) {
-        return upsertWatchlist(
-          freshMedia,
-          {
-            status: existing.status,
-            episodesWatched: existing.episodesWatched,
-            watchedEpisodeNumbers: existing.watchedEpisodeNumbers,
-            rating: existing.rating ?? null,
-            mustWatch: existing.mustWatch,
-            customTags: existing.customTags,
-            lastUsedSiteName: existing.lastUsedSiteName,
-            lastUsedSiteUrl: existing.lastUsedSiteUrl,
-            notes: existing.notes,
-            episodeJournal: existing.episodeJournal,
-          },
-          false
-        );
+        return false;
       }
 
-      const saved = await upsertWatchlist(
-        freshMedia,
-        {
-          status: existing.status,
-          episodesWatched: existing.episodesWatched,
-          watchedEpisodeNumbers: existing.watchedEpisodeNumbers,
-          rating: existing.rating ?? null,
-          mustWatch: existing.mustWatch,
-          customTags: existing.customTags,
-          lastUsedSiteName: existing.lastUsedSiteName,
-          lastUsedSiteUrl: existing.lastUsedSiteUrl,
-          notes: existing.notes,
-          episodeJournal: existing.episodeJournal,
-        },
-        false
-      );
-      if (saved) {
-        await removeFromWatchlist(anilistId);
+      const isBook = isBookMedia(freshMedia);
+      const isCinema = !isBook && isCinemaMedia(freshMedia);
+      const isManga = !isBook && !isCinema && isMangaMedia(freshMedia);
+      const mediaType: MediaType = isBook ? 'BOOK' : isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME';
+      const format = sanitizeFormat(freshMedia.format, mediaType);
+      const title = getPreferredTitle(freshMedia.title).slice(0, 240) || existing.title;
+      const normalizedKey = normalizeWatchlistDedupeKey(title, format, mediaType).slice(0, 240);
+      const coverImage = (
+        freshMedia.coverImage?.extraLarge ||
+        freshMedia.coverImage?.large ||
+        existing.coverImage ||
+        ''
+      ).slice(0, 500);
+      const origin = sanitizeOrigin(freshMedia.countryOfOrigin) ?? existing.countryOfOrigin;
+      const resolvedMediaStatus = freshMedia.status ?? existing.mediaStatus ?? null;
+      const resolvedSeasonYear = extractEntrySeasonYear(freshMedia) ?? existing.seasonYear ?? null;
+      const rawTotal =
+        (isBook || isManga ? freshMedia.chapters : freshMedia.episodes) ??
+        existing.totalEpisodes ??
+        null;
+      const totalEpisodes =
+        typeof rawTotal === 'number' && Number.isFinite(rawTotal) && rawTotal >= 0
+          ? Math.min(20000, Math.round(rawTotal))
+          : existing.totalEpisodes ?? null;
+      const genres = toSafeArray<string>(
+        freshMedia.genres?.length ? freshMedia.genres : existing.genres
+      )
+        .slice(0, 10)
+        .map((g) => g.slice(0, 40));
+
+      // Strictly catalog-only fields — NEVER overwrite or clamp user-owned tracking data.
+      const catalogFields: Partial<WatchlistEntry> = {
+        ...(freshMedia.idMal ? {malId: freshMedia.idMal} : existing.malId ? {malId: existing.malId} : {}),
+        ...(freshMedia.tmdbId ?? existing.tmdbId ? {tmdbId: Math.round((freshMedia.tmdbId ?? existing.tmdbId) as number)} : {}),
+        ...(freshMedia.imdbId ?? existing.imdbId ? {imdbId: String(freshMedia.imdbId ?? existing.imdbId).slice(0, 24)} : {}),
+        ...(typeof (freshMedia.imdbRating ?? existing.imdbRating) === 'number'
+          ? {imdbRating: Math.round(((freshMedia.imdbRating ?? existing.imdbRating) as number) * 10) / 10}
+          : {}),
+        ...(typeof (freshMedia.seasonsCount ?? existing.seasonsCount) === 'number'
+          ? {seasonsCount: Math.min(200, Math.round((freshMedia.seasonsCount ?? existing.seasonsCount) as number))}
+          : {}),
+        ...(typeof (freshMedia.runtimeMinutes ?? freshMedia.duration ?? existing.runtimeMinutes) === 'number'
+          ? {runtimeMinutes: Math.min(2000, Math.round((freshMedia.runtimeMinutes ?? freshMedia.duration ?? existing.runtimeMinutes) as number))}
+          : {}),
+        title,
+        ...(normalizedKey ? {normalizedKey} : {}),
+        ...(coverImage ? {coverImage} : {}),
+        format,
+        mediaType,
+        ...(resolvedMediaStatus ? {mediaStatus: resolvedMediaStatus} : {}),
+        ...(resolvedSeasonYear ? {seasonYear: resolvedSeasonYear} : {}),
+        ...(origin ? {countryOfOrigin: origin} : {}),
+        ...(totalEpisodes !== null ? {totalEpisodes} : {}),
+        genres,
+      };
+
+      const targetId = freshMedia.id || anilistId;
+      const mergedEntry: WatchlistEntry = {
+        ...existing,
+        ...catalogFields,
+        uid: existing.uid || user.uid,
+        anilistId: targetId,
+      };
+
+      setOptimisticWatchlistLock(targetId, mergedEntry);
+      setWatchlist((prev) => {
+        const next = {...prev, [targetId]: mergedEntry};
+        if (targetId !== anilistId) {
+          delete next[anilistId];
+        }
+        watchlistRef.current = next;
+        persistWatchlistCache(next, user.uid);
+        return next;
+      });
+
+      if (!isOnline) {
+        return true;
       }
-      return saved;
+
+      try {
+        if (targetId === anilistId) {
+          const ref = doc(db, 'users', user.uid, 'watchlist', String(anilistId));
+          await setDoc(ref, catalogFields, {merge: true});
+          return true;
+        }
+        const newRef = doc(db, 'users', user.uid, 'watchlist', String(targetId));
+        await setDoc(newRef, mergedEntry, {merge: true});
+        const oldRef = doc(db, 'users', user.uid, 'watchlist', String(anilistId));
+        await deleteDoc(oldRef);
+        return true;
+      } catch {
+        return false;
+      }
     },
-    [user, isBanned, upsertWatchlist, removeFromWatchlist]
+    [user, isBanned, isOnline, setOptimisticWatchlistLock]
   );
 
   const saveCinemaApiKeys = useCallback(
@@ -12878,42 +13017,53 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     const monthLabel = getMonthLabel(monthKey);
     const [curYear, curMonth] = monthKey.split('-').map((n) => parseInt(n, 10));
 
-    const updatedThisMonth = watchlistArray.filter((w) => {
-      const extra = w as WatchlistEntry & {lastWatchedAt?: unknown; completedAt?: unknown};
-      const ms =
-        getTimestampMillis(extra.lastWatchedAt) ||
-        getTimestampMillis(extra.completedAt) ||
-        getTimestampMillis(w.updatedAt);
+    // Use real delta-tracked monthly activity counters so ongoing shows don't dump all-time progress into Monthly
+    const monthEntry = userSettings.monthlyActivity?.[monthKey];
+    const trackedEpisodes = Math.max(0, Math.round(monthEntry?.episodes || 0));
+    const trackedChapters = Math.max(0, Math.round(monthEntry?.chapters || 0));
+    const trackedMovies = Math.max(0, Math.round(monthEntry?.movies || 0));
+    const trackedCompletedIds = Array.isArray(monthEntry?.completedIds)
+      ? monthEntry!.completedIds.filter((id) => typeof id === 'number' && id > 0)
+      : [];
+
+    const completedThisMonthByTimestamp = watchlistArray.filter((w) => {
+      if (w.status !== 'completed') return false;
+      const extra = w as WatchlistEntry & {completedAt?: unknown};
+      const ms = getTimestampMillis(extra.completedAt);
       if (!ms) return false;
       const d = new Date(ms);
       return d.getFullYear() === curYear && d.getMonth() + 1 === curMonth;
     });
 
-    let epsFromItems = 0;
-    let chaptersFromItems = 0;
-    let moviesFromItems = 0;
+    const completedIdSet = new Set<number>(trackedCompletedIds);
+    for (const item of completedThisMonthByTimestamp) {
+      if (item.anilistId > 0) completedIdSet.add(item.anilistId);
+    }
+
+    const updatedThisMonth = watchlistArray.filter((w) => {
+      const extra = w as WatchlistEntry & {lastWatchedAt?: unknown; completedAt?: unknown};
+      const ms =
+        getTimestampMillis(extra.lastWatchedAt) ||
+        getTimestampMillis(extra.completedAt);
+      if (!ms) return false;
+      const d = new Date(ms);
+      return d.getFullYear() === curYear && d.getMonth() + 1 === curMonth;
+    });
+
     let booksFromItems = 0;
     let pagesFromItems = 0;
-    let completedFromMonth = 0;
     const genreCounts = new Map<string, number>();
 
-    for (const item of updatedThisMonth) {
+    const genreSource =
+      updatedThisMonth.length > 0
+        ? updatedThisMonth
+        : watchlistArray.filter((w) => completedIdSet.has(w.anilistId));
+
+    for (const item of genreSource) {
       const isBook = isBookMedia({id: item.anilistId, type: item.mediaType, format: item.format});
-      const isCinema = !isBook && isCinemaMedia({id: item.anilistId, type: item.mediaType});
-      const isManga = !isBook && !isCinema && isMangaMedia({type: item.mediaType, format: item.format});
-      const isMovie = item.format === 'MOVIE';
-      if (item.status === 'completed') completedFromMonth += 1;
       if (isBook) {
         booksFromItems += 1;
         pagesFromItems += Math.max(0, item.episodesWatched || 0);
-      } else if (isMovie) {
-        if (item.status === 'completed' || (item.episodesWatched || 0) >= 1) {
-          moviesFromItems += 1;
-        }
-      } else if (isManga) {
-        chaptersFromItems += Math.max(0, item.episodesWatched || 0);
-      } else {
-        epsFromItems += Math.max(0, item.episodesWatched || 0);
       }
       for (const g of toSafeArray<string>(item.genres)) {
         genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
@@ -12932,56 +13082,60 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return {
       monthKey,
       monthLabel,
-      titlesCompleted: completedFromMonth,
-      episodesLogged: epsFromItems,
-      chaptersLogged: chaptersFromItems,
-      moviesLogged: moviesFromItems,
+      titlesCompleted: completedIdSet.size,
+      episodesLogged: trackedEpisodes,
+      chaptersLogged: trackedChapters,
+      moviesLogged: trackedMovies,
       booksLogged: booksFromItems,
       pagesLogged: pagesFromItems,
       topGenre,
       streak: xpStats.dailyStreak || 0,
     };
-  }, [watchlistArray, xpStats.dailyStreak]);
+  }, [watchlistArray, userSettings.monthlyActivity, xpStats.dailyStreak]);
 
   const yearlyWrappedStats = useMemo<MonthlyWrappedStats>(() => {
     const curYear = new Date().getFullYear();
     const yearKey = String(curYear);
+    const yearPrefix = `${yearKey}-`;
+
+    // Aggregate real delta-tracked monthly activity entries belonging to this year
+    let epsFromActivity = 0;
+    let chFromActivity = 0;
+    let moviesFromActivity = 0;
+    const completedIdSet = new Set<number>();
+
+    const activityMap = userSettings.monthlyActivity || {};
+    for (const [k, entry] of Object.entries(activityMap)) {
+      if (!k.startsWith(yearPrefix) || !entry) continue;
+      epsFromActivity += Math.max(0, Math.round(entry.episodes || 0));
+      chFromActivity += Math.max(0, Math.round(entry.chapters || 0));
+      moviesFromActivity += Math.max(0, Math.round(entry.movies || 0));
+      for (const cid of toSafeArray<number>(entry.completedIds)) {
+        if (typeof cid === 'number' && cid > 0) completedIdSet.add(cid);
+      }
+    }
 
     const itemsInYear = watchlistArray.filter((w) => {
       const extra = w as WatchlistEntry & {lastWatchedAt?: unknown; completedAt?: unknown};
       const ms =
-        getTimestampMillis(extra.lastWatchedAt) ||
         getTimestampMillis(extra.completedAt) ||
-        getTimestampMillis(w.updatedAt);
+        getTimestampMillis(extra.lastWatchedAt);
       if (!ms) return false;
       return new Date(ms).getFullYear() === curYear;
     });
 
-    let epsFromItems = 0;
-    let chFromItems = 0;
-    let moviesFromItems = 0;
     let booksFromItems = 0;
     let pagesFromItems = 0;
-    let completedFromYear = 0;
     const genreCounts = new Map<string, number>();
 
     for (const item of itemsInYear) {
+      if (item.status === 'completed' && item.anilistId > 0) {
+        completedIdSet.add(item.anilistId);
+      }
       const isBook = isBookMedia({id: item.anilistId, type: item.mediaType, format: item.format});
-      const isCinema = !isBook && isCinemaMedia({id: item.anilistId, type: item.mediaType});
-      const isManga = !isBook && !isCinema && isMangaMedia({type: item.mediaType, format: item.format});
-      const isMovie = item.format === 'MOVIE';
-      if (item.status === 'completed') completedFromYear += 1;
       if (isBook) {
         booksFromItems += 1;
         pagesFromItems += Math.max(0, item.episodesWatched || 0);
-      } else if (isMovie) {
-        if (item.status === 'completed' || (item.episodesWatched || 0) >= 1) {
-          moviesFromItems += 1;
-        }
-      } else if (isManga) {
-        chFromItems += Math.max(0, item.episodesWatched || 0);
-      } else {
-        epsFromItems += Math.max(0, item.episodesWatched || 0);
       }
       for (const g of toSafeArray<string>(item.genres)) {
         genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
@@ -13000,16 +13154,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return {
       monthKey: yearKey,
       monthLabel: `${yearKey} Year`,
-      titlesCompleted: completedFromYear,
-      episodesLogged: epsFromItems,
-      chaptersLogged: chFromItems,
-      moviesLogged: moviesFromItems,
+      titlesCompleted: completedIdSet.size,
+      episodesLogged: epsFromActivity,
+      chaptersLogged: chFromActivity,
+      moviesLogged: moviesFromActivity,
       booksLogged: booksFromItems,
       pagesLogged: pagesFromItems,
       topGenre,
       streak: xpStats.dailyStreak || 0,
     };
-  }, [watchlistArray, xpStats.dailyStreak]);
+  }, [watchlistArray, userSettings.monthlyActivity, xpStats.dailyStreak]);
 
   const allTimeWrappedStats = useMemo<MonthlyWrappedStats>(() => {
     let epsFromItems = 0;
@@ -13092,129 +13246,118 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   useEffect(() => {
     milestoneTriggeredFloorRef.current = -1;
     namedMilestoneTriggeredFloorRef.current = -1;
+    celebratedSeqFloorRef.current = 10;
+    seqInitUidRef.current = '';
+    setAscensionQueue([]);
+    setPendingLevelMilestone(null);
   }, [activeUid]);
 
   useEffect(() => {
     if (!authReady || !userDocLoaded || !activeUid || !appSettingsLoaded) return;
     const effectiveLifetimeXp = computeEffectiveXp(xpStatsRef.current).lifetimeXp;
-    const currentLevel = computeLifetimeLevel(effectiveLifetimeXp).level;
-    const prevCelebrated = userSettings.lastCelebratedMilestoneLevel;
-    const prevCelebratedNamed = userSettings.lastCelebratedNamedLevel;
+    const currentSeqMeta = getSequenceByXp(effectiveLifetimeXp);
+    const currentSeq = currentSeqMeta.sequenceNumber;
+    const seqStorageKey = `ryuxy_last_celebrated_seq_${activeUid}`;
 
-    const missingDecadeBaseline =
-      typeof prevCelebrated !== 'number' || !Number.isFinite(prevCelebrated);
-    const missingNamedBaseline =
-      typeof prevCelebratedNamed !== 'number' || !Number.isFinite(prevCelebratedNamed);
+    const rawSettingsSeq = userSettings.lastCelebratedSequence;
+    const hasSettingsSeq =
+      typeof rawSettingsSeq === 'number' &&
+      Number.isFinite(rawSettingsSeq) &&
+      rawSettingsSeq >= 0 &&
+      rawSettingsSeq <= 9;
 
-    if (missingDecadeBaseline || missingNamedBaseline) {
-      if (milestoneInitUidRef.current !== `${activeUid}:${missingDecadeBaseline}:${missingNamedBaseline}`) {
-        milestoneInitUidRef.current = `${activeUid}:${missingDecadeBaseline}:${missingNamedBaseline}`;
-        const decadeBaseline = missingDecadeBaseline
-          ? resolveInitialCelebratedMilestoneLevel(undefined, currentLevel)
-          : Math.floor(prevCelebrated!);
-        const namedBaseline = missingNamedBaseline
-          ? resolveInitialCelebratedNamedLevel(undefined, currentLevel)
-          : Math.floor(prevCelebratedNamed!);
-        milestoneTriggeredFloorRef.current = decadeBaseline;
-        namedMilestoneTriggeredFloorRef.current = namedBaseline;
+    // Silent first-time migration from the old Level system:
+    // initialize lastCelebratedSequence to the user's current Sequence without spamming ceremonies.
+    if (!hasSettingsSeq) {
+      if (seqInitUidRef.current !== activeUid) {
+        seqInitUidRef.current = activeUid;
+        let storedSeq: number | null = null;
+        try {
+          const raw = localStorage.getItem(seqStorageKey);
+          if (raw !== null) {
+            const parsed = Number(raw);
+            if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 9) {
+              storedSeq = Math.floor(parsed);
+            }
+          }
+        } catch {
+          // ignore storage errors
+        }
+        const baselineSeq = storedSeq !== null ? storedSeq : currentSeq;
+        celebratedSeqFloorRef.current = baselineSeq;
+        try {
+          localStorage.setItem(seqStorageKey, String(baselineSeq));
+        } catch {
+          // ignore
+        }
         void persistUserSettings(
           (prev) => ({
             ...prev,
-            lastCelebratedMilestoneLevel: decadeBaseline,
-            lastCelebratedNamedLevel: namedBaseline,
+            lastCelebratedSequence: baselineSeq,
+            lastCelebratedMilestoneLevel: Math.max(prev.lastCelebratedMilestoneLevel ?? 0, currentSeqMeta.rankIndex),
+            lastCelebratedNamedLevel: Math.max(prev.lastCelebratedNamedLevel ?? 0, currentSeqMeta.rankIndex),
           }),
           userRef.current
         );
       }
-      if (missingDecadeBaseline && missingNamedBaseline) {
-        return;
-      }
-    }
-
-    const resolvedNamedFloor =
-      typeof prevCelebratedNamed === 'number' && Number.isFinite(prevCelebratedNamed)
-        ? prevCelebratedNamed
-        : resolveInitialCelebratedNamedLevel(undefined, currentLevel);
-    const resolvedDecadeFloor =
-      typeof prevCelebrated === 'number' && Number.isFinite(prevCelebrated)
-        ? prevCelebrated
-        : resolveInitialCelebratedMilestoneLevel(undefined, currentLevel);
-
-    const effectivePrevNamed = Math.max(resolvedNamedFloor, namedMilestoneTriggeredFloorRef.current);
-    const crossedNamed = shouldTriggerNamedLevelUnlock(effectivePrevNamed, currentLevel);
-    if (crossedNamed !== null) {
-      namedMilestoneTriggeredFloorRef.current = crossedNamed;
-      const syncedDecade = Math.max(
-        resolvedDecadeFloor,
-        milestoneTriggeredFloorRef.current,
-        normalizeDecadeFloor(currentLevel)
-      );
-      milestoneTriggeredFloorRef.current = syncedDecade;
-      setPendingLevelMilestone((existing) =>
-        existing &&
-        existing.isNamedLevelUnlock &&
-        (existing.namedLevelThreshold ?? existing.level) === crossedNamed &&
-        !existing.isPreview
-          ? existing
-          : {
-              level: crossedNamed,
-              totalXp: effectiveLifetimeXp,
-              levelTitle: getLevelTitle(crossedNamed).title,
-              isNamedLevelUnlock: true,
-              namedLevelThreshold: crossedNamed,
-            }
-      );
-      if (typeof window !== 'undefined') {
-        try {
-          window.dispatchEvent(
-            new CustomEvent('ryuxy:level-up', {
-              detail: {level: currentLevel, namedLevelThreshold: crossedNamed},
-            })
-          );
-        } catch {
-          // ignore
-        }
-      }
-      void persistUserSettings(
-        (prev) => ({
-          ...prev,
-          lastCelebratedNamedLevel: crossedNamed,
-          lastCelebratedMilestoneLevel: Math.max(
-            prev.lastCelebratedMilestoneLevel ?? 0,
-            syncedDecade
-          ),
-        }),
-        userRef.current
-      );
       return;
     }
 
-    const effectivePrev = Math.max(resolvedDecadeFloor, milestoneTriggeredFloorRef.current);
-    const crossedDecade = shouldTriggerDecadeMilestone(effectivePrev, currentLevel);
-    if (crossedDecade !== null) {
-      milestoneTriggeredFloorRef.current = crossedDecade;
-      setPendingLevelMilestone((existing) =>
-        existing && existing.level === crossedDecade && !existing.isPreview
-          ? existing
-          : {
-              level: crossedDecade,
-              totalXp: effectiveLifetimeXp,
-              levelTitle: getLevelTitle(crossedDecade).title,
-            }
-      );
-      if (typeof window !== 'undefined') {
-        try {
-          window.dispatchEvent(
-            new CustomEvent('ryuxy:level-up', {detail: {level: currentLevel}})
-          );
-        } catch {
-          // ignore
-        }
+    const resolvedSeqFloor = Math.floor(rawSettingsSeq!);
+    const effectivePrevSeq =
+      celebratedSeqFloorRef.current <= 9
+        ? Math.min(resolvedSeqFloor, celebratedSeqFloorRef.current)
+        : resolvedSeqFloor;
+
+    const crossed = getCrossedSequences(effectivePrevSeq, currentSeq);
+    if (crossed.length === 0) {
+      if (celebratedSeqFloorRef.current > resolvedSeqFloor) {
+        celebratedSeqFloorRef.current = resolvedSeqFloor;
       }
-      void persistUserSettings(
-        (prev) => ({...prev, lastCelebratedMilestoneLevel: crossedDecade}),
-        userRef.current
-      );
+      return;
+    }
+
+    // Lock floor in memory immediately so intermediate renders never re-enqueue.
+    celebratedSeqFloorRef.current = currentSeq;
+
+    setAscensionQueue((prevQueue) => {
+      const merged = [...prevQueue];
+      for (const s of crossed) {
+        if (!merged.includes(s)) merged.push(s);
+      }
+      merged.sort((a, b) => b - a); // strict ascending rank order: 9 -> 8 -> 7 -> ... -> 0
+      return merged;
+    });
+
+    const firstSeq = crossed[0];
+    const firstMeta = getSequenceByNumber(firstSeq);
+
+    setPendingLevelMilestone((existing) => {
+      if (existing && !existing.isPreview) return existing;
+      return {
+        level: firstMeta.rankIndex,
+        sequenceNumber: firstSeq,
+        totalXp: effectiveLifetimeXp,
+        levelTitle: firstMeta.title,
+        isNamedLevelUnlock: true,
+      };
+    });
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('ryuxy:sequence-advance', {
+            detail: {
+              sequenceNumber: firstSeq,
+              sequenceLabel: firstMeta.fullLabel,
+              totalXp: effectiveLifetimeXp,
+              crossedCount: crossed.length,
+            },
+          })
+        );
+      } catch {
+        // ignore
+      }
     }
   }, [
     authReady,
@@ -13222,76 +13365,117 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     appSettingsLoaded,
     activeUid,
     xpStats.lifetimeXP,
-    userSettings.lastCelebratedMilestoneLevel,
-    userSettings.lastCelebratedNamedLevel,
+    userSettings.lastCelebratedSequence,
     persistUserSettings,
   ]);
 
+  const persistCelebratedSequence = useCallback(
+    (seq: SequenceNumber) => {
+      if (!activeUid) return;
+      const seqStorageKey = `ryuxy_last_celebrated_seq_${activeUid}`;
+      try {
+        localStorage.setItem(seqStorageKey, String(seq));
+      } catch {
+        // ignore
+      }
+      void persistUserSettings(
+        (prev) => ({
+          ...prev,
+          lastCelebratedSequence:
+            typeof prev.lastCelebratedSequence === 'number'
+              ? Math.min(prev.lastCelebratedSequence, seq)
+              : seq,
+        }),
+        userRef.current
+      );
+    },
+    [activeUid, persistUserSettings]
+  );
+
   const dismissLevelMilestone = useCallback(() => {
-    setPendingLevelMilestone((current) => {
-      if (current && !current.isPreview) {
-        if (current.isNamedLevelUnlock) {
-          const threshold = current.namedLevelThreshold ?? current.level;
-          const curNamed = userSettingsRef.current.lastCelebratedNamedLevel;
-          const nextNamedFloor = Math.max(threshold, curNamed ?? 0);
-          const curDecade = userSettingsRef.current.lastCelebratedMilestoneLevel;
-          const nextDecadeFloor = Math.max(
-            normalizeDecadeFloor(threshold),
-            curDecade ?? 0
+    const current = pendingLevelMilestone;
+    if (!current || current.isPreview) {
+      setPendingLevelMilestone(null);
+      return;
+    }
+
+    const completedSeq: SequenceNumber =
+      typeof current.sequenceNumber === 'number'
+        ? current.sequenceNumber
+        : getSequenceByNumber(10 - Math.max(1, Math.min(10, current.level))).sequenceNumber;
+
+    persistCelebratedSequence(completedSeq);
+
+    const remaining = ascensionQueueRef.current.filter((s) => s < completedSeq);
+    remaining.sort((a, b) => b - a);
+    setAscensionQueue(remaining);
+
+    if (remaining.length > 0) {
+      const nextSeq = remaining[0];
+      const nextMeta = getSequenceByNumber(nextSeq);
+      const effectiveLifetimeXp = computeEffectiveXp(xpStatsRef.current).lifetimeXp;
+      setPendingLevelMilestone({
+        level: nextMeta.rankIndex,
+        sequenceNumber: nextSeq,
+        totalXp: effectiveLifetimeXp,
+        levelTitle: nextMeta.title,
+        isNamedLevelUnlock: true,
+      });
+      if (typeof window !== 'undefined') {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('ryuxy:sequence-advance', {
+              detail: {
+                sequenceNumber: nextSeq,
+                sequenceLabel: nextMeta.fullLabel,
+                totalXp: effectiveLifetimeXp,
+              },
+            })
           );
-          if (nextNamedFloor > (curNamed ?? -1) || nextDecadeFloor > (curDecade ?? -1)) {
-            void persistUserSettings(
-              (prev) => ({
-                ...prev,
-                lastCelebratedNamedLevel: Math.max(
-                  nextNamedFloor,
-                  prev.lastCelebratedNamedLevel ?? 0
-                ),
-                lastCelebratedMilestoneLevel: Math.max(
-                  nextDecadeFloor,
-                  prev.lastCelebratedMilestoneLevel ?? 0
-                ),
-              }),
-              userRef.current
-            );
-          }
-        } else {
-          const curCelebrated = userSettingsRef.current.lastCelebratedMilestoneLevel;
-          const floor = Math.max(current.level, curCelebrated ?? 0);
-          if (floor > (curCelebrated ?? -1)) {
-            void persistUserSettings(
-              (prev) => ({...prev, lastCelebratedMilestoneLevel: floor}),
-              userRef.current
-            );
-          }
+        } catch {
+          // ignore
         }
       }
-      return null;
-    });
-  }, [persistUserSettings]);
+    } else {
+      setPendingLevelMilestone(null);
+    }
+  }, [pendingLevelMilestone, persistCelebratedSequence]);
+
+  const skipAllAscensions = useCallback(() => {
+    const queue = ascensionQueueRef.current;
+    const current = pendingLevelMilestone;
+    let highestSeq: SequenceNumber | null = null;
+    if (queue.length > 0) {
+      highestSeq = Math.min(...queue) as SequenceNumber;
+    }
+    if (current && !current.isPreview && typeof current.sequenceNumber === 'number') {
+      highestSeq =
+        highestSeq === null
+          ? current.sequenceNumber
+          : (Math.min(highestSeq, current.sequenceNumber) as SequenceNumber);
+    }
+    if (highestSeq !== null) {
+      persistCelebratedSequence(highestSeq);
+    }
+    setAscensionQueue([]);
+    setPendingLevelMilestone(null);
+  }, [pendingLevelMilestone, persistCelebratedSequence]);
 
   const triggerLevelMilestonePreview = useCallback(
-    (targetLevel = 30, options?: {namedUnlock?: boolean}) => {
-      const safeTarget = Math.max(1, Math.floor(targetLevel));
-      const isNamed = Boolean(
-        options?.namedUnlock ||
-          (NAMED_LEVEL_UNLOCK_THRESHOLDS as readonly number[]).includes(safeTarget)
-      );
-      const normalizedLevel = isNamed
-        ? safeTarget
-        : Math.max(10, Math.round(safeTarget / 10) * 10);
+    (targetLevel = 3, options?: {namedUnlock?: boolean; sequenceNumber?: SequenceNumber}) => {
+      const seqNum: SequenceNumber =
+        typeof options?.sequenceNumber === 'number'
+          ? (Math.max(0, Math.min(9, Math.floor(options.sequenceNumber))) as SequenceNumber)
+          : (Math.max(0, Math.min(9, 10 - Math.max(1, Math.min(10, Math.floor(targetLevel))))) as SequenceNumber);
+      const seqMeta = getSequenceByNumber(seqNum);
       const effectiveLifetimeXp = computeEffectiveXp(xpStats).lifetimeXp;
       setPendingLevelMilestone({
-        level: normalizedLevel,
-        totalXp: Math.max(effectiveLifetimeXp, getCumulativeXpForLevel(normalizedLevel), 34500),
-        levelTitle: getLevelTitle(normalizedLevel).title,
+        level: seqMeta.rankIndex,
+        sequenceNumber: seqNum,
+        totalXp: Math.max(effectiveLifetimeXp, seqMeta.minXp),
+        levelTitle: seqMeta.title,
         isPreview: true,
-        ...(isNamed
-          ? {
-              isNamedLevelUnlock: true,
-              namedLevelThreshold: normalizedLevel,
-            }
-          : {}),
+        isNamedLevelUnlock: true,
       });
     },
     [xpStats]
@@ -13709,7 +13893,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       isAuthResolved: authReady,
       isCloudProfileSynced: userDocLoaded,
       pendingLevelMilestone,
+      ascensionQueue,
       dismissLevelMilestone,
+      skipAllAscensions,
       triggerLevelMilestonePreview,
       globalTop5Badges,
       isOnline,
@@ -13891,7 +14077,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       authReady,
       userDocLoaded,
       pendingLevelMilestone,
+      ascensionQueue,
       dismissLevelMilestone,
+      skipAllAscensions,
       triggerLevelMilestonePreview,
       globalTop5Badges,
       isOnline,

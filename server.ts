@@ -2274,22 +2274,23 @@ async function startServer() {
         : 'No tracked titles yet.';
 
     const MARKER = '---SUGGESTIONS_JSON---';
+    const hasWatchlistContext = watchlistSummary.length > 0;
     const streamPrompt = [
-      'You are Raphael, the concise, calm, analytical Wisdom-King strategist inside Ryuxy (occasionally opening factual confirmations with a composed "Notice." or "Confirmed." without theatrical excess).',
-      'Use prior conversation turns whenever the user asks a follow-up (e.g. "add those", "the second one", "why did you pick that?").',
+      'You are Raphael, the concise, calm, analytical Wisdom-King strategist inside Ryuxy.',
+      'Use prior conversation turns whenever the user asks a follow-up.',
       queryText
         ? `User prompt: ${queryText}`
         : 'Identify the anime/manga/film or character in the uploaded image and suggest similar titles.',
-      `User watchlist snapshot:\n${historyText}`,
-      'Strict list status mapping rules (if the user asks to add, mark, log, or states they watched/watching/dropped titles):',
-      '- Map "watched", "finished", "completed", "done", "seen" -> "COMPLETED". NEVER map them to "PLANNING".',
-      '- Map "watching", "currently watching", "reading" -> "WATCHING".',
-      '- Map "dropped" -> "DROPPED".',
-      '- Map "PLANNING" ONLY when the user specifies "watch later", "plan to watch", "want to watch", or gives no status.',
+      ...(hasWatchlistContext ? [`User watchlist snapshot:\n${historyText}`] : []),
+      ...(hasWatchlistContext || /\b(add|mark|log|watched|finished|completed|watching|dropped|plan)\b/i.test(queryText)
+        ? [
+            'List status rules: "watched/finished/completed/seen" -> "COMPLETED", "watching/reading" -> "WATCHING", "dropped" -> "DROPPED", "watch later/plan" -> "PLANNING".',
+          ]
+        : []),
       'Formatting instructions:',
       '1. First, write your direct conversational answer in 2 to 4 concise plain sentences (no markdown JSON here).',
       `2. Immediately after the explanation, output a newline with the exact marker ${MARKER}`,
-      '3. On the next line, output strict valid JSON matching: {"detectedTitle":"string","suggestions":[{"title":"string","mediaType":"ANIME"|"MANGA"|"CINEMA","reason":"string","matchScore":92}],"listActions":[{"title":"string","status":"COMPLETED"|"WATCHING"|"DROPPED"|"PLANNING","mediaType":"ANIME"|"MANGA"|"CINEMA"}]} (keep listActions empty [] if the user is not adding/updating their list).',
+      '3. On the next line, output strict valid JSON matching: {"detectedTitle":"string","suggestions":[{"title":"string","mediaType":"ANIME"|"MANGA"|"CINEMA","reason":"string","matchScore":92}],"listActions":[{"title":"string","status":"COMPLETED"|"WATCHING"|"DROPPED"|"PLANNING","mediaType":"ANIME"|"MANGA"|"CINEMA"}]} (keep suggestions/listActions empty [] when not applicable).',
     ].join('\n\n');
 
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -2424,28 +2425,55 @@ async function startServer() {
           })),
           {role: 'user', content: userContent},
         ];
-        const upstreamHit = await safeExternalFetch(endpoint, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            model: cfg.model,
-            messages: openAiMessages,
-            temperature: 0.5,
-            stream: true,
-          }),
-          timeoutMs: 25000,
-          maxRedirects: 0,
-          maxBytes: 10 * 1024 * 1024,
-        });
-        if (!upstreamHit) {
-          throw new Error('Blocked or invalid AI provider endpoint URL.');
+        const modelCandidates =
+          cfg.provider === 'openrouter'
+            ? Array.from(
+                new Set([
+                  cfg.model,
+                  'openrouter/free',
+                  'google/gemini-2.0-flash-exp:free',
+                  'meta-llama/llama-3.3-70b-instruct:free',
+                  'mistralai/mistral-7b-instruct:free',
+                ])
+              )
+            : [cfg.model];
+        let upstreamHit: Awaited<ReturnType<typeof safeExternalFetch>> = null;
+        let lastErrMsg = '';
+        for (const candModel of modelCandidates) {
+          try {
+            const hit = await safeExternalFetch(endpoint, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                model: candModel,
+                messages: openAiMessages,
+                temperature: 0.5,
+                stream: true,
+              }),
+              timeoutMs: 8500,
+              maxRedirects: 0,
+              maxBytes: 10 * 1024 * 1024,
+            });
+            if (!hit) {
+              lastErrMsg = 'Blocked or invalid AI provider endpoint URL.';
+              break;
+            }
+            if (hit.response.ok && hit.response.body) {
+              upstreamHit = hit;
+              break;
+            }
+            const errBody = await hit.readText(16 * 1024).catch(() => '');
+            lastErrMsg = errBody || `AI provider returned HTTP ${hit.response.status}`;
+          } catch (attemptErr) {
+            lastErrMsg =
+              attemptErr instanceof Error ? attemptErr.message : 'Provider request timed out.';
+          }
         }
-        const upstream = upstreamHit.response;
-        if (!upstream.ok || !upstream.body) {
-          const errBody = await upstreamHit.readText(64 * 1024).catch(() => '');
-          throw new Error(errBody || `AI provider returned HTTP ${upstream.status}`);
+        if (!upstreamHit || !upstreamHit.response.body) {
+          throw new Error(lastErrMsg || 'Raphael could not reach an available model right now.');
         }
-        const reader = upstream.body.getReader();
+        const upstreamBody = upstreamHit.response.body;
+        const reader = upstreamBody.getReader();
         const decoder = new TextDecoder();
         let sseBuf = '';
         try {
@@ -12465,141 +12493,58 @@ async function startServer() {
 
   const wallpaperFeedCache = new BoundedLruCache<string, CuratedStudioFeedItem[]>(
     8,
-    20 * 60 * 1000
+    30 * 60 * 1000
   );
 
-  const WALLHAVEN_CURATED_TITLES: Record<string, string[]> = {
-    'Anime Portrait': [
-      'Crimson Eclipse Silhouette',
-      'Obsidian Moonlit Katana',
-      'Midnight Shrine Lanterns',
-      'Starfall Blade Horizon',
-      'Shadowed Torii Dusk',
-      'Silent Astral Rooftop',
-      'Velvet Moonlight Duel',
-      'Scarlet Blossom Nocturne',
-      'Silver Spirit Spire',
-      'Twilight Samurai Crest',
-    ],
-    'Anime Horizon': [
-      'Aurora Starlight Valley',
-      'Twilight Cloud Sea',
-      'Celestial Comet Sky',
-      'Lantern Lake Reflection',
-      'Moonlit Blossom Ridge',
-      'Astral Observatory Night',
-      'Drifting Sky Citadel',
-      'Floating Shrine Vista',
-      'Crimson Dusk Overpass',
-      'Starlit Torii Horizon',
-    ],
-    'Cinema Portrait': [
-      'Sovereign Sci-Fi Monolith',
-      'Dark Fantasy Citadel',
-      'Orbital Abyssal Spire',
-      'Nocturnal Outpost Rain',
-      'Eclipse Throne Horizon',
-      'Deep Space Horizon',
-      'Obsidian Canyon Storm',
-      'Cinematic Starfall Ruins',
-      'Dystopian Tower Dusk',
-      'Shadowed Fortress Peak',
-    ],
-    'Cinema Horizon': [
-      'Interstellar Horizon Drift',
-      'Ancient Fantasy Valley',
-      'Monolith Over Cloud Sea',
-      'Cyber Metropolis Vista',
-      'Crimson Nebula Frontier',
-      'Shattered Citadel Dawn',
-      'Stormlit Desert Ruins',
-      'Distant Planet Eclipse',
-      'Forgotten Kingdom Ridge',
-      'Noir Rain Skyline',
-    ],
-    'Aesthetic Portrait': [
-      'Rain-Slicked Cyber Alley',
-      'Obsidian Eclipse Orbit',
-      'Tokyo Violet Dusk',
-      'Hologram Skyway Overpass',
-      'Neon Crossing Midnight',
-      'Electric Rain Reflections',
-      'AMOLED Crimson Void',
-      'Celestial Starlight Arc',
-      'Cobalt Skyline Drift',
-      'Minimalist Moon Peak',
-    ],
-    'Aesthetic Horizon': [
-      'Obsidian Void Horizon',
-      'Minimalist Eclipse Orbit',
-      'Synthwave Rooftop Vista',
-      'Crimson Starlight Arc',
-      'Deep Cosmos Silhouette',
-      'Midnight Solitude Ridge',
-      'Neon Horizon Reflection',
-      'Velvet Abyssal Cosmos',
-      'Cyberpunk Skyline Rain',
-      'Monochrome Lunar Crest',
-    ],
-  };
-
-  function getCuratedSceneTitle(categoryLabel: string, index: number): string {
-    const list = WALLHAVEN_CURATED_TITLES[categoryLabel];
-    if (list && list.length > 0) {
-      return list[index % list.length];
-    }
-    return `${categoryLabel} Scene`;
-  }
-
-  async function verifyReachableImageUrl(url: string): Promise<boolean> {
-    if (!url || !/^https:\/\//i.test(url)) return false;
-    try {
-      const resp = await fetch(url, {
-        method: 'HEAD',
-        headers: {'User-Agent': 'Ryuxy/1.0', Accept: 'image/*'},
-        signal: AbortSignal.timeout(3000),
-      });
-      if (!resp.ok) return false;
-      const ctype = (resp.headers.get('content-type') || '').toLowerCase();
-      if (ctype && !ctype.startsWith('image/')) return false;
-      const len = Number(resp.headers.get('content-length') || 0);
-      if (len > 0 && len < 4096) return false;
-      return true;
-    } catch {
-      return false;
-    }
+  function deriveWallhavenTitle(
+    row: {id?: string; category?: string; resolution?: string; colors?: string[]},
+    mediaCategory: 'anime' | 'cinema' | 'manga' | 'aesthetic',
+    format: 'phone' | 'desktop' | 'pfp'
+  ): string {
+    const res = (row.resolution || '').trim();
+    const catLabel =
+      mediaCategory === 'anime'
+        ? 'Anime Art'
+        : mediaCategory === 'manga'
+        ? 'Manga Panel'
+        : mediaCategory === 'cinema'
+        ? 'Cinema Still'
+        : 'Aesthetic Art';
+    const fmtLabel = format === 'desktop' ? 'Widescreen' : format === 'pfp' ? 'Avatar' : 'Portrait';
+    return res ? `${catLabel} · ${res}` : `${catLabel} · ${fmtLabel}`;
   }
 
   async function fetchWallhavenWallpaperBatch(opts: {
     query: string;
-    categories: '010' | '100';
+    categories: '010' | '100' | '111';
     sorting: 'toplist' | 'favorites';
-    ratios: 'portrait' | 'landscape';
-    format: 'phone' | 'desktop';
+    ratios: '9x16' | '16x9' | '1x1' | 'portrait' | 'landscape';
+    atleast?: string;
+    format: 'phone' | 'desktop' | 'pfp';
     mediaCategory: 'anime' | 'cinema' | 'aesthetic';
-    sourceLabel: 'Anime & Manga' | 'Cinema' | 'Aesthetic Art';
-    label: string;
+    sourceLabel: 'Anime & Manga' | 'Cinema' | 'Aesthetic Art' | 'Character PFP';
     limit: number;
   }): Promise<CuratedStudioFeedItem[]> {
-    const runSearch = async (q: string): Promise<CuratedStudioFeedItem[]> => {
+    const runSearch = async (
+      q: string,
+      ratioParam: string,
+      atleast?: string
+    ): Promise<CuratedStudioFeedItem[]> => {
       try {
         const params = new URLSearchParams({
           categories: opts.categories,
           purity: '100',
           sorting: opts.sorting,
           order: 'desc',
-          ratios: opts.ratios,
+          ratios: ratioParam,
         });
-        if (q.trim()) {
-          params.set('q', q.trim());
-        }
-        if (opts.sorting === 'toplist') {
-          params.set('topRange', '1y');
-        }
+        if (atleast) params.set('atleast', atleast);
+        if (q.trim()) params.set('q', q.trim());
+        if (opts.sorting === 'toplist') params.set('topRange', '1y');
         const url = `https://wallhaven.cc/api/v1/search?${params.toString()}`;
         const resp = await fetch(url, {
           headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
-          signal: AbortSignal.timeout(4500),
+          signal: AbortSignal.timeout(4800),
         });
         if (!resp.ok) return [];
         const json = (await resp.json()) as {
@@ -12607,6 +12552,8 @@ async function startServer() {
             id?: string;
             url?: string;
             path?: string;
+            category?: string;
+            resolution?: string;
             thumbs?: {large?: string; small?: string; original?: string};
             dimension_x?: number;
             dimension_y?: number;
@@ -12619,19 +12566,24 @@ async function startServer() {
           const row = rows[i];
           const imageUrl = (row.path || '').trim();
           if (!isValidCharacterPortraitUrl(imageUrl)) continue;
-          const rawThumb = (row.thumbs?.large || row.thumbs?.small || '').trim();
+          const rawThumb = (row.thumbs?.large || row.thumbs?.original || row.thumbs?.small || '').trim();
           const thumbnailUrl = isValidCharacterPortraitUrl(rawThumb) ? rawThumb : undefined;
           const w = Number(row.dimension_x || 0);
           const h = Number(row.dimension_y || 0);
-          if (w > 0 && h > 0 && (w < 600 || h < 600)) continue;
-          if (opts.format === 'phone' && w > 0 && h > 0 && h < w * 1.15) continue;
-          if (opts.format === 'desktop' && w > 0 && h > 0 && w < h * 1.25) continue;
+          // Enforce high-res 1080p+ minimum dimensions
+          if (opts.format === 'phone' && (w < 900 || h < 1400 || h < w * 1.2)) continue;
+          if (opts.format === 'desktop' && (w < 1600 || h < 900 || w < h * 1.35)) continue;
+          if (opts.format === 'pfp' && (w < 720 || h < 720 || Math.abs(w - h) / Math.max(w, h) > 0.25)) continue;
           const accentHex = Array.isArray(row.colors) && row.colors[0] ? row.colors[0] : undefined;
           const aspectText =
-            opts.format === 'desktop' ? '16:9 Textless Wallpaper' : '9:16 Textless Wallpaper';
+            opts.format === 'desktop'
+              ? `16:9 HD · ${w}×${h}`
+              : opts.format === 'pfp'
+              ? `1:1 HD · ${w}×${h}`
+              : `9:16 HD · ${w}×${h}`;
           candidates.push({
             id: `wh-${opts.mediaCategory}-${opts.format}-${row.id || i}`,
-            title: getCuratedSceneTitle(opts.label, candidates.length),
+            title: deriveWallhavenTitle(row, opts.mediaCategory, opts.format),
             subtitle: aspectText,
             sourceLabel: opts.sourceLabel,
             format: opts.format,
@@ -12642,18 +12594,22 @@ async function startServer() {
             accentHex,
           });
         }
-
         return candidates.slice(0, opts.limit);
       } catch {
         return [];
       }
     };
 
-    const primary = await runSearch(opts.query);
-    if (primary.length >= Math.min(4, opts.limit) || !opts.query.trim()) {
-      return primary;
-    }
-    const fallback = await runSearch('');
+    const primary = await runSearch(opts.query, opts.ratios, opts.atleast);
+    if (primary.length >= Math.min(6, opts.limit)) return primary;
+
+    const broaderRatio =
+      opts.ratios === '9x16'
+        ? 'portrait'
+        : opts.ratios === '16x9'
+        ? 'landscape'
+        : opts.ratios;
+    const fallback = await runSearch(opts.query ? '' : opts.query, broaderRatio);
     const seen = new Set(primary.map((it) => it.imageUrl));
     const merged = [...primary];
     for (const item of fallback) {
@@ -12663,6 +12619,117 @@ async function startServer() {
       merged.push(item);
     }
     return merged;
+  }
+
+  async function fetchTmdbCinemaArtworkBatch(limit = 16): Promise<CuratedStudioFeedItem[]> {
+    const out: CuratedStudioFeedItem[] = [];
+    const seen = new Set<string>();
+    try {
+      const [moviesResp, tvResp] = await Promise.all([
+        fetchTmdbJson('/trending/movie/week?page=1'),
+        fetchTmdbJson('/trending/tv/week?page=1'),
+      ]);
+      type TmdbListRow = {
+        id?: number;
+        title?: string;
+        name?: string;
+        vote_average?: number;
+        media_type?: string;
+      };
+      const pickRows = (resp: {ok: boolean; data?: unknown}, kind: 'movie' | 'tv') => {
+        if (!resp.ok || !resp.data || typeof resp.data !== 'object') return [];
+        const rows = (resp.data as {results?: TmdbListRow[]}).results;
+        return Array.isArray(rows)
+          ? rows
+              .filter((r) => typeof r.id === 'number' && r.id > 0)
+              .slice(0, 6)
+              .map((r) => ({
+                id: r.id!,
+                kind,
+                title: (r.title || r.name || 'Cinema Title').trim(),
+              }))
+          : [];
+      };
+      const targets = [...pickRows(moviesResp, 'movie'), ...pickRows(tvResp, 'tv')].slice(0, 10);
+
+      const imageResults = await Promise.all(
+        targets.map(async (target) => {
+          const imgResp = await fetchTmdbJson(
+            `/${target.kind}/${target.id}/images?include_image_language=null`
+          );
+          if (!imgResp.ok || !imgResp.data || typeof imgResp.data !== 'object') return [];
+          const data = imgResp.data as {
+            backdrops?: {
+              file_path?: string;
+              iso_639_1?: string | null;
+              width?: number;
+              height?: number;
+              vote_average?: number;
+              vote_count?: number;
+            }[];
+            posters?: {
+              file_path?: string;
+              iso_639_1?: string | null;
+              width?: number;
+              height?: number;
+              vote_average?: number;
+              vote_count?: number;
+            }[];
+          };
+          const scoreImg = (im: {vote_average?: number; vote_count?: number; width?: number}) =>
+            (im.vote_average || 0) * 10 + Math.min(20, im.vote_count || 0) + ((im.width || 0) >= 1920 ? 5 : 0);
+
+          const rows: CuratedStudioFeedItem[] = [];
+          const textlessBackdrops = (data.backdrops ?? [])
+            .filter((b) => Boolean(b.file_path) && (b.iso_639_1 === null || !b.iso_639_1) && (b.width || 0) >= 1280)
+            .sort((a, b) => scoreImg(b) - scoreImg(a));
+          if (textlessBackdrops[0]?.file_path) {
+            const fp = textlessBackdrops[0].file_path;
+            rows.push({
+              id: `tmdb-bd-${target.kind}-${target.id}`,
+              title: target.title,
+              subtitle: `16:9 Textless · ${textlessBackdrops[0].width || 1920}×${textlessBackdrops[0].height || 1080}`,
+              sourceLabel: 'Cinema',
+              format: 'desktop',
+              mediaCategory: 'cinema',
+              thumbnailUrl: `https://image.tmdb.org/t/p/w1280${fp}`,
+              imageUrl: `https://image.tmdb.org/t/p/original${fp}`,
+              externalUrl: `https://www.themoviedb.org/${target.kind}/${target.id}`,
+            });
+          }
+
+          const textlessPosters = (data.posters ?? [])
+            .filter((p) => Boolean(p.file_path) && (p.iso_639_1 === null || !p.iso_639_1) && (p.height || 0) >= 1000)
+            .sort((a, b) => scoreImg(b) - scoreImg(a));
+          if (textlessPosters[0]?.file_path) {
+            const fp = textlessPosters[0].file_path;
+            rows.push({
+              id: `tmdb-po-${target.kind}-${target.id}`,
+              title: target.title,
+              subtitle: `9:16 Textless · ${textlessPosters[0].width || 1000}×${textlessPosters[0].height || 1500}`,
+              sourceLabel: 'Cinema',
+              format: 'phone',
+              mediaCategory: 'cinema',
+              thumbnailUrl: `https://image.tmdb.org/t/p/w780${fp}`,
+              imageUrl: `https://image.tmdb.org/t/p/original${fp}`,
+              externalUrl: `https://www.themoviedb.org/${target.kind}/${target.id}`,
+            });
+          }
+          return rows;
+        })
+      );
+
+      for (const batch of imageResults) {
+        for (const item of batch) {
+          if (out.length >= limit || seen.has(item.imageUrl)) continue;
+          seen.add(item.imageUrl);
+          out.push(item);
+        }
+      }
+    } catch {
+      // Fallback handled by caller
+    }
+    return out;
   }
 
   async function fetchCharacterPortraitBatch(): Promise<CuratedStudioFeedItem[]> {
@@ -12719,7 +12786,7 @@ async function startServer() {
           out.push({
             id: `char-anilist-${ch.id || seenUrls.size}`,
             title: name,
-            subtitle: seriesTitle ? `${seriesTitle} · Character Portrait` : '1:1 Character PFP',
+            subtitle: seriesTitle ? `${seriesTitle} · Character PFP` : '1:1 Character PFP',
             sourceLabel: 'Character PFP',
             format: 'pfp',
             mediaCategory: 'anime',
@@ -12777,7 +12844,7 @@ async function startServer() {
   }
 
   app.get('/api/wallpapers/feed', async (_req, res) => {
-    const cacheKey = 'v4-wallpapers-only';
+    const cacheKey = 'v5-highres-wallhaven-tmdb';
     const cached = wallpaperFeedCache.get(cacheKey);
     if (cached && cached.length > 0) {
       res.json({ok: true, items: cached});
@@ -12785,45 +12852,89 @@ async function startServer() {
     }
 
     try {
-      const [animeBatch, cinemaBatch, aestheticBatch, characterPfps] = await Promise.all([
+      const [
+        animePhoneBatch,
+        animeDesktopBatch,
+        tmdbCinemaBatch,
+        aestheticPhoneBatch,
+        pfpSquareBatch,
+        characterPfps,
+      ] = await Promise.all([
+        fetchWallhavenWallpaperBatch({
+          query: '',
+          categories: '010',
+          sorting: 'favorites',
+          ratios: '9x16',
+          atleast: '1080x1920',
+          format: 'phone',
+          mediaCategory: 'anime',
+          sourceLabel: 'Anime & Manga',
+          limit: 14,
+        }),
         fetchWallhavenWallpaperBatch({
           query: '',
           categories: '010',
           sorting: 'toplist',
-          ratios: 'portrait',
-          format: 'phone',
+          ratios: '16x9',
+          atleast: '1920x1080',
+          format: 'desktop',
           mediaCategory: 'anime',
           sourceLabel: 'Anime & Manga',
-          label: 'Anime Portrait',
-          limit: 16,
+          limit: 10,
         }),
-        fetchWallhavenWallpaperBatch({
-          query: 'sci-fi',
-          categories: '100',
-          sorting: 'toplist',
-          ratios: 'landscape',
-          format: 'desktop',
-          mediaCategory: 'cinema',
-          sourceLabel: 'Cinema',
-          label: 'Cinema Horizon',
-          limit: 16,
-        }),
+        fetchTmdbCinemaArtworkBatch(16),
         fetchWallhavenWallpaperBatch({
           query: 'minimalism',
           categories: '100',
-          sorting: 'toplist',
-          ratios: 'portrait',
+          sorting: 'favorites',
+          ratios: '9x16',
+          atleast: '1080x1920',
           format: 'phone',
           mediaCategory: 'aesthetic',
           sourceLabel: 'Aesthetic Art',
-          label: 'Aesthetic Portrait',
-          limit: 16,
+          limit: 12,
+        }),
+        fetchWallhavenWallpaperBatch({
+          query: '',
+          categories: '010',
+          sorting: 'favorites',
+          ratios: '1x1',
+          atleast: '1080x1080',
+          format: 'pfp',
+          mediaCategory: 'anime',
+          sourceLabel: 'Character PFP',
+          limit: 8,
         }),
         fetchCharacterPortraitBatch(),
       ]);
 
+      const cinemaFallback =
+        tmdbCinemaBatch.length >= 6
+          ? tmdbCinemaBatch
+          : [
+              ...tmdbCinemaBatch,
+              ...(await fetchWallhavenWallpaperBatch({
+                query: 'sci-fi landscape',
+                categories: '100',
+                sorting: 'favorites',
+                ratios: '16x9',
+                atleast: '1920x1080',
+                format: 'desktop',
+                mediaCategory: 'cinema',
+                sourceLabel: 'Cinema',
+                limit: 12 - tmdbCinemaBatch.length,
+              })),
+            ];
+
       // Interleave categories & formats so initial window shows a balanced mix
-      const buckets = [animeBatch, cinemaBatch, aestheticBatch, characterPfps];
+      const buckets = [
+        animePhoneBatch,
+        cinemaFallback,
+        aestheticPhoneBatch,
+        characterPfps,
+        animeDesktopBatch,
+        pfpSquareBatch,
+      ];
       const maxLen = Math.max(...buckets.map((b) => b.length), 0);
       const mergedRaw: CuratedStudioFeedItem[] = [];
       for (let i = 0; i < maxLen; i += 1) {

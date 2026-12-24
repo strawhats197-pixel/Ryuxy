@@ -346,17 +346,17 @@ export const APP_GUIDE_FEATURES: AppGuideFeatureCard[] = [
     summary: 'Earn faster lifetime XP for episodes, chapters, completions, ratings, approved links, and friend invites.',
     readTime: '3 min read',
     gradient: 'from-emerald-600/80 via-cyan-800/70 to-slate-950',
-    location: 'Profile → Levels & XP Guide • Friends',
+    location: 'Profile → Sequence & XP Guide • Friends',
     lines: [
-      'New XP rates: +40 XP/ep, +35 XP/ch, +350 XP series completion, +180 XP movie completion, +100 XP rate title, and +25 XP rate episode.',
-      'Approved community links now grant +400 XP, and Daily Trivia Arena awards up to 100 XP/day.',
+      'Updated XP rates: +30 XP/ep, +20 XP/ch, +200 XP movie completion, +300 XP series completion, and +50 XP per rating or review note.',
+      'Daily streaks grant +50 XP/day (Days 1–6) and +100 XP/day at 7d+. Verified stream links grant +500 XP.',
       'Friend Referrals award +500 XP to the referrer and a +250 XP welcome bonus to the invited friend automatically.',
-      'Climb permanent titles from Lv. 1 Newbie to Lv. 199+ Transcended — existing XP balances are safely recalculated upward and never lowered.',
+      'Ascend through 10 Celestial Sequences from Sequence 9 · Initiate to Sequence 0 · Transcended (1,000,000 XP).',
     ],
     steps: [
-      {title: 'Track Permanent Progress', body: 'Every episode, chapter, completion, and first-time rating pushes your lifetime level closer to Transcended.'},
+      {title: 'Ascend the Sequences', body: 'Every episode, chapter, completion, and first-time rating advances you toward Sequence 0 · Transcended.'},
       {title: 'Invite Your Squad', body: 'Share your Referral Code from Social → Friends so you earn +500 XP and they claim +250 XP.'},
-      {title: 'Export Share Cards', body: 'Generate sleek Level Cards and Ryuxy Wrapped PNG recaps right from your Profile anytime.'},
+      {title: 'Export Share Cards', body: 'Generate sleek Sequence Cards and Ryuxy Wrapped PNG recaps right from your Profile anytime.'},
     ],
   },
   {

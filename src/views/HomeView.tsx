@@ -738,14 +738,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <span>Trending Spotlight #{safeHeroIdx + 1}</span>
                   </>
                 )}
-                {heroResolvedRating ? (
+                {heroResolvedRating && heroResolvedRating.source !== 'tmdb' ? (
                   <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 font-mono text-amber-300 text-[11px] tabular-nums font-semibold">
                     ★ {heroResolvedRating.rating.toFixed(1)}
-                    {heroResolvedRating.source === 'imdb'
-                      ? ' IMDb'
-                      : heroResolvedRating.source === 'tmdb'
-                      ? ' TMDB'
-                      : ''}
+                    {heroResolvedRating.source === 'imdb' ? ' IMDb' : ''}
                   </span>
                 ) : null}
                 {typeof currentHero.seasonsCount === 'number' && currentHero.seasonsCount >= 2 && (

@@ -20,25 +20,11 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Montserrat:wght@400;500;600;700;800;900&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
     <style>
-      @keyframes rx-boot-in{0%{opacity:0;transform:scale(.92) translate3d(0,6px,0)}100%{opacity:1;transform:scale(1) translate3d(0,0,0)}}
-      @keyframes rx-boot-pulse{0%,100%{opacity:.4;transform:scale(.96)}50%{opacity:.72;transform:scale(1.06)}}
-      .rx-boot-core{animation:rx-boot-in .4s cubic-bezier(.16,1,.3,1) both}
-      .rx-boot-glow{animation:rx-boot-pulse 2.4s ease-in-out infinite}
-      @media(prefers-reduced-motion:reduce){.rx-boot-core,.rx-boot-glow{animation:none!important}}
+      html,body,#root{background:#050507;color:#f8fafc;margin:0;min-height:100%}
     </style>
   </head>
   <body class="antialiased selection:text-white" style="background:#050507;color:#f8fafc;">
-    <div id="root">
-      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#050507;font-family:Montserrat,system-ui,sans-serif;">
-        <div class="rx-boot-core" style="position:relative;display:flex;flex-direction:column;align-items:center;gap:16px;">
-          <div class="rx-boot-glow" aria-hidden="true" style="position:absolute;inset:-48px;border-radius:9999px;pointer-events:none;background:radial-gradient(circle,rgba(139,44,255,.28) 0%,rgba(139,44,255,.08) 45%,rgba(5,5,7,0) 74%);"></div>
-          <div style="position:relative;width:78px;height:78px;border-radius:20px;overflow:hidden;box-shadow:0 18px 48px -12px rgba(139,44,255,.45);">
-            <img src="/app-icons/ryuxy_icon_01.png" alt="Ryuxy" width="78" height="78" style="width:100%;height:100%;object-fit:cover;display:block;" />
-          </div>
-          <div style="position:relative;font-size:22px;font-weight:800;letter-spacing:.22em;color:#fff;text-transform:uppercase;">RYUXY</div>
-        </div>
-      </div>
-    </div>
+    <div id="root" style="min-height:100vh;background:#050507;"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

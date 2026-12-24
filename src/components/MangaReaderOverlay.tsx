@@ -27,6 +27,7 @@ import {
 } from '../services/mangaReader';
 import {getOfflineChapter, saveOfflineChapter} from '../services/offlineManga';
 import {SuwayomiSourceInfo} from '../services/suwayomi';
+import {MorphProgressButton} from './MicroInteractions';
 import {
   CountryCode,
   MangaChapter,
@@ -56,6 +57,7 @@ interface MangaReaderOverlayProps {
       | 'mangadex_only'
       | 'comick_only'
       | 'weebcentral_only'
+      | 'mangapill_only'
       | 'extension'
       | 'suwayomi',
     ext?: MangaExtension,
@@ -306,6 +308,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const [isOfflineCached, setIsOfflineCached] = useState(false);
   const [downloadingChapterId, setDownloadingChapterId] = useState<string | null>(null);
   const [downloadMsgByChapter, setDownloadMsgByChapter] = useState<Record<string, string>>({});
+  const [downloadPctByChapter, setDownloadPctByChapter] = useState<Record<string, number>>({});
   const [chapterToast, setChapterToast] = useState('');
   const [settings, setSettings] = useState<MangaReaderSettings>(() => {
     const saved = loadReaderSettings();
@@ -367,12 +370,12 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     setProxiedPages((prev) => (prev[pageIndex] === url ? prev : {...prev, [pageIndex]: url}));
   }, []);
 
-  // Preload next 2-3 pages in the background whenever the active page changes.
+  // Preload next 5 pages in parallel ahead of scroll position.
   useEffect(() => {
     if (pages.length === 0 || typeof Image === 'undefined') return;
     const chId = currentChapter?.id || '';
     const start = Math.max(0, currentPageIdx);
-    const end = Math.min(pages.length, currentPageIdx + 4);
+    const end = Math.min(pages.length, currentPageIdx + 6);
     for (let i = start; i < end; i += 1) {
       const p = pages[i];
       if (!p) continue;
@@ -492,6 +495,9 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const currentDownloadMsg = currentChapter
     ? downloadMsgByChapter[currentChapter.id] || ''
     : '';
+  const currentDownloadPct = currentChapter
+    ? downloadPctByChapter[currentChapter.id] ?? 0
+    : 0;
 
   const handleDownloadCurrentChapter = useCallback(async () => {
     if (!anilistId || !currentChapter || pages.length === 0) return;
@@ -519,6 +525,10 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
             setDownloadMsgByChapter((prev) => ({
               ...prev,
               [targetChapterId]: `${done}/${total}`,
+            }));
+            setDownloadPctByChapter((prev) => ({
+              ...prev,
+              [targetChapterId]: total > 0 ? Math.round((done / total) * 100) : 0,
             }));
           }
         },
@@ -797,32 +807,28 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
               <List className="w-4 h-4" />
             </button>
             {anilistId && pages.length > 0 && (
-              <button
-                type="button"
-                disabled={isDownloadingCurrent || isOfflineCached}
-                onClick={(e) => {
-                  e.stopPropagation();
+              <MorphProgressButton
+                status={
+                  isDownloadingCurrent
+                    ? 'loading'
+                    : isOfflineCached
+                    ? 'done'
+                    : 'idle'
+                }
+                progressPct={currentDownloadPct}
+                onClick={() => {
                   void handleDownloadCurrentChapter();
                 }}
-                aria-label="Download chapter offline"
-                title={isOfflineCached ? 'Saved offline' : 'Download chapter for offline reading'}
-                className={`min-h-[36px] px-2 rounded-full flex items-center justify-center gap-1 transition-colors ${
+                disabled={isOfflineCached}
+                idleLabel={<Download className="w-4 h-4" />}
+                loadingLabel={currentDownloadMsg || 'Saving'}
+                doneLabel="Saved"
+                className={`min-h-[34px] px-2.5 rounded-full text-[11px] font-semibold flex items-center justify-center ${
                   isOfflineCached
-                    ? 'text-emerald-400'
-                    : 'text-zinc-200 hover:bg-white/10'
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : 'bg-white/[0.08] hover:bg-white/[0.14] text-zinc-200'
                 }`}
-              >
-                {isDownloadingCurrent ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : isOfflineCached ? (
-                  <Check className="w-4 h-4" />
-                ) : (
-                  <Download className="w-4 h-4" />
-                )}
-                {currentDownloadMsg && (
-                  <span className="text-[10px] font-mono">{currentDownloadMsg}</span>
-                )}
-              </button>
+              />
             )}
             <button
               type="button"
@@ -1061,42 +1067,58 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
               <span>Auto Cascade</span>
               <span className="text-[11px] text-emerald-400">Recommended</span>
             </button>
-            {sourceAvailability?.mangadex !== false && (
-              <button
-                type="button"
-                onClick={() => {
-                  onSwitchSource('mangadex_only');
-                  setShowSourceDrawer(false);
-                }}
-                className="w-full py-3 text-left text-[13px] font-medium text-zinc-200 hover:bg-white/[0.03] px-1"
-              >
-                MangaDex
-              </button>
-            )}
-            {sourceAvailability?.comick !== false && (
-              <button
-                type="button"
-                onClick={() => {
-                  onSwitchSource('comick_only');
-                  setShowSourceDrawer(false);
-                }}
-                className="w-full py-3 text-left text-[13px] font-medium text-zinc-200 hover:bg-white/[0.03] px-1"
-              >
-                ComicK
-              </button>
-            )}
-            {sourceAvailability?.weebcentral !== false && (
-              <button
-                type="button"
-                onClick={() => {
-                  onSwitchSource('weebcentral_only');
-                  setShowSourceDrawer(false);
-                }}
-                className="w-full py-3 text-left text-[13px] font-medium text-zinc-200 hover:bg-white/[0.03] px-1"
-              >
-                WeebCentral
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                onSwitchSource('mangadex_only');
+                setShowSourceDrawer(false);
+              }}
+              className="w-full py-3 text-left text-[13px] font-medium text-zinc-200 hover:bg-white/[0.03] px-1 flex items-center justify-between"
+            >
+              <span>MangaDex</span>
+              {sourceAvailability?.mangadex === false && (
+                <span className="text-[10px] text-amber-400/80">Retry</span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onSwitchSource('comick_only');
+                setShowSourceDrawer(false);
+              }}
+              className="w-full py-3 text-left text-[13px] font-medium text-zinc-200 hover:bg-white/[0.03] px-1 flex items-center justify-between"
+            >
+              <span>ComicK</span>
+              {sourceAvailability?.comick === false && (
+                <span className="text-[10px] text-amber-400/80">Retry</span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onSwitchSource('weebcentral_only');
+                setShowSourceDrawer(false);
+              }}
+              className="w-full py-3 text-left text-[13px] font-medium text-zinc-200 hover:bg-white/[0.03] px-1 flex items-center justify-between"
+            >
+              <span>WeebCentral</span>
+              {sourceAvailability?.weebcentral === false && (
+                <span className="text-[10px] text-amber-400/80">Retry</span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onSwitchSource('mangapill_only');
+                setShowSourceDrawer(false);
+              }}
+              className="w-full py-3 text-left text-[13px] font-medium text-zinc-200 hover:bg-white/[0.03] px-1 flex items-center justify-between"
+            >
+              <span>MangaPill</span>
+              {sourceAvailability?.mangapill === false && (
+                <span className="text-[10px] text-amber-400/80">Retry</span>
+              )}
+            </button>
             {(availableSuwayomiSources ?? []).map((src) => (
               <button
                 key={`suw-${src.id}`}
@@ -1118,8 +1140,8 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                   e.id !== 'mangadex' &&
                   e.id !== 'comick' &&
                   e.id !== 'weebcentral' &&
-                  !e.name.toLowerCase().includes('mangadex') &&
-                  (!sourceAvailability || sourceAvailability[e.id] !== false)
+                  e.id !== 'mangapill' &&
+                  !e.name.toLowerCase().includes('mangadex')
               )
               .map((ext) => (
                 <button

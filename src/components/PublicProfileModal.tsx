@@ -33,12 +33,14 @@ import {
 import {deriveFriendCode, useVault} from '../context/VaultContext';
 import {db} from '../lib/firebase';
 import {getPreferredTitle, searchAnime} from '../services/anilist';
+import {resolveCanonicalCinemaId} from '../services/tmdb';
 import {
   computeEffectiveXp,
   computeLifetimeLevel,
   getLevelTitle,
   resolveSafeMemberAvatar,
 } from '../services/appMeta';
+import {getSequenceByNumber, getSequenceProgress} from '../services/xpConstants';
 import {
   computeCategoryBreakdown,
   computeGlobalTop5Badges,
@@ -771,7 +773,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             role="dialog"
             aria-modal="true"
             aria-label="Account Unavailable"
-            className="fixed inset-0 z-[100] rx-pp-canvas flex flex-col"
+            className="fixed inset-0 z-[96] rx-pp-canvas flex flex-col"
           >
             <header className="sticky top-0 z-30 rx-pp-topbar px-3 sm:px-6 h-14 flex items-center gap-3">
               <button
@@ -901,6 +903,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         };
   const effectiveXp = computeEffectiveXp(xpInput);
   const lifetimeInfo = computeLifetimeLevel(effectiveXp.lifetimeXp);
+  const seqProgress = getSequenceProgress(effectiveXp.lifetimeXp);
   const levelNumber = lifetimeInfo.level;
   const levelTitleMeta = getLevelTitle(levelNumber);
   const streakCount = isSelf
@@ -1069,7 +1072,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
       aria-modal="true"
       aria-label={`${displayName} profile`}
       data-testid="public-profile-page"
-      className="fixed inset-0 z-[100] rx-pp-canvas overflow-y-auto overflow-x-clip"
+      className="fixed inset-0 z-[96] rx-pp-canvas overflow-y-auto overflow-x-clip"
     >
       {/* Sticky Full-Screen Top Navigation Bar */}
       <header className="sticky top-0 z-30 rx-pp-topbar">
@@ -1382,7 +1385,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       <span
                         className={`font-display text-xs sm:text-[13px] font-extrabold uppercase tracking-wider truncate bg-gradient-to-r ${levelEmblemMeta.titleGradientClass} bg-clip-text text-transparent`}
                       >
-                        {levelTitleMeta.title}
+                        {seqProgress.sequence.title}
                       </span>
                       <span
                         className="px-1.5 py-0.5 rounded-md font-mono text-[9.5px] font-bold shrink-0 tabular-nums"
@@ -1391,7 +1394,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                           color: levelEmblemMeta.lightHex,
                         }}
                       >
-                        LV. {levelNumber}
+                        {seqProgress.sequence.shortLabel}
                       </span>
                     </div>
                     <div className="font-mono text-[10.5px] text-slate-400 tabular-nums truncate">
@@ -1400,14 +1403,14 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   </div>
                 </div>
                 <span className="font-mono text-[11px] font-semibold text-slate-200 tabular-nums shrink-0">
-                  {lifetimeInfo.progressPct}%
+                  {seqProgress.progressPct}%
                 </span>
               </div>
               <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
                 <div
                   className="h-full rounded-full transition-all duration-300"
                   style={{
-                    width: `${Math.max(4, lifetimeInfo.progressPct)}%`,
+                    width: `${Math.max(4, seqProgress.progressPct)}%`,
                     background: `linear-gradient(90deg, ${levelEmblemMeta.deepHex}, ${levelEmblemMeta.midHex}, ${levelEmblemMeta.lightHex})`,
                     boxShadow: `0 0 10px ${levelEmblemMeta.glowRgba}`,
                   }}
@@ -1415,7 +1418,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               </div>
               <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono text-slate-400 tabular-nums">
                 <span>
-                  {Math.max(0, lifetimeInfo.nextLevelXp - effectiveXp.lifetimeXp).toLocaleString()} XP to Lv. {levelNumber + 1}
+                  {seqProgress.nextSequence
+                    ? `${seqProgress.xpToNext.toLocaleString()} XP to ${seqProgress.nextSequence.label}`
+                    : 'Sequence 0 · Pinnacle'}
                 </span>
                 <span className="text-slate-500 group-hover:text-slate-300 transition-colors">
                   Tap to inspect
@@ -1609,7 +1614,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     key={fav.anilistId}
                     type="button"
                     onClick={() => {
-                      closePublicProfile();
                       onSelectAnimeId?.(fav.anilistId);
                     }}
                     className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] border border-white/15 hover:border-amber-300/60 text-left transition"
@@ -1654,7 +1658,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     key={`top-rated-${item.anilistId}`}
                     type="button"
                     onClick={() => {
-                      closePublicProfile();
                       onSelectAnimeId?.(item.anilistId);
                     }}
                     className="w-24 shrink-0 rounded-xl overflow-hidden bg-[var(--rx-bg)]/80 hover:bg-white/10 border border-white/10 text-left transition-colors"
@@ -1721,7 +1724,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       key={`shared-${friendEntry.anilistId}`}
                       type="button"
                       onClick={() => {
-                        closePublicProfile();
                         onSelectAnimeId?.(friendEntry.anilistId);
                       }}
                       className="w-40 shrink-0 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-white/8 border border-white/10 p-2 text-left space-y-1.5 transition-colors"
@@ -1768,9 +1770,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
 
           {/* Friend Compatibility Strip: Mutual 8.5+ Shared Favorites & 1-Tap Unseen Picker */}
           {!isSelf && isListPublic && (
-            <div className="rounded-2xl bg-[var(--rx-bg)]/80 border border-white/10 p-3.5 space-y-3">
+            <div className="rounded-xl bg-white/[0.03] px-3 py-2.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
                   <Heart className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Compatibility &amp; Dual Watch</span>
                 </div>
@@ -1886,7 +1888,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       <button
                         type="button"
                         onClick={() => {
-                          closePublicProfile();
                           onSelectAnimeId?.(unseenPick.id);
                         }}
                         className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/18 text-[10.5px] font-semibold text-white"
@@ -1916,7 +1917,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                         key={`shared-fav-${item.anilistId}`}
                         type="button"
                         onClick={() => {
-                          closePublicProfile();
                           onSelectAnimeId?.(item.anilistId);
                         }}
                         className="w-24 shrink-0 rounded-xl overflow-hidden bg-[#0a0e18] border border-white/12 hover:border-emerald-400/50 text-left transition"
@@ -2106,7 +2106,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       : 'No titles match your current filters.'}
                   </div>
                 ) : (
-                  <div className="space-y-2 pt-0.5">
+                  <div className="pt-0.5">
                     {filteredEntries.slice(0, visibleListsCap).map((item) => {
                       const statusLabel =
                         item.status === 'watching'
@@ -2116,15 +2116,13 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                           : item.status === 'completed'
                           ? 'Completed'
                           : 'Dropped';
-                      const statusTint =
-                        item.status === 'completed'
-                          ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/25'
-                          : item.status === 'watching'
-                          ? 'bg-sky-500/12 text-sky-300 border-sky-500/25'
-                          : item.status === 'watch_later'
-                          ? 'bg-amber-500/12 text-amber-300 border-amber-500/25'
-                          : 'bg-rose-500/12 text-rose-300 border-rose-500/25';
-                      const isMovieItem = item.format === 'MOVIE';
+                      const isMovieItem =
+                        item.format === 'MOVIE' &&
+                        !(
+                          item.mediaType === 'CINEMA' &&
+                          typeof item.totalEpisodes === 'number' &&
+                          item.totalEpisodes > 1
+                        );
                       const totalEp =
                         typeof item.totalEpisodes === 'number' && item.totalEpisodes > 0
                           ? item.totalEpisodes
@@ -2144,10 +2142,10 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                           : 'Movie'
                         : isMangaItem
                         ? totalEp
-                          ? `Ch ${item.episodesWatched} / ${totalEp}`
+                          ? `Ch ${item.episodesWatched}/${totalEp}`
                           : `Ch ${item.episodesWatched}`
                         : totalEp
-                        ? `Ep ${item.episodesWatched} / ${totalEp}`
+                        ? `Ep ${item.episodesWatched}/${totalEp}`
                         : `Ep ${item.episodesWatched}`;
                       const hasRating = typeof item.rating === 'number' && item.rating > 0;
                       const mediaKindTag = isMovieItem
@@ -2159,16 +2157,30 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                         : item.mediaType === 'BOOK'
                         ? 'Book'
                         : 'Anime';
+                      const statusTextColor =
+                        item.status === 'completed'
+                          ? 'text-emerald-300'
+                          : item.status === 'watching'
+                          ? 'text-sky-300'
+                          : item.status === 'watch_later'
+                          ? 'text-amber-300'
+                          : 'text-rose-300';
 
                       return (
                         <button
                           key={`${item.anilistId}_${item.status}`}
                           type="button"
                           onClick={() => {
-                            closePublicProfile();
-                            onSelectAnimeId?.(item.anilistId);
+                            onSelectAnimeId?.(
+                              resolveCanonicalCinemaId(item.anilistId, {
+                                mediaType: item.mediaType,
+                                format: isMovieItem ? 'MOVIE' : item.mediaType === 'CINEMA' ? 'TV' : item.format,
+                                tmdbId: item.tmdbId,
+                                totalEpisodes: item.totalEpisodes,
+                              })
+                            );
                           }}
-                          className="rx-ob-card rx-ob-card-hover w-full rounded-2xl p-2.5 sm:p-3 flex items-center gap-3 text-left transition-colors cursor-pointer"
+                          className="w-full min-h-[60px] py-2 px-1 flex items-center gap-3 text-left border-b border-white/[0.06] last:border-b-0 hover:bg-white/[0.03] transition-colors cursor-pointer"
                         >
                           {item.coverImage ? (
                             <img
@@ -2176,40 +2188,38 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                               alt={item.title}
                               loading="lazy"
                               referrerPolicy="no-referrer"
-                              className="w-12 h-[68px] sm:w-14 sm:h-[78px] rounded-xl object-cover shrink-0 bg-white/5"
+                              className="w-9 h-[52px] rounded-md object-cover shrink-0 bg-white/5"
                             />
                           ) : (
-                            <div className="w-12 h-[68px] sm:w-14 sm:h-[78px] rounded-xl bg-white/[0.06] shrink-0" />
+                            <div className="w-9 h-[52px] rounded-md bg-white/[0.06] shrink-0" />
                           )}
-                          <div className="min-w-0 flex-1 space-y-1.5">
-                            <div className="text-[13px] sm:text-sm font-semibold text-white line-clamp-2 leading-snug">
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="text-[13px] font-semibold text-white truncate leading-tight">
                               {item.title}
                             </div>
-                            <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                              <span
-                                className={`inline-flex items-center px-2 py-0.5 rounded-md border font-semibold ${statusTint}`}
-                              >
+                            <div className="flex items-center gap-1.5 text-[11px] leading-tight truncate">
+                              <span className={`font-semibold ${statusTextColor}`}>
                                 {statusLabel}
                               </span>
-                              <span className="font-mono font-medium text-slate-300 tabular-nums">
-                                {progressText}
-                              </span>
+                              <span className="text-zinc-600">·</span>
+                              <span className="text-zinc-400">{mediaKindTag}</span>
+                              {!isMovieItem && (
+                                <>
+                                  <span className="text-zinc-600">·</span>
+                                  <span className="font-mono text-zinc-300 tabular-nums">
+                                    {progressText}
+                                  </span>
+                                </>
+                              )}
                             </div>
                           </div>
                           <div className="shrink-0 flex items-center gap-1.5 pl-1">
                             {hasRating ? (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/25 text-amber-300 font-mono text-[10.5px] font-bold tabular-nums">
+                              <span className="font-mono text-[11px] font-bold text-amber-300 tabular-nums">
                                 ★ {item.rating}
                               </span>
                             ) : (
-                              <>
-                                {!isMovieItem && (
-                                  <span className="text-[10px] font-medium text-slate-500 hidden sm:inline">
-                                    {mediaKindTag}
-                                  </span>
-                                )}
-                                <ChevronRight className="w-4 h-4 text-slate-600 shrink-0" />
-                              </>
+                              <ChevronRight className="w-3.5 h-3.5 text-zinc-600 shrink-0" />
                             )}
                           </div>
                         </button>
@@ -2280,7 +2290,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               <div className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-slate-400">
                 {previewMeta.kind === 'role'
                   ? 'Sovereign Role Emblem & Aura'
-                  : `Lv. ${previewMeta.minLevel}+ Milestone Emblem & Aura`}
+                  : `${getSequenceByNumber(10 - Math.max(1, Math.min(10, previewMeta.minLevel ?? 1))).fullLabel} Emblem & Aura`}
               </div>
               <div className="flex flex-wrap items-center gap-2 mt-0.5">
                 <h3

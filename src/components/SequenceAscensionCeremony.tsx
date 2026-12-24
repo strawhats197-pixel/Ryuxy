@@ -1,0 +1,434 @@
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
+import {
+  ArrowLeft,
+  FastForward,
+  RotateCcw,
+  Share2,
+  User,
+  X,
+} from 'lucide-react';
+import {SEQUENCE_EMBLEM_ASSETS} from '../assets/sequenceEmblems';
+import {useVault} from '../context/VaultContext';
+import {playAscensionChime} from '../services/ascensionAudio';
+import {COLLECTOR_EMBLEMS} from '../services/collectorEmblems';
+import {triggerHaptic} from '../services/haptics';
+import {getWaveEvolutionProfile} from '../services/part2Logic';
+import {getSequenceByNumber, SequenceNumber} from '../services/xpConstants';
+import {CollectorEmblem} from './CollectorEmblem';
+import {
+  AvatarEnergyWaveFrame,
+  NavPerimeterEnergyWave,
+} from './NavEnergyWave';
+import type {LuxuryFrameKey} from './SovereignRoleBadge';
+
+export interface SequenceAscensionCeremonyProps {
+  sequenceNumber: SequenceNumber;
+  totalXp: number;
+  queueRemaining: number;
+  isReplay?: boolean;
+  soundEnabled?: boolean;
+  hapticsEnabled?: boolean;
+  reducedMotion?: boolean;
+  onNext: () => void;
+  onSkipAll: () => void;
+  onShare?: () => void;
+}
+
+function getCeremonyPalette(seq: SequenceNumber) {
+  const meta = getSequenceByNumber(seq);
+  const emb = COLLECTOR_EMBLEMS[meta.emblemKey] ?? COLLECTOR_EMBLEMS.newbie;
+  const asset = SEQUENCE_EMBLEM_ASSETS[meta.emblemKey];
+  return {meta, emb, asset};
+}
+
+/**
+ * Restored dark-obsidian LevelMilestoneModal Preview Card layout adapted cleanly
+ * for the Pure 10-Sequence system (ZERO numeric "Lv. X" or "Levels" copy anywhere).
+ */
+export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps> = ({
+  sequenceNumber,
+  totalXp,
+  queueRemaining,
+  isReplay = false,
+  soundEnabled = true,
+  hapticsEnabled = true,
+  reducedMotion = false,
+  onNext,
+  onSkipAll,
+  onShare,
+}) => {
+  const {user, activeAvatarUrl} = useVault();
+  const {meta, emb, asset} = useMemo(
+    () => getCeremonyPalette(sequenceNumber),
+    [sequenceNumber]
+  );
+  const [replayKey, setReplayKey] = useState(0);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const fxFiredKeyRef = useRef<string | null>(null);
+
+  const previewAvatarUrl = user && activeAvatarUrl && !avatarFailed ? activeAvatarUrl : null;
+  const previewDisplayName = user?.displayName?.trim() || 'Ryuxy Explorer';
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [activeAvatarUrl]);
+
+  useEffect(() => {
+    const key = `${sequenceNumber}-${replayKey}`;
+    if (fxFiredKeyRef.current !== key) {
+      fxFiredKeyRef.current = key;
+      playAscensionChime(sequenceNumber, {enabled: soundEnabled});
+      const pattern =
+        sequenceNumber === 0
+          ? [36, 40, 56, 42, 85]
+          : sequenceNumber <= 3
+          ? [28, 34, 62]
+          : [20, 30, 42];
+      triggerHaptic(pattern, hapticsEnabled);
+    }
+  }, [sequenceNumber, replayKey, soundEnabled, hapticsEnabled]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (queueRemaining >= 2) onSkipAll();
+        else onNext();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [queueRemaining, onNext, onSkipAll]);
+
+  const hasMoreQueued = queueRemaining >= 2;
+  const isApex = sequenceNumber === 0;
+  const previewCoatKey = meta.emblemKey as LuxuryFrameKey;
+  const waveProfile = useMemo(
+    () => getWaveEvolutionProfile(previewCoatKey),
+    [previewCoatKey]
+  );
+
+  const strandReadout = `${waveProfile.strands} strand${waveProfile.strands === 1 ? '' : 's'} · ${waveProfile.tabStrands} tab${waveProfile.effectLabel ? ` · ${waveProfile.effectLabel}` : ''}`;
+  const crestDisplayPx = Math.round(156 * asset.opticalScale);
+  const avatarRingCopy = emb.materialName.includes('&')
+    ? `Synced obsidian, ${emb.materialName.toLowerCase()} electric ring around your profile avatar and active nav bar.`
+    : `Synced obsidian & ${emb.materialName.toLowerCase()} electric ring around your profile avatar and active nav bar.`;
+
+  return createPortal(
+    <div
+      data-testid="sequence-ascension-ceremony"
+      data-sequence={sequenceNumber}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Preview ${meta.fullLabel}`}
+      className="fixed inset-0 z-[220] w-full bg-[#050507]/95 backdrop-blur-xl text-white overflow-y-auto overflow-x-hidden flex items-center justify-center min-h-full p-2.5 sm:p-4"
+      style={{
+        paddingTop: 'max(env(safe-area-inset-top, 0px), 10px)',
+        paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 10px)',
+      }}
+    >
+      {/* Full-viewport soft ambient light bloom behind the framed card */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0"
+        style={{
+          background: `radial-gradient(ellipse 92% 72% at 50% 42%, ${emb.midHex}${isApex ? '2c' : '22'} 0%, ${emb.deepHex}16 48%, rgba(5,5,7,0.95) 84%, #050507 100%)`,
+        }}
+      />
+
+      {/* Wider, Truly Centered Dark-Obsidian Preview Card */}
+      <div
+        data-testid="milestone-sanctuary-card"
+        className="relative z-10 w-full max-w-[440px] my-auto rounded-3xl bg-[#080A10]/96 p-4 sm:p-5 flex flex-col gap-3.5 sm:gap-4 overflow-visible"
+        style={{
+          border: `1px solid ${emb.midHex}48`,
+          boxShadow: `0 0 0 1px rgba(255,255,255,0.05), 0 0 48px -12px ${emb.midHex}5c, 0 24px 64px -16px rgba(0,0,0,0.95)`,
+        }}
+      >
+        {/* Subtle L-shaped Architectural Corner Brackets in all 4 corners */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-3 left-3 w-3.5 h-3.5 border-t border-l rounded-tl-[5px]"
+          style={{borderColor: `${emb.lightHex}78`}}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-3 right-3 w-3.5 h-3.5 border-t border-r rounded-tr-[5px]"
+          style={{borderColor: `${emb.lightHex}78`}}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-3 left-3 w-3.5 h-3.5 border-b border-l rounded-bl-[5px]"
+          style={{borderColor: `${emb.lightHex}78`}}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-3 right-3 w-3.5 h-3.5 border-b border-r rounded-br-[5px]"
+          style={{borderColor: `${emb.lightHex}78`}}
+        />
+
+        {/* Top Bar inside card: "← Back to Sequences" pill left + "×" close circle right */}
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <button
+            type="button"
+            data-testid="ascension-back-btn"
+            onClick={onNext}
+            className="min-h-[34px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-[11.5px] font-semibold text-white/90 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-transform active:scale-95 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>{isReplay ? 'Back to Sequences' : 'Done'}</span>
+          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {hasMoreQueued && (
+              <button
+                type="button"
+                data-testid="ascension-skip-all"
+                onClick={onSkipAll}
+                className="min-h-[34px] px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-[10.5px] font-semibold text-white/90 inline-flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <span>Skip All ({queueRemaining})</span>
+                <FastForward className="w-3 h-3" />
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="ascension-close-x"
+              onClick={hasMoreQueued ? onSkipAll : onNext}
+              aria-label="Close preview"
+              className="w-[34px] h-[34px] rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-white/85 inline-flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Left-Aligned Header Block (Line 1: Eyebrow, Line 2: TITLE + Material Pill inline) */}
+        <div className="text-left space-y-1.5 px-0.5 min-w-0">
+          <div
+            data-testid="ceremony-xp-label"
+            className="text-[10px] font-mono font-semibold uppercase tracking-[0.16em] text-slate-400 tabular-nums"
+          >
+            {isReplay
+              ? `${meta.label.toUpperCase()} · ${meta.minXp.toLocaleString()} XP · EMBLEM & AURA`
+              : `${meta.label.toUpperCase()} · ${totalXp.toLocaleString()} XP · ASCENDED`}
+          </div>
+
+          <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+            <h2
+              className={`font-display text-[clamp(1.22rem,5vw,1.8rem)] font-black uppercase tracking-[0.07em] leading-none bg-gradient-to-r bg-clip-text text-transparent ${emb.titleGradientClass}`}
+            >
+              {meta.title}
+            </h2>
+
+            <span
+              className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-mono font-medium tracking-[0.03em] whitespace-nowrap"
+              style={{
+                color: emb.lightHex,
+                backgroundColor: `${emb.midHex}1a`,
+                border: `1px solid ${emb.midHex}52`,
+              }}
+            >
+              {emb.materialName}
+            </span>
+          </div>
+        </div>
+
+        {/* Central Emblem Showcase Panel */}
+        <section
+          key={`${sequenceNumber}-${replayKey}`}
+          data-testid="ceremony-center-stage"
+          className="relative rounded-2xl bg-[#0B0E16]/85 border border-white/[0.08] px-4 py-4 sm:py-5 flex flex-col items-center text-center overflow-visible"
+        >
+          {/* Ambient radial spotlight directly behind crest */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 w-[220px] h-[176px] rounded-full"
+            style={{
+              background: `radial-gradient(circle, ${emb.midHex}38 0%, ${emb.deepHex}18 48%, transparent 76%)`,
+            }}
+          />
+
+          <div
+            className="relative z-10 flex items-center justify-center overflow-visible my-0.5"
+            style={{width: 170, height: 170}}
+          >
+            {!reducedMotion && (
+              <>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-5 rounded-full rx-cer-volumetric-spin"
+                  style={{
+                    opacity: isApex ? 0.24 : 0.16,
+                    background: `conic-gradient(from 0deg, transparent 0deg, ${emb.lightHex}52 24deg, transparent 58deg, transparent 120deg, ${emb.midHex}48 152deg, transparent 186deg, transparent 240deg, ${emb.lightHex}40 274deg, transparent 312deg)`,
+                    maskImage:
+                      'radial-gradient(circle, black 16%, rgba(0,0,0,0.45) 48%, transparent 76%)',
+                    WebkitMaskImage:
+                      'radial-gradient(circle, black 16%, rgba(0,0,0,0.45) 48%, transparent 76%)',
+                  }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="rx-cer-flash-bloom pointer-events-none absolute -inset-3 rounded-full"
+                  style={{
+                    background: `radial-gradient(circle, ${emb.lightHex}58 0%, ${emb.midHex}22 40%, transparent 72%)`,
+                  }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="rx-cer-shockwave pointer-events-none absolute inset-2 rounded-full"
+                  style={{
+                    border: `1.25px solid ${emb.lightHex}`,
+                    boxShadow: `0 0 16px ${emb.midHex}50`,
+                  }}
+                />
+              </>
+            )}
+
+            <div
+              className={`relative z-10 flex items-center justify-center overflow-visible ${
+                reducedMotion ? '' : 'rx-cer-emblem-materialize'
+              }`}
+            >
+              <CollectorEmblem
+                emblemKey={meta.emblemKey}
+                sizePx={crestDisplayPx}
+                showAmbientGlow
+                hideBezel={false}
+                raw={false}
+              />
+            </div>
+          </div>
+
+          <div
+            className={`relative z-10 mt-2 space-y-1 max-w-[340px] ${
+              reducedMotion ? '' : 'rx-cer-text-rise'
+            }`}
+          >
+            <div className="font-display text-[14px] font-bold text-[#F1F5F9] leading-snug">
+              {emb.insigniaLabel}
+            </div>
+            <p className="text-[12px] text-slate-400 leading-relaxed text-balance">
+              {emb.description}
+            </p>
+          </div>
+
+          <div className="relative z-10 pt-3.5">
+            <button
+              type="button"
+              data-testid="ascension-replay-btn"
+              onClick={() => setReplayKey((k) => k + 1)}
+              className="min-h-[34px] px-4 rounded-full bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.14] text-[11.5px] font-semibold text-white/90 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Replay Assembly</span>
+            </button>
+          </div>
+        </section>
+
+        {/* Lower "LIVE PFP AURA & NAVIGATION WAVE" Panel */}
+        <section
+          aria-label={`Live PFP aura and navigation wave for ${meta.fullLabel}`}
+          data-testid="ceremony-wave-preview"
+          className="relative rounded-2xl bg-[#0B0E16]/85 border border-white/[0.08] p-4 flex flex-col gap-3.5 overflow-visible"
+        >
+          {/* Split header row: wraps cleanly on narrow mobile instead of squeezing right text vertically */}
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 min-w-0">
+            <span className="text-[9.5px] font-mono font-semibold uppercase tracking-[0.12em] text-white/70 whitespace-nowrap">
+              Live PFP Aura &amp; Navigation Wave
+            </span>
+            <span className="text-[9.5px] font-mono text-slate-400 tabular-nums leading-snug">
+              {strandReadout}
+            </span>
+          </div>
+
+          {/* Middle profile row: 60px avatar in live synced ring + name/badge + 2-line description */}
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="shrink-0 flex items-center justify-center overflow-visible">
+              <AvatarEnergyWaveFrame
+                coatKey={previewCoatKey}
+                enabled
+                quality="ultra"
+                size="lg"
+              >
+                <div className="w-[60px] h-[60px] rounded-full bg-[#0A0D14] overflow-hidden flex items-center justify-center">
+                  {previewAvatarUrl ? (
+                    <img
+                      src={previewAvatarUrl}
+                      alt=""
+                      onError={() => setAvatarFailed(true)}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <User className="w-5 h-5 text-white/55" strokeWidth={1.75} />
+                  )}
+                </div>
+              </AvatarEnergyWaveFrame>
+            </div>
+
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
+                <span className="font-display text-[13.5px] font-bold text-[#F1F5F9] truncate min-w-0">
+                  {previewDisplayName}
+                </span>
+                <span
+                  className="font-mono text-[8.5px] font-bold uppercase tracking-[0.07em] px-1.5 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.1] whitespace-nowrap shrink-0"
+                  style={{color: emb.lightHex}}
+                >
+                  {meta.compactBadge}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 leading-snug">
+                {avatarRingCopy}
+              </p>
+            </div>
+          </div>
+
+          {/* Bottom full-width rounded-pill NavPerimeterEnergyWave text-only bar (NO mini 5-tab icons) */}
+          <div className="relative w-full h-[54px] rounded-full bg-[#06080D]/90 border border-white/[0.08] flex items-center justify-center px-4 overflow-visible mt-0.5">
+            <NavPerimeterEnergyWave
+              coatKey={previewCoatKey}
+              enabled
+              quality="ultra"
+            />
+            <span
+              data-testid="wave-bar-label"
+              className="relative z-10 text-center text-[10px] font-mono font-semibold uppercase tracking-[0.18em] text-white/80 whitespace-nowrap"
+            >
+              {meta.title.toUpperCase()} NAVIGATION ENERGY WAVE
+            </span>
+          </div>
+        </section>
+
+        {/* Action Controls for Live Unlock Celebration Queue ONLY (!isReplay) */}
+        {!isReplay && (
+          <div className="w-full flex items-center justify-center gap-3 pt-0.5">
+            <button
+              type="button"
+              data-testid="ascension-continue-btn"
+              onClick={onNext}
+              className="min-h-[40px] min-w-[140px] px-7 rounded-full bg-[#F1F5F9] hover:bg-white text-[#050507] text-[13px] font-bold inline-flex items-center justify-center cursor-pointer transition-all active:scale-95"
+            >
+              <span>{hasMoreQueued ? 'Next Sequence' : 'Continue'}</span>
+            </button>
+
+            {onShare && !hasMoreQueued && (
+              <button
+                type="button"
+                onClick={() => {
+                  onNext();
+                  onShare();
+                }}
+                className="min-h-[40px] px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-[12.5px] font-semibold text-white/90 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Share</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body
+  );
+};

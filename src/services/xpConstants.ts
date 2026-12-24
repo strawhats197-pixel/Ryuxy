@@ -1,19 +1,442 @@
 import type {MediaType, WatchlistEntry} from '../types/anime';
 
-export const XP_PER_EPISODE = 40;
-export const XP_PER_CHAPTER = 35;
-export const XP_SERIES_COMPLETION = 350;
-export const XP_MOVIE_COMPLETION = 180;
-export const XP_RATE_TITLE = 100;
+// Round action XP values (single source of truth across Ryuxy)
+export const XP_PER_EPISODE = 30;
+export const XP_PER_CHAPTER = 20;
+export const XP_MOVIE_COMPLETION = 200;
+export const XP_SERIES_COMPLETION = 300;
+export const XP_RATE_TITLE = 50; // Rating or Review note
 export const XP_RATE_EPISODE = 25;
+export const XP_DAILY_STREAK_BASE = 50; // Days 1–6
+export const XP_DAILY_STREAK_7PLUS = 100; // Day 7+
 export const XP_TRIVIA_REGULAR = 15;
 export const XP_TRIVIA_BOSS = 40;
 export const XP_TRIVIA_DAILY_MAX = 100; // 4 regular (+15) + 1 boss (+40)
-export const XP_APPROVED_LINK = 400;
+export const XP_APPROVED_LINK = 500;
 export const XP_REFERRAL_REFERRER = 500;
 export const XP_REFERRAL_INVITEE = 250;
 
-export const XP_REBALANCE_VERSION = 'xp_rebalance_v2';
+export const XP_REBALANCE_VERSION = 'xp_rebalance_v4_10seq';
+
+export type SequenceTierKey =
+  | 'newbie'          // Seq 9 · Initiate (Forged Titanium)
+  | 'wanderer'        // Seq 8 · Wanderer (Glacial Jade)
+  | 'otaku'           // Seq 7 · Awakened (Ice Sapphire)
+  | 'conqueror'       // Seq 6 · Conqueror (Midnight Cobalt)
+  | 'elite'           // Seq 5 · Beyonder (Royal Amethyst)
+  | 'transcended'     // Seq 4 · Ascendant (Velvet Ruby)
+  | 'mythic'          // Seq 3 · Supreme (Molten Solar-Amber)
+  | 'seeker'          // Seq 2 · Eternal (Opal Aurora)
+  | 'emperor'         // Seq 1 · Primordial (Ancient Sovereign Gold)
+  | 'transcended_apex'; // Seq 0 · Transcended (Rose-Gold & Blood Ruby)
+
+export type SequenceNumber = 9 | 8 | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0;
+
+export interface SequenceTierMeta {
+  /** Rank number where 9 is lowest (Initiate) and 0 is pinnacle (Transcended). */
+  sequenceNumber: SequenceNumber;
+  /** Monotonic 1..10 rank index (1 = Seq 9 Initiate, 10 = Seq 0 Transcended) for sorting/compat. */
+  rankIndex: number;
+  label: string;       // e.g. 'Sequence 3'
+  shortLabel: string;  // e.g. 'SEQ 3'
+  title: string;       // e.g. 'Supreme'
+  fullLabel: string;   // e.g. 'Sequence 3 · Supreme'
+  compactBadge: string; // e.g. 'SEQ 3 · SUPREME'
+  materialName: string;
+  emblemKey: SequenceTierKey;
+  minXp: number;
+  maxXp: number | null; // null = pinnacle uncapped (1,000,000+ XP)
+  /** Internal compatibility integer key (1..10) — NEVER rendered as a numeric "Level". */
+  minLevel: number;
+  maxLevel: number | null;
+  color: string;
+  secondaryColor: string;
+  subtitle: string;
+}
+
+/**
+ * Pure 10-Sequence Progression Ladder (Sequence 9 down to Sequence 0, 1,000,000 XP pinnacle).
+ * Single source of truth across Profile, Celestial Altar, Leaderboards, Friends, Share Cards & Ceremonies.
+ */
+export const SEQUENCE_TIERS: readonly SequenceTierMeta[] = [
+  {
+    sequenceNumber: 9,
+    rankIndex: 1,
+    label: 'Sequence 9',
+    shortLabel: 'SEQ 9',
+    title: 'Initiate',
+    fullLabel: 'Sequence 9 · Initiate',
+    compactBadge: 'SEQ 9 · INITIATE',
+    materialName: 'Forged Titanium',
+    emblemKey: 'newbie',
+    minXp: 0,
+    maxXp: 4999,
+    minLevel: 1,
+    maxLevel: 1,
+    color: '#94A3B8',
+    secondaryColor: '#E2E8F0',
+    subtitle: 'First step onto the celestial path — log episodes, chapters, and films to begin.',
+  },
+  {
+    sequenceNumber: 8,
+    rankIndex: 2,
+    label: 'Sequence 8',
+    shortLabel: 'SEQ 8',
+    title: 'Wanderer',
+    fullLabel: 'Sequence 8 · Wanderer',
+    compactBadge: 'SEQ 8 · WANDERER',
+    materialName: 'Glacial Jade',
+    emblemKey: 'wanderer',
+    minXp: 5000,
+    maxXp: 14999,
+    minLevel: 2,
+    maxLevel: 2,
+    color: '#2DD4BF',
+    secondaryColor: '#99F6E4',
+    subtitle: 'Charting uncharted worlds beneath a glacial-jade compass and orbital arc.',
+  },
+  {
+    sequenceNumber: 7,
+    rankIndex: 3,
+    label: 'Sequence 7',
+    shortLabel: 'SEQ 7',
+    title: 'Awakened',
+    fullLabel: 'Sequence 7 · Awakened',
+    compactBadge: 'SEQ 7 · AWAKENED',
+    materialName: 'Ice Sapphire',
+    emblemKey: 'otaku',
+    minXp: 15000,
+    maxXp: 39999,
+    minLevel: 3,
+    maxLevel: 3,
+    color: '#38BDF8',
+    secondaryColor: '#E0F2FE',
+    subtitle: 'The ice-sapphire veil parts — a sculpted aegis shield guards your awakening path.',
+  },
+  {
+    sequenceNumber: 6,
+    rankIndex: 4,
+    label: 'Sequence 6',
+    shortLabel: 'SEQ 6',
+    title: 'Conqueror',
+    fullLabel: 'Sequence 6 · Conqueror',
+    compactBadge: 'SEQ 6 · CONQUEROR',
+    materialName: 'Midnight Cobalt',
+    emblemKey: 'conqueror',
+    minXp: 40000,
+    maxXp: 99999,
+    minLevel: 4,
+    maxLevel: 4,
+    color: '#6366F1',
+    secondaryColor: '#818CF8',
+    subtitle: 'Commanding conquered archives behind twin forged blades and a midnight-cobalt seal.',
+  },
+  {
+    sequenceNumber: 5,
+    rankIndex: 5,
+    label: 'Sequence 5',
+    shortLabel: 'SEQ 5',
+    title: 'Beyonder',
+    fullLabel: 'Sequence 5 · Beyonder',
+    compactBadge: 'SEQ 5 · BEYONDER',
+    materialName: 'Royal Amethyst',
+    emblemKey: 'elite',
+    minXp: 100000,
+    maxXp: 199999,
+    minLevel: 5,
+    maxLevel: 5,
+    color: '#A855F7',
+    secondaryColor: '#D8B4FE',
+    subtitle: 'Stepping beyond ordinary archives into a faceted royal-amethyst chronometer seal.',
+  },
+  {
+    sequenceNumber: 4,
+    rankIndex: 6,
+    label: 'Sequence 4',
+    shortLabel: 'SEQ 4',
+    title: 'Ascendant',
+    fullLabel: 'Sequence 4 · Ascendant',
+    compactBadge: 'SEQ 4 · ASCENDANT',
+    materialName: 'Velvet Ruby',
+    emblemKey: 'transcended',
+    minXp: 200000,
+    maxXp: 349999,
+    minLevel: 6,
+    maxLevel: 6,
+    color: '#F43F5E',
+    secondaryColor: '#9F1239',
+    subtitle: 'Breaking mortal thresholds through a velvet-ruby rift framed in smoked platinum.',
+  },
+  {
+    sequenceNumber: 3,
+    rankIndex: 7,
+    label: 'Sequence 3',
+    shortLabel: 'SEQ 3',
+    title: 'Supreme',
+    fullLabel: 'Sequence 3 · Supreme',
+    compactBadge: 'SEQ 3 · SUPREME',
+    materialName: 'Molten Solar-Amber',
+    emblemKey: 'mythic',
+    minXp: 350000,
+    maxXp: 549999,
+    minLevel: 7,
+    maxLevel: 7,
+    color: '#FB923C',
+    secondaryColor: '#FEF08A',
+    subtitle: 'Forged in flame, rising across legends on molten solar-amber wings.',
+  },
+  {
+    sequenceNumber: 2,
+    rankIndex: 8,
+    label: 'Sequence 2',
+    shortLabel: 'SEQ 2',
+    title: 'Eternal',
+    fullLabel: 'Sequence 2 · Eternal',
+    compactBadge: 'SEQ 2 · ETERNAL',
+    materialName: 'Opal Aurora',
+    emblemKey: 'seeker',
+    minXp: 550000,
+    maxXp: 749999,
+    minLevel: 8,
+    maxLevel: 8,
+    color: '#E0F2FE',
+    secondaryColor: '#F5D0FE',
+    subtitle: 'Enduring beyond eras beneath iridescent opal-aurora rings and prismatic starlight.',
+  },
+  {
+    sequenceNumber: 1,
+    rankIndex: 9,
+    label: 'Sequence 1',
+    shortLabel: 'SEQ 1',
+    title: 'Primordial',
+    fullLabel: 'Sequence 1 · Primordial',
+    compactBadge: 'SEQ 1 · PRIMORDIAL',
+    materialName: 'Lunar Platinum & Void Eclipse',
+    emblemKey: 'emperor',
+    minXp: 750000,
+    maxXp: 999999,
+    minLevel: 9,
+    maxLevel: 9,
+    color: '#C4B5FD',
+    secondaryColor: '#F1F5F9',
+    subtitle: 'Before light took form — a lunar-platinum eclipse halo orbiting the primordial void.',
+  },
+  {
+    sequenceNumber: 0,
+    rankIndex: 10,
+    label: 'Sequence 0',
+    shortLabel: 'SEQ 0',
+    title: 'Transcended',
+    fullLabel: 'Sequence 0 · Transcended',
+    compactBadge: 'SEQ 0 · TRANSCENDED',
+    materialName: 'Rose-Gold & Blood Ruby',
+    emblemKey: 'transcended_apex',
+    minXp: 1000000,
+    maxXp: null,
+    minLevel: 10,
+    maxLevel: null,
+    color: '#DDA698',
+    secondaryColor: '#BE123C',
+    subtitle: 'Pinnacle achieved — crowned in rose-gold and blood ruby above every horizon.',
+  },
+] as const;
+
+export const SEQUENCE_PINNACLE_XP = 1_000_000;
+
+/** Ordered milestone sequence numbers (excluding Sequence 9 start) used for celebrations. */
+export const SEQUENCE_MILESTONE_NUMBERS: readonly SequenceNumber[] = [
+  8, 7, 6, 5, 4, 3, 2, 1, 0,
+] as const;
+
+/** Compat alias mapping rankIndex thresholds for legacy references. */
+export const SEQUENCE_MILESTONE_LEVELS = [2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+
+export function getSequenceByNumber(seqNum: number): SequenceTierMeta {
+  const safe = Math.max(0, Math.min(9, Math.floor(Number.isFinite(seqNum) ? seqNum : 9)));
+  return SEQUENCE_TIERS.find((s) => s.sequenceNumber === safe) ?? SEQUENCE_TIERS[0];
+}
+
+export function getSequenceByXp(lifetimeXP: number): SequenceTierMeta {
+  const xp = Math.max(0, Math.floor(Number.isFinite(lifetimeXP) ? lifetimeXP : 0));
+  for (let i = SEQUENCE_TIERS.length - 1; i >= 0; i -= 1) {
+    if (xp >= SEQUENCE_TIERS[i].minXp) {
+      return SEQUENCE_TIERS[i];
+    }
+  }
+  return SEQUENCE_TIERS[0];
+}
+
+export function getNextSequenceByXp(lifetimeXP: number): SequenceTierMeta | null {
+  const xp = Math.max(0, Math.floor(Number.isFinite(lifetimeXP) ? lifetimeXP : 0));
+  for (const tier of SEQUENCE_TIERS) {
+    if (tier.minXp > xp) return tier;
+  }
+  return null;
+}
+
+export function getNextSequenceAfter(seqNum: SequenceNumber): SequenceTierMeta | null {
+  if (seqNum <= 0) return null;
+  return getSequenceByNumber(seqNum - 1);
+}
+
+export interface SequenceProgressSnapshot {
+  sequence: SequenceTierMeta;
+  nextSequence: SequenceTierMeta | null;
+  currentXp: number;
+  floorXp: number;
+  nextXp: number;
+  xpIntoSequence: number;
+  stepXp: number;
+  xpToNext: number;
+  progressPct: number;
+  isPinnacle: boolean;
+}
+
+export function getSequenceProgress(lifetimeXP: number): SequenceProgressSnapshot {
+  const currentXp = Math.max(0, Math.floor(Number.isFinite(lifetimeXP) ? lifetimeXP : 0));
+  const sequence = getSequenceByXp(currentXp);
+  const nextSequence = getNextSequenceByXp(currentXp);
+  if (!nextSequence) {
+    return {
+      sequence,
+      nextSequence: null,
+      currentXp,
+      floorXp: sequence.minXp,
+      nextXp: sequence.minXp,
+      xpIntoSequence: currentXp - sequence.minXp,
+      stepXp: 1,
+      xpToNext: 0,
+      progressPct: 100,
+      isPinnacle: true,
+    };
+  }
+  const floorXp = sequence.minXp;
+  const nextXp = nextSequence.minXp;
+  const stepXp = Math.max(1, nextXp - floorXp);
+  const xpIntoSequence = Math.max(0, currentXp - floorXp);
+  const xpToNext = Math.max(0, nextXp - currentXp);
+  const progressPct = Math.min(100, Math.max(0, Math.round((xpIntoSequence / stepXp) * 100)));
+  return {
+    sequence,
+    nextSequence,
+    currentXp,
+    floorXp,
+    nextXp,
+    xpIntoSequence,
+    stepXp,
+    xpToNext,
+    progressPct,
+    isPinnacle: false,
+  };
+}
+
+/**
+ * Given a user's previously celebrated Sequence number (9..0) and their current Sequence number (9..0),
+ * returns every newly crossed Sequence in strict ascending rank order (e.g. 9 -> 7 returns [8, 7]).
+ * Lower Sequence number = higher rank. Never skips intermediate Sequences.
+ */
+export function getCrossedSequences(
+  prevCelebratedSequence: number | null | undefined,
+  currentSequenceNumber: number
+): SequenceNumber[] {
+  if (
+    typeof prevCelebratedSequence !== 'number' ||
+    !Number.isFinite(prevCelebratedSequence)
+  ) {
+    return [];
+  }
+  const prev = Math.max(0, Math.min(9, Math.floor(prevCelebratedSequence)));
+  const curr = Math.max(0, Math.min(9, Math.floor(currentSequenceNumber)));
+  if (curr >= prev) return [];
+  const crossed: SequenceNumber[] = [];
+  for (let s = prev - 1; s >= curr; s -= 1) {
+    crossed.push(s as SequenceNumber);
+  }
+  return crossed;
+}
+
+export function formatSequenceLabel(seq: Pick<SequenceTierMeta, 'label' | 'title'>): string {
+  return `${seq.label} · ${seq.title}`;
+}
+
+export function formatSequenceBadge(seq: Pick<SequenceTierMeta, 'shortLabel' | 'title'>): string {
+  return `${seq.shortLabel} · ${seq.title.toUpperCase()}`;
+}
+
+/**
+ * Maps internal monotonic rankIndex (1..10) OR legacy level values (1..100+) cleanly to a Sequence.
+ * - Values 1..10 map directly to Sequence 9..0.
+ */
+export function getSequenceForRankIndex(rankIndex: number): SequenceTierMeta {
+  const safe = Number.isFinite(rankIndex) ? Math.max(1, Math.min(10, Math.floor(rankIndex))) : 1;
+  return SEQUENCE_TIERS[safe - 1] ?? SEQUENCE_TIERS[0];
+}
+
+// ===== Legacy compatibility shims (purely Sequence-backed; zero Level UI) =====
+
+export function xpForNextLevel(rankIndex: number): number {
+  const seq = getSequenceForRankIndex(rankIndex);
+  const next = getNextSequenceAfter(seq.sequenceNumber);
+  return next ? Math.max(1, next.minXp - seq.minXp) : 0;
+}
+
+export function getStepXpForLevelCurve(rankIndex: number): number {
+  const seq = getSequenceForRankIndex(rankIndex);
+  const prev = seq.sequenceNumber < 9 ? getSequenceByNumber(seq.sequenceNumber + 1) : null;
+  return prev ? Math.max(1, seq.minXp - prev.minXp) : 0;
+}
+
+export function getCumulativeXpForLevelCurve(rankIndex: number): number {
+  return getSequenceForRankIndex(rankIndex).minXp;
+}
+
+export function getSequenceForLevel(rankIndex: number): SequenceTierMeta {
+  return getSequenceForRankIndex(rankIndex);
+}
+
+export function getNextSequenceForLevel(rankIndex: number): SequenceTierMeta | null {
+  const seq = getSequenceForRankIndex(rankIndex);
+  return getNextSequenceAfter(seq.sequenceNumber);
+}
+
+export function computeProgressiveLevel(lifetimeXP: number): {
+  level: number; // Monotonic rankIndex 1..10 (1 = Seq 9, 10 = Seq 0)
+  currentLevelXp: number;
+  nextLevelXp: number;
+  stepXp: number;
+  progressPct: number;
+  sequence: SequenceTierMeta;
+  sequenceNumber: SequenceNumber;
+  sequenceLabel: string;
+} {
+  const prog = getSequenceProgress(lifetimeXP);
+  return {
+    level: prog.sequence.rankIndex,
+    currentLevelXp: prog.floorXp,
+    nextLevelXp: prog.nextXp,
+    stepXp: prog.stepXp,
+    progressPct: prog.progressPct,
+    sequence: prog.sequence,
+    sequenceNumber: prog.sequence.sequenceNumber,
+    sequenceLabel: prog.sequence.label,
+  };
+}
+
+/**
+ * Computes daily streak XP: +50 XP/day for days 1–6, +100 XP/day once at 7d+ streak.
+ */
+export function computeDailyStreakBonusXp(dailyStreak: number): number {
+  const safe = Math.max(0, Math.floor(Number.isFinite(dailyStreak) ? dailyStreak : 0));
+  if (safe <= 0) return 0;
+  if (safe < 7) return safe * XP_DAILY_STREAK_BASE;
+  return 6 * XP_DAILY_STREAK_BASE + (safe - 6) * XP_DAILY_STREAK_7PLUS;
+}
+
+export function getDailyStreakRateXp(dailyStreak: number): number {
+  return Math.max(0, Math.floor(dailyStreak || 0)) >= 7
+    ? XP_DAILY_STREAK_7PLUS
+    : XP_DAILY_STREAK_BASE;
+}
 
 export interface XpRecalculationInput {
   currentLifetimeXp: number;

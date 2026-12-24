@@ -1,15 +1,33 @@
+import {SEQUENCE_EMBLEM_ASSETS} from '../assets/sequenceEmblems';
+
 export type CollectorEmblemKey =
+  | 'newbie'           // Seq 9 · Initiate — Forged Titanium
+  | 'wanderer'         // Seq 8 · Wanderer — Glacial Jade
+  | 'otaku'            // Seq 7 · Awakened — Ice Sapphire
+  | 'conqueror'        // Seq 6 · Conqueror — Midnight Cobalt
+  | 'elite'            // Seq 5 · Beyonder — Royal Amethyst
+  | 'transcended'      // Seq 4 · Ascendant — Velvet Ruby
+  | 'mythic'           // Seq 3 · Supreme — Molten Solar-Amber
+  | 'seeker'           // Seq 2 · Eternal — Opal Aurora
+  | 'emperor'          // Seq 1 · Primordial — Ancient Sovereign Gold
+  | 'transcended_apex' // Seq 0 · Transcended — Rose-Gold & Blood Ruby
+  | 'knight'           // Legacy alias mapped to Conqueror
+  | 'sentinel'         // Staff role emblem
+  | 'monarch';         // Staff role emblem
+
+export type LevelEmblemKey =
   | 'newbie'
   | 'wanderer'
   | 'otaku'
-  | 'knight'
+  | 'conqueror'
   | 'elite'
-  | 'emperor'
   | 'transcended'
-  | 'sentinel'
-  | 'monarch';
+  | 'mythic'
+  | 'seeker'
+  | 'emperor'
+  | 'transcended_apex'
+  | 'knight';
 
-export type LevelEmblemKey = Exclude<CollectorEmblemKey, 'sentinel' | 'monarch'>;
 export type RoleEmblemKey = 'sentinel' | 'monarch';
 
 export interface CollectorEmblemMeta {
@@ -17,9 +35,11 @@ export interface CollectorEmblemMeta {
   kind: 'level' | 'role';
   title: string;
   materialName: string;
-  /** Path to crisp 512x512 circular frosted-obsidian medallion PNG in public/crests/ */
+  /** Path to crisp transparent sculpted crest PNG under public/crests/ */
   imageSrc: string;
+  /** Internal sequence rankIndex (1..10) where 1 = Seq 9 and 10 = Seq 0. */
   minLevel?: number;
+  sequenceNumber?: number;
   /** Luxury 3-stop jewel-metal palette: highlight -> mid -> deep */
   lightHex: string;
   midHex: string;
@@ -39,121 +59,200 @@ export const COLLECTOR_EMBLEMS: Record<CollectorEmblemKey, CollectorEmblemMeta> 
   newbie: {
     key: 'newbie',
     kind: 'level',
-    title: 'Newbie',
-    materialName: 'Forged Titanium',
-    imageSrc: '/crests/newbie.png',
+    title: 'Initiate',
+    materialName: SEQUENCE_EMBLEM_ASSETS.newbie.materialName,
+    imageSrc: SEQUENCE_EMBLEM_ASSETS.newbie.imageSrc,
     minLevel: 1,
-    lightHex: '#f1f5f9',
-    midHex: '#94a3b8',
-    deepHex: '#64748b',
-    glowRgba: 'rgba(148, 163, 184, 0.34)',
-    rimRgba: 'rgba(203, 213, 225, 0.34)',
-    surfaceTintRgba: 'rgba(148, 163, 184, 0.08)',
-    titleGradientClass: 'from-[#f1f5f9] via-[#94a3b8] to-[#64748b]',
-    insigniaLabel: 'Awakening Diamond-Spark Core',
-    description: 'Your vault journey begins — track anime, manga & cinema to forge your legend.',
+    sequenceNumber: 9,
+    lightHex: SEQUENCE_EMBLEM_ASSETS.newbie.highlightHex,
+    midHex: SEQUENCE_EMBLEM_ASSETS.newbie.midHex,
+    deepHex: SEQUENCE_EMBLEM_ASSETS.newbie.deepHex,
+    glowRgba: SEQUENCE_EMBLEM_ASSETS.newbie.glowRgba,
+    rimRgba: SEQUENCE_EMBLEM_ASSETS.newbie.rimRgba,
+    surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.newbie.surfaceTintRgba,
+    titleGradientClass: SEQUENCE_EMBLEM_ASSETS.newbie.titleGradientClass,
+    insigniaLabel: 'Forged Titanium Star Dial',
+    description: 'First step onto the celestial path — log anime, manga, and cinema to ascend.',
   },
   wanderer: {
     key: 'wanderer',
     kind: 'level',
     title: 'Wanderer',
-    materialName: 'Glacial Jade',
-    imageSrc: '/crests/wanderer.png',
-    minLevel: 25,
-    lightHex: '#ccfbf1',
-    midHex: '#2dd4bf',
-    deepHex: '#0f766e',
-    glowRgba: 'rgba(45, 212, 191, 0.38)',
-    rimRgba: 'rgba(45, 212, 191, 0.38)',
-    surfaceTintRgba: 'rgba(45, 212, 191, 0.09)',
-    titleGradientClass: 'from-[#ccfbf1] via-[#2dd4bf] to-[#0f766e]',
-    insigniaLabel: 'Star-Compass & Orbital Arc',
-    description: 'Explorer of seasons, arcs, and hidden worlds across your growing collection.',
+    materialName: SEQUENCE_EMBLEM_ASSETS.wanderer.materialName,
+    imageSrc: SEQUENCE_EMBLEM_ASSETS.wanderer.imageSrc,
+    minLevel: 2,
+    sequenceNumber: 8,
+    lightHex: SEQUENCE_EMBLEM_ASSETS.wanderer.highlightHex,
+    midHex: SEQUENCE_EMBLEM_ASSETS.wanderer.midHex,
+    deepHex: SEQUENCE_EMBLEM_ASSETS.wanderer.deepHex,
+    glowRgba: SEQUENCE_EMBLEM_ASSETS.wanderer.glowRgba,
+    rimRgba: SEQUENCE_EMBLEM_ASSETS.wanderer.rimRgba,
+    surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.wanderer.surfaceTintRgba,
+    titleGradientClass: SEQUENCE_EMBLEM_ASSETS.wanderer.titleGradientClass,
+    insigniaLabel: 'Glacial Jade Star-Compass',
+    description: 'Charting uncharted worlds beneath a glacial-jade compass and orbital arc.',
   },
   otaku: {
     key: 'otaku',
     kind: 'level',
     title: 'Awakened',
-    materialName: 'Velvet Ruby',
-    imageSrc: '/crests/otaku.png?v=3',
-    minLevel: 50,
-    lightHex: '#ffe4e6',
-    midHex: '#f43f5e',
-    deepHex: '#9f1239',
-    glowRgba: 'rgba(244, 63, 94, 0.42)',
-    rimRgba: 'rgba(244, 63, 94, 0.40)',
-    surfaceTintRgba: 'rgba(244, 63, 94, 0.09)',
-    titleGradientClass: 'from-[#ffe4e6] via-[#f43f5e] to-[#9f1239]',
-    insigniaLabel: 'Crimson Eclipse Awakening Crest',
-    description: 'Eyes open to the full archive — sharp seasonal instinct and devoted mastery.',
+    materialName: SEQUENCE_EMBLEM_ASSETS.otaku.materialName,
+    imageSrc: SEQUENCE_EMBLEM_ASSETS.otaku.imageSrc,
+    minLevel: 3,
+    sequenceNumber: 7,
+    lightHex: SEQUENCE_EMBLEM_ASSETS.otaku.highlightHex,
+    midHex: SEQUENCE_EMBLEM_ASSETS.otaku.midHex,
+    deepHex: SEQUENCE_EMBLEM_ASSETS.otaku.deepHex,
+    glowRgba: SEQUENCE_EMBLEM_ASSETS.otaku.glowRgba,
+    rimRgba: SEQUENCE_EMBLEM_ASSETS.otaku.rimRgba,
+    surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.otaku.surfaceTintRgba,
+    titleGradientClass: SEQUENCE_EMBLEM_ASSETS.otaku.titleGradientClass,
+    insigniaLabel: 'Sculpted Aegis Shield & Sapphire Core',
+    description: 'The ice-sapphire veil parts — a sculpted aegis shield guards your awakening path.',
   },
-  knight: {
-    key: 'knight',
+  conqueror: {
+    key: 'conqueror',
     kind: 'level',
-    title: 'Knight',
-    materialName: 'Moonlit Cobalt',
-    imageSrc: '/crests/knight.png?v=3',
-    minLevel: 75,
-    lightHex: '#e2e8f0',
-    midHex: '#60a5fa',
-    deepHex: '#1d4ed8',
-    glowRgba: 'rgba(96, 165, 250, 0.44)',
-    rimRgba: 'rgba(96, 165, 250, 0.42)',
-    surfaceTintRgba: 'rgba(96, 165, 250, 0.09)',
-    titleGradientClass: 'from-[#e2e8f0] via-[#60a5fa] to-[#1d4ed8]',
-    insigniaLabel: 'Moonlit Cobalt Winged Blade',
-    description: 'Battle-tested veteran standing guard over hundreds of completed stories.',
+    title: 'Conqueror',
+    materialName: SEQUENCE_EMBLEM_ASSETS.conqueror.materialName,
+    imageSrc: SEQUENCE_EMBLEM_ASSETS.conqueror.imageSrc,
+    minLevel: 4,
+    sequenceNumber: 6,
+    lightHex: SEQUENCE_EMBLEM_ASSETS.conqueror.highlightHex,
+    midHex: SEQUENCE_EMBLEM_ASSETS.conqueror.midHex,
+    deepHex: SEQUENCE_EMBLEM_ASSETS.conqueror.deepHex,
+    glowRgba: SEQUENCE_EMBLEM_ASSETS.conqueror.glowRgba,
+    rimRgba: SEQUENCE_EMBLEM_ASSETS.conqueror.rimRgba,
+    surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.conqueror.surfaceTintRgba,
+    titleGradientClass: SEQUENCE_EMBLEM_ASSETS.conqueror.titleGradientClass,
+    insigniaLabel: 'Crossed Vanguard Blades & Cobalt Seal',
+    description: 'Commanding conquered archives behind twin forged blades and a midnight-cobalt seal.',
   },
   elite: {
     key: 'elite',
     kind: 'level',
-    title: 'Elite',
-    materialName: 'Royal Amethyst',
-    imageSrc: '/crests/elite.png?v=2',
-    minLevel: 100,
-    lightHex: '#f3e8ff',
-    midHex: '#a855f7',
-    deepHex: '#6b21a8',
-    glowRgba: 'rgba(168, 85, 247, 0.48)',
-    rimRgba: 'rgba(168, 85, 247, 0.46)',
-    surfaceTintRgba: 'rgba(168, 85, 247, 0.10)',
-    titleGradientClass: 'from-[#f3e8ff] via-[#a855f7] to-[#6b21a8]',
-    insigniaLabel: 'Octagonal Fluted Amethyst Crystal Crest',
-    description: 'Centurion collector commanding an enviable library of masterpieces.',
-  },
-  emperor: {
-    key: 'emperor',
-    kind: 'level',
-    title: 'Emperor',
-    materialName: 'Molten Solar-Amber',
-    imageSrc: '/crests/emperor.png?v=2',
-    minLevel: 150,
-    lightHex: '#fef08a',
-    midHex: '#fb923c',
-    deepHex: '#ea580c',
-    glowRgba: 'rgba(251, 146, 60, 0.52)',
-    rimRgba: 'rgba(251, 146, 60, 0.50)',
-    surfaceTintRgba: 'rgba(234, 88, 12, 0.12)',
-    titleGradientClass: 'from-[#fef08a] via-[#fb923c] to-[#ea580c]',
-    insigniaLabel: 'Imperial Solar-Phoenix Sun-Crest',
-    description: 'Sovereign of archives whose radiant completion ledger blazes across the vault.',
+    title: 'Beyonder',
+    materialName: SEQUENCE_EMBLEM_ASSETS.elite.materialName,
+    imageSrc: SEQUENCE_EMBLEM_ASSETS.elite.imageSrc,
+    minLevel: 5,
+    sequenceNumber: 5,
+    lightHex: SEQUENCE_EMBLEM_ASSETS.elite.highlightHex,
+    midHex: SEQUENCE_EMBLEM_ASSETS.elite.midHex,
+    deepHex: SEQUENCE_EMBLEM_ASSETS.elite.deepHex,
+    glowRgba: SEQUENCE_EMBLEM_ASSETS.elite.glowRgba,
+    rimRgba: SEQUENCE_EMBLEM_ASSETS.elite.rimRgba,
+    surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.elite.surfaceTintRgba,
+    titleGradientClass: SEQUENCE_EMBLEM_ASSETS.elite.titleGradientClass,
+    insigniaLabel: 'Royal Amethyst Hexagonal Core',
+    description: 'Stepping beyond ordinary archives into a faceted royal-amethyst chronometer seal.',
   },
   transcended: {
     key: 'transcended',
     kind: 'level',
+    title: 'Ascendant',
+    materialName: SEQUENCE_EMBLEM_ASSETS.transcended.materialName,
+    imageSrc: SEQUENCE_EMBLEM_ASSETS.transcended.imageSrc,
+    minLevel: 6,
+    sequenceNumber: 4,
+    lightHex: SEQUENCE_EMBLEM_ASSETS.transcended.highlightHex,
+    midHex: SEQUENCE_EMBLEM_ASSETS.transcended.midHex,
+    deepHex: SEQUENCE_EMBLEM_ASSETS.transcended.deepHex,
+    glowRgba: SEQUENCE_EMBLEM_ASSETS.transcended.glowRgba,
+    rimRgba: SEQUENCE_EMBLEM_ASSETS.transcended.rimRgba,
+    surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.transcended.surfaceTintRgba,
+    titleGradientClass: SEQUENCE_EMBLEM_ASSETS.transcended.titleGradientClass,
+    insigniaLabel: 'Smoked-Platinum Crescents & Ruby Rift',
+    description: 'Breaking mortal thresholds through a velvet-ruby rift framed in smoked platinum.',
+  },
+  mythic: {
+    key: 'mythic',
+    kind: 'level',
+    title: 'Supreme',
+    materialName: SEQUENCE_EMBLEM_ASSETS.mythic.materialName,
+    imageSrc: SEQUENCE_EMBLEM_ASSETS.mythic.imageSrc,
+    minLevel: 7,
+    sequenceNumber: 3,
+    lightHex: SEQUENCE_EMBLEM_ASSETS.mythic.highlightHex,
+    midHex: SEQUENCE_EMBLEM_ASSETS.mythic.midHex,
+    deepHex: SEQUENCE_EMBLEM_ASSETS.mythic.deepHex,
+    glowRgba: SEQUENCE_EMBLEM_ASSETS.mythic.glowRgba,
+    rimRgba: SEQUENCE_EMBLEM_ASSETS.mythic.rimRgba,
+    surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.mythic.surfaceTintRgba,
+    titleGradientClass: SEQUENCE_EMBLEM_ASSETS.mythic.titleGradientClass,
+    insigniaLabel: 'Molten Solar-Amber Phoenix',
+    description: 'Forged in flame, rising across legends on molten solar-amber wings.',
+  },
+  seeker: {
+    key: 'seeker',
+    kind: 'level',
+    title: 'Eternal',
+    materialName: SEQUENCE_EMBLEM_ASSETS.seeker.materialName,
+    imageSrc: SEQUENCE_EMBLEM_ASSETS.seeker.imageSrc,
+    minLevel: 8,
+    sequenceNumber: 2,
+    lightHex: SEQUENCE_EMBLEM_ASSETS.seeker.highlightHex,
+    midHex: SEQUENCE_EMBLEM_ASSETS.seeker.midHex,
+    deepHex: SEQUENCE_EMBLEM_ASSETS.seeker.deepHex,
+    glowRgba: SEQUENCE_EMBLEM_ASSETS.seeker.glowRgba,
+    rimRgba: SEQUENCE_EMBLEM_ASSETS.seeker.rimRgba,
+    surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.seeker.surfaceTintRgba,
+    titleGradientClass: SEQUENCE_EMBLEM_ASSETS.seeker.titleGradientClass,
+    insigniaLabel: 'Opal Aurora Celestial Halo',
+    description: 'Enduring beyond eras beneath iridescent opal-aurora rings and prismatic starlight.',
+  },
+  emperor: {
+    key: 'emperor',
+    kind: 'level',
+    title: 'Primordial',
+    materialName: SEQUENCE_EMBLEM_ASSETS.emperor.materialName,
+    imageSrc: SEQUENCE_EMBLEM_ASSETS.emperor.imageSrc,
+    minLevel: 9,
+    sequenceNumber: 1,
+    lightHex: SEQUENCE_EMBLEM_ASSETS.emperor.highlightHex,
+    midHex: SEQUENCE_EMBLEM_ASSETS.emperor.midHex,
+    deepHex: SEQUENCE_EMBLEM_ASSETS.emperor.deepHex,
+    glowRgba: SEQUENCE_EMBLEM_ASSETS.emperor.glowRgba,
+    rimRgba: SEQUENCE_EMBLEM_ASSETS.emperor.rimRgba,
+    surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.emperor.surfaceTintRgba,
+    titleGradientClass: SEQUENCE_EMBLEM_ASSETS.emperor.titleGradientClass,
+    insigniaLabel: 'Void Eclipse & Lunar-Platinum Halo',
+    description: 'Before light took form — a lunar-platinum eclipse halo orbiting the primordial void.',
+  },
+  transcended_apex: {
+    key: 'transcended_apex',
+    kind: 'level',
     title: 'Transcended',
-    materialName: 'Opal Aurora',
-    imageSrc: '/crests/transcended.png',
-    minLevel: 199,
-    lightHex: '#fef3c7',
-    midHex: '#a5f3fc',
-    deepHex: '#f5d0fe',
-    glowRgba: 'rgba(165, 243, 252, 0.54)',
-    rimRgba: 'rgba(245, 208, 254, 0.50)',
-    surfaceTintRgba: 'rgba(165, 243, 252, 0.11)',
-    titleGradientClass: 'from-[#fef3c7] via-[#a5f3fc] to-[#f5d0fe]',
-    insigniaLabel: 'Celestial Breakout Opal-Diamond Halo',
-    description: 'Ascended beyond every milestone — eternal luminance with uncapped progression.',
+    materialName: SEQUENCE_EMBLEM_ASSETS.transcended_apex.materialName,
+    imageSrc: SEQUENCE_EMBLEM_ASSETS.transcended_apex.imageSrc,
+    minLevel: 10,
+    sequenceNumber: 0,
+    lightHex: SEQUENCE_EMBLEM_ASSETS.transcended_apex.highlightHex,
+    midHex: SEQUENCE_EMBLEM_ASSETS.transcended_apex.midHex,
+    deepHex: SEQUENCE_EMBLEM_ASSETS.transcended_apex.deepHex,
+    glowRgba: SEQUENCE_EMBLEM_ASSETS.transcended_apex.glowRgba,
+    rimRgba: SEQUENCE_EMBLEM_ASSETS.transcended_apex.rimRgba,
+    surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.transcended_apex.surfaceTintRgba,
+    titleGradientClass: SEQUENCE_EMBLEM_ASSETS.transcended_apex.titleGradientClass,
+    insigniaLabel: 'Bladed Sovereign Wings & Ruby Star Core',
+    description: 'Pinnacle achieved — crowned in rose-gold and blood ruby above every horizon.',
+  },
+  knight: {
+    key: 'knight',
+    kind: 'level',
+    title: 'Conqueror',
+    materialName: SEQUENCE_EMBLEM_ASSETS.conqueror.materialName,
+    imageSrc: SEQUENCE_EMBLEM_ASSETS.conqueror.imageSrc,
+    minLevel: 4,
+    sequenceNumber: 6,
+    lightHex: SEQUENCE_EMBLEM_ASSETS.conqueror.highlightHex,
+    midHex: SEQUENCE_EMBLEM_ASSETS.conqueror.midHex,
+    deepHex: SEQUENCE_EMBLEM_ASSETS.conqueror.deepHex,
+    glowRgba: SEQUENCE_EMBLEM_ASSETS.conqueror.glowRgba,
+    rimRgba: SEQUENCE_EMBLEM_ASSETS.conqueror.rimRgba,
+    surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.conqueror.surfaceTintRgba,
+    titleGradientClass: SEQUENCE_EMBLEM_ASSETS.conqueror.titleGradientClass,
+    insigniaLabel: 'Crossed Vanguard Blades & Cobalt Seal',
+    description: 'Commanding conquered archives behind twin forged blades and a midnight-cobalt seal.',
   },
   sentinel: {
     key: 'sentinel',
@@ -180,9 +279,9 @@ export const COLLECTOR_EMBLEMS: Record<CollectorEmblemKey, CollectorEmblemMeta> 
     lightHex: '#f2c9bc',
     midHex: '#dda698',
     deepHex: '#be123c',
-    glowRgba: 'rgba(225, 29, 72, 0.42)',
+    glowRgba: 'rgba(225, 29, 72, 0.48)',
     rimRgba: 'rgba(242, 201, 188, 0.54)',
-    surfaceTintRgba: 'rgba(225, 29, 72, 0.11)',
+    surfaceTintRgba: 'rgba(225, 29, 72, 0.12)',
     titleGradientClass: 'from-[#fff7f5] via-[#f2c9bc] to-[#fb7185]',
     insigniaLabel: 'Bladed Sovereign Wings & Ruby Star Core',
     description: 'Founder & supreme steward of the Ryuxy sanctuary with exclusive sovereign authority.',
@@ -193,10 +292,13 @@ export const LEVEL_EMBLEM_ORDER: readonly LevelEmblemKey[] = [
   'newbie',
   'wanderer',
   'otaku',
-  'knight',
+  'conqueror',
   'elite',
-  'emperor',
   'transcended',
+  'mythic',
+  'seeker',
+  'emperor',
+  'transcended_apex',
 ] as const;
 
 export const ROLE_EMBLEM_ORDER: readonly RoleEmblemKey[] = ['monarch', 'sentinel'] as const;
@@ -207,26 +309,29 @@ export const ALL_COLLECTOR_EMBLEM_KEYS: readonly CollectorEmblemKey[] = [
   'monarch',
 ] as const;
 
-export function getLevelEmblemKeyForLevel(level: number): LevelEmblemKey {
-  const safe = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
-  if (safe >= 199) return 'transcended';
-  if (safe >= 150) return 'emperor';
-  if (safe >= 100) return 'elite';
-  if (safe >= 75) return 'knight';
-  if (safe >= 50) return 'otaku';
-  if (safe >= 25) return 'wanderer';
-  return 'newbie';
+export function getSequenceEmblemKey(sequenceNumber: number): LevelEmblemKey {
+  switch (Math.max(0, Math.min(9, Math.floor(Number.isFinite(sequenceNumber) ? sequenceNumber : 9)))) {
+    case 0: return 'transcended_apex';
+    case 1: return 'emperor';
+    case 2: return 'seeker';
+    case 3: return 'mythic';
+    case 4: return 'transcended';
+    case 5: return 'elite';
+    case 6: return 'conqueror';
+    case 7: return 'otaku';
+    case 8: return 'wanderer';
+    default: return 'newbie';
+  }
 }
 
-export function getExactMilestoneEmblemKey(level: number): LevelEmblemKey | null {
-  const safe = Math.floor(level);
-  if (safe === 1) return 'newbie';
-  if (safe === 25) return 'wanderer';
-  if (safe === 50) return 'otaku';
-  if (safe === 75) return 'knight';
-  if (safe === 100) return 'elite';
-  if (safe === 150) return 'emperor';
-  if (safe === 199) return 'transcended';
+export function getLevelEmblemKeyForLevel(rankIndex: number): LevelEmblemKey {
+  const safe = Number.isFinite(rankIndex) ? Math.max(1, Math.min(10, Math.floor(rankIndex))) : 1;
+  return getSequenceEmblemKey(10 - safe);
+}
+
+export function getExactMilestoneEmblemKey(rankIndex: number): LevelEmblemKey | null {
+  const safe = Math.floor(rankIndex);
+  if (safe >= 1 && safe <= 10) return getLevelEmblemKeyForLevel(safe);
   return null;
 }
 
@@ -234,8 +339,8 @@ export function getCollectorEmblemMeta(key: CollectorEmblemKey): CollectorEmblem
   return COLLECTOR_EMBLEMS[key] ?? COLLECTOR_EMBLEMS.newbie;
 }
 
-export function getCollectorEmblemForLevel(level: number): CollectorEmblemMeta {
-  return COLLECTOR_EMBLEMS[getLevelEmblemKeyForLevel(level)];
+export function getCollectorEmblemForLevel(rankIndex: number): CollectorEmblemMeta {
+  return COLLECTOR_EMBLEMS[getLevelEmblemKeyForLevel(rankIndex)];
 }
 
 export function isCollectorEmblemKey(raw?: string | null): raw is CollectorEmblemKey {

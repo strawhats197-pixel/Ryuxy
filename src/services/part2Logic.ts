@@ -288,32 +288,16 @@ export function isRemoteReleaseNewer(remoteTag: string, installedVersion: string
   return compareSemverPure(remoteTag, installedVersion) > 0;
 }
 
-const PURE_LIFETIME_THRESHOLDS = [
-  0, 150, 400, 750, 1200, 1750, 2400, 3150, 4000, 4950, 6000, 7150, 8400, 9750, 11250,
+const SEQUENCE_XP_THRESHOLDS = [
+  0, 5000, 15000, 40000, 100000, 200000, 350000, 550000, 750000, 1000000,
 ] as const;
 
 export function computePureLifetimeLevel(lifetimeXP: number): number {
   const xp = Math.max(0, Math.floor(lifetimeXP || 0));
-  if (xp < 11250) {
-    let level = 1;
-    for (let i = PURE_LIFETIME_THRESHOLDS.length - 1; i >= 0; i -= 1) {
-      if (xp >= PURE_LIFETIME_THRESHOLDS[i]) {
-        level = i + 1;
-        break;
-      }
-    }
-    return level;
+  for (let i = SEQUENCE_XP_THRESHOLDS.length - 1; i >= 0; i -= 1) {
+    if (xp >= SEQUENCE_XP_THRESHOLDS[i]) return i + 1;
   }
-  let level = 15;
-  const cumulative = (lvl: number) => {
-    if (lvl <= 15) return PURE_LIFETIME_THRESHOLDS[lvl - 1];
-    const k = lvl - 15;
-    return 11250 + 1500 * k + 100 * k * (k + 1);
-  };
-  while (cumulative(level + 1) <= xp && level < 10000) {
-    level += 1;
-  }
-  return level;
+  return 1;
 }
 
 export function normalizeDecadeFloor(level: number | null | undefined): number {
@@ -349,10 +333,10 @@ export function shouldTriggerDecadeMilestone(
   return currentDecade > prevDecade ? currentDecade : null;
 }
 
-export const NAMED_LEVEL_UNLOCK_THRESHOLDS = [25, 50, 75, 100, 150, 199] as const;
+export const NAMED_LEVEL_UNLOCK_THRESHOLDS = [15, 30, 45, 60, 80, 100] as const;
 
 export function normalizeNamedLevelFloor(level: number | null | undefined): number {
-  if (typeof level !== 'number' || !Number.isFinite(level) || level < 25) return 0;
+  if (typeof level !== 'number' || !Number.isFinite(level) || level < 15) return 0;
   let matched = 0;
   for (const threshold of NAMED_LEVEL_UNLOCK_THRESHOLDS) {
     if (level >= threshold) matched = threshold;
@@ -371,9 +355,8 @@ export function resolveInitialCelebratedNamedLevel(
 }
 
 /**
- * Triggers whenever lifetime level crosses into a new Named Level threshold
- * (25 Wanderer, 50 Awakened, 75 Knight, 100 Elite, 150 Emperor, 199 Transcended)
- * above the user's persisted `lastCelebratedNamedLevel`.
+ * Triggers whenever lifetime level crosses a Sequence milestone threshold
+ * (15, 30, 45, 60, 80, 100) above the user's persisted `lastCelebratedNamedLevel`.
  */
 export function shouldTriggerNamedLevelUnlock(
   prevCelebratedNamedLevel: number | null | undefined,
@@ -388,7 +371,7 @@ export function shouldTriggerNamedLevelUnlock(
   }
   const currentThreshold = normalizeNamedLevelFloor(currentLevel);
   const prevThreshold = normalizeNamedLevelFloor(prevCelebratedNamedLevel);
-  if (currentThreshold < 25) return null;
+  if (currentThreshold < 15) return null;
   return currentThreshold > prevThreshold ? currentThreshold : null;
 }
 
@@ -877,11 +860,15 @@ export type WaveTierKey =
   | 'default'
   | 'newbie'
   | 'wanderer'
+  | 'seeker'
+  | 'conqueror'
   | 'otaku'
   | 'knight'
   | 'elite'
+  | 'mythic'
   | 'emperor'
   | 'transcended'
+  | 'transcended_apex'
   | 'sentinel'
   | 'monarch';
 
@@ -896,7 +883,7 @@ export type WaveAccentMotif =
 export interface WaveEvolutionProfile {
   tierKey: WaveTierKey;
   strands: 1 | 2 | 3;
-  tabStrands: 1 | 2;
+  tabStrands: 0 | 1 | 2;
   strokeWidth: number;
   counterFlow: boolean;
   accentMotif: WaveAccentMotif;
@@ -910,11 +897,12 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
   newbie: {
     tierKey: 'newbie',
     strands: 1,
-    tabStrands: 1,
+    tabStrands: 0,
     strokeWidth: 1.0,
     counterFlow: false,
     accentMotif: 'none',
     accentCount: 0,
+    effectLabel: 'subtle titanium pulse',
   },
   wanderer: {
     tierKey: 'wanderer',
@@ -925,58 +913,104 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     accentMotif: 'none',
     accentCount: 0,
     innerPulse: true,
-    effectLabel: 'soft jade glow',
+    effectLabel: 'glacial jade drift',
   },
   otaku: {
     tierKey: 'otaku',
-    strands: 2,
-    tabStrands: 2,
-    strokeWidth: 0.96,
-    counterFlow: true,
+    strands: 1,
+    tabStrands: 1,
+    strokeWidth: 1.02,
+    counterFlow: false,
     accentMotif: 'none',
     accentCount: 0,
-    effectLabel: 'velvet-ruby weave',
+    innerPulse: true,
+    effectLabel: 'ice sapphire pulse',
   },
-  knight: {
-    tierKey: 'knight',
+  conqueror: {
+    tierKey: 'conqueror',
     strands: 2,
-    tabStrands: 2,
+    tabStrands: 1,
     strokeWidth: 0.98,
     counterFlow: true,
     accentMotif: 'none',
     accentCount: 0,
-    effectLabel: 'sharp dual-tone',
+    innerPulse: true,
+    effectLabel: 'cobalt dual-stream',
+  },
+  knight: {
+    tierKey: 'knight',
+    strands: 2,
+    tabStrands: 1,
+    strokeWidth: 0.98,
+    counterFlow: true,
+    accentMotif: 'none',
+    accentCount: 0,
+    innerPulse: true,
+    effectLabel: 'cobalt dual-stream',
   },
   elite: {
     tierKey: 'elite',
-    strands: 3,
-    tabStrands: 2,
-    strokeWidth: 0.92,
+    strands: 2,
+    tabStrands: 1,
+    strokeWidth: 0.96,
     counterFlow: true,
     accentMotif: 'glints',
     accentCount: 2,
-    effectLabel: 'amethyst glints',
+    effectLabel: 'amethyst harmonic',
+  },
+  transcended: {
+    tierKey: 'transcended',
+    strands: 2,
+    tabStrands: 2,
+    strokeWidth: 0.96,
+    counterFlow: true,
+    accentMotif: 'aurora_stars',
+    accentCount: 3,
+    innerPulse: true,
+    effectLabel: 'velvet ruby surge',
+  },
+  mythic: {
+    tierKey: 'mythic',
+    strands: 3,
+    tabStrands: 2,
+    strokeWidth: 0.94,
+    counterFlow: true,
+    accentMotif: 'sparks',
+    accentCount: 2,
+    effectLabel: 'molten solar flare',
+  },
+  seeker: {
+    tierKey: 'seeker',
+    strands: 3,
+    tabStrands: 2,
+    strokeWidth: 0.96,
+    counterFlow: true,
+    accentMotif: 'aurora_stars',
+    accentCount: 3,
+    auroraShift: true,
+    innerPulse: true,
+    effectLabel: 'prismatic opal silk shift',
   },
   emperor: {
     tierKey: 'emperor',
     strands: 3,
     tabStrands: 2,
-    strokeWidth: 0.92,
+    strokeWidth: 0.94,
     counterFlow: true,
     accentMotif: 'sparks',
     accentCount: 3,
-    effectLabel: 'ember sparks',
+    effectLabel: 'lunar-platinum & void-violet eclipse shimmer',
   },
-  transcended: {
-    tierKey: 'transcended',
+  transcended_apex: {
+    tierKey: 'transcended_apex',
     strands: 3,
     tabStrands: 2,
-    strokeWidth: 0.9,
+    strokeWidth: 1.04,
     counterFlow: true,
     accentMotif: 'aurora_stars',
-    accentCount: 3,
-    auroraShift: true,
-    effectLabel: 'prismatic aurora shift',
+    accentCount: 4,
+    innerPulse: true,
+    effectLabel: 'rose-gold & ruby aurora',
   },
   default: {
     tierKey: 'default',

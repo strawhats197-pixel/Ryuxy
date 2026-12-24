@@ -916,6 +916,7 @@ export interface UserPreferences {
   ryuAuraTheme?: 'monarch' | 'cyan' | 'violet';
   ryuPreferredStage?: 1 | 2 | 3 | null;
   hapticsEnabled?: boolean;
+  soundEffectsEnabled?: boolean;
 }
 
 export interface HeroSpotlightOverride {

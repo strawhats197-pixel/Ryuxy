@@ -13,6 +13,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
+import {MorphProgressButton} from './MicroInteractions';
 import {isMangaMedia} from '../services/anilist';
 import {
   extractDominantHexFromImage,
@@ -509,7 +510,11 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = () => {
                     loading="lazy"
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
+                    className={`w-full h-full object-cover ${
+                      item.format === 'pfp' || item.format === 'phone'
+                        ? 'object-top'
+                        : 'object-center'
+                    }`}
                   />
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-[#14141B] to-[#0D0E12]">
@@ -622,8 +627,8 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = () => {
 
             <footer className="shrink-0 px-4 pt-2.5 pb-[max(env(safe-area-inset-bottom),1rem)] bg-[#0E0E13]/90 backdrop-blur-md border-t border-white/[0.06] space-y-2">
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-                <button
-                  type="button"
+                <MorphProgressButton
+                  status={downloadingId === `modal-${modalItem.id}` ? 'loading' : 'idle'}
                   onClick={() =>
                     void handleDownloadArtwork(
                       `modal-${modalItem.id}`,
@@ -632,16 +637,16 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = () => {
                       activeModalArtwork?.sourceUrl || modalItem.wallhavenUrl
                     )
                   }
-                  disabled={downloadingId === `modal-${modalItem.id}`}
-                  className="min-h-[40px] px-4 rounded-xl bg-white text-[#08080A] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60"
-                >
-                  {downloadingId === `modal-${modalItem.id}` ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Download className="w-3.5 h-3.5" />
-                  )}
-                  <span>Download</span>
-                </button>
+                  idleLabel={
+                    <>
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>Download to Gallery</span>
+                    </>
+                  }
+                  loadingLabel="Saving HD…"
+                  doneLabel="Saved"
+                  className="min-h-[40px] px-4 rounded-xl bg-white text-[#08080A] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+                />
 
                 {activeModalArtwork?.imageUrl && (
                   <>

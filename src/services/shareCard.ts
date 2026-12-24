@@ -10,6 +10,7 @@ import {
 } from './collectorEmblems';
 import {getCrestImagePath} from './crestEmblems';
 import {getWaveEvolutionProfile, type GlobalPrestigeBadge} from './part2Logic';
+import {getSequenceByNumber, getSequenceProgress} from './xpConstants';
 
 function roundRectPath(
   ctx: CanvasRenderingContext2D,
@@ -1356,13 +1357,15 @@ export async function generateRankShareCardBlob(params: {
     );
   }
 
-  // Hero Eyebrow & Headline: Always display Named Level cleanly
+  // Hero Eyebrow & Headline: Pure 10-Sequence (ZERO numeric Levels)
+  const cardSeqProg = getSequenceProgress(params.lifetimeXP);
   ctx.fillStyle = levelEmblemMeta.lightHex;
   ctx.font = `700 18px ${MONO_FONT_FAMILY}`;
-  drawTrackedText(ctx, `LV. ${params.lifetimeLevel}`, heroX + 42, heroY + 62, 2.8, 'left');
+  drawTrackedText(ctx, cardSeqProg.sequence.compactBadge, heroX + 42, heroY + 62, 2.8, 'left');
 
   ctx.save();
-  const headlineSize = resolvedLevelTitle.length >= 10 ? 80 : 94;
+  const cardTitleText = cardSeqProg.sequence.title;
+  const headlineSize = cardTitleText.length >= 10 ? 80 : 94;
   const rankTextGrad = ctx.createLinearGradient(heroX + 42, heroY + 86, heroX + 580, heroY + 186);
   rankTextGrad.addColorStop(0, '#FFFFFF');
   rankTextGrad.addColorStop(0.45, levelEmblemMeta.lightHex);
@@ -1370,19 +1373,19 @@ export async function generateRankShareCardBlob(params: {
   rankTextGrad.addColorStop(1, levelMeta.color);
   ctx.fillStyle = rankTextGrad;
   ctx.font = `800 ${headlineSize}px ${DISPLAY_FONT_FAMILY}`;
-  ctx.fillText(resolvedLevelTitle, heroX + 42, heroY + 170, heroW - 290);
+  ctx.fillText(cardTitleText, heroX + 42, heroY + 170, heroW - 290);
   ctx.restore();
 
   ctx.fillStyle = '#E2E8F0';
   ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
   ctx.fillText(`${params.lifetimeXP.toLocaleString()} XP`, heroX + 42, heroY + 220);
 
-  // Liquid-Gold / Metallic Level Progress Bar
+  // Liquid-Gold / Metallic Sequence Progress Bar
   const barX = heroX + 42;
   const barY = heroY + 258;
   const barW = heroW - 84;
   const barH = 14;
-  const pct = Math.max(0, Math.min(100, params.levelProgressPct ?? 0));
+  const pct = Math.max(0, Math.min(100, cardSeqProg.progressPct));
 
   ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
   roundRectPath(ctx, barX, barY, barW, barH, 7);
@@ -1403,13 +1406,9 @@ export async function generateRankShareCardBlob(params: {
 
   ctx.fillStyle = 'rgba(203, 213, 225, 0.8)';
   ctx.font = `600 16px ${MONO_FONT_FAMILY}`;
-  const xpRemainingLabel =
-    typeof params.nextLevelXpNeeded === 'number' && params.nextLevelXpNeeded > 0
-      ? `${params.nextLevelXpNeeded.toLocaleString()} XP TO LV. ${params.lifetimeLevel + 1}`
-      : `PROGRESS TO LV. ${params.lifetimeLevel + 1}`;
-  const progLabel = nextMilestone
-    ? `${xpRemainingLabel}  •  NEXT: ${nextMilestone.title.toUpperCase()} (LV.${nextMilestone.minLevel})`
-    : `${xpRemainingLabel}  •  TRANSCENDED APEX`;
+  const progLabel = cardSeqProg.nextSequence
+    ? `${cardSeqProg.xpToNext.toLocaleString()} XP TO ${cardSeqProg.nextSequence.label.toUpperCase()}  •  ${cardSeqProg.nextSequence.title.toUpperCase()}`
+    : 'SEQUENCE 0 · PINNACLE ACHIEVED';
   drawTrackedText(ctx, progLabel, barX, barY + 44, 1.8, 'left');
   drawTrackedText(ctx, `${Math.round(pct)}%`, barX + barW, barY + 44, 1.4, 'right');
 
@@ -1637,6 +1636,7 @@ export interface WrappedSlideParams {
   backdropImageUrl?: string | null;
   userRole?: 'owner' | 'monarch' | 'admin' | 'sentinel' | 'member';
   lifetimeLevel?: number;
+  totalXp?: number;
   titlesCompleted: number;
   episodesLogged: number;
   chaptersLogged: number;
@@ -2409,10 +2409,11 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
         : null;
     const rankPal = getLevelOrRolePalette(wrappedLvl, params.userRole);
 
+    const wrappedSeq = getSequenceByNumber(10 - Math.max(1, Math.min(10, wrappedLvl)));
     ctx.fillStyle = rankPal.label;
     ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
     ctx.fillText(
-      `LV.${wrappedLvl}  •  ${wrappedLevelMeta.title.toUpperCase()}  •  ${params.streak}D STREAK`,
+      `${wrappedSeq.compactBadge}  •  ${params.streak}D STREAK`,
       w / 2,
       archEndY + 26
     );

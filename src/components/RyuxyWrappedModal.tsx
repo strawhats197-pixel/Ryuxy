@@ -17,6 +17,7 @@ import {
   fetchWrappedPersona,
   getLevelTitle,
 } from '../services/appMeta';
+import {getSequenceByNumber} from '../services/xpConstants';
 import {isBookMedia} from '../services/mediaUtils';
 import type {
   WrappedSlideParams,
@@ -797,7 +798,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
               />
             ) : (
               <span className="px-1.5 py-0.5 rounded-md bg-amber-400/15 border border-amber-300/40 text-[10px] font-mono font-extrabold text-amber-200 shrink-0 tabular-nums">
-                LV.{level}
+                {getSequenceByNumber(10 - Math.max(1, Math.min(10, level))).shortLabel}
               </span>
             )}
             <span className="truncate">Wrapped · {slideIndex + 1}/5</span>

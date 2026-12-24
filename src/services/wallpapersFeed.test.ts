@@ -72,8 +72,8 @@ test('filterWallpaperItems matches both anime and manga under Anime & Manga filt
   const sample: StudioFilterableItem[] = [
     {
       id: 'wh-anime-phone-1',
-      title: 'Crimson Eclipse Silhouette',
-      subtitle: '9:16 Textless Wallpaper',
+      title: 'Anime Art · 1080×1920',
+      subtitle: '9:16 HD · 1080×1920',
       sourceLabel: 'Anime & Manga',
       source: 'auto',
       collection: 'anime',
@@ -91,9 +91,9 @@ test('filterWallpaperItems matches both anime and manga under Anime & Manga filt
       mediaCategory: 'manga',
     },
     {
-      id: 'wh-cinema-desktop-1',
-      title: 'Interstellar Horizon Drift',
-      subtitle: '16:9 Textless Wallpaper',
+      id: 'tmdb-bd-movie-1',
+      title: 'Dune: Part Two',
+      subtitle: '16:9 Textless · 3840×2160',
       sourceLabel: 'Cinema',
       source: 'auto',
       collection: 'cinema',
@@ -102,8 +102,8 @@ test('filterWallpaperItems matches both anime and manga under Anime & Manga filt
     },
     {
       id: 'wh-aesthetic-phone-1',
-      title: 'Obsidian Eclipse Orbit',
-      subtitle: '9:16 Textless Wallpaper',
+      title: 'Aesthetic Art · 1440×2560',
+      subtitle: '9:16 HD · 1440×2560',
       sourceLabel: 'Aesthetic Art',
       source: 'auto',
       collection: 'aesthetic',
@@ -131,6 +131,6 @@ test('filterWallpaperItems matches both anime and manga under Anime & Manga filt
   });
   assert.deepEqual(
     cinemaOnly.map((it) => it.id),
-    ['wh-cinema-desktop-1']
+    ['tmdb-bd-movie-1']
   );
 });

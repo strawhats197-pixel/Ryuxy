@@ -43,6 +43,7 @@ import {
 } from 'firebase/firestore';
 import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
 import {ObsidianBottomSheet} from '../components/ObsidianPopovers';
+import {HoldToConfirmButton, MorphProgressButton} from '../components/MicroInteractions';
 import {useVault} from '../context/VaultContext';
 import {db, formatFirestoreErrorMessage, isOwnerAuthUser} from '../lib/firebase';
 import {isSafeWallpaperImageSrc} from '../services/exploreHelpers';
@@ -911,20 +912,28 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         subtitle: string;
       }[] = [
         {
-          url: 'https://wallhaven.cc/api/v1/search?categories=010&purity=100&sorting=toplist&topRange=1y&ratios=portrait',
+          url: 'https://wallhaven.cc/api/v1/search?categories=010&purity=100&sorting=favorites&ratios=9x16&atleast=1080x1920',
           format: 'phone',
           mediaCategory: 'anime',
           sourceLabel: 'Anime & Manga',
-          titlePrefix: 'Anime Portrait',
-          subtitle: '9:16 Textless Wallpaper',
+          titlePrefix: 'Anime Art',
+          subtitle: '9:16 HD Wallpaper',
         },
         {
-          url: 'https://wallhaven.cc/api/v1/search?categories=100&purity=100&sorting=toplist&topRange=1y&ratios=landscape',
+          url: 'https://wallhaven.cc/api/v1/search?categories=100&purity=100&sorting=favorites&ratios=16x9&atleast=1920x1080',
           format: 'desktop',
           mediaCategory: 'aesthetic',
           sourceLabel: 'Aesthetic Art',
           titlePrefix: 'Aesthetic Horizon',
-          subtitle: '16:9 Textless Wallpaper',
+          subtitle: '16:9 HD Wallpaper',
+        },
+        {
+          url: 'https://wallhaven.cc/api/v1/search?categories=010&purity=100&sorting=favorites&ratios=1x1&atleast=1080x1080',
+          format: 'pfp',
+          mediaCategory: 'anime',
+          sourceLabel: 'Character PFP',
+          titlePrefix: 'Character PFP',
+          subtitle: '1:1 HD Portrait',
         },
       ];
 
@@ -2262,7 +2271,11 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                               onError={() =>
                                 setBrokenIds((prev) => ({...prev, [item.id]: true}))
                               }
-                              className="w-full h-full object-cover"
+                              className={`w-full h-full object-cover ${
+                                item.format === 'pfp' || item.format === 'phone'
+                                  ? 'object-top'
+                                  : 'object-center'
+                              }`}
                             />
 
                             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
@@ -2874,19 +2887,19 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
             {/* Translucent Bottom Action Dock — Primary White Download + High-Contrast Dark Actions */}
             <footer className="shrink-0 px-4 pt-2.5 pb-[max(env(safe-area-inset-bottom),1rem)] bg-[#0E0E13]/90 backdrop-blur-md border-t border-white/[0.06]">
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-3xl mx-auto">
-                <button
-                  type="button"
+                <MorphProgressButton
+                  status={downloadingId === previewItem.id ? 'loading' : 'idle'}
                   onClick={() => void handleDownload(previewItem)}
-                  disabled={downloadingId === previewItem.id}
-                  className="min-h-[42px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-[#08080A] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 transition-colors"
-                >
-                  {downloadingId === previewItem.id ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Download className="w-4 h-4" />
-                  )}
-                  <span>Download</span>
-                </button>
+                  idleLabel={
+                    <>
+                      <Download className="w-4 h-4 shrink-0" />
+                      <span>Download to Gallery</span>
+                    </>
+                  }
+                  loadingLabel="Saving HD…"
+                  doneLabel="Saved"
+                  className="min-h-[42px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-[#08080A] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+                />
 
                 <button
                   type="button"
@@ -2926,10 +2939,10 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                 </button>
 
                 {canDeleteAll ? (
-                  <button
-                    type="button"
-                    onClick={() => void handleMonarchDeleteItem(previewItem)}
+                  <HoldToConfirmButton
+                    onConfirm={() => void handleMonarchDeleteItem(previewItem)}
                     disabled={deletingId === previewItem.id}
+                    aria-label="Hold to delete wallpaper"
                     className="min-h-[42px] px-3.5 rounded-xl bg-rose-500/18 hover:bg-rose-500/28 text-rose-300 text-xs font-medium inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 transition-colors"
                   >
                     {deletingId === previewItem.id ? (
@@ -2937,16 +2950,16 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                     ) : (
                       <Trash2 className="w-4 h-4" />
                     )}
-                    <span>Delete</span>
-                  </button>
+                    <span>Hold to Delete</span>
+                  </HoldToConfirmButton>
                 ) : (
                   previewItem.source === 'community' &&
                   Boolean(previewItem.docId) &&
                   Boolean(user && (isStaff || previewItem.uid === user.uid)) && (
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteCommunityItem(previewItem)}
+                    <HoldToConfirmButton
+                      onConfirm={() => void handleDeleteCommunityItem(previewItem)}
                       disabled={deletingId === previewItem.id}
+                      aria-label="Hold to delete wallpaper"
                       className="min-h-[42px] px-3.5 rounded-xl bg-rose-500/18 hover:bg-rose-500/28 text-rose-300 text-xs font-medium inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 transition-colors"
                     >
                       {deletingId === previewItem.id ? (
@@ -2954,8 +2967,8 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                       ) : (
                         <Trash2 className="w-4 h-4" />
                       )}
-                      <span>Delete</span>
-                    </button>
+                      <span>Hold to Delete</span>
+                    </HoldToConfirmButton>
                   )
                 )}
               </div>
@@ -3065,7 +3078,9 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                       const friendName = friend.displayName || friend.username || 'Collector';
                       const rankLabel =
                         friend.rankTitle ||
-                        (typeof friend.level === 'number' ? `Lv. ${friend.level}` : 'Collector');
+                        (typeof friend.level === 'number'
+                          ? `Sequence ${Math.max(0, Math.min(9, 10 - Math.max(1, Math.min(10, friend.level))))}`
+                          : 'Initiate');
                       const sent = Boolean(sharedSentFriendUids[friend.uid]);
                       const sending = sharingFriendUid === friend.uid;
                       return (

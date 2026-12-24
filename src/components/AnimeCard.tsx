@@ -121,28 +121,24 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
       : null;
   const displayScoreNum = unreleased
     ? unreleasedFallbackScore
-    : resolvedRating?.rating ??
-      (typeof anime.imdbRating === 'number' && anime.imdbRating > 0 && anime.ratingSource !== 'tmdb'
-        ? anime.imdbRating
-        : isCinema && typeof anime.tmdbRating === 'number' && anime.tmdbRating > 0
-        ? anime.tmdbRating
-        : null);
+    : resolvedRating && resolvedRating.source !== 'tmdb'
+    ? resolvedRating.rating
+    : typeof anime.imdbRating === 'number' && anime.imdbRating > 0 && anime.ratingSource !== 'tmdb'
+    ? anime.imdbRating
+    : null;
   const displaySource = unreleased
     ? unreleasedFallbackScore !== null
       ? 'mal'
       : null
-    : resolvedRating?.source ??
-      (typeof anime.imdbRating === 'number' && anime.imdbRating > 0 && anime.ratingSource !== 'tmdb'
-        ? 'imdb'
-        : isCinema && typeof anime.tmdbRating === 'number' && anime.tmdbRating > 0
-        ? 'tmdb'
-        : null);
+    : resolvedRating && resolvedRating.source !== 'tmdb'
+    ? resolvedRating.source
+    : typeof anime.imdbRating === 'number' && anime.imdbRating > 0 && anime.ratingSource !== 'tmdb'
+    ? 'imdb'
+    : null;
   const ratingBadgeLabel =
     displayScoreNum !== null
       ? displaySource === 'imdb'
         ? `★ ${displayScoreNum.toFixed(1)} IMDb`
-        : displaySource === 'tmdb'
-        ? `★ ${displayScoreNum.toFixed(1)} TMDB`
         : `★ ${displayScoreNum.toFixed(1)}`
       : null;
   const scoreText = isBook

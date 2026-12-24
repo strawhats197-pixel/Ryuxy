@@ -73,13 +73,13 @@ const STEPS: OnboardingStep[] = [
         icon: Flame,
         label: 'XP & Streak Multipliers',
         detail:
-          'Earn +40 XP per episode, +35 XP per chapter, +350 XP on series completion, +100 XP per title rated, and streak bonuses.',
+          'Earn +30 XP per episode, +20 XP per chapter, +200 XP per movie, +300 XP per series completion, +50 XP per rating, and streak bonuses.',
       },
       {
         icon: Trophy,
-        label: 'Named Level Titles & Prestige',
+        label: '10 Celestial Sequences & Prestige',
         detail:
-          'Unlock permanent titles up to Lv. 199+ Transcended, Global Top-5 badges, and showcase your favorite 3×3 picks on your public profile.',
+          'Ascend from Sequence 9 · Initiate all the way to Sequence 0 · Transcended (1,000,000 XP), earn Global Top-5 badges, and showcase your top picks.',
       },
     ],
   },

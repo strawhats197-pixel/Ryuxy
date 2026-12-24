@@ -52,7 +52,7 @@ test('getMediaKey and buildEpisodeKey produce clean Firestore-safe IDs', () => {
 test('evaluateOneTimeRatingXp prevents XP farming on edited ratings', () => {
   const first = evaluateOneTimeRatingXp([], 'anime_21', XP_RATE_TITLE);
   assert.equal(first.isFirstTime, true);
-  assert.equal(first.xpAwarded, 100);
+  assert.equal(first.xpAwarded, 50);
   assert.deepEqual(first.nextKeys, ['anime_21']);
 
   const repeat = evaluateOneTimeRatingXp(first.nextKeys, 'anime_21', XP_RATE_TITLE);
@@ -87,8 +87,8 @@ test('computeRebalancedLifetimeXp upgrades legacy XP and never lowers existing b
     ],
     existingBonusXp: 200,
   });
-  // Anime: 12*40 + 350 = 830; Movie: 180; Rated titles: 2*100 = 200; Rated eps: 2*25 = 50; Bonus: 200 -> 1460
-  assert.equal(upgraded, 1460);
+  // Anime: 12*30 + 300 = 660; Movie: 200; Rated titles: 2*50 = 100; Rated eps: 2*25 = 50; Bonus: 200 -> 1210
+  assert.equal(upgraded, 1210);
 
   // Never lowers an already higher XP balance
   const preserved = computeRebalancedLifetimeXp({

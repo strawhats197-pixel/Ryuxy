@@ -150,11 +150,12 @@ const WatchlistImdbScoreBadge: React.FC<{entry: WatchlistEntry}> = ({entry}) => 
   const resolved = useResolvedImdbRating(media, !isManga && !unreleased);
 
   const fallbackStored = parsePositiveNumericRating(entry.imdbRating);
-  const rating = resolved?.rating ?? fallbackStored;
+  const effectiveResolved = resolved && resolved.source !== 'tmdb' ? resolved : null;
+  const rating = effectiveResolved?.rating ?? fallbackStored;
   if (rating === null) return null;
 
-  const source = resolved?.source ?? (fallbackStored !== null ? 'imdb' : null);
-  const label = source === 'imdb' ? ' IMDb' : source === 'tmdb' ? ' TMDB' : '';
+  const source = effectiveResolved?.source ?? (fallbackStored !== null ? 'imdb' : null);
+  const label = source === 'imdb' ? ' IMDb' : '';
 
   return (
     <>

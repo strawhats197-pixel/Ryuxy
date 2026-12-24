@@ -149,12 +149,13 @@ test('Primordial Noir theme replaces legacy sakura id cleanly and all 8 themes e
   const byId = Object.fromEntries(THEME_OPTIONS.map((t) => [t.id, t]));
   assert.equal(byId.shadow_monarch.accentHex, '#3B82F6');
   assert.equal(byId.sun_breathing.bgHex, '#0D0805');
-  assert.equal(byId.gear_5_dawn.accentHex, '#F8FAFC');
-  assert.equal(byId.gear_5_dawn.secondaryHex, '#93C5FD');
-  assert.equal(byId.sukuna_shrine.accentHex, '#DC2626');
-  assert.equal(byId.sukuna_shrine.secondaryHex, '#A8A29E');
+  assert.equal(byId.gear_5_dawn.accentHex, '#60A5FA');
+  assert.equal(byId.gear_5_dawn.secondaryHex, '#C4B5FD');
+  assert.equal(byId.sukuna_shrine.accentHex, '#EA580C');
+  assert.equal(byId.sukuna_shrine.secondaryHex, '#D6B89C');
   assert.equal(byId['obsidian-noir'].bgHex, '#000000');
   assert.equal(byId['obsidian-noir'].accentHex, '#F1F5F9');
+  assert.equal(new Set(THEME_OPTIONS.map((t) => t.accentHex)).size, 8);
 });
 
 test('filterStudioGalleryItems filters by communityOnly, unified filter strip, and search query', () => {

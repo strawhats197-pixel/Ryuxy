@@ -178,7 +178,7 @@ export const RYU_STAGES: readonly RyuStageMeta[] = [
     subtitle: 'Curious starlight hatchling with flame tail and starry eyes',
     minLevel: 1,
     maxLevel: 24,
-    unlockHint: 'Lv. 1–24',
+    unlockHint: 'Seq 9–8',
     accentHex: '#60A5FA',
   },
   {
@@ -188,7 +188,7 @@ export const RYU_STAGES: readonly RyuStageMeta[] = [
     subtitle: 'Full-winged nebula drake pulsing with azure starlight energy',
     minLevel: 25,
     maxLevel: 49,
-    unlockHint: 'Lv. 25–49',
+    unlockHint: 'Seq 7–5',
     accentHex: '#38BDF8',
   },
   {
@@ -198,7 +198,7 @@ export const RYU_STAGES: readonly RyuStageMeta[] = [
     subtitle: 'Crimson-gold armored astral dragon forged in starlight flame',
     minLevel: 50,
     maxLevel: null,
-    unlockHint: 'Lv. 50+',
+    unlockHint: 'Seq 4–0',
     accentHex: '#F59E0B',
   },
 ] as const;

@@ -12,6 +12,7 @@ import {
   isNativeAndroidUpdaterAvailable,
 } from './appMeta';
 import {isBookMedia, isCinemaMedia} from './mediaUtils';
+import {getSequenceProgress} from './xpConstants';
 import {
   RadarWidgetData,
   RadarWidgetItem,
@@ -322,15 +323,18 @@ export async function syncRankWidgetData(params: {
       ? 'Sentinel'
       : 'Member';
 
+  const seqProg = getSequenceProgress(params.xpStats.lifetimeXP);
   const payload: RankWidgetData = {
     displayName: params.displayName,
     roleLabel,
-    levelTitle: levelMeta.title,
-    levelColor: levelMeta.color,
-    lifetimeLevel: level,
-    xpProgressPct: progressPct,
+    levelTitle: seqProg.sequence.fullLabel,
+    levelColor: seqProg.sequence.color,
+    lifetimeLevel: seqProg.sequence.rankIndex,
+    xpProgressPct: seqProg.progressPct,
     dailyStreak: params.xpStats.dailyStreak,
-    xpSummary: `${params.xpStats.lifetimeXP.toLocaleString()} XP → Lv. ${level + 1}`,
+    xpSummary: seqProg.nextSequence
+      ? `${params.xpStats.lifetimeXP.toLocaleString()} XP → ${seqProg.nextSequence.label}`
+      : `${params.xpStats.lifetimeXP.toLocaleString()} XP · Pinnacle`,
     updatedAt: Date.now(),
   };
 

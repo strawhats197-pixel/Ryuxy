@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {ArrowLeft, Check, Lock, Maximize2, Pencil, Sparkles} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {computeLifetimeLevel, getLevelTitle} from '../services/appMeta';
+import {getSequenceByNumber} from '../services/xpConstants';
 import {RyuSpiritAvatar} from '../components/RyuSpiritAvatar';
 import {
   getRyuEvolutionProgress,
@@ -254,13 +255,13 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                   </div>
                 )}
                 <p className="text-[11px] text-slate-400 truncate">
-                  Stage {equippedMeta.stage} · {equippedMeta.title} • Lv. {syncedLevel} • {syncedRank}
+                  Stage {equippedMeta.stage} · {equippedMeta.title} • {getSequenceByNumber(10 - Math.max(1, Math.min(10, syncedLevel))).fullLabel}
                 </p>
               </div>
             </div>
 
             <span className="px-2.5 py-1 rounded-lg bg-white/[0.05] border border-white/10 text-[10.5px] font-mono font-bold text-slate-200 tabular-nums shrink-0">
-              LV. {syncedLevel}
+              {getSequenceByNumber(10 - Math.max(1, Math.min(10, syncedLevel))).shortLabel}
             </span>
           </div>
 

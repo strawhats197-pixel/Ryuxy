@@ -41,11 +41,24 @@ const DEFAULT_TITANIUM_WAVE: NavWavePalette = buildWavePaletteFromEmblem('newbie
 const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
   newbie: buildWavePaletteFromEmblem('newbie'),
   wanderer: buildWavePaletteFromEmblem('wanderer'),
+  seeker: buildWavePaletteFromEmblem('seeker'),
+  conqueror: buildWavePaletteFromEmblem('conqueror'),
   otaku: buildWavePaletteFromEmblem('otaku'),
   knight: buildWavePaletteFromEmblem('knight'),
   elite: buildWavePaletteFromEmblem('elite'),
+  mythic: buildWavePaletteFromEmblem('mythic'),
   emperor: buildWavePaletteFromEmblem('emperor'),
   transcended: buildWavePaletteFromEmblem('transcended'),
+  transcended_apex: {
+    ...buildWavePaletteFromEmblem('transcended_apex'),
+    c0: '#fff7f5',
+    c1: '#f2c9bc',
+    c2: '#dda698',
+    c3: '#be123c',
+    c4: '#e11d48',
+    glow: 'rgba(225, 29, 72, 0.48)',
+    ringBorder: 'rgba(242, 201, 188, 0.40)',
+  },
   sentinel: buildWavePaletteFromEmblem('sentinel'),
   monarch: {
     ...buildWavePaletteFromEmblem('monarch'),
@@ -65,7 +78,8 @@ export function resolveNavWavePalette(coatKey: LuxuryFrameKey | null): NavWavePa
   return COAT_WAVE_PALETTES[coatKey] ?? DEFAULT_TITANIUM_WAVE;
 }
 
-const PRISMATIC_AURORA_STRANDS = ['#e0f2fe', '#c084fc', '#38bdf8', '#f0abfc', '#fef08a'] as const;
+const PRISMATIC_AURORA_STRANDS = ['#A5F3FC', '#F5D0FE', '#FEF3C7', '#BAE6FD', '#E9D5FF'] as const;
+const LUNAR_ECLIPSE_STRANDS = ['#F1F5F9', '#C4B5FD', '#6D28D9', '#E2E8F0', '#818CF8'] as const;
 const SOVEREIGN_MONARCH_STRANDS = ['#fff7f5', '#f2c9bc', '#e11d48', '#dda698', '#fb7185'] as const;
 
 function resolveStrandColors(
@@ -75,6 +89,9 @@ function resolveStrandColors(
 ): string[] {
   if (tierKey === 'monarch' || palette.c0 === '#fff7f5') {
     return [...SOVEREIGN_MONARCH_STRANDS];
+  }
+  if (tierKey === 'emperor') {
+    return [...LUNAR_ECLIPSE_STRANDS];
   }
   if (auroraShift) {
     return [...PRISMATIC_AURORA_STRANDS];
@@ -116,6 +133,12 @@ const SENTINEL_STRAND_GRADIENTS: readonly (readonly string[])[] = [
   ['#7dd3fc', '#1d4ed8', '#e0f2fe', '#38bdf8'],
 ];
 
+const LUNAR_ECLIPSE_STRAND_GRADIENTS: readonly (readonly string[])[] = [
+  ['#F1F5F9', '#C4B5FD', '#4C1D95', '#E2E8F0'],
+  ['#C4B5FD', '#6D28D9', '#F8FAFC', '#C4B5FD'],
+  ['#E2E8F0', '#818CF8', '#4C1D95', '#F1F5F9'],
+];
+
 function toEvenGradientStops(colors: readonly string[]): StrandGradientStop[] {
   return colors.map((color, sIdx) => ({
     offset: `${Math.round((sIdx / Math.max(1, colors.length - 1)) * 100)}%`,
@@ -132,9 +155,14 @@ function resolveStrandGradientStops(
   if (coatKey === 'monarch' || palette.c0 === '#fff7f5') {
     return MONARCH_STRAND_GRADIENTS[strandIdx % MONARCH_STRAND_GRADIENTS.length];
   }
-  if (coatKey === 'sentinel') {
+  if (coatKey === 'sentinel' || coatKey === 'otaku') {
     return toEvenGradientStops(
       SENTINEL_STRAND_GRADIENTS[strandIdx % SENTINEL_STRAND_GRADIENTS.length]
+    );
+  }
+  if (coatKey === 'emperor') {
+    return toEvenGradientStops(
+      LUNAR_ECLIPSE_STRAND_GRADIENTS[strandIdx % LUNAR_ECLIPSE_STRAND_GRADIENTS.length]
     );
   }
   if (auroraShift) {
@@ -658,15 +686,17 @@ export const PentagonActiveMedallion: React.FC<{
 
   const initialStrands = useMemo(
     () =>
-      STRAND_SPECS.slice(0, tabStrandCount).map((spec, idx) =>
-        buildClosedWaveStrandPath(
-          pentagonSamples,
-          tabStrandCount === 1 ? spec.amp * 0.46 : spec.amp * 0.48,
-          spec.freq,
-          spec.basePhase,
-          idx === 0 ? 0.15 : 0.45
-        )
-      ),
+      tabStrandCount === 0
+        ? []
+        : STRAND_SPECS.slice(0, tabStrandCount).map((spec, idx) =>
+            buildClosedWaveStrandPath(
+              pentagonSamples,
+              tabStrandCount === 1 ? spec.amp * 0.46 : spec.amp * 0.48,
+              spec.freq,
+              spec.basePhase,
+              idx === 0 ? 0.15 : 0.45
+            )
+          ),
     [pentagonSamples, tabStrandCount]
   );
 
@@ -676,7 +706,7 @@ export const PentagonActiveMedallion: React.FC<{
     evolution.accentMotif === 'aurora_stars' || evolution.accentMotif === 'glints';
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || tabStrandCount === 0) return;
     if (shouldPauseWaveMotion()) {
       initialStrands.forEach((d, idx) => {
         strandRefs.current[idx]?.setAttribute('d', d);

@@ -1425,10 +1425,9 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         if (!ext.origins.includes(o)) return false;
       }
       if (o === 'JP' && ext.id.includes('asura')) return false;
-      if (sourceAvailability && sourceAvailability[ext.id] === false) return false;
       return true;
     });
-  }, [enabledExtensions, readerPickerMedia, sourceAvailability]);
+  }, [enabledExtensions, readerPickerMedia]);
 
   const orderedPickerChapters = useMemo(() => {
     return pickerSortAsc ? pickerChapters : [...pickerChapters].reverse();
@@ -2681,60 +2680,82 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                 >
                   Auto Cascade
                 </button>
-                {sourceAvailability?.mangadex !== false && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPickerSourceMode('mangadex_only');
-                      setPickerExtension(null);
-                      setPickerSuwayomiSource(null);
-                      void loadChaptersForPicker(readerPickerMedia, 'mangadex_only', null);
-                    }}
-                    className={`min-h-[32px] px-3 rounded-full text-xs font-semibold shrink-0 transition-colors ${
-                      pickerSourceMode === 'mangadex_only'
-                        ? 'bg-white text-[#08080A]'
-                        : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
-                    }`}
-                  >
-                    MangaDex
-                  </button>
-                )}
-                {sourceAvailability?.comick !== false && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPickerSourceMode('comick_only');
-                      setPickerExtension(null);
-                      setPickerSuwayomiSource(null);
-                      void loadChaptersForPicker(readerPickerMedia, 'comick_only', null);
-                    }}
-                    className={`min-h-[32px] px-3 rounded-full text-xs font-semibold shrink-0 transition-colors ${
-                      pickerSourceMode === 'comick_only'
-                        ? 'bg-white text-[#08080A]'
-                        : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
-                    }`}
-                  >
-                    ComicK
-                  </button>
-                )}
-                {sourceAvailability?.weebcentral !== false && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPickerSourceMode('weebcentral_only');
-                      setPickerExtension(null);
-                      setPickerSuwayomiSource(null);
-                      void loadChaptersForPicker(readerPickerMedia, 'weebcentral_only', null);
-                    }}
-                    className={`min-h-[32px] px-3 rounded-full text-xs font-semibold shrink-0 transition-colors ${
-                      pickerSourceMode === 'weebcentral_only'
-                        ? 'bg-white text-[#08080A]'
-                        : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
-                    }`}
-                  >
-                    WeebCentral
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPickerSourceMode('mangadex_only');
+                    setPickerExtension(null);
+                    setPickerSuwayomiSource(null);
+                    void loadChaptersForPicker(readerPickerMedia, 'mangadex_only', null);
+                  }}
+                  className={`min-h-[32px] px-3 rounded-full text-xs font-semibold shrink-0 transition-colors inline-flex items-center gap-1.5 ${
+                    pickerSourceMode === 'mangadex_only'
+                      ? 'bg-white text-[#08080A]'
+                      : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
+                  }`}
+                >
+                  <span>MangaDex</span>
+                  {sourceAvailability?.mangadex === false && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400/70" aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPickerSourceMode('comick_only');
+                    setPickerExtension(null);
+                    setPickerSuwayomiSource(null);
+                    void loadChaptersForPicker(readerPickerMedia, 'comick_only', null);
+                  }}
+                  className={`min-h-[32px] px-3 rounded-full text-xs font-semibold shrink-0 transition-colors inline-flex items-center gap-1.5 ${
+                    pickerSourceMode === 'comick_only'
+                      ? 'bg-white text-[#08080A]'
+                      : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
+                  }`}
+                >
+                  <span>ComicK</span>
+                  {sourceAvailability?.comick === false && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400/70" aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPickerSourceMode('weebcentral_only');
+                    setPickerExtension(null);
+                    setPickerSuwayomiSource(null);
+                    void loadChaptersForPicker(readerPickerMedia, 'weebcentral_only', null);
+                  }}
+                  className={`min-h-[32px] px-3 rounded-full text-xs font-semibold shrink-0 transition-colors inline-flex items-center gap-1.5 ${
+                    pickerSourceMode === 'weebcentral_only'
+                      ? 'bg-white text-[#08080A]'
+                      : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
+                  }`}
+                >
+                  <span>WeebCentral</span>
+                  {sourceAvailability?.weebcentral === false && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400/70" aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPickerSourceMode('mangapill_only');
+                    setPickerExtension(null);
+                    setPickerSuwayomiSource(null);
+                    void loadChaptersForPicker(readerPickerMedia, 'mangapill_only', null);
+                  }}
+                  className={`min-h-[32px] px-3 rounded-full text-xs font-semibold shrink-0 transition-colors inline-flex items-center gap-1.5 ${
+                    pickerSourceMode === 'mangapill_only'
+                      ? 'bg-white text-[#08080A]'
+                      : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
+                  }`}
+                >
+                  <span>MangaPill</span>
+                  {sourceAvailability?.mangapill === false && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400/70" aria-hidden="true" />
+                  )}
+                </button>
                 {suwayomiSources.map((src) => (
                   <button
                     key={`suw-${src.id}`}
@@ -2755,7 +2776,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                   </button>
                 ))}
                 {compatibleExtensions
-                  .filter((ext) => ext.id !== 'comick' && ext.id !== 'weebcentral')
+                  .filter((ext) => ext.id !== 'comick' && ext.id !== 'weebcentral' && ext.id !== 'mangapill')
                   .map((ext) => (
                     <button
                       key={ext.id}
@@ -2972,6 +2993,8 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                 ? 'ComicK'
                 : pickerSourceMode === 'weebcentral_only'
                 ? 'WeebCentral'
+                : pickerSourceMode === 'mangapill_only'
+                ? 'MangaPill'
                 : 'Auto')
             }
             onSwitchSource={(mode, ext, suwId) => {

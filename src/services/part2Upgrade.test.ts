@@ -178,32 +178,39 @@ test('3-way color separation isolates Default member, Sentinel, and Monarch coat
   assert.equal(monarch.secondary, '#F43F5E');
 });
 
-test('getWaveEvolutionProfile scales strands cleanly (max 3 nav/PFP, max 2 tab badge) across all 9 collector tiers', () => {
-  const tiers = [
-    'newbie',
-    'wanderer',
-    'otaku',
-    'knight',
-    'elite',
-    'emperor',
-    'transcended',
-    'sentinel',
-    'monarch',
+test('getWaveEvolutionProfile scales strands cleanly (max 3 nav/PFP, 0->2 tab badge) across all 10 Sequences and staff tiers', () => {
+  const sequenceTiers = [
+    'newbie',           // Seq 9 · Initiate:   1/0
+    'wanderer',         // Seq 8 · Wanderer:   1/1
+    'otaku',            // Seq 7 · Awakened:   1/1
+    'conqueror',        // Seq 6 · Conqueror:  2/1
+    'elite',            // Seq 5 · Beyonder:   2/1
+    'transcended',      // Seq 4 · Ascendant:  2/2
+    'mythic',           // Seq 3 · Supreme:    3/2
+    'seeker',           // Seq 2 · Eternal:    3/2
+    'emperor',          // Seq 1 · Primordial: 3/2
+    'transcended_apex', // Seq 0 · Transcended:3/2
   ] as const;
   assert.deepEqual(
-    tiers.map((k) => getWaveEvolutionProfile(k).strands),
-    [1, 1, 2, 2, 3, 3, 3, 2, 3]
+    sequenceTiers.map((k) => getWaveEvolutionProfile(k).strands),
+    [1, 1, 1, 2, 2, 2, 3, 3, 3, 3]
   );
   assert.deepEqual(
-    tiers.map((k) => getWaveEvolutionProfile(k).tabStrands),
-    [1, 1, 2, 2, 2, 2, 2, 2, 2]
+    sequenceTiers.map((k) => getWaveEvolutionProfile(k).tabStrands),
+    [0, 1, 1, 1, 1, 2, 2, 2, 2, 2]
   );
   assert.equal(getWaveEvolutionProfile('default').accentMotif, 'none');
   assert.equal(getWaveEvolutionProfile('wanderer').innerPulse, true);
+  assert.equal(getWaveEvolutionProfile('otaku').innerPulse, true);
+  assert.equal(getWaveEvolutionProfile('conqueror').innerPulse, true);
   assert.equal(getWaveEvolutionProfile('elite').accentMotif, 'glints');
-  assert.equal(getWaveEvolutionProfile('emperor').accentMotif, 'sparks');
-  assert.equal(getWaveEvolutionProfile('transcended').auroraShift, true);
+  assert.equal(getWaveEvolutionProfile('transcended').innerPulse, true);
   assert.equal(getWaveEvolutionProfile('transcended').accentMotif, 'aurora_stars');
+  assert.equal(getWaveEvolutionProfile('mythic').accentMotif, 'sparks');
+  assert.equal(getWaveEvolutionProfile('seeker').auroraShift, true);
+  assert.equal(getWaveEvolutionProfile('seeker').accentMotif, 'aurora_stars');
+  assert.equal(getWaveEvolutionProfile('emperor').accentMotif, 'sparks');
+  assert.equal(getWaveEvolutionProfile('transcended_apex').accentMotif, 'aurora_stars');
   assert.equal(getWaveEvolutionProfile('sentinel').accentMotif, 'wing_fins');
   assert.equal(getWaveEvolutionProfile('sentinel').innerPulse, true);
   assert.equal(getWaveEvolutionProfile('monarch').accentMotif, 'aurora_stars');
@@ -291,30 +298,30 @@ import {
   shouldTriggerNamedLevelUnlock,
 } from './part2Logic.ts';
 
-test('Named Level unlock helpers trigger cleanly across 25, 50, 75, 100, 150, 199 without duplicate pops', () => {
-  assert.deepEqual([...NAMED_LEVEL_UNLOCK_THRESHOLDS], [25, 50, 75, 100, 150, 199]);
+test('Sequence milestone unlock helpers trigger cleanly across 15, 30, 45, 60, 80, 100 without duplicate pops', () => {
+  assert.deepEqual([...NAMED_LEVEL_UNLOCK_THRESHOLDS], [15, 30, 45, 60, 80, 100]);
 
   assert.equal(normalizeNamedLevelFloor(1), 0);
-  assert.equal(normalizeNamedLevelFloor(24), 0);
-  assert.equal(normalizeNamedLevelFloor(25), 25);
-  assert.equal(normalizeNamedLevelFloor(49), 25);
-  assert.equal(normalizeNamedLevelFloor(50), 50);
-  assert.equal(normalizeNamedLevelFloor(199), 199);
-  assert.equal(normalizeNamedLevelFloor(260), 199);
+  assert.equal(normalizeNamedLevelFloor(14), 0);
+  assert.equal(normalizeNamedLevelFloor(15), 15);
+  assert.equal(normalizeNamedLevelFloor(29), 15);
+  assert.equal(normalizeNamedLevelFloor(30), 30);
+  assert.equal(normalizeNamedLevelFloor(100), 100);
+  assert.equal(normalizeNamedLevelFloor(260), 100);
 
-  assert.equal(resolveInitialCelebratedNamedLevel(undefined, 24), 0);
-  assert.equal(resolveInitialCelebratedNamedLevel(undefined, 76), 75);
+  assert.equal(resolveInitialCelebratedNamedLevel(undefined, 14), 0);
+  assert.equal(resolveInitialCelebratedNamedLevel(undefined, 47), 45);
 
-  assert.equal(shouldTriggerNamedLevelUnlock(0, 24), null);
-  assert.equal(shouldTriggerNamedLevelUnlock(0, 25), 25);
-  assert.equal(shouldTriggerNamedLevelUnlock(25, 25), null);
-  assert.equal(shouldTriggerNamedLevelUnlock(25, 49), null);
-  assert.equal(shouldTriggerNamedLevelUnlock(25, 50), 50);
-  assert.equal(shouldTriggerNamedLevelUnlock(50, 75), 75);
-  assert.equal(shouldTriggerNamedLevelUnlock(75, 100), 100);
-  assert.equal(shouldTriggerNamedLevelUnlock(100, 150), 150);
-  assert.equal(shouldTriggerNamedLevelUnlock(150, 199), 199);
-  assert.equal(shouldTriggerNamedLevelUnlock(199, 250), null);
+  assert.equal(shouldTriggerNamedLevelUnlock(0, 14), null);
+  assert.equal(shouldTriggerNamedLevelUnlock(0, 15), 15);
+  assert.equal(shouldTriggerNamedLevelUnlock(15, 15), null);
+  assert.equal(shouldTriggerNamedLevelUnlock(15, 29), null);
+  assert.equal(shouldTriggerNamedLevelUnlock(15, 30), 30);
+  assert.equal(shouldTriggerNamedLevelUnlock(30, 45), 45);
+  assert.equal(shouldTriggerNamedLevelUnlock(45, 60), 60);
+  assert.equal(shouldTriggerNamedLevelUnlock(60, 80), 80);
+  assert.equal(shouldTriggerNamedLevelUnlock(80, 100), 100);
+  assert.equal(shouldTriggerNamedLevelUnlock(100, 250), null);
 });
 
 test('filterUserPrivateProfileFields strips disallowed/undefined keys and getDisallowedUserPrivateProfileKeys flags legacy PII fields', () => {

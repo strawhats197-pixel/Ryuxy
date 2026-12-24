@@ -88,7 +88,7 @@ const CLIENT_TITLE_STOPWORDS = new Set([
   'the', 'of', 'and', 'a', 'an', 'to', 'in', 'on', 'no', 'ga', 'wa', 'wo', 'ni', 'de', 'is', 'my',
 ]);
 
-function normalizeMangaMatchTitle(s: string): string {
+export function normalizeMangaMatchTitle(s: string): string {
   return s
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -101,7 +101,76 @@ function normalizeMangaMatchTitle(s: string): string {
     .trim();
 }
 
-function scoreMangaTitleMatch(queries: string[], candidates: string[]): number {
+const KNOWN_MANGA_SYNONYMS: Record<string, string[]> = {
+  'omniscient reader': ["Omniscient Reader's Viewpoint", 'Jeonjijeok Dokja Sijeom', 'ORV'],
+  'omniscient readers viewpoint': ['Omniscient Reader', 'Jeonjijeok Dokja Sijeom'],
+  'jeonjijeok dokja sijeom': ["Omniscient Reader's Viewpoint", 'Omniscient Reader'],
+  'solo leveling': ['Na Honjaman Level Up', 'Only I Level Up'],
+  'na honjaman level up': ['Solo Leveling', 'Only I Level Up'],
+  'tower of god': ['Sinui Tap', 'Kami no Tou'],
+  'sinui tap': ['Tower of God', 'Kami no Tou'],
+  'sss class suicide hunter': ['SSS-Class Revival Hunter', 'SSS-Geup Jugeoya Saneun Hunter'],
+  'sss class revival hunter': ['SSS-Class Suicide Hunter', 'SSS-Geup Jugeoya Saneun Hunter'],
+  'return of the mount hua sect': ['Return of the Blossoming Blade', 'Hwasangwihwan'],
+  'return of the blossoming blade': ['Return of the Mount Hua Sect', 'Hwasangwihwan'],
+  'the beginning after the end': ['TBATE'],
+  'greatest estate developer': ['The Greatest Estate Developer', 'Yeokdaegeup Yeongji Seolgyesa'],
+  'the greatest estate developer': ['Greatest Estate Developer', 'Yeokdaegeup Yeongji Seolgyesa'],
+  'lookism': ['Oemojisangjuui'],
+  'wind breaker': ['Wind Breaker'],
+  'one piece': ['One Piece'],
+};
+
+/**
+ * Expand primary + alt titles into clean, deduplicated search candidates by
+ * stripping subtitles/parentheticals, trimming possessive suffixes, and adding
+ * known romanization/short-title synonyms.
+ */
+export function expandMangaTitleCandidates(titles: (string | null | undefined)[]): string[] {
+  const seenNorm = new Set<string>();
+  const out: string[] = [];
+  const push = (raw: string | null | undefined) => {
+    const clean = (raw || '').replace(/\s+/g, ' ').trim();
+    if (!clean || clean.length < 2) return;
+    const norm = normalizeMangaMatchTitle(clean);
+    if (!norm || seenNorm.has(norm)) return;
+    seenNorm.add(norm);
+    out.push(clean);
+  };
+
+  for (const raw of titles) {
+    const clean = (raw || '').replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    push(clean);
+
+    // Strip parentheticals e.g. "(Manhwa)", "(Official)"
+    const noParens = clean.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s*\[[^\]]*\]\s*/g, ' ').trim();
+    if (noParens && noParens !== clean) push(noParens);
+
+    // Strip subtitle after ':', ' - ', ' — ', ' – '
+    const colonStem = noParens.split(/\s*[:—–]\s*|\s+-\s+/)[0]?.trim();
+    if (colonStem && colonStem.length >= 4 && colonStem !== noParens) {
+      push(colonStem);
+    }
+
+    // Handle possessive viewpoint-style short titles (e.g., "Omniscient Reader's Viewpoint" -> "Omniscient Reader")
+    const strippedPossessive = noParens.replace(/['’`]s\s+\w+$/i, '').trim();
+    if (strippedPossessive && strippedPossessive.length >= 6 && strippedPossessive !== noParens) {
+      push(strippedPossessive);
+    }
+
+    // Known romanization / short-title synonyms
+    const normKey = normalizeMangaMatchTitle(noParens);
+    const synList = KNOWN_MANGA_SYNONYMS[normKey] || KNOWN_MANGA_SYNONYMS[normalizeMangaMatchTitle(colonStem || '')];
+    if (synList) {
+      for (const s of synList) push(s);
+    }
+  }
+
+  return out.slice(0, 7);
+}
+
+export function scoreMangaTitleMatch(queries: string[], candidates: string[]): number {
   let best = 0;
 
   for (const rawQ of queries) {
@@ -121,7 +190,7 @@ function scoreMangaTitleMatch(queries: string[], candidates: string[]): number {
         continue;
       }
       if (c.length >= 4 && q.startsWith(`${c} `)) {
-        best = Math.max(best, 0.9);
+        best = Math.max(best, 0.92);
         continue;
       }
 
@@ -139,10 +208,12 @@ function scoreMangaTitleMatch(queries: string[], candidates: string[]): number {
 
       if (qTokens.length <= 2) {
         if (hitsQ === qTokens.length) {
-          best = Math.max(best, 0.8 + jaccard * 0.12);
+          best = Math.max(best, 0.8 + jaccard * 0.14);
         }
-      } else if (recallQ >= 0.72 || recallC >= 0.8) {
-        best = Math.max(best, Math.max(recallQ, recallC) * 0.78 + jaccard * 0.15);
+      } else if (recallQ >= 0.7 || recallC >= 0.78) {
+        best = Math.max(best, Math.max(recallQ, recallC) * 0.8 + jaccard * 0.15);
+      } else if (hitsQ >= 2 && hitsC >= 2 && jaccard >= 0.55) {
+        best = Math.max(best, 0.74 + jaccard * 0.12);
       }
     }
   }
@@ -282,9 +353,53 @@ interface ChapterCacheEntry {
 }
 
 const CHAPTER_CACHE_TTL_MS = 30 * 60 * 1000;
-const MAX_CHAPTER_MEM_ENTRIES = 40;
+const SOURCE_MAP_STORAGE_KEY = 'ryuxy_manga_source_map_v1';
+const SOURCE_MAP_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_CHAPTER_MEM_ENTRIES = 60;
 const chaptersMemCache = new Map<string, ChapterCacheEntry>();
 const pagesMemCache = new Map<string, {ts: number; pages: MangaPage[]; fallbackExternalUrl: string}>();
+
+interface SourceMappingRecord {
+  source: MangaChapterSource;
+  fallbackExternalUrl: string;
+  chapterCount: number;
+  ts: number;
+}
+
+function readLocalSourceMap(): Record<string, SourceMappingRecord> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(SOURCE_MAP_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, SourceMappingRecord>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalSourceMapping(titleKey: string, rec: SourceMappingRecord): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const map = readLocalSourceMap();
+    map[titleKey] = rec;
+    const entries = Object.entries(map)
+      .filter(([, v]) => v && Date.now() - v.ts < SOURCE_MAP_TTL_MS)
+      .sort((a, b) => b[1].ts - a[1].ts)
+      .slice(0, 120);
+    localStorage.setItem(SOURCE_MAP_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function getPreferredMappedSource(title: string): MangaChapterSource | null {
+  const key = normalizeMangaMatchTitle(title);
+  if (!key) return null;
+  const rec = readLocalSourceMap()[key];
+  if (!rec || Date.now() - rec.ts > SOURCE_MAP_TTL_MS) return null;
+  return rec.source;
+}
 
 function setChaptersMemCache(key: string, entry: ChapterCacheEntry): void {
   if (chaptersMemCache.has(key)) chaptersMemCache.delete(key);
@@ -351,13 +466,24 @@ async function readCachedChapters(key: string): Promise<ChapterCacheEntry | null
   return null;
 }
 
-function writeCachedChapters(key: string, entry: ChapterCacheEntry): void {
+function writeCachedChapters(key: string, entry: ChapterCacheEntry, titleForMap?: string): void {
   if (entry.chapters.length === 0) return;
   setChaptersMemCache(key, entry);
   void idbCacheSet('manga_chapters', key, entry, {
     maxBytes: 950_000,
     maxEntries: 80,
   });
+  if (titleForMap) {
+    const mapKey = normalizeMangaMatchTitle(titleForMap);
+    if (mapKey) {
+      writeLocalSourceMapping(mapKey, {
+        source: entry.source,
+        fallbackExternalUrl: entry.fallbackExternalUrl,
+        chapterCount: entry.chapters.length,
+        ts: Date.now(),
+      });
+    }
+  }
 }
 
 function withClientTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -367,14 +493,52 @@ function withClientTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Pro
   ]);
 }
 
+/**
+ * Race parallel source tasks: resolve as soon as the first source finds >= 1 chapter,
+ * waiting at most `graceMs` for any faster/richer sibling to beat it.
+ */
+async function raceMangaSources<T extends {chapters: MangaChapter[]}>(
+  tasks: Promise<T | null>[],
+  graceMs = 450
+): Promise<T[]> {
+  if (tasks.length === 0) return [];
+  return new Promise((resolve) => {
+    const results: T[] = [];
+    let settled = 0;
+    let resolved = false;
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const finish = () => {
+      if (resolved) return;
+      resolved = true;
+      if (graceTimer) clearTimeout(graceTimer);
+      resolve(results);
+    };
+
+    tasks.forEach((task) => {
+      task
+        .then((res) => {
+          if (res && res.chapters.length > 0) {
+            results.push(res);
+            if (!graceTimer && !resolved) {
+              graceTimer = setTimeout(finish, graceMs);
+            }
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          settled += 1;
+          if (settled >= tasks.length) finish();
+        });
+    });
+  });
+}
+
 async function tryClientMangaDexChapters(
   candidates: string[]
 ): Promise<{chapters: MangaChapter[]; fallbackExternalUrl: string}> {
-  const deadline = Date.now() + 14500;
-  const uniqueCandidates = Array.from(new Set(candidates.map((t) => t.trim()).filter(Boolean))).slice(
-    0,
-    5
-  );
+  const deadline = Date.now() + 5800;
+  const uniqueCandidates = expandMangaTitleCandidates(candidates).slice(0, 4);
   let bestResult: {chapters: MangaChapter[]; fallbackExternalUrl: string} | null = null;
 
   for (const candidateTitle of uniqueCandidates) {
@@ -505,12 +669,9 @@ async function tryClientMangaDexChapters(
 async function tryClientComicKChapters(
   candidates: string[]
 ): Promise<{chapters: MangaChapter[]; fallbackExternalUrl: string}> {
-  const deadline = Date.now() + 14500;
+  const deadline = Date.now() + 5800;
   const hosts = ['https://api.comick.fun', 'https://api.comick.io'];
-  const uniqueCandidates = Array.from(new Set(candidates.map((t) => t.trim()).filter(Boolean))).slice(
-    0,
-    5
-  );
+  const uniqueCandidates = expandMangaTitleCandidates(candidates).slice(0, 4);
   let bestResult: {chapters: MangaChapter[]; fallbackExternalUrl: string} | null = null;
 
   for (const qTitle of uniqueCandidates) {
@@ -633,11 +794,8 @@ async function tryClientComicKChapters(
 async function tryClientWeebCentralChapters(
   candidates: string[]
 ): Promise<{chapters: MangaChapter[]; fallbackExternalUrl: string}> {
-  const deadline = Date.now() + 9000;
-  const uniqueCandidates = Array.from(new Set(candidates.map((t) => t.trim()).filter(Boolean))).slice(
-    0,
-    4
-  );
+  const deadline = Date.now() + 5500;
+  const uniqueCandidates = expandMangaTitleCandidates(candidates).slice(0, 3);
   let bestResult: {chapters: MangaChapter[]; fallbackExternalUrl: string} | null = null;
 
   for (const qTitle of uniqueCandidates) {
@@ -728,11 +886,8 @@ async function tryClientWeebCentralChapters(
 async function tryClientMangaPillChapters(
   candidates: string[]
 ): Promise<{chapters: MangaChapter[]; fallbackExternalUrl: string}> {
-  const deadline = Date.now() + 9000;
-  const uniqueCandidates = Array.from(new Set(candidates.map((t) => t.trim()).filter(Boolean))).slice(
-    0,
-    4
-  );
+  const deadline = Date.now() + 5500;
+  const uniqueCandidates = expandMangaTitleCandidates(candidates).slice(0, 3);
   let bestResult: {chapters: MangaChapter[]; fallbackExternalUrl: string} | null = null;
 
   for (const qTitle of uniqueCandidates) {
@@ -817,11 +972,8 @@ async function tryClientAsuraChapters(
   if (!Capacitor.isNativePlatform()) {
     return {chapters: [], fallbackExternalUrl: ''};
   }
-  const deadline = Date.now() + 9000;
-  const uniqueCandidates = Array.from(new Set(candidates.map((t) => t.trim()).filter(Boolean))).slice(
-    0,
-    4
-  );
+  const deadline = Date.now() + 5500;
+  const uniqueCandidates = expandMangaTitleCandidates(candidates).slice(0, 3);
 
   for (const qTitle of uniqueCandidates) {
     if (Date.now() >= deadline - 500) break;
@@ -1047,9 +1199,8 @@ export async function fetchMangaChapters(
     ? formatExtensionSearchUrl(extension.urlTemplate, title)
     : `https://mangadex.org/titles?q=${encodeURIComponent(title)}`;
 
-  const candidates = Array.from(
-    new Set([title, ...(options?.altTitles ?? [])].map((t) => t.trim()).filter(Boolean))
-  ).slice(0, 5);
+  const candidates = expandMangaTitleCandidates([title, ...(options?.altTitles ?? [])]);
+  const preferredSource = getPreferredMappedSource(title);
 
   const extHint = `${extName} ${searchUrl}`.toLowerCase();
   const isMangaDex =
@@ -1074,14 +1225,14 @@ export async function fetchMangaChapters(
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           title,
-          altTitles: options?.altTitles ?? [],
+          altTitles: candidates,
           searchUrl,
           extensionName: sourceMode === 'mangadex_only' ? 'mangadex_only' : extName,
           sourceMode,
           countryOfOrigin: options?.countryOfOrigin ?? '',
           mediaFormat: options?.mediaFormat ?? '',
         }),
-        signal: AbortSignal.timeout(15500),
+        signal: AbortSignal.timeout(5800),
       });
       if (!res.ok) return null;
       const json = (await res.json()) as {
@@ -1130,154 +1281,159 @@ export async function fetchMangaChapters(
   };
   const emptyRes = {chapters: [] as MangaChapter[], fallbackExternalUrl: ''};
 
+  const pickBest = (valid: ResolvedSourceResult[]): ResolvedSourceResult => {
+    valid.sort((a, b) => {
+      const aComplete = a.chapters.length >= 10 ? 1 : 0;
+      const bComplete = b.chapters.length >= 10 ? 1 : 0;
+      if (aComplete !== bComplete) return bComplete - aComplete;
+      if (preferredSource && a.source === preferredSource && b.source !== preferredSource && a.chapters.length >= b.chapters.length * 0.85) return -1;
+      if (preferredSource && b.source === preferredSource && a.source !== preferredSource && b.chapters.length >= a.chapters.length * 0.85) return 1;
+      if (b.chapters.length !== a.chapters.length) return b.chapters.length - a.chapters.length;
+      const maxA = a.chapters[a.chapters.length - 1]?.numericChapter ?? 0;
+      const maxB = b.chapters[b.chapters.length - 1]?.numericChapter ?? 0;
+      return maxB - maxA;
+    });
+    return valid[0];
+  };
+
   if (sourceMode === 'auto') {
     const tasks: Promise<ResolvedSourceResult | null>[] = [
-      withClientTimeout(tryClientComicKChapters(candidates).catch(() => emptyRes), 16000, emptyRes).then(
+      withClientTimeout(tryClientComicKChapters(candidates).catch(() => emptyRes), 6000, emptyRes).then(
         (r) => (r.chapters.length > 0 ? {source: 'comick', ...r} : null)
       ),
-      withClientTimeout(tryClientMangaDexChapters(candidates).catch(() => emptyRes), 16000, emptyRes).then(
+      withClientTimeout(tryClientMangaDexChapters(candidates).catch(() => emptyRes), 6000, emptyRes).then(
         (r) => (r.chapters.length > 0 ? {source: 'mangadex', ...r} : null)
       ),
-      withClientTimeout(fetchBackendChapters(), 16000, null),
+      withClientTimeout(fetchBackendChapters(), 6000, null),
     ];
 
     if (Capacitor.isNativePlatform()) {
       tasks.push(
         withClientTimeout(
           tryClientAsuraChapters(candidates).catch(() => emptyRes),
-          9500,
+          5800,
           emptyRes
         ).then((r) => (r.chapters.length > 0 ? {source: 'extension', ...r} : null)),
         withClientTimeout(
           tryClientWeebCentralChapters(candidates).catch(() => emptyRes),
-          9500,
+          5800,
           emptyRes
         ).then((r) => (r.chapters.length > 0 ? {source: 'weebcentral', ...r} : null)),
         withClientTimeout(
           tryClientMangaPillChapters(candidates).catch(() => emptyRes),
-          9500,
+          5800,
           emptyRes
         ).then((r) => (r.chapters.length > 0 ? {source: 'mangapill', ...r} : null))
       );
     }
 
-    const settled = await Promise.all(tasks);
-    const valid = settled.filter((x): x is ResolvedSourceResult => Boolean(x && x.chapters.length > 0));
+    const valid = await raceMangaSources(tasks, 450);
     if (valid.length > 0) {
-      valid.sort((a, b) => {
-        const aComplete = a.chapters.length >= 10 ? 1 : 0;
-        const bComplete = b.chapters.length >= 10 ? 1 : 0;
-        if (aComplete !== bComplete) return bComplete - aComplete;
-        if (b.chapters.length !== a.chapters.length) return b.chapters.length - a.chapters.length;
-        const maxA = a.chapters[a.chapters.length - 1]?.numericChapter ?? 0;
-        const maxB = b.chapters[b.chapters.length - 1]?.numericChapter ?? 0;
-        return maxB - maxA;
-      });
-      const winner = valid[0];
+      const winner = pickBest(valid);
       const result = {
         chapters: winner.chapters,
         fallbackExternalUrl: winner.fallbackExternalUrl || searchUrl,
         source: winner.source,
       };
-      writeCachedChapters(cacheKey, {ts: Date.now(), ...result});
+      writeCachedChapters(cacheKey, {ts: Date.now(), ...result}, title);
       return result;
     }
   } else if (isMangaDex) {
-    const [md, backend] = await Promise.all([
-      tryClientMangaDexChapters(candidates).catch(() => emptyRes),
-      fetchBackendChapters(),
-    ]);
-    const winner =
-      md.chapters.length >= (backend?.chapters.length ?? 0)
-        ? md.chapters.length > 0
-          ? {chapters: md.chapters, fallbackExternalUrl: md.fallbackExternalUrl || searchUrl, source: 'mangadex' as const}
-          : null
-        : backend;
-    if (winner && winner.chapters.length > 0) {
-      writeCachedChapters(cacheKey, {ts: Date.now(), ...winner});
+    const valid = await raceMangaSources<ResolvedSourceResult>(
+      [
+        tryClientMangaDexChapters(candidates)
+          .catch(() => emptyRes)
+          .then((md) =>
+            md.chapters.length > 0
+              ? {chapters: md.chapters, fallbackExternalUrl: md.fallbackExternalUrl || searchUrl, source: 'mangadex' as const}
+              : null
+          ),
+        fetchBackendChapters(),
+      ],
+      350
+    );
+    if (valid.length > 0) {
+      const winner = pickBest(valid);
+      writeCachedChapters(cacheKey, {ts: Date.now(), ...winner}, title);
       return winner;
     }
   } else if (isComicK) {
-    const [ck, backend] = await Promise.all([
-      tryClientComicKChapters(candidates).catch(() => emptyRes),
-      fetchBackendChapters(),
-    ]);
-    const winner =
-      ck.chapters.length >= (backend?.chapters.length ?? 0)
-        ? ck.chapters.length > 0
-          ? {chapters: ck.chapters, fallbackExternalUrl: ck.fallbackExternalUrl || searchUrl, source: 'comick' as const}
-          : null
-        : backend;
-    if (winner && winner.chapters.length > 0) {
-      writeCachedChapters(cacheKey, {ts: Date.now(), ...winner});
+    const valid = await raceMangaSources<ResolvedSourceResult>(
+      [
+        tryClientComicKChapters(candidates)
+          .catch(() => emptyRes)
+          .then((ck) =>
+            ck.chapters.length > 0
+              ? {chapters: ck.chapters, fallbackExternalUrl: ck.fallbackExternalUrl || searchUrl, source: 'comick' as const}
+              : null
+          ),
+        fetchBackendChapters(),
+      ],
+      350
+    );
+    if (valid.length > 0) {
+      const winner = pickBest(valid);
+      writeCachedChapters(cacheKey, {ts: Date.now(), ...winner}, title);
       return winner;
     }
   } else if (isWeebCentral) {
-    const [wc, backend] = await Promise.all([
-      tryClientWeebCentralChapters(candidates).catch(() => emptyRes),
-      fetchBackendChapters(),
-    ]);
-    const winner =
-      wc.chapters.length >= (backend?.chapters.length ?? 0)
-        ? wc.chapters.length > 0
-          ? {chapters: wc.chapters, fallbackExternalUrl: wc.fallbackExternalUrl || searchUrl, source: 'weebcentral' as const}
-          : null
-        : backend;
-    if (winner && winner.chapters.length > 0) {
-      writeCachedChapters(cacheKey, {ts: Date.now(), ...winner});
+    const valid = await raceMangaSources<ResolvedSourceResult>(
+      [
+        tryClientWeebCentralChapters(candidates)
+          .catch(() => emptyRes)
+          .then((wc) =>
+            wc.chapters.length > 0
+              ? {chapters: wc.chapters, fallbackExternalUrl: wc.fallbackExternalUrl || searchUrl, source: 'weebcentral' as const}
+              : null
+          ),
+        fetchBackendChapters(),
+      ],
+      350
+    );
+    if (valid.length > 0) {
+      const winner = pickBest(valid);
+      writeCachedChapters(cacheKey, {ts: Date.now(), ...winner}, title);
       return winner;
     }
   } else if (isMangaPill) {
-    const [mp, backend] = await Promise.all([
-      tryClientMangaPillChapters(candidates).catch(() => emptyRes),
-      fetchBackendChapters(),
-    ]);
-    const winner =
-      mp.chapters.length >= (backend?.chapters.length ?? 0)
-        ? mp.chapters.length > 0
-          ? {chapters: mp.chapters, fallbackExternalUrl: mp.fallbackExternalUrl || searchUrl, source: 'mangapill' as const}
-          : null
-        : backend;
-    if (winner && winner.chapters.length > 0) {
-      writeCachedChapters(cacheKey, {ts: Date.now(), ...winner});
+    const valid = await raceMangaSources<ResolvedSourceResult>(
+      [
+        tryClientMangaPillChapters(candidates)
+          .catch(() => emptyRes)
+          .then((mp) =>
+            mp.chapters.length > 0
+              ? {chapters: mp.chapters, fallbackExternalUrl: mp.fallbackExternalUrl || searchUrl, source: 'mangapill' as const}
+              : null
+          ),
+        fetchBackendChapters(),
+      ],
+      350
+    );
+    if (valid.length > 0) {
+      const winner = pickBest(valid);
+      writeCachedChapters(cacheKey, {ts: Date.now(), ...winner}, title);
       return winner;
     }
   } else {
-    // Specific third-party extension (e.g. Asura Scans, MangaFire, Manganato, etc.):
-    // Run native CapacitorHttp site scraper + backend proxy + MangaDex/ComicK safety net in parallel so titles still resolve even when backend is offline
-    const [asuraRes, backendRes, mdRes, ckRes] = await Promise.all([
-      isAsura ? tryClientAsuraChapters(candidates).catch(() => emptyRes) : Promise.resolve(emptyRes),
-      fetchBackendChapters(),
-      tryClientMangaDexChapters(candidates).catch(() => emptyRes),
-      tryClientComicKChapters(candidates).catch(() => emptyRes),
-    ]);
-
-    const directPick =
-      asuraRes.chapters.length > 0
-        ? {
-            chapters: asuraRes.chapters,
-            fallbackExternalUrl: asuraRes.fallbackExternalUrl || searchUrl,
-            source: 'extension' as const,
-          }
-        : backendRes && backendRes.chapters.length > 0
-        ? backendRes
-        : mdRes.chapters.length >= ckRes.chapters.length && mdRes.chapters.length > 0
-        ? {
-            chapters: mdRes.chapters,
-            fallbackExternalUrl: searchUrl,
-            source: 'mangadex' as const,
-          }
-        : ckRes.chapters.length > 0
-        ? {
-            chapters: ckRes.chapters,
-            fallbackExternalUrl: searchUrl,
-            source: 'comick' as const,
-          }
-        : null;
-
-    if (directPick && directPick.chapters.length > 0) {
-      writeCachedChapters(cacheKey, {ts: Date.now(), ...directPick});
-      return directPick;
+    const valid = await raceMangaSources<ResolvedSourceResult>(
+      [
+        (isAsura ? tryClientAsuraChapters(candidates).catch(() => emptyRes) : Promise.resolve(emptyRes)).then(
+          (r) => (r.chapters.length > 0 ? {chapters: r.chapters, fallbackExternalUrl: r.fallbackExternalUrl || searchUrl, source: 'extension' as const} : null)
+        ),
+        fetchBackendChapters(),
+        tryClientMangaDexChapters(candidates)
+          .catch(() => emptyRes)
+          .then((r) => (r.chapters.length > 0 ? {chapters: r.chapters, fallbackExternalUrl: r.fallbackExternalUrl || searchUrl, source: 'mangadex' as const} : null)),
+        tryClientComicKChapters(candidates)
+          .catch(() => emptyRes)
+          .then((r) => (r.chapters.length > 0 ? {chapters: r.chapters, fallbackExternalUrl: r.fallbackExternalUrl || searchUrl, source: 'comick' as const} : null)),
+      ],
+      450
+    );
+    if (valid.length > 0) {
+      const winner = pickBest(valid);
+      writeCachedChapters(cacheKey, {ts: Date.now(), ...winner}, title);
+      return winner;
     }
   }
 

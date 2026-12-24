@@ -1,4 +1,4 @@
-import React, {Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {Suspense, startTransition, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {App as CapApp} from '@capacitor/app';
 import {Capacitor, registerPlugin} from '@capacitor/core';
@@ -47,6 +47,7 @@ import {
   verifyAppLockPin,
 } from './lib/firebase';
 import {computeLifetimeLevel, getLevelTitle} from './services/appMeta';
+import {parseCinemaId, resolveCanonicalCinemaId} from './services/tmdb';
 import {
   ResolvedMusicTrack,
   ensureTrackPlayableStream,
@@ -111,6 +112,7 @@ const OnboardingModal = React.lazy(() =>
 const RaphaelAssistantModal = React.lazy(() =>
   import('./components/RaphaelAssistantModal').then((m) => ({default: m.RaphaelAssistantModal}))
 );
+import {SequenceAdvancementToast} from './components/SequenceAdvancementToast';
 
 interface RyuxyShareNativePlugin {
   consumePendingShare(): Promise<{
@@ -248,6 +250,7 @@ const AppShell: React.FC = () => {
     toastNotification,
     dismissToast,
     publicProfileUid,
+    closePublicProfile,
     pendingLevelMilestone,
     isAuthResolved,
     isCloudProfileSynced,
@@ -256,6 +259,8 @@ const AppShell: React.FC = () => {
     onboardingDone,
   } = useVault();
   const [activeTab, setActiveTab] = useState<TabKey>('anime');
+  const [visitedTabs, setVisitedTabs] = useState<Set<TabKey>>(() => new Set(['anime']));
+  const [tabSlideDir, setTabSlideDir] = useState<'left' | 'right' | null>(null);
   const [exploreStatusFilter, setExploreStatusFilter] = useState<MediaStatus | ''>('');
   const [exploreAiPanel, setExploreAiPanel] = useState<'picks' | 'wallpapers' | null>(null);
 
@@ -1313,6 +1318,10 @@ const AppShell: React.FC = () => {
   activeTabRef.current = activeTab;
   const detailIdRef = useRef(detailId);
   detailIdRef.current = detailId;
+  const publicProfileUidRef = useRef(publicProfileUid);
+  publicProfileUidRef.current = publicProfileUid;
+  const closePublicProfileRef = useRef(closePublicProfile);
+  closePublicProfileRef.current = closePublicProfile;
   const raphaelOpenRef = useRef(raphaelOpen);
   raphaelOpenRef.current = raphaelOpen;
   const wallpaperStudioOpenRef = useRef(wallpaperStudioOpen);
@@ -1484,6 +1493,10 @@ const AppShell: React.FC = () => {
         setDetailId(null);
         return;
       }
+      if (publicProfileUidRef.current) {
+        closePublicProfileRef.current();
+        return;
+      }
       if (signInPromptOpenRef.current) {
         setSignInPromptOpenRef.current(false);
         return;
@@ -1568,23 +1581,37 @@ const AppShell: React.FC = () => {
   const openMediaById = (id: number, options?: {scrollTo?: 'launcher'}) => {
     setDetailScrollTarget(options?.scrollTo ?? null);
     const saved = watchlist[id];
+    const resolvedId = saved
+      ? resolveCanonicalCinemaId(saved.anilistId, {
+          mediaType: saved.mediaType,
+          format: saved.format,
+          tmdbId: saved.tmdbId,
+          totalEpisodes: saved.totalEpisodes,
+          seasonsCount: saved.seasonsCount,
+        })
+      : id;
     if (saved) {
       const isBook =
         saved.mediaType === 'BOOK' ||
         saved.format === 'EPUB' ||
         saved.format === 'PDF' ||
         saved.format === 'BOOK';
-      const isCinema = !isBook && (saved.mediaType === 'CINEMA' || saved.anilistId >= 100_000_000);
+      const isCinema = !isBook && (saved.mediaType === 'CINEMA' || resolvedId >= 100_000_000);
       const isManga = !isBook && !isCinema && (saved.mediaType === 'MANGA' || saved.format === 'MANGA');
+      const parsedCinema = isCinema ? parseCinemaId(resolvedId) : null;
+      const cinemaKind = isCinema
+        ? parsedCinema?.kind ?? (saved.format === 'MOVIE' ? 'movie' : 'tv')
+        : undefined;
       setDetailInitial({
-        id: saved.anilistId,
+        id: resolvedId,
         idMal: saved.malId ?? null,
-        tmdbId: saved.tmdbId ?? null,
+        tmdbId: saved.tmdbId ?? parsedCinema?.tmdbId ?? null,
         imdbId: saved.imdbId ?? null,
         imdbRating: saved.imdbRating ?? null,
         seasonsCount: saved.seasonsCount ?? null,
         runtimeMinutes: saved.runtimeMinutes ?? null,
         type: saved.mediaType || (isBook ? 'BOOK' : isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME'),
+        ...(cinemaKind ? {cinemaKind} : {}),
         countryOfOrigin: saved.countryOfOrigin ?? null,
         title: {english: saved.title, romaji: saved.title, native: null},
         coverImage: {
@@ -1612,7 +1639,7 @@ const AppShell: React.FC = () => {
     } else {
       setDetailInitial(null);
     }
-    setDetailId(id);
+    setDetailId(resolvedId);
   };
   openMediaByIdRef.current = openMediaById;
 
@@ -1635,7 +1662,20 @@ const AppShell: React.FC = () => {
       if (wallpaperStudioOpen) closeWallpaperStudio();
       if (sharedPreview) closeSharedPreview();
       extra?.();
-      setActiveTab(tab);
+      const prevIdx = PRIMARY_NAV_ITEMS.findIndex((item) => item.key === activeTab);
+      const nextIdx = PRIMARY_NAV_ITEMS.findIndex((item) => item.key === tab);
+      if (tab !== activeTab) {
+        setTabSlideDir(prevIdx >= 0 && nextIdx >= 0 && nextIdx < prevIdx ? 'left' : 'right');
+      }
+      startTransition(() => {
+        setVisitedTabs((prev) => {
+          if (prev.has(tab)) return prev;
+          const next = new Set(prev);
+          next.add(tab);
+          return next;
+        });
+        setActiveTab(tab);
+      });
       if (typeof window !== 'undefined') {
         requestAnimationFrame(() => {
           window.scrollTo({
@@ -1928,14 +1968,25 @@ const AppShell: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Workspace (active tab only mounted for 60fps mobile WebView performance) */}
+      {/* Main Workspace (visited primary tabs stay mounted via CSS hidden for instant 60fps switches & scroll preservation) */}
       <main
         className={`relative z-10 flex-1 w-full max-w-full min-w-0 lg:max-w-7xl box-border overflow-x-clip mx-auto px-3 sm:px-6 lg:px-8 pt-3 lg:pt-7 lg:pb-8 ${
           isKeyboardOpen ? 'pb-8' : 'pb-[calc(7rem+env(safe-area-inset-bottom,0px))]'
         }`}
       >
-        {activeTab === 'anime' && (
-          <ErrorBoundary compact label="Home" resetKey={activeTab}>
+        <div
+          className={
+            activeTab === 'anime'
+              ? tabSlideDir === 'left'
+                ? 'rx-tab-panel-in-left'
+                : tabSlideDir === 'right'
+                ? 'rx-tab-panel-in-right'
+                : ''
+              : 'hidden'
+          }
+          aria-hidden={activeTab !== 'anime' || undefined}
+        >
+          <ErrorBoundary compact label="Home" resetKey="anime">
             <HomeView
               onSelectAnime={openMedia}
               onSelectAnimeId={openMediaById}
@@ -1943,46 +1994,91 @@ const AppShell: React.FC = () => {
               onOpenWallpapers={handleOpenWallpapers}
             />
           </ErrorBoundary>
-        )}
-        {activeTab !== 'anime' && (
-          <Suspense fallback={<RyuxyLoader variant="section" caption="Loading view…" />}>
-            {activeTab === 'manga' && (
-              <ErrorBoundary compact label="Manga" resetKey={activeTab}>
+        </div>
+
+        <Suspense fallback={<RyuxyLoader variant="section" caption="Loading view…" />}>
+          {visitedTabs.has('manga') && (
+            <div
+              className={
+                activeTab === 'manga'
+                  ? tabSlideDir === 'left'
+                    ? 'rx-tab-panel-in-left'
+                    : 'rx-tab-panel-in-right'
+                  : 'hidden'
+              }
+              aria-hidden={activeTab !== 'manga' || undefined}
+            >
+              <ErrorBoundary compact label="Manga" resetKey="manga">
                 <MangaView onSelectMedia={openMedia} />
               </ErrorBoundary>
-            )}
-            {activeTab === 'explore' && (
-              <ErrorBoundary compact label="Explore" resetKey={activeTab}>
+            </div>
+          )}
+          {visitedTabs.has('explore') && (
+            <div
+              className={
+                activeTab === 'explore'
+                  ? tabSlideDir === 'left'
+                    ? 'rx-tab-panel-in-left'
+                    : 'rx-tab-panel-in-right'
+                  : 'hidden'
+              }
+              aria-hidden={activeTab !== 'explore' || undefined}
+            >
+              <ErrorBoundary compact label="Explore" resetKey="explore">
                 <ExploreView
                   onSelectAnime={openMedia}
                   initialStatusFilter={exploreStatusFilter}
                   initialPanel={exploreAiPanel}
                 />
               </ErrorBoundary>
-            )}
-            {activeTab === 'lists' && (
-              <ErrorBoundary compact label="My Lists" resetKey={activeTab}>
+            </div>
+          )}
+          {visitedTabs.has('lists') && (
+            <div
+              className={
+                activeTab === 'lists'
+                  ? tabSlideDir === 'left'
+                    ? 'rx-tab-panel-in-left'
+                    : 'rx-tab-panel-in-right'
+                  : 'hidden'
+              }
+              aria-hidden={activeTab !== 'lists' || undefined}
+            >
+              <ErrorBoundary compact label="My Lists" resetKey="lists">
                 <MyListsView
                   onSelectAnimeId={openMediaById}
                   onGoExplore={() => handleSelectTab('explore')}
                 />
               </ErrorBoundary>
-            )}
-            {activeTab === 'friends' && (
-              <ErrorBoundary compact label="Friends" resetKey={activeTab}>
+            </div>
+          )}
+          {visitedTabs.has('friends') && (
+            <div
+              className={
+                activeTab === 'friends'
+                  ? tabSlideDir === 'left'
+                    ? 'rx-tab-panel-in-left'
+                    : 'rx-tab-panel-in-right'
+                  : 'hidden'
+              }
+              aria-hidden={activeTab !== 'friends' || undefined}
+            >
+              <ErrorBoundary compact label="Friends" resetKey="friends">
                 <FriendsView onSelectAnimeId={openMediaById} />
               </ErrorBoundary>
-            )}
-            {activeTab === 'profile' && (
-              <ErrorBoundary compact label="Profile" resetKey={activeTab}>
+            </div>
+          )}
+          {activeTab === 'profile' && (
+            <div className="rx-tab-panel-in-right">
+              <ErrorBoundary compact label="Profile" resetKey="profile">
                 <ProfileAdminView
                   onSelectMedia={openMedia}
                   onBack={() => handleSelectTab(lastNonProfileTabRef.current || 'anime')}
                 />
               </ErrorBoundary>
-            )}
-          </Suspense>
-        )}
+            </div>
+          )}
+        </Suspense>
       </main>
 
       {/* Floating Solid-Obsidian Stadium-Pill Bottom Navigation Bar (hidden on ProfileAdminView & keyboard open) */}
@@ -2436,6 +2532,15 @@ const AppShell: React.FC = () => {
           />
         </Suspense>
       )}
+      <SequenceAdvancementToast
+        onOpenGuide={() =>
+          switchToTab('profile', () => {
+            window.setTimeout(() => {
+              window.dispatchEvent(new CustomEvent('ryuxy:open-ranks-guide'));
+            }, 90);
+          })
+        }
+      />
       {!onboardingDone &&
         ((typeof window !== 'undefined' &&
           new URLSearchParams(window.location.search).get('onboarding') === '1') ||
@@ -2479,6 +2584,7 @@ const AppShell: React.FC = () => {
           sharedPreviewOpen: Boolean(sharedPreview),
           levelMilestoneOpen: Boolean(pendingLevelMilestone),
           signInModalOpen: signInPromptOpen,
+          profileOpen: activeTab === 'profile',
         })}
         navVisible={
           activeTab !== 'profile' &&

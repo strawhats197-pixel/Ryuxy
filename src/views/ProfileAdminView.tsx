@@ -20,6 +20,7 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
+  Compass,
   Copy,
   Crown,
   Download,
@@ -75,6 +76,7 @@ import {
   Upload,
   UserCircle2,
   Users,
+  Volume2,
   Wifi,
   X,
   XCircle,
@@ -179,7 +181,8 @@ import {
   getEffectiveUserRole,
   resolveDisplayedTop5Badges,
 } from '../services/part2Logic';
-import {getRankTierPalette} from '../services/rankTierPalette';
+import {TabPillGlide} from '../components/MicroInteractions';
+import {getSequenceByXp, getSequenceProgress} from '../services/xpConstants';
 import {
   isSwipeTargetBlocked,
   shouldHandleHorizontalSwipe,
@@ -516,7 +519,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       setIconRotationState(loadIconRotationState());
     };
     window.addEventListener(ICON_ROTATION_CHANGED_EVENT, syncState);
-    return () => window.removeEventListener(ICON_ROTATION_CHANGED_EVENT, syncState);
+    const openGuideHandler = () => setRanksGuideOpen(true);
+    window.addEventListener('ryuxy:open-ranks-guide', openGuideHandler);
+    return () => {
+      window.removeEventListener(ICON_ROTATION_CHANGED_EVENT, syncState);
+      window.removeEventListener('ryuxy:open-ranks-guide', openGuideHandler);
+    };
   }, []);
   const sectionContainerRef = useRef<HTMLDivElement | null>(null);
   const sectionSwipeStartRef = useRef<{x: number; y: number} | null>(null);
@@ -1068,17 +1076,18 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         : staffAuraEligibility.isSentinel
         ? 'Sentinel'
         : null;
+      const shareSeq = getSequenceByXp(effectiveXp.lifetimeXp);
       setRankCardPreview({
         blob,
         fileName: activeRoleLabel
-          ? `ryuxy-${activeRoleLabel.toLowerCase()}-lv-${lifetimeInfo.level}.png`
-          : `ryuxy-level-${lifetimeInfo.level}-${levelTitleMeta.title.toLowerCase()}.png`,
+          ? `ryuxy-${activeRoleLabel.toLowerCase()}-seq-${shareSeq.sequenceNumber}.png`
+          : `ryuxy-seq-${shareSeq.sequenceNumber}-${shareSeq.title.toLowerCase()}.png`,
         title: activeRoleLabel
-          ? `${displayName} — ${activeRoleLabel} · Lv. ${lifetimeInfo.level}`
-          : `${displayName} — Lv. ${lifetimeInfo.level} · ${levelTitleMeta.title} on Ryuxy`,
+          ? `${displayName} — ${activeRoleLabel} · ${shareSeq.fullLabel}`
+          : `${displayName} — ${shareSeq.fullLabel} on Ryuxy`,
         shareText: activeRoleLabel
-          ? `${activeRoleLabel} · Lv. ${lifetimeInfo.level} ${levelTitleMeta.title} (${effectiveXp.lifetimeXp.toLocaleString()} XP) on Ryuxy!`
-          : `Lv. ${lifetimeInfo.level} · ${levelTitleMeta.title} (${effectiveXp.lifetimeXp.toLocaleString()} XP) on Ryuxy!`,
+          ? `${activeRoleLabel} · ${shareSeq.fullLabel} (${effectiveXp.lifetimeXp.toLocaleString()} XP) on Ryuxy!`
+          : `${shareSeq.fullLabel} (${effectiveXp.lifetimeXp.toLocaleString()} XP) on Ryuxy!`,
       });
     } finally {
       setSharingRankCard(false);
@@ -2312,18 +2321,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             const levelEmblemKey = getLevelEmblemKeyForLevel(lifetimeInfo.level);
             const levelEmblemMeta = getCollectorEmblemForLevel(lifetimeInfo.level);
             const barAccent = levelEmblemMeta.midHex;
-            const barSecondary = levelEmblemMeta.deepHex;
             const barGradient = `linear-gradient(90deg, ${levelEmblemMeta.deepHex} 0%, ${levelEmblemMeta.midHex} 55%, ${levelEmblemMeta.lightHex} 100%)`;
-            const finiteProgressPct = Number.isFinite(lifetimeInfo.progressPct)
-              ? lifetimeInfo.progressPct
-              : 0;
-            const progressPct = Math.min(100, Math.max(0, finiteProgressPct));
-            const tipLeftPct = Math.min(98.5, Math.max(1.5, progressPct));
-            const xpToNextLevel = Math.max(
-              0,
-              lifetimeInfo.nextLevelXp - effectiveXp.lifetimeXp
-            );
-            const displayLevelTitle = levelTitleMeta.title.toUpperCase();
+            const seqProgress = getSequenceProgress(effectiveXp.lifetimeXp);
+            const activeSequence = seqProgress.sequence;
+            const nextSequence = seqProgress.nextSequence;
+            const progressPct = Math.min(100, Math.max(0, seqProgress.progressPct));
+            const xpToNextLevel = seqProgress.xpToNext;
+            const displayLevelTitle = activeSequence.title.toUpperCase();
 
             return (
               <section
@@ -2398,13 +2402,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Overlapping Collector Medallion + Centered 3-Line Identity Header */}
+                  {/* Overlapping Collector Medallion + Vertically Balanced Identity Header */}
                   <div
                     data-testid="profile-identity-card"
-                    className="relative z-10 -mt-10 sm:-mt-12 w-full max-w-full min-w-0 box-border overflow-visible"
+                    className="relative z-10 -mt-9 sm:-mt-11 w-full max-w-full min-w-0 box-border overflow-visible"
                   >
-                    <div className="flex items-center gap-3.5 min-w-0 overflow-visible">
-                      <div className="pl-3 shrink-0 overflow-visible">
+                    <div className="flex items-center gap-3.5 min-w-0 overflow-visible py-0.5">
+                      <div className="pl-2.5 sm:pl-3 shrink-0 overflow-visible flex items-center justify-center">
                         <CollectorAvatarMedallion
                           avatarUrl={user ? activeAvatarUrl : null}
                           displayName={displayName}
@@ -2422,10 +2426,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         />
                       </div>
 
-                      <div className="min-w-0 flex-1 space-y-1">
+                      <div className="min-w-0 flex-1 flex flex-col justify-center gap-1 pr-1">
                         {/* Line 1: Display Name + Role Pill + @handle */}
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
-                          <h2 className="font-display text-lg sm:text-xl font-bold text-white truncate max-w-full leading-tight">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                          <h2 className="font-display text-lg sm:text-xl font-bold text-white truncate max-w-full leading-none">
                             {user ? displayName : 'Guest Mode'}
                           </h2>
                           {user && isSovereignHolder && (
@@ -2521,84 +2525,95 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </div>
                 </div>
 
-                {/* Compact Rank-Themed Matte Level / XP Card */}
-                {(() => {
-                  const tierPalette = getRankTierPalette(lifetimeInfo.level);
-                  return (
-                    <div
-                      data-testid="profile-rank-card"
-                      className={`rx-ob-card ${tierPalette.cardClass} relative w-full max-w-full min-w-0 box-border rounded-2xl px-4 py-3.5 space-y-2.5 overflow-visible`}
+                {/* Luxury Obsidian Sequence / Level Card (neutral top-lit depth, emblem-anchored glow, neutral pills) */}
+                <div
+                  data-testid="profile-rank-card"
+                  className="relative w-full max-w-full min-w-0 box-border rounded-2xl bg-[#0C0D12] border border-white/[0.09] px-4 py-3.5 space-y-3 overflow-visible"
+                  style={{
+                    boxShadow:
+                      'inset 0 1px 0 rgba(255,255,255,0.08), 0 14px 32px -20px rgba(0,0,0,0.85)',
+                  }}
+                >
+                  {/* Top Row: Sequence Emblem (local radial glow) + SEQUENCE X · [TITLE] | Total XP */}
+                  <div className="flex items-center justify-between gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setRanksGuideOpen(true)}
+                      aria-label={`${activeSequence.fullLabel}. Open Sequence & XP Guide`}
+                      className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                     >
-                      {/* Top Row: Rank emblem + RANK · LV. XX (left) | Total XP (right) */}
-                      <div className="flex items-center justify-between gap-2.5 min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => setRanksGuideOpen(true)}
-                          aria-label={`Level ${lifetimeInfo.level} ${levelTitleMeta.title}. Open Levels & XP Guide`}
-                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                        >
-                          <div className="shrink-0 flex items-center justify-center overflow-visible">
-                            <CollectorEmblem
-                              emblemKey={levelEmblemKey}
-                              sizePx={30}
-                              showAmbientGlow={false}
-                            />
-                          </div>
-                          <span className="font-display text-[13px] sm:text-sm font-bold tracking-wide uppercase truncate">
-                            <span className={tierPalette.titleClass}>{displayLevelTitle}</span>{' '}
-                            <span className="text-slate-400 font-mono font-semibold">
-                              · LV. {lifetimeInfo.level}
-                            </span>
-                          </span>
-                        </button>
-                        <span className="text-xs sm:text-[13px] font-mono font-bold text-slate-200 tabular-nums shrink-0">
-                          {effectiveXp.lifetimeXp.toLocaleString()} XP
-                        </span>
-                      </div>
-
-                      {/* Middle: Thin 5px rank-themed progress bar */}
-                      <div className="h-[5px] w-full rounded-full bg-white/[0.08] overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${tierPalette.barClass}`}
-                          style={{width: `${progressPct}%`}}
+                      <div className="relative w-10 h-10 shrink-0 flex items-center justify-center overflow-visible">
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 rounded-full blur-md opacity-45"
+                          style={{
+                            background: `radial-gradient(circle, ${levelEmblemMeta.midHex}88 0%, transparent 72%)`,
+                          }}
+                        />
+                        <CollectorEmblem
+                          emblemKey={activeSequence.emblemKey}
+                          sizePx={34}
+                          showAmbientGlow={false}
+                          className="relative z-10"
                         />
                       </div>
-
-                      {/* Bottom Footer: X XP to Lv.XX + sleek mini pill actions neatly underneath */}
-                      <div
-                        data-testid="collector-pass-footer"
-                        className="flex flex-col gap-2 min-w-0"
-                      >
-                        <span className="text-[11px] font-mono text-slate-400 tabular-nums truncate">
-                          {xpToNextLevel.toLocaleString()} XP to Lv.{lifetimeInfo.level + 1}
-                        </span>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => setRanksGuideOpen(true)}
-                            className="rx-rank-xp-guide-pill min-h-[28px] px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-                          >
-                            <Award className="w-3 h-3 shrink-0 opacity-85" />
-                            <span>XP Guide</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={sharingRankCard}
-                            onClick={() => void handleShareRankCard()}
-                            className={`${tierPalette.wrappedClass} min-h-[28px] px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 transition-all whitespace-nowrap cursor-pointer`}
-                          >
-                            {sharingRankCard ? (
-                              <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                            ) : (
-                              <Share2 className="w-3 h-3 shrink-0" />
-                            )}
-                            <span>{sharingRankCard ? 'Rendering…' : 'Share Card'}</span>
-                          </button>
+                      <div className="min-w-0">
+                        <div className="font-display text-[12.5px] sm:text-[13.5px] font-bold tracking-wide uppercase truncate text-white leading-snug">
+                          <span>{activeSequence.label.toUpperCase()}</span>{' '}
+                          <span className="text-white/35">·</span>{' '}
+                          <span style={{color: levelEmblemMeta.lightHex}}>
+                            {displayLevelTitle}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-400 tabular-nums truncate mt-0.5">
+                          {nextSequence
+                            ? `${xpToNextLevel.toLocaleString()} XP to ${nextSequence.label}`
+                            : 'Sequence 0 · Pinnacle Achieved'}
                         </div>
                       </div>
-                    </div>
-                  );
-                })()}
+                    </button>
+                    <span className="text-xs sm:text-[13px] font-mono font-bold text-slate-100 tabular-nums shrink-0">
+                      {effectiveXp.lifetimeXp.toLocaleString()} XP
+                    </span>
+                  </div>
+
+                  {/* Middle: Sleek 4.5px progress bar */}
+                  <div className="h-[4.5px] w-full rounded-full bg-white/[0.08] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{width: `${progressPct}%`, background: barGradient}}
+                    />
+                  </div>
+
+                  {/* Bottom Action Row: Clean Neutral Dark-Smoke & Crisp-White Pills */}
+                  <div
+                    data-testid="collector-pass-footer"
+                    className="flex items-center justify-between gap-2 min-w-0 pt-0.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setRanksGuideOpen(true)}
+                      className="rx-seq-guide-btn min-h-[32px] px-3.5 rounded-full text-[11px] font-semibold text-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <Compass className="w-3.5 h-3.5 shrink-0 text-amber-200/90" />
+                      <span>Sequence Guide</span>
+                      <ChevronRight className="w-3 h-3 shrink-0 text-white/50" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={sharingRankCard}
+                      onClick={() => void handleShareRankCard()}
+                      className="min-h-[30px] px-3.5 rounded-full bg-[#F1F5F9] hover:bg-white text-[#08080A] text-[11px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      {sharingRankCard ? (
+                        <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                      ) : (
+                        <Share2 className="w-3 h-3 shrink-0" />
+                      )}
+                      <span>{sharingRankCard ? 'Rendering…' : 'Share Card'}</span>
+                    </button>
+                  </div>
+                </div>
               </section>
             );
           })()}
@@ -2700,36 +2715,19 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </button>
                   </div>
 
-                  {/* Matte Segmented Control: Monthly | Yearly | All-Time */}
-                  <div className="rx-ob-seg-track grid grid-cols-3 h-[34px] items-center rounded-xl p-0.5 text-[11.5px] font-semibold w-full">
-                    <button
-                      type="button"
-                      onClick={() => setWrappedPeriod('monthly')}
-                      className={`h-full px-3 rounded-[9px] transition-colors whitespace-nowrap cursor-pointer ${
-                        wrappedPeriod === 'monthly' ? 'rx-ob-seg-active' : 'rx-ob-seg-idle'
-                      }`}
-                    >
-                      Monthly
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setWrappedPeriod('yearly')}
-                      className={`h-full px-3 rounded-[9px] transition-colors whitespace-nowrap cursor-pointer ${
-                        wrappedPeriod === 'yearly' ? 'rx-ob-seg-active' : 'rx-ob-seg-idle'
-                      }`}
-                    >
-                      Yearly
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setWrappedPeriod('all_time')}
-                      className={`h-full px-3 rounded-[9px] transition-colors whitespace-nowrap cursor-pointer ${
-                        wrappedPeriod === 'all_time' ? 'rx-ob-seg-active' : 'rx-ob-seg-idle'
-                      }`}
-                    >
-                      All-Time
-                    </button>
-                  </div>
+                  {/* Borderless TabPillGlide Segmented Control: Monthly | Yearly | All-Time */}
+                  <TabPillGlide<'monthly' | 'yearly' | 'all_time'>
+                    ariaLabel="Stats period"
+                    variant="neutral"
+                    value={wrappedPeriod}
+                    onChange={setWrappedPeriod}
+                    options={[
+                      {value: 'monthly', label: 'Monthly'},
+                      {value: 'yearly', label: 'Yearly'},
+                      {value: 'all_time', label: 'All-Time'},
+                    ]}
+                    buttonClassName="min-h-[30px] text-[11.5px]"
+                  />
 
                   {/* Borderless 3-Column KPI Row */}
                   <div className="grid grid-cols-3 gap-2 pt-1 tabular-nums">
@@ -3352,6 +3350,46 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       <span
                         className={`block w-5 h-5 rounded-full bg-white transition-transform ${
                           preferences.hapticsEnabled !== false ? 'translate-x-6' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Sound Effects Toggle */}
+                <div className="py-3.5 border-t border-white/[0.06]">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <Volume2
+                        className={`w-5 h-5 shrink-0 mt-0.5 ${
+                          preferences.soundEffectsEnabled !== false
+                            ? 'text-[var(--rx-accent-bright)]'
+                            : 'text-slate-400'
+                        }`}
+                      />
+                      <div>
+                        <div className="text-sm font-semibold text-white">Sound Effects</div>
+                        <p className="text-xs text-slate-400">
+                          Subtle celestial chimes for Sequence ascensions and Altar selection.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={preferences.soundEffectsEnabled !== false}
+                      aria-label="Toggle Sound Effects"
+                      onClick={() => {
+                        const next = preferences.soundEffectsEnabled === false;
+                        updatePreferences({soundEffectsEnabled: next});
+                      }}
+                      className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
+                        preferences.soundEffectsEnabled !== false ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
+                      }`}
+                    >
+                      <span
+                        className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                          preferences.soundEffectsEnabled !== false ? 'translate-x-6' : 'translate-x-0'
                         }`}
                       />
                     </button>
@@ -7250,7 +7288,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           fileName={rankCardPreview?.fileName ?? 'ryuxy-level-card.png'}
           title={rankCardPreview?.title ?? ''}
           shareText={rankCardPreview?.shareText ?? ''}
-          heading="Level Share Card"
+          heading="Sequence Share Card"
           onClose={() => setRankCardPreview(null)}
         />
       )}

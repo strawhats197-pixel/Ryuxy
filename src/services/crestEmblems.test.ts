@@ -14,7 +14,6 @@ import {
 import {
   LEVEL_MILESTONE_TITLES,
   computeLifetimeLevel,
-  getCumulativeXpForLevel,
   getLevelTitle,
   getNextLevelMilestoneTitle,
 } from './appMeta';
@@ -59,37 +58,40 @@ test('CREST_THEME_PALETTES, CREST_MEDALLION_BEZELS, and glow helpers cover both 
   assert.ok(getCrestMedallionBezel('sentinel').rimClass.includes('border-sky-400/65'));
 });
 
-test('Permanent Named Lifetime Levels map Lv. 1 through Lv. 199+ and computeLifetimeLevel scales uncapped', () => {
+test('Pure 10-Sequence compat rankIndex 1..10 maps cleanly from Initiate to Transcended', () => {
   assert.deepEqual(
     LEVEL_MILESTONE_TITLES.map((m) => [m.minLevel, m.title]),
     [
-      [1, 'Newbie'],
-      [25, 'Wanderer'],
-      [50, 'Awakened'],
-      [75, 'Knight'],
-      [100, 'Elite'],
-      [150, 'Emperor'],
-      [199, 'Transcended'],
+      [1, 'Initiate'],
+      [2, 'Wanderer'],
+      [3, 'Awakened'],
+      [4, 'Conqueror'],
+      [5, 'Beyonder'],
+      [6, 'Ascendant'],
+      [7, 'Supreme'],
+      [8, 'Eternal'],
+      [9, 'Primordial'],
+      [10, 'Transcended'],
     ]
   );
 
-  assert.equal(getLevelTitle(1).title, 'Newbie');
-  assert.equal(getLevelTitle(24).title, 'Newbie');
-  assert.equal(getLevelTitle(25).title, 'Wanderer');
-  assert.equal(getLevelTitle(50).title, 'Awakened');
-  assert.equal(getLevelTitle(75).title, 'Knight');
-  assert.equal(getLevelTitle(100).title, 'Elite');
-  assert.equal(getLevelTitle(150).title, 'Emperor');
-  assert.equal(getLevelTitle(199).title, 'Transcended');
-  assert.equal(getLevelTitle(250).title, 'Transcended');
+  assert.equal(getLevelTitle(1).title, 'Initiate');
+  assert.equal(getLevelTitle(2).title, 'Wanderer');
+  assert.equal(getLevelTitle(3).title, 'Awakened');
+  assert.equal(getLevelTitle(4).title, 'Conqueror');
+  assert.equal(getLevelTitle(5).title, 'Beyonder');
+  assert.equal(getLevelTitle(6).title, 'Ascendant');
+  assert.equal(getLevelTitle(7).title, 'Supreme');
+  assert.equal(getLevelTitle(8).title, 'Eternal');
+  assert.equal(getLevelTitle(9).title, 'Primordial');
+  assert.equal(getLevelTitle(10).title, 'Transcended');
+  assert.equal(getLevelTitle(99).title, 'Transcended');
 
   assert.equal(getNextLevelMilestoneTitle(1)?.title, 'Wanderer');
-  assert.equal(getNextLevelMilestoneTitle(150)?.title, 'Transcended');
-  assert.equal(getNextLevelMilestoneTitle(199), null);
+  assert.equal(getNextLevelMilestoneTitle(9)?.title, 'Transcended');
+  assert.equal(getNextLevelMilestoneTitle(10), null);
 
-  // Uncapped level progression above Lv. 199
-  const xpFor220 = getCumulativeXpForLevel(220);
-  const info220 = computeLifetimeLevel(xpFor220);
-  assert.equal(info220.level, 220);
-  assert.equal(getLevelTitle(info220.level).title, 'Transcended');
+  assert.equal(computeLifetimeLevel(0).level, 1);
+  assert.equal(computeLifetimeLevel(1_000_000).level, 10);
+  assert.equal(computeLifetimeLevel(2_500_000).level, 10);
 });

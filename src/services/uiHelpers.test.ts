@@ -7,6 +7,14 @@ import {
   isTalkShowOrSelfCredit,
   filterAndSortPersonCredits,
 } from './personFilmography';
+import {
+  isTmdbPromoJunkTitle,
+  dedupeCinemaResults,
+  resolveCanonicalCinemaId,
+  toTmdbMovieId,
+  toTmdbTvId,
+} from './tmdb';
+import type { AnimeMedia } from '../types/anime';
 
 test('shouldHideRyuFromFlags hides Ryu when disabled or any overlay flag is active', () => {
   assert.equal(shouldHideRyuFromFlags({ enabled: false }), true);
@@ -26,6 +34,7 @@ test('shouldHideRyuFromFlags hides Ryu when disabled or any overlay flag is acti
     'levelMilestoneOpen',
     'signInModalOpen',
     'updateModalOpen',
+    'profileOpen',
   ] as const;
 
   for (const key of blockingFlags) {
@@ -158,4 +167,67 @@ test('filterAndSortPersonCredits dedupes media_type:id and sorts by vote-count-w
   assert.equal(result[0].title, 'Blockbuster');
   assert.equal(result[1].name, 'Blockbuster Series');
   assert.equal(result[2].title, 'Indie Film');
+});
+
+test('isTmdbPromoJunkTitle flags promotional specials and keeps real titles', () => {
+  assert.equal(isTmdbPromoJunkTitle('Avatar: Fire and Ash World Premiere'), true);
+  assert.equal(isTmdbPromoJunkTitle('The Boys Behind the Scenes'), true);
+  assert.equal(isTmdbPromoJunkTitle('Dune Red Carpet Special'), true);
+  assert.equal(isTmdbPromoJunkTitle('Deadpool Sneak Peek'), true);
+  assert.equal(isTmdbPromoJunkTitle('Making of Arcane'), true);
+  assert.equal(isTmdbPromoJunkTitle('The Boys'), false);
+  assert.equal(isTmdbPromoJunkTitle('Dune: Part Two'), false);
+  assert.equal(isTmdbPromoJunkTitle('Severance'), false);
+});
+
+test('dedupeCinemaResults removes promo junk and duplicate normalized title+year items', () => {
+  const mk = (id: number, title: string, year: number, kind: 'movie' | 'tv' = 'movie'): AnimeMedia =>
+    ({
+      id,
+      type: 'CINEMA',
+      cinemaKind: kind,
+      format: kind === 'movie' ? 'MOVIE' : 'TV',
+      title: { english: title, romaji: title, native: null },
+      coverImage: { large: null, extraLarge: null, color: null },
+      seasonYear: year,
+      genres: [],
+    }) as unknown as AnimeMedia;
+
+  const deduped = dedupeCinemaResults([
+    mk(100_000_001, 'Dune: Part Two', 2024, 'movie'),
+    mk(100_000_002, 'Dune: Part Two (2024)', 2024, 'movie'),
+    mk(100_000_003, 'Dune: Part Two Red Carpet', 2024, 'movie'),
+    mk(200_000_004, 'The Boys', 2019, 'tv'),
+  ]);
+  assert.equal(deduped.length, 2);
+  assert.equal(deduped[0].id, 100_000_001);
+  assert.equal(deduped[1].id, 200_000_004);
+});
+
+test('resolveCanonicalCinemaId preserves TV offset instead of colliding with movie IDs', () => {
+  // The Boys TV series mistakenly stored with movie offset 100_076_479 must remap to TV offset 200_076_479
+  assert.equal(
+    resolveCanonicalCinemaId(toTmdbMovieId(76479), {
+      mediaType: 'CINEMA',
+      format: 'TV',
+      tmdbId: 76479,
+      totalEpisodes: 32,
+    }),
+    toTmdbTvId(76479)
+  );
+  // Real movie stays in movie offset range
+  assert.equal(
+    resolveCanonicalCinemaId(toTmdbMovieId(693134), {
+      mediaType: 'CINEMA',
+      format: 'MOVIE',
+      tmdbId: 693134,
+      totalEpisodes: 1,
+    }),
+    toTmdbMovieId(693134)
+  );
+  // Anime IDs stay untouched
+  assert.equal(
+    resolveCanonicalCinemaId(21, { mediaType: 'ANIME', format: 'TV', totalEpisodes: 1122 }),
+    21
+  );
 });

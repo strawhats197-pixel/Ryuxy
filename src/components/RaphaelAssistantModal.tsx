@@ -192,33 +192,25 @@ const CelestialSigilStage: React.FC<{
 }> = ({state, compact = false, children}) => (
   <div
     data-raphael-stage-state={state}
-    className={`relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl border border-amber-200/18 shadow-[0_22px_54px_rgba(0,0,0,0.58)] ${
-      compact ? 'px-4 py-6 sm:px-6 sm:py-7' : 'px-5 py-7 sm:px-8 sm:py-9'
+    className={`relative w-full max-w-full min-w-0 box-border flex flex-col items-center text-center ${
+      compact ? 'px-2 py-6' : 'px-2 py-8 sm:py-10'
     }`}
-    style={{
-      background:
-        'radial-gradient(circle at 38% 24%, #192b27 0%, #0a1412 58%, #050908 100%)',
-    }}
   >
-    <div className="relative z-10 w-full max-w-full min-w-0 box-border flex flex-col items-center text-center space-y-4">
-      {/* 116px Transparent Celestial Crescent & 4-Point Astral Star Centerpiece */}
+    <div className="relative z-10 w-full max-w-full min-w-0 box-border flex flex-col items-center text-center space-y-5">
+      {/* Floating Transparent Celestial Crescent & Astral Star directly on OLED #050507 */}
       <div className="relative inline-flex items-center justify-center py-2 max-w-full">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -inset-6 rounded-full"
+          className="pointer-events-none absolute -inset-12 rounded-full transition-opacity duration-700"
           style={{
             background:
               state === 'thinking'
-                ? 'radial-gradient(circle, rgba(243,223,162,0.22) 0%, rgba(120,210,196,0.16) 42%, transparent 74%)'
-                : state === 'greeting'
-                ? 'radial-gradient(circle, rgba(255,248,225,0.22) 0%, rgba(184,216,208,0.14) 44%, transparent 74%)'
-                : state === 'loading'
-                ? 'radial-gradient(circle, rgba(216,243,236,0.18) 0%, rgba(243,223,162,0.12) 44%, transparent 74%)'
-                : 'radial-gradient(circle, rgba(184,216,208,0.14) 0%, rgba(45,118,110,0.08) 46%, transparent 74%)',
+                ? 'radial-gradient(circle, rgba(243,223,162,0.16) 0%, rgba(16,185,129,0.09) 42%, transparent 72%)'
+                : 'radial-gradient(circle, rgba(243,223,162,0.11) 0%, rgba(16,185,129,0.06) 44%, transparent 72%)',
           }}
         />
         <RaphaelSigilIcon
-          size={116}
+          size={112}
           mode="full"
           state={state}
           className="relative z-10"
@@ -258,6 +250,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [lastFailedPrompt, setLastFailedPrompt] = useState('');
   const [chatMessages, setChatMessages] = useState<RaphaelChatMessage[]>(() =>
     loadStoredChatMessages()
   );
@@ -583,6 +576,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
 
     setLoading(true);
     setErrorMsg('');
+    setLastFailedPrompt('');
     setStreamingReply('');
 
     const priorContexts = buildConversationTurnContexts(priorMessagesSnapshot);
@@ -837,9 +831,12 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         }
         if (mountedRef.current) {
           setStreamingReply('');
-          setErrorMsg(
-            formatFirestoreErrorMessage(err, 'Raphael could not process that request right now.')
-          );
+          const rawMsg = err instanceof Error ? err.message : '';
+          const friendly = /timed?\s*out|timeout|aborted/i.test(rawMsg)
+            ? 'Raphael took too long to respond. Tap Retry to try again.'
+            : formatFirestoreErrorMessage(err, 'Raphael could not process that request right now.');
+          setErrorMsg(friendly);
+          if (activePrompt) setLastFailedPrompt(activePrompt);
         }
       }
       if (mountedRef.current) {
@@ -1122,50 +1119,44 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Raphael Page"
-      className="fixed inset-0 z-[100] w-full max-w-full min-w-0 box-border overflow-x-hidden bg-[#09090d] text-white flex flex-col"
+      className="fixed inset-0 z-[100] w-full max-w-full min-w-0 box-border overflow-x-hidden bg-[#050507] text-white flex flex-col"
     >
-      {/* Top App Bar */}
-      <header className="relative z-10 shrink-0 w-full max-w-full min-w-0 box-border border-b border-white/10 bg-[#09090d]/92 backdrop-blur-xl pt-[calc(env(safe-area-inset-top)+0.75rem)] px-3 sm:px-4 pb-3">
+      {/* Top App Bar — clean icon-only controls */}
+      <header className="relative z-10 shrink-0 w-full max-w-full min-w-0 box-border border-b border-white/[0.06] bg-[#050507]/92 backdrop-blur-xl pt-[calc(env(safe-area-inset-top)+0.65rem)] px-3 sm:px-4 pb-2.5">
         <div className="max-w-3xl mx-auto w-full max-w-full min-w-0 box-border flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
               onClick={onClose}
               aria-label="Back from Raphael"
-              className="min-h-10 px-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 shrink-0 transition"
+              className="h-9 w-9 rounded-full hover:bg-white/[0.08] text-zinc-200 hover:text-white inline-flex items-center justify-center shrink-0 transition"
             >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Back</span>
+              <ArrowLeft className="w-5 h-5" />
             </button>
 
-            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 overflow-hidden">
-              <RaphaelSigilIcon size={28} mode="compact" state={raphaelState} className="shrink-0" />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 flex-wrap min-w-0 max-w-full">
-                  <h2 className="text-sm sm:text-base font-bold text-white truncate">
-                    Raphael
-                  </h2>
-                  <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] px-2 py-0.5 rounded-full bg-rose-500/12 border border-amber-400/25 text-amber-200/90 whitespace-nowrap shrink-0">
-                    WISDOM KING
-                  </span>
-                </div>
+            <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+              <RaphaelSigilIcon size={24} mode="compact" state={raphaelState} className="shrink-0" />
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-[15px] font-semibold text-white truncate">
+                  Raphael
+                </h2>
+                <span className="text-[9px] font-semibold uppercase tracking-[0.14em] px-1.5 py-0.5 rounded-md bg-amber-300/[0.08] text-amber-200/80 whitespace-nowrap shrink-0">
+                  WISDOM KING
+                </span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleClearChat}
-              disabled={!hasConversationContent && !loading}
-              aria-label="Clear chat"
-              title="Clear chat history"
-              className="min-h-10 px-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-300 hover:text-white inline-flex items-center gap-1.5 shrink-0 disabled:opacity-40 transition"
-            >
-              <Trash2 className="w-4 h-4" />
-              <span className="hidden sm:inline">Clear</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleClearChat}
+            disabled={!hasConversationContent && !loading}
+            aria-label="Clear chat"
+            title="Clear chat history"
+            className="h-9 w-9 rounded-full hover:bg-white/[0.08] text-zinc-400 hover:text-white inline-flex items-center justify-center shrink-0 disabled:opacity-30 transition"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
         </div>
       </header>
 
@@ -1227,13 +1218,13 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                             void handleAsk(card.prompt);
                           }
                         }}
-                        className="group flex flex-col items-start gap-1 rounded-xl bg-white/[0.045] hover:bg-white/[0.09] border border-white/[0.09] hover:border-amber-200/25 p-2.5 sm:p-3 text-left transition min-w-0"
+                        className="group flex flex-col items-start gap-1 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] p-3 text-left transition min-w-0"
                       >
-                        <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-300">
+                        <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-zinc-300">
                           <Icon className={`w-3.5 h-3.5 shrink-0 ${card.accent}`} />
                           <span>{card.label}</span>
                         </span>
-                        <span className="text-[11px] sm:text-xs text-slate-200/90 leading-snug line-clamp-2">
+                        <span className="text-[11.5px] text-zinc-400 group-hover:text-zinc-200 leading-snug line-clamp-2 transition-colors">
                           {card.upload ? 'Upload a frame to identify the anime' : card.prompt}
                         </span>
                       </button>
@@ -1441,53 +1432,43 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             )
           )}
 
-          {/* Live Streaming Draft with 28px Active Thinking/Loading Raphael Sigil */}
+          {/* Live Streaming Draft — minimal clean message */}
           {streamingReply && (
-            <div className="flex items-start gap-2.5 w-full max-w-full min-w-0 box-border">
-              <div className="shrink-0 pt-1">
-                <RaphaelSigilIcon
-                  size={28}
-                  mode="compact"
-                  state={raphaelState === 'loading' ? 'loading' : 'thinking'}
-                />
-              </div>
-              <div className="rx-glass-card flex-1 min-w-0 box-border rounded-2xl rounded-tl-sm p-4 border border-amber-200/25">
-                <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line break-words">
+            <div className="w-full max-w-full min-w-0 box-border">
+              <div className="rounded-2xl rounded-tl-sm p-3.5 sm:p-4 bg-white/[0.04]">
+                <p className="text-sm text-zinc-100 leading-relaxed whitespace-pre-line break-words">
                   {streamingReply}
                 </p>
               </div>
             </div>
           )}
 
-          {/* Active Thinking / Loading State: Borderless Animated Raphael Emblem */}
-          {loading && !streamingReply && chatMessages.length > 0 && (
-            <div className="flex items-center gap-3 py-2 px-1 w-full max-w-full min-w-0 bg-transparent border-0">
-              <RaphaelSigilIcon
-                size={56}
-                state={raphaelState === 'loading' ? 'loading' : 'thinking'}
-                className="shrink-0"
-              />
-              <span className="text-xs text-slate-400 truncate min-w-0">
-                {statusMsg || 'Thinking...'}
+          {/* Minimal Shimmer Thinking Indicator (no oversized AI emblem) */}
+          {loading && !streamingReply && (
+            <div className="flex items-center gap-2 py-2 px-1 w-full max-w-full min-w-0">
+              <span className="text-xs font-medium text-zinc-400 animate-pulse">
+                {statusMsg && !/streaming/i.test(statusMsg) ? statusMsg : 'Thinking...'}
               </span>
             </div>
           )}
 
-          {statusMsg && !(loading && !streamingReply && chatMessages.length > 0) && (
-            <div className="flex items-center gap-2.5 w-full max-w-full min-w-0 box-border text-xs text-amber-100/95 bg-amber-400/10 border border-amber-200/20 px-3 py-2 rounded-xl">
-              <RaphaelSigilIcon
-                size={28}
-                mode="compact"
-                state={raphaelState === 'loading' ? 'loading' : 'thinking'}
-                className="shrink-0"
-              />
-              <span className="break-words min-w-0">{statusMsg}</span>
-            </div>
-          )}
-
           {errorMsg && (
-            <div className="w-full max-w-full min-w-0 box-border text-xs text-rose-300 bg-rose-500/15 border border-rose-500/30 px-3 py-2.5 rounded-xl break-words">
-              {errorMsg}
+            <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between gap-3 text-xs text-rose-200 bg-rose-500/[0.12] px-3.5 py-2.5 rounded-xl">
+              <span className="break-words min-w-0 flex-1">{errorMsg}</span>
+              {lastFailedPrompt && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const retryPrompt = lastFailedPrompt;
+                    setErrorMsg('');
+                    setLastFailedPrompt('');
+                    void handleAsk(retryPrompt);
+                  }}
+                  className="shrink-0 min-h-[30px] px-3 rounded-lg bg-white text-[#08080A] text-[11px] font-semibold hover:bg-zinc-200 transition-colors"
+                >
+                  Retry
+                </button>
+              )}
             </div>
           )}
 
@@ -1495,11 +1476,11 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         </div>
       </main>
 
-      {/* Sticky Bottom Composer Bar — borderless so rounded box floats cleanly on dark background */}
-      <footer className="relative z-10 shrink-0 w-full max-w-full min-w-0 box-border bg-[#09090d] px-3 sm:px-4 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
-        <div className="relative z-10 max-w-3xl mx-auto w-full max-w-full min-w-0 box-border space-y-2.5">
+      {/* Modern Floating Obsidian Composer Bar */}
+      <footer className="relative z-10 shrink-0 w-full max-w-full min-w-0 box-border bg-[#050507] px-3 sm:px-4 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+        <div className="relative z-10 max-w-3xl mx-auto w-full max-w-full min-w-0 box-border space-y-2">
           {imageDataUrl && (
-            <div className="relative inline-flex max-w-full min-w-0 box-border items-center gap-3 p-2 rounded-xl bg-black/50 border border-white/10">
+            <div className="relative inline-flex max-w-full min-w-0 box-border items-center gap-3 p-2 rounded-xl bg-white/[0.05]">
               <img
                 src={imageDataUrl}
                 alt="Screenshot preview"
@@ -1519,7 +1500,24 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             </div>
           )}
 
-          <div className="relative w-full max-w-full min-w-0 box-border rounded-2xl bg-[#101218] p-3 space-y-2.5 border border-white/12 shadow-[0_14px_34px_-16px_rgba(0,0,0,0.85)]">
+          <div className="relative w-full max-w-full min-w-0 box-border rounded-2xl bg-[#101218] px-3 py-2 flex items-end gap-1.5 border border-white/[0.08] shadow-[0_14px_34px_-16px_rgba(0,0,0,0.85)]">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              aria-label="Identify screenshot"
+              title="Identify screenshot"
+              className="h-9 w-9 rounded-full hover:bg-white/[0.08] text-zinc-400 hover:text-white inline-flex items-center justify-center shrink-0 transition"
+            >
+              <Camera className="w-[18px] h-[18px]" />
+            </button>
+
             <textarea
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}
@@ -1529,137 +1527,107 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                   void handleAsk();
                 }
               }}
-              rows={2}
+              rows={1}
               placeholder="Ask Raphael anything..."
-              className="relative z-10 w-full max-w-full min-w-0 box-border bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none resize-none"
+              className="relative z-10 flex-1 min-w-0 max-h-28 py-2 bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none resize-none leading-snug"
             />
 
-            <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 w-full max-w-full min-w-0">
-              <div className="flex items-center gap-2">
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  className="min-h-10 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-slate-200 flex items-center gap-1.5"
-                >
-                  <Camera className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                  <span className="hidden sm:inline">Identify Screenshot</span>
-                  <span className="sm:hidden">Screenshot</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (listeningVoice) {
-                      stopSpeechRecognition();
-                      setListeningVoice(false);
-                      return;
-                    }
-                    type SpeechRecInstance = {
-                      lang: string;
-                      interimResults: boolean;
-                      onresult: ((ev: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null;
-                      onerror: (() => void) | null;
-                      onend: (() => void) | null;
-                      start: () => void;
-                      stop: () => void;
-                      abort?: () => void;
-                    };
-                    const win = window as unknown as {
-                      SpeechRecognition?: new () => SpeechRecInstance;
-                      webkitSpeechRecognition?: new () => SpeechRecInstance;
-                    };
-                    const RecCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
-                    if (!RecCtor) {
-                      setErrorMsg('Voice dictation is not supported on this device.');
-                      return;
-                    }
-                    stopSpeechRecognition();
-                    const rec = new RecCtor();
-                    rec.lang = 'en-US';
-                    rec.interimResults = false;
-                    rec.onresult = (ev) => {
-                      if (!mountedRef.current || !isOpenRef.current || speechRecRef.current !== rec) {
-                        return;
-                      }
-                      const spoken = ev.results?.[0]?.[0]?.transcript?.trim() || '';
-                      if (spoken) {
-                        setQueryText(spoken);
-                        void handleAsk(spoken);
-                      }
-                    };
-                    rec.onerror = () => {
-                      if (speechRecRef.current === rec) {
-                        speechRecRef.current = null;
-                      }
-                      if (mountedRef.current) setListeningVoice(false);
-                    };
-                    rec.onend = () => {
-                      if (speechRecRef.current === rec) {
-                        speechRecRef.current = null;
-                      }
-                      if (mountedRef.current) setListeningVoice(false);
-                    };
-                    speechRecRef.current = rec;
-                    setListeningVoice(true);
-                    try {
-                      rec.start();
-                    } catch {
-                      if (speechRecRef.current === rec) {
-                        speechRecRef.current = null;
-                      }
-                      setListeningVoice(false);
-                      setErrorMsg('Could not start voice dictation.');
-                    }
-                  }}
-                  aria-label={listeningVoice ? 'Stop voice input' : 'Speak prompt'}
-                  title="Voice command (e.g. Play chill music)"
-                  className={`min-h-10 w-10 rounded-xl border flex items-center justify-center transition-colors ${
-                    listeningVoice
-                      ? 'bg-rose-500/20 border-rose-400/50 text-rose-300 animate-pulse'
-                      : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-200'
-                  }`}
-                >
-                  {listeningVoice ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                </button>
-              </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (listeningVoice) {
+                  stopSpeechRecognition();
+                  setListeningVoice(false);
+                  return;
+                }
+                type SpeechRecInstance = {
+                  lang: string;
+                  interimResults: boolean;
+                  onresult: ((ev: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null;
+                  onerror: (() => void) | null;
+                  onend: (() => void) | null;
+                  start: () => void;
+                  stop: () => void;
+                  abort?: () => void;
+                };
+                const win = window as unknown as {
+                  SpeechRecognition?: new () => SpeechRecInstance;
+                  webkitSpeechRecognition?: new () => SpeechRecInstance;
+                };
+                const RecCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
+                if (!RecCtor) {
+                  setErrorMsg('Voice dictation is not supported on this device.');
+                  return;
+                }
+                stopSpeechRecognition();
+                const rec = new RecCtor();
+                rec.lang = 'en-US';
+                rec.interimResults = false;
+                rec.onresult = (ev) => {
+                  if (!mountedRef.current || !isOpenRef.current || speechRecRef.current !== rec) {
+                    return;
+                  }
+                  const spoken = ev.results?.[0]?.[0]?.transcript?.trim() || '';
+                  if (spoken) {
+                    setQueryText(spoken);
+                    void handleAsk(spoken);
+                  }
+                };
+                rec.onerror = () => {
+                  if (speechRecRef.current === rec) {
+                    speechRecRef.current = null;
+                  }
+                  if (mountedRef.current) setListeningVoice(false);
+                };
+                rec.onend = () => {
+                  if (speechRecRef.current === rec) {
+                    speechRecRef.current = null;
+                  }
+                  if (mountedRef.current) setListeningVoice(false);
+                };
+                speechRecRef.current = rec;
+                setListeningVoice(true);
+                try {
+                  rec.start();
+                } catch {
+                  if (speechRecRef.current === rec) {
+                    speechRecRef.current = null;
+                  }
+                  setListeningVoice(false);
+                  setErrorMsg('Could not start voice dictation.');
+                }
+              }}
+              aria-label={listeningVoice ? 'Stop voice input' : 'Speak prompt'}
+              title="Voice command (e.g. Play chill music)"
+              className={`h-9 w-9 rounded-full inline-flex items-center justify-center shrink-0 transition-colors ${
+                listeningVoice
+                  ? 'bg-rose-500/20 text-rose-300 animate-pulse'
+                  : 'hover:bg-white/[0.08] text-zinc-400 hover:text-white'
+              }`}
+            >
+              {listeningVoice ? <MicOff className="w-[18px] h-[18px]" /> : <Mic className="w-[18px] h-[18px]" />}
+            </button>
 
-              <div className="flex items-center gap-2">
-                {loading && (
-                  <button
-                    type="button"
-                    onClick={handleStop}
-                    className="min-h-10 px-3.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs font-semibold text-rose-200 flex items-center gap-1.5"
-                  >
-                    <Square className="w-3.5 h-3.5 fill-current" />
-                    <span>Stop</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() => void handleAsk()}
-                  className="min-h-10 px-4 rounded-xl bg-[#11151d] hover:bg-[#19202c] border border-amber-200/35 shadow-[0_6px_18px_-8px_rgba(242,223,176,0.45)] text-xs sm:text-sm font-semibold text-[#f2dfb0] flex items-center gap-2 disabled:opacity-60 transition"
-                >
-                  {loading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Streaming...
-                    </>
-                  ) : (
-                    <>
-                      <Send className="w-4 h-4" />
-                      Ask Raphael
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
+            {loading ? (
+              <button
+                type="button"
+                onClick={handleStop}
+                aria-label="Stop response"
+                className="h-9 px-3.5 rounded-full bg-white text-[#08080A] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 hover:bg-zinc-200 transition"
+              >
+                <Square className="w-3 h-3 fill-current" />
+                <span>Stop</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleAsk()}
+                aria-label="Send message to Raphael"
+                className="h-9 w-9 rounded-full bg-white text-[#08080A] inline-flex items-center justify-center shrink-0 hover:bg-zinc-200 transition disabled:opacity-40"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
       </footer>

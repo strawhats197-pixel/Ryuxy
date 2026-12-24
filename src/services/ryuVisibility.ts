@@ -19,6 +19,7 @@ export interface RyuExplicitHideFlags {
   levelMilestoneOpen?: boolean;
   signInModalOpen?: boolean;
   updateModalOpen?: boolean;
+  profileOpen?: boolean;
 }
 
 /**
@@ -56,7 +57,8 @@ export function shouldHideRyuFromFlags(flags: RyuExplicitHideFlags): boolean {
       flags.sharedPreviewOpen ||
       flags.levelMilestoneOpen ||
       flags.signInModalOpen ||
-      flags.updateModalOpen
+      flags.updateModalOpen ||
+      flags.profileOpen
   );
 }
 

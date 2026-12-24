@@ -125,6 +125,86 @@ export function parseCinemaId(id: number): {
   return {kind: 'movie', source: 'tmdb', rawId, tmdbId: rawId};
 }
 
+const TMDB_PROMO_JUNK_RE =
+  /\b(world premiere|red carpet|behind the scenes|making of|sneak peek|special look|featurette|fan event|livestream|aftershow|premiere special)\b/i;
+
+export function isTmdbPromoJunkTitle(title: string): boolean {
+  const clean = (title || '').trim();
+  if (!clean) return false;
+  return TMDB_PROMO_JUNK_RE.test(clean);
+}
+
+function normalizeCinemaDedupeKey(media: AnimeMedia): string {
+  const rawTitle = media.title?.english || media.title?.romaji || media.title?.native || '';
+  const stripped = stripCinemaTitleParentheticals(rawTitle)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  const yr = media.seasonYear && media.seasonYear >= 1900 ? String(media.seasonYear) : '';
+  const kind = media.cinemaKind || (media.format === 'MOVIE' ? 'movie' : 'tv');
+  return `${kind}:${stripped}:${yr}`;
+}
+
+export function dedupeCinemaResults(items: AnimeMedia[]): AnimeMedia[] {
+  const out: AnimeMedia[] = [];
+  const seenIds = new Set<number>();
+  const seenKeys = new Set<string>();
+  for (const item of items) {
+    const title = item.title?.english || item.title?.romaji || item.title?.native || '';
+    if (isTmdbPromoJunkTitle(title)) continue;
+    if (seenIds.has(item.id)) continue;
+    const key = normalizeCinemaDedupeKey(item);
+    if (key && !key.endsWith('::') && seenKeys.has(key)) continue;
+    seenIds.add(item.id);
+    if (key && !key.endsWith('::')) seenKeys.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+export function resolveCanonicalCinemaId(
+  id: number,
+  meta?: {
+    mediaType?: string | null;
+    format?: string | null;
+    tmdbId?: number | null;
+    cinemaKind?: string | null;
+    totalEpisodes?: number | null;
+    seasonsCount?: number | null;
+  }
+): number {
+  if (!Number.isFinite(id) || id <= 0) return id;
+  const mt = String(meta?.mediaType || '').toUpperCase();
+  const fmt = String(meta?.format || '').toUpperCase();
+  const isCinema = mt === 'CINEMA' || Boolean(meta?.tmdbId) || id >= TMDB_MOVIE_OFFSET;
+  if (!isCinema) return id;
+
+  // Leave non-TMDB synthetic ID spaces untouched (TVMaze / IMDb)
+  if (id >= TVMAZE_SHOW_OFFSET) return id;
+
+  const explicitlyTv =
+    meta?.cinemaKind === 'tv' ||
+    fmt === 'TV' ||
+    fmt === 'TV_SHORT' ||
+    (typeof meta?.seasonsCount === 'number' && meta.seasonsCount >= 1) ||
+    (typeof meta?.totalEpisodes === 'number' && meta.totalEpisodes > 1);
+  const explicitlyMovie = !explicitlyTv && (meta?.cinemaKind === 'movie' || fmt === 'MOVIE');
+
+  const rawTmdbId =
+    typeof meta?.tmdbId === 'number' && meta.tmdbId > 0 && meta.tmdbId < TMDB_MOVIE_OFFSET
+      ? Math.round(meta.tmdbId)
+      : id >= TMDB_TV_OFFSET
+      ? id - TMDB_TV_OFFSET
+      : id >= TMDB_MOVIE_OFFSET
+      ? id - TMDB_MOVIE_OFFSET
+      : Math.round(id);
+
+  if (rawTmdbId <= 0) return id;
+  if (explicitlyTv) return toTmdbTvId(rawTmdbId);
+  if (explicitlyMovie) return toTmdbMovieId(rawTmdbId);
+  return id;
+}
+
 export const TMDB_GENRES: {id: number; name: string}[] = [
   {id: 28, name: 'Action'},
   {id: 12, name: 'Adventure'},
@@ -1276,8 +1356,10 @@ export async function fetchTrendingCinema(
           if (json.ok && (json.results?.length ?? 0) > 0) {
             const forced = kind === 'all' ? undefined : kind;
             return {
-              items: filterOutJapaneseAnimeMedia(
-                (json.results ?? []).map((r) => normalizeTmdbToAnimeMedia(r, forced))
+              items: dedupeCinemaResults(
+                filterOutJapaneseAnimeMedia(
+                  (json.results ?? []).map((r) => normalizeTmdbToAnimeMedia(r, forced))
+                )
               ),
             };
           }
@@ -1295,7 +1377,7 @@ export async function fetchTrendingCinema(
       if (fallbackItems.length === 0) {
         throw new Error('Unable to fetch trending cinema.');
       }
-      return {items: filterOutJapaneseAnimeMedia(fallbackItems)};
+      return {items: dedupeCinemaResults(filterOutJapaneseAnimeMedia(fallbackItems))};
     },
     {signal, ttlMs: SWR_DEFAULT_TTL_MS, onUpdate}
   ).catch((err) => {
@@ -1402,35 +1484,20 @@ export async function searchCinema(params: {
                 items = items.filter((i) => i.countryOfOrigin === 'KR');
               }
               if (items.length > 0 || page > 1) {
+                items = dedupeCinemaResults(items);
                 const immediate = {items, matchedStudio};
                 writeCinemaSearchMemCache(swrKey, immediate);
                 // Hydrate sparse results in the background without blocking initial display
                 if (page === 1 && items.length < 5 && !sig?.aborted && !matchedStudio && onUpdate) {
                   void (async () => {
-                    const extraFallback = filterOutJapaneseAnimeMedia(
-                      await fetchDirectClientFallback(params).catch(() => []),
-                      matchedStudio
-                    );
-                    if (sig?.aborted || extraFallback.length === 0) return;
-                    const merged = [...items];
-                    const seenIds = new Set(merged.map((i) => i.id));
-                    const seenTitles = new Set(
-                      merged.map(
-                        (i) =>
-                          `${(i.title.english || i.title.romaji || '')
-                            .toLowerCase()
-                            .replace(/[^a-z0-9]/g, '')}:${i.seasonYear || ''}`
+                    const extraFallback = dedupeCinemaResults(
+                      filterOutJapaneseAnimeMedia(
+                        await fetchDirectClientFallback(params).catch(() => []),
+                        matchedStudio
                       )
                     );
-                    for (const extra of extraFallback) {
-                      const titleKey = `${(extra.title.english || extra.title.romaji || '')
-                        .toLowerCase()
-                        .replace(/[^a-z0-9]/g, '')}:${extra.seasonYear || ''}`;
-                      if (seenIds.has(extra.id) || seenTitles.has(titleKey)) continue;
-                      seenIds.add(extra.id);
-                      seenTitles.add(titleKey);
-                      merged.push(extra);
-                    }
+                    if (sig?.aborted || extraFallback.length === 0) return;
+                    const merged = dedupeCinemaResults([...items, ...extraFallback]);
                     if (merged.length > items.length) {
                       const updated = {items: merged, matchedStudio};
                       writeCinemaSearchMemCache(swrKey, updated);
@@ -1469,8 +1536,10 @@ export async function searchCinema(params: {
             if (json.ok && (json.results?.length ?? 0) > 0) {
               const forced = kind === 'movie' ? 'movie' : kind === 'tv' || kind === 'kdrama' ? 'tv' : undefined;
               const payload = {
-                items: filterOutJapaneseAnimeMedia(
-                  (json.results ?? []).map((r) => normalizeTmdbToAnimeMedia(r, forced))
+                items: dedupeCinemaResults(
+                  filterOutJapaneseAnimeMedia(
+                    (json.results ?? []).map((r) => normalizeTmdbToAnimeMedia(r, forced))
+                  )
                 ),
               };
               writeCinemaSearchMemCache(swrKey, payload);
@@ -1488,7 +1557,7 @@ export async function searchCinema(params: {
         throw new Error('Unable to search Cinema.');
       }
       const fallbackPayload = {
-        items: filterOutJapaneseAnimeMedia(fallbackItems, clientMatchedStudio),
+        items: dedupeCinemaResults(filterOutJapaneseAnimeMedia(fallbackItems, clientMatchedStudio)),
         matchedStudio: fallbackItems.length > 0 ? clientMatchedStudio : undefined,
       };
       writeCinemaSearchMemCache(swrKey, fallbackPayload);
@@ -1527,19 +1596,51 @@ async function fetchCinemaPublicEnrichment(
   titleHint: string,
   kind: 'movie' | 'tv',
   imdbId?: string | null,
-  externalSignal?: AbortSignal
+  externalSignal?: AbortSignal,
+  yearHint?: number | null
 ): Promise<PublicCinemaEnrichment | null> {
   const cleanTitle = stripCinemaTitleParentheticals(titleHint);
   const validImdb = imdbId && /^tt\d{5,12}$/i.test(imdbId) ? imdbId : null;
   if (!cleanTitle && !validImdb) return null;
 
   const storedOmdbKey = (getStoredCinemaKeys().omdbKey || '').trim();
+  const norm = (s: string) =>
+    stripCinemaTitleParentheticals(s)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  const expectedNorm = norm(cleanTitle);
+  const yearMatches = (rawYear?: string | number | null): boolean => {
+    if (!yearHint || yearHint < 1900 || rawYear === null || rawYear === undefined) return true;
+    const match = String(rawYear).match(/\b(19\d{2}|20\d{2})\b/);
+    if (!match) return true;
+    return Math.abs(Number(match[1]) - yearHint) <= 1;
+  };
+  const exactOrCloseTitleMatch = (candidateTitle?: string | null): boolean => {
+    if (!expectedNorm) return true;
+    const cand = norm(candidateTitle || '');
+    if (!cand) return false;
+    return cand === expectedNorm;
+  };
 
   const fetchOmdb = async (): Promise<Record<string, string> | null> => {
+    const validateOmdb = (detail: Record<string, string>): Record<string, string> | null => {
+      if (detail.Response !== 'True') return null;
+      const omdbType = String(detail.Type || '').toLowerCase();
+      if (kind === 'tv' && omdbType && omdbType !== 'series') return null;
+      if (kind === 'movie' && omdbType && omdbType !== 'movie') return null;
+      if (!validImdb) {
+        if (!exactOrCloseTitleMatch(detail.Title)) return null;
+        if (!yearMatches(detail.Year)) return null;
+      }
+      return detail;
+    };
     try {
       const qs = new URLSearchParams();
       if (validImdb) qs.set('imdbId', validImdb);
       if (cleanTitle) qs.set('title', cleanTitle);
+      if (yearHint && yearHint >= 1900) qs.set('year', String(yearHint));
+      qs.set('type', kind === 'tv' ? 'series' : 'movie');
       const serverResp = await fetch(apiUrl(`/api/omdb/detail?${qs.toString()}`), {
         headers: getCinemaKeyHeaders(),
         signal: buildTmdbSignal(externalSignal, 3200),
@@ -1549,20 +1650,24 @@ async function fetchCinemaPublicEnrichment(
           ok?: boolean;
           detail?: Record<string, string>;
         };
-        if (json.ok && json.detail && json.detail.Response === 'True') {
-          return json.detail;
+        if (json.ok && json.detail) {
+          const valid = validateOmdb(json.detail);
+          if (valid) return valid;
         }
       }
       if (storedOmdbKey) {
+        const omdbTypeParam = kind === 'tv' ? '&type=series' : '&type=movie';
+        const yearParam = yearHint && yearHint >= 1900 ? `&y=${yearHint}` : '';
         const directUrl = validImdb
           ? `https://www.omdbapi.com/?i=${encodeURIComponent(validImdb)}&plot=full&apikey=${encodeURIComponent(storedOmdbKey)}`
-          : `https://www.omdbapi.com/?t=${encodeURIComponent(cleanTitle)}&plot=full&apikey=${encodeURIComponent(storedOmdbKey)}`;
+          : `https://www.omdbapi.com/?t=${encodeURIComponent(cleanTitle)}${omdbTypeParam}${yearParam}&plot=full&apikey=${encodeURIComponent(storedOmdbKey)}`;
         const directResp = await fetch(directUrl, {
           signal: buildTmdbSignal(externalSignal, 3200),
         });
         if (directResp.ok) {
           const j = (await directResp.json()) as Record<string, string>;
-          if (j.Response === 'True') return j;
+          const valid = validateOmdb(j);
+          if (valid) return valid;
         }
       }
     } catch {
@@ -1580,17 +1685,14 @@ async function fetchCinemaPublicEnrichment(
       const resp = await fetch(url, {signal: buildTmdbSignal(externalSignal, 3500)});
       if (!resp.ok) return null;
       const json = (await resp.json()) as {results?: Record<string, unknown>[]};
-      const lower = cleanTitle.toLowerCase();
-      const candidates = (json.results ?? []).filter((item) =>
-        isCinemaTitleRelevant(cleanTitle, String(item.trackName || item.collectionName || ''))
-      );
+      const candidates = (json.results ?? []).filter((item) => {
+        const t = String(item.trackName || item.collectionName || '');
+        if (!exactOrCloseTitleMatch(t)) return false;
+        const rd = typeof item.releaseDate === 'string' ? item.releaseDate : null;
+        return yearMatches(rd);
+      });
       if (candidates.length === 0) return null;
-      return (
-        candidates.find((item) =>
-          String(item.trackName || item.collectionName || '').toLowerCase() === lower
-        ) ||
-        candidates[0]
-      );
+      return candidates[0];
     } catch {
       return null;
     }
@@ -1605,7 +1707,8 @@ async function fetchCinemaPublicEnrichment(
       );
       if (!resp.ok) return null;
       const show = (await resp.json()) as TvMazeClientShow;
-      if (!show?.name || !isCinemaTitleRelevant(cleanTitle, show.name)) return null;
+      if (!show?.name || !exactOrCloseTitleMatch(show.name)) return null;
+      if (!yearMatches(show.premiered)) return null;
       return show;
     } catch {
       return null;
@@ -1616,13 +1719,17 @@ async function fetchCinemaPublicEnrichment(
     fetchOmdb(),
     fetchItunes(),
     fetchTvMazeFallback(),
-    fetchWikipediaCinemaSummary(cleanTitle, kind, null, externalSignal),
+    fetchWikipediaCinemaSummary(cleanTitle, kind, yearHint ?? null, externalSignal),
   ]);
 
   const omdb = omdbRes.status === 'fulfilled' ? omdbRes.value : null;
   const itunes = itunesRes.status === 'fulfilled' ? itunesRes.value : null;
   const tvMaze = tvMazeRes.status === 'fulfilled' ? tvMazeRes.value : null;
-  const wiki = wikiRes.status === 'fulfilled' ? wikiRes.value : null;
+  const rawWiki = wikiRes.status === 'fulfilled' ? wikiRes.value : null;
+  const wiki =
+    rawWiki && exactOrCloseTitleMatch(rawWiki.title) && yearMatches(rawWiki.year)
+      ? rawWiki
+      : null;
 
   if (!omdb && !itunes && !tvMaze && !wiki) return null;
 
@@ -1707,11 +1814,8 @@ async function fetchCinemaPublicEnrichment(
 
   const imdbScoreRaw =
     omdb?.imdbRating && omdb.imdbRating !== 'N/A' ? Number(omdb.imdbRating) : NaN;
-  const tvRatingRaw = typeof tvMaze?.rating?.average === 'number' ? tvMaze.rating.average : NaN;
   const imdbRating = Number.isFinite(imdbScoreRaw) && imdbScoreRaw > 0
     ? Math.round(imdbScoreRaw * 10) / 10
-    : Number.isFinite(tvRatingRaw) && tvRatingRaw > 0
-    ? Math.round(tvRatingRaw * 10) / 10
     : null;
 
   const itunesArt = upgradeItunesArtworkUrl(
@@ -1946,7 +2050,8 @@ export async function fetchCinemaDetail(
           effectiveTitle,
           detailMedia?.cinemaKind ?? parsed.kind,
           detailMedia?.imdbId || parsed.imdbId,
-          sig
+          sig,
+          detailMedia?.seasonYear ?? null
         );
         detailMedia = mergeCinemaEnrichment(
           detailMedia,
