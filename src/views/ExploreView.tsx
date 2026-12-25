@@ -43,9 +43,16 @@ import {
 } from '../services/anilist';
 import {addRecentSearch} from '../services/searchHistory';
 import {buildExploreSwrKey} from '../services/exploreHelpers';
-import {inferLocalDubMetadata} from '../services/dubMetadata';
-import {dedupeMediaPreserveLibrary} from '../services/mediaUtils';
-import {deriveLinkAudioTracks} from '../services/sheets';
+import {AudioFilterPills} from '../components/AudioAvailabilityBadges';
+import {
+  AudioFilterMode,
+  fetchAnimeDubInfo,
+  getCachedDubInfoById,
+  getMediaAudioFlags,
+  matchesAudioFilter,
+  useDubCacheVersion,
+} from '../services/dubMetadata';
+import {dedupeMediaPreserveLibrary, isStrictlyUnreleasedMedia} from '../services/mediaUtils';
 import {SWR_DEFAULT_TTL_MS} from '../services/swrCache';
 import {TMDB_GENRES, isCinemaMedia, searchCinema} from '../services/tmdb';
 import {AnimeMedia, MediaFormat, MediaStatus} from '../types/anime';
@@ -204,7 +211,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   // Shared pagination & panels
   const [page, setPage] = useState(1);
-  const [hindiDubOnly, setHindiDubOnly] = useState(false);
+  const [audioFilter, setAudioFilter] = useState<AudioFilterMode>('all');
+  const dubCacheVersion = useDubCacheVersion();
   const [showAi, setShowAi] = useState(initialPanel === 'picks');
   const [showWallpapers, setShowWallpapers] = useState(initialPanel === 'wallpapers');
   const [showSeasonal, setShowSeasonal] = useState(false);
@@ -634,25 +642,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     setCinemaKind('all');
     setCinemaGenreId('');
     setCinemaSort('trending');
-    setHindiDubOnly(false);
+    setAudioFilter('all');
     setShowSeasonal(false);
     setCombineSeasons(false);
     setMatchedStudio(null);
     setPage(1);
   };
-
-  const hindiTitleIdSet = useMemo(() => {
-    const set = new Set<number>();
-    for (const l of directLinks) {
-      if (l.platformType === 'website') continue;
-      const tracks = deriveLinkAudioTracks(l);
-      if (l.languageCategory === 'hindi_dub' || tracks.includes('hindi_dub')) {
-        if (l.targetAnilistId) set.add(l.targetAnilistId);
-        if (l.anilistId) set.add(l.anilistId);
-      }
-    }
-    return set;
-  }, [directLinks]);
 
   const instantLocalHits = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -697,21 +692,30 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     return hits;
   }, [query, watchlist, exploreMode, displayPrefs.hideSaved]);
 
+  useEffect(() => {
+    if (exploreMode !== 'anime' || (audioFilter !== 'eng_dub' && audioFilter !== 'hindi_dub')) {
+      return;
+    }
+    for (const item of results.slice(0, 40)) {
+      if (isCinemaMedia(item) || isMangaMedia(item) || isStrictlyUnreleasedMedia(item)) continue;
+      if (getCachedDubInfoById(item.id)) continue;
+      void fetchAnimeDubInfo(item);
+    }
+  }, [exploreMode, audioFilter, results]);
+
   const visibleResults = useMemo(() => {
     const mergedInput = results.length > 0 ? [...results, ...instantLocalHits] : instantLocalHits;
     const merged = dedupeMediaPreserveLibrary(mergedInput, watchlist);
     return merged.filter((m) => {
       if (displayPrefs.hideSaved && watchlist[m.id]) return false;
-      if (hindiDubOnly) {
-        if (hindiTitleIdSet.has(m.id)) return true;
-        if (!isCinemaMedia(m) && inferLocalDubMetadata(m, m.episodes ?? 0).hasHindiDub) {
-          return true;
-        }
-        return false;
+      if (audioFilter !== 'all') {
+        const flags = getMediaAudioFlags(m, directLinks);
+        if (!matchesAudioFilter(audioFilter, flags)) return false;
       }
       return true;
     });
-  }, [results, instantLocalHits, displayPrefs.hideSaved, watchlist, hindiDubOnly, hindiTitleIdSet]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [results, instantLocalHits, displayPrefs.hideSaved, watchlist, audioFilter, directLinks, dubCacheVersion]);
 
   const gridClass =
     displayPrefs.density === 'detailed'
@@ -725,7 +729,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const hasAnyActiveFilter = Boolean(
     query.trim() ||
       activeFilterCount > 0 ||
-      hindiDubOnly ||
+      audioFilter !== 'all' ||
       showSeasonal ||
       combineSeasons ||
       (exploreMode === 'anime' ? animeSort !== 'TRENDING_DESC' : cinemaSort !== 'trending')
@@ -784,7 +788,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               setDiscoverOpen(false);
               setShowSeasonal(false);
               setShowWallpapers(false);
-              setHindiDubOnly(false);
+              setAudioFilter('all');
               setMatchedStudio(null);
             }}
             className={`min-h-[34px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
@@ -956,19 +960,6 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setHindiDubOnly((v) => !v)}
-              className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
-                hindiDubOnly
-                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-                  : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-amber-400/50 text-[var(--rx-text)]'
-              }`}
-            >
-              <span className="text-[10px] font-extrabold text-amber-400">HI</span>
-              <span>Dub</span>
-            </button>
-
             {!isActiveSearch && (
               <button
                 ref={discoverBtnRef}
@@ -1023,6 +1014,16 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <span>Reset</span>
           </button>
         )}
+      </div>
+
+      {/* Compact Audio Language Filter Strip (All / Sub / Eng Dub / Hindi Dub) */}
+      <div className="w-full max-w-full min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+        <AudioFilterPills
+          value={audioFilter}
+          onChange={setAudioFilter}
+          compact
+          ariaLabel={`Filter ${exploreMode} by verified audio language`}
+        />
       </div>
 
       {/* Discover Popover (AI Picks vs Random Pick) */}
@@ -1199,10 +1200,20 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       ) : visibleResults.length === 0 ? (
         <div className="rx-glass-card rounded-2xl p-10 text-center space-y-2">
           <h3 className="font-display text-base font-semibold text-[var(--rx-text)]">
-            No matching {exploreMode === 'cinema' ? 'cinema titles' : 'anime'} found
+            {audioFilter !== 'all'
+              ? `No verified ${
+                  audioFilter === 'eng_dub'
+                    ? 'Eng Dub'
+                    : audioFilter === 'hindi_dub'
+                    ? 'Hindi Dub'
+                    : 'Sub'
+                } ${exploreMode === 'cinema' ? 'cinema titles' : 'anime'} in current results`
+              : `No matching ${exploreMode === 'cinema' ? 'cinema titles' : 'anime'} found`}
           </h3>
           <p className="text-xs text-[var(--rx-text-muted)]">
-            Try clearing filters or turning off “Hide Titles Already in My List”.
+            {audioFilter !== 'all'
+              ? 'Try switching audio back to All or refine your search.'
+              : 'Try clearing filters or turning off “Hide Titles Already in My List”.'}
           </p>
         </div>
       ) : (

@@ -924,7 +924,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     accentMotif: 'none',
     accentCount: 0,
     innerPulse: true,
-    effectLabel: 'ice sapphire pulse',
+    effectLabel: 'radiant citrine pulse',
   },
   conqueror: {
     tierKey: 'conqueror',
@@ -935,7 +935,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     accentMotif: 'none',
     accentCount: 0,
     innerPulse: true,
-    effectLabel: 'cobalt dual-stream',
+    effectLabel: 'crimson iron dual-stream',
   },
   knight: {
     tierKey: 'knight',
@@ -946,7 +946,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     accentMotif: 'none',
     accentCount: 0,
     innerPulse: true,
-    effectLabel: 'cobalt dual-stream',
+    effectLabel: 'crimson iron dual-stream',
   },
   elite: {
     tierKey: 'elite',
@@ -967,7 +967,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     accentMotif: 'aurora_stars',
     accentCount: 3,
     innerPulse: true,
-    effectLabel: 'velvet ruby surge',
+    effectLabel: 'astral cobalt surge',
   },
   mythic: {
     tierKey: 'mythic',
@@ -999,7 +999,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     counterFlow: true,
     accentMotif: 'sparks',
     accentCount: 3,
-    effectLabel: 'lunar-platinum & void-violet eclipse shimmer',
+    effectLabel: 'sovereign gold & ruby shimmer',
   },
   transcended_apex: {
     tierKey: 'transcended_apex',

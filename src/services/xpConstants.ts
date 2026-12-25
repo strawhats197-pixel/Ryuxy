@@ -21,13 +21,13 @@ export const XP_REBALANCE_VERSION = 'xp_rebalance_v4_10seq';
 export type SequenceTierKey =
   | 'newbie'          // Seq 9 · Initiate (Forged Titanium)
   | 'wanderer'        // Seq 8 · Wanderer (Glacial Jade)
-  | 'otaku'           // Seq 7 · Awakened (Ice Sapphire)
-  | 'conqueror'       // Seq 6 · Conqueror (Midnight Cobalt)
+  | 'otaku'           // Seq 7 · Awakened (Radiant Citrine & Brushed Titanium)
+  | 'conqueror'       // Seq 6 · Conqueror (Crimson Iron & Blood Garnet)
   | 'elite'           // Seq 5 · Beyonder (Royal Amethyst)
-  | 'transcended'     // Seq 4 · Ascendant (Velvet Ruby)
+  | 'transcended'     // Seq 4 · Ascendant (Astral Cobalt & Smoked Platinum)
   | 'mythic'          // Seq 3 · Supreme (Molten Solar-Amber)
   | 'seeker'          // Seq 2 · Eternal (Opal Aurora)
-  | 'emperor'         // Seq 1 · Primordial (Ancient Sovereign Gold)
+  | 'emperor'         // Seq 1 · Primordial (Sovereign Gold & Imperial Ruby)
   | 'transcended_apex'; // Seq 0 · Transcended (Rose-Gold & Blood Ruby)
 
 export type SequenceNumber = 9 | 8 | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0;
@@ -103,15 +103,15 @@ export const SEQUENCE_TIERS: readonly SequenceTierMeta[] = [
     title: 'Awakened',
     fullLabel: 'Sequence 7 · Awakened',
     compactBadge: 'SEQ 7 · AWAKENED',
-    materialName: 'Ice Sapphire',
+    materialName: 'Radiant Citrine & Brushed Titanium',
     emblemKey: 'otaku',
     minXp: 15000,
     maxXp: 39999,
     minLevel: 3,
     maxLevel: 3,
-    color: '#38BDF8',
-    secondaryColor: '#E0F2FE',
-    subtitle: 'The ice-sapphire veil parts — a sculpted aegis shield guards your awakening path.',
+    color: '#EAB308',
+    secondaryColor: '#FDE047',
+    subtitle: 'The radiant-citrine veil parts — a sculpted aegis shield guards your awakening path.',
   },
   {
     sequenceNumber: 6,
@@ -121,15 +121,15 @@ export const SEQUENCE_TIERS: readonly SequenceTierMeta[] = [
     title: 'Conqueror',
     fullLabel: 'Sequence 6 · Conqueror',
     compactBadge: 'SEQ 6 · CONQUEROR',
-    materialName: 'Midnight Cobalt',
+    materialName: 'Crimson Iron & Blood Garnet',
     emblemKey: 'conqueror',
     minXp: 40000,
     maxXp: 99999,
     minLevel: 4,
     maxLevel: 4,
-    color: '#6366F1',
-    secondaryColor: '#818CF8',
-    subtitle: 'Commanding conquered archives behind twin forged blades and a midnight-cobalt seal.',
+    color: '#DC2626',
+    secondaryColor: '#EF4444',
+    subtitle: 'Razor-forged dark titanium wings locked around twin blood-garnet cores.',
   },
   {
     sequenceNumber: 5,
@@ -157,15 +157,15 @@ export const SEQUENCE_TIERS: readonly SequenceTierMeta[] = [
     title: 'Ascendant',
     fullLabel: 'Sequence 4 · Ascendant',
     compactBadge: 'SEQ 4 · ASCENDANT',
-    materialName: 'Velvet Ruby',
+    materialName: 'Astral Cobalt & Smoked Platinum',
     emblemKey: 'transcended',
     minXp: 200000,
     maxXp: 349999,
     minLevel: 6,
     maxLevel: 6,
-    color: '#F43F5E',
-    secondaryColor: '#9F1239',
-    subtitle: 'Breaking mortal thresholds through a velvet-ruby rift framed in smoked platinum.',
+    color: '#2563EB',
+    secondaryColor: '#60A5FA',
+    subtitle: 'An ascending platinum apex piercing a swirling cobalt-sapphire nebula.',
   },
   {
     sequenceNumber: 3,
@@ -211,15 +211,15 @@ export const SEQUENCE_TIERS: readonly SequenceTierMeta[] = [
     title: 'Primordial',
     fullLabel: 'Sequence 1 · Primordial',
     compactBadge: 'SEQ 1 · PRIMORDIAL',
-    materialName: 'Lunar Platinum & Void Eclipse',
+    materialName: 'Sovereign Gold & Imperial Ruby',
     emblemKey: 'emperor',
     minXp: 750000,
     maxXp: 999999,
     minLevel: 9,
     maxLevel: 9,
-    color: '#C4B5FD',
-    secondaryColor: '#F1F5F9',
-    subtitle: 'Before light took form — a lunar-platinum eclipse halo orbiting the primordial void.',
+    color: '#D4AF37',
+    secondaryColor: '#F5D061',
+    subtitle: 'Five ancient blades forged in obsidian and sovereign gold around an imperial ruby core.',
   },
   {
     sequenceNumber: 0,

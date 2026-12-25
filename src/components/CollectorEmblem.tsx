@@ -35,8 +35,7 @@ const TierBezelArchitecture: React.FC<{
   const uid = useId().replace(/:/g, '');
   const meta = COLLECTOR_EMBLEMS[emblemKey] ?? COLLECTOR_EMBLEMS.newbie;
 
-  // Compact micro rendering (<=26px on small header avatars) keeps silhouettes clean & legible
-  const sw = compact ? 2.4 : 1.55;
+  // Compact micro rendering (<=26px on small header avatars) keeps role silhouettes clean & legible
 
   return (
     <svg
@@ -79,6 +78,24 @@ const TierBezelArchitecture: React.FC<{
           <stop offset="76%" stopColor="#BE123C" />
           <stop offset="100%" stopColor="#881337" />
         </linearGradient>
+        <linearGradient id={`rx-bz-conqueror-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E2E8F0" />
+          <stop offset="38%" stopColor="#94A3B8" />
+          <stop offset="72%" stopColor="#6366F1" />
+          <stop offset="100%" stopColor="#312E81" />
+        </linearGradient>
+        <linearGradient id={`rx-bz-smokedplat-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E5E7EB" />
+          <stop offset="34%" stopColor="#9CA3AF" />
+          <stop offset="70%" stopColor="#52525B" />
+          <stop offset="100%" stopColor="#9F1239" />
+        </linearGradient>
+        <linearGradient id={`rx-bz-primordial-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FEF3C7" />
+          <stop offset="30%" stopColor="#D4AF37" />
+          <stop offset="68%" stopColor="#78612C" />
+          <stop offset="100%" stopColor="#2A2418" />
+        </linearGradient>
         <linearGradient id={`rx-bz-monarch-rg-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#fff7f5" />
           <stop offset="28%" stopColor="#f2c9bc" />
@@ -94,240 +111,7 @@ const TierBezelArchitecture: React.FC<{
         </linearGradient>
       </defs>
 
-      {/* Lv. 1 — Newbie: Restrained single-ring brushed-titanium obsidian coin */}
-      {emblemKey === 'newbie' && (
-        <circle
-          cx="60"
-          cy="60"
-          r="59"
-          stroke={`url(#rx-bz-m-${uid})`}
-          strokeWidth={compact ? 2.2 : 1.4}
-          strokeOpacity="0.82"
-        />
-      )}
-
-      {/* Sequence 8 — Wanderer: Sleek circular obsidian medallion with engraved glacial-jade compass ticks */}
-      {emblemKey === 'wanderer' && (
-        <g>
-          <circle
-            cx="60"
-            cy="60"
-            r="59.5"
-            stroke={`url(#rx-bz-m-${uid})`}
-            strokeWidth={sw}
-            strokeOpacity="0.9"
-          />
-          {!compact &&
-            [0, 90, 180, 270].map((deg) => (
-              <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                <path d="M60 -2.5 L62.2 2.2 L60 4.5 L57.8 2.2 Z" fill={meta.lightHex} />
-              </g>
-            ))}
-        </g>
-      )}
-
-      {/* Sequence 2 — Eternal (/crests/transcended.png): Restored Opal Aurora celestial circular bezel */}
-      {emblemKey === 'seeker' && (
-        <g>
-          {!compact && (
-            <>
-              <path
-                d="M17 17 A61 61 0 0 1 103 17"
-                stroke={`url(#rx-bz-opal-${uid})`}
-                strokeWidth="1.25"
-                strokeOpacity="0.72"
-                strokeLinecap="round"
-                transform="translate(0 -9)"
-              />
-              <path
-                d="M17 103 A61 61 0 0 0 103 103"
-                stroke={`url(#rx-bz-opal-${uid})`}
-                strokeWidth="1.25"
-                strokeOpacity="0.72"
-                strokeLinecap="round"
-                transform="translate(0 9)"
-              />
-            </>
-          )}
-          <circle
-            cx="60"
-            cy="60"
-            r="61.2"
-            stroke={`url(#rx-bz-opal-${uid})`}
-            strokeWidth={compact ? 2.6 : 1.9}
-          />
-          {[0, 90, 180, 270].map((deg) => (
-            <g key={deg} transform={`rotate(${deg} 60 60)`}>
-              <path
-                d="M60 -12.8 L64.8 -1.4 L60 3.6 L55.2 -1.4 Z"
-                fill={`url(#rx-bz-opal-${uid})`}
-                stroke="#ffffff"
-                strokeWidth={compact ? 1.0 : 0.8}
-                strokeLinejoin="round"
-              />
-              {!compact && (
-                <path d="M60 -9.8 L61.9 -1.7 L60 1.4 L58.1 -1.7 Z" fill="#ffffff" opacity="0.88" />
-              )}
-            </g>
-          ))}
-          {!compact &&
-            [45, 135, 225, 315].map((deg) => (
-              <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                <path
-                  d="M60 -6.8 L62.2 -1.4 L60 1.1 L57.8 -1.4 Z"
-                  fill="#E0F2FE"
-                  opacity="0.9"
-                />
-              </g>
-            ))}
-        </g>
-      )}
-
-      {/* Sequence 7 — Awakened (/crests/sentinel.png): Exact restored sculpted hexagonal Aegis bezel with side wing tabs & top/bottom diamond points */}
-      {emblemKey === 'otaku' && (
-        <g>
-          <polygon
-            points="60,-6.5 117.6,26.8 117.6,93.2 60,126.5 2.4,93.2 2.4,26.8"
-            fill="none"
-            stroke={`url(#rx-bz-m-${uid})`}
-            strokeWidth={compact ? 2.8 : 2.25}
-            strokeLinejoin="round"
-          />
-          <polygon
-            points="60,-2.2 113.8,28.9 113.8,91.1 60,122.2 6.2,91.1 6.2,28.9"
-            fill="none"
-            stroke="#e0f2fe"
-            strokeOpacity="0.52"
-            strokeWidth="0.95"
-            strokeLinejoin="round"
-          />
-          {/* Top & bottom aegis keystone diamond points */}
-          {[0, 180].map((deg) => (
-            <g key={deg} transform={`rotate(${deg} 60 60)`}>
-              <path
-                d="M52 -2.5 L60 -9.5 L68 -2.5 L60 2 Z"
-                fill={`url(#rx-bz-m-${uid})`}
-                stroke="#e0f2fe"
-                strokeWidth="0.85"
-                strokeLinejoin="round"
-              />
-            </g>
-          ))}
-          {/* Subtle left & right wing tabs framing the Aegis shield */}
-          {!compact && (
-            <>
-              <path
-                d="M2.4 49 L-3.8 54 L-3.8 66 L2.4 71 L5.4 64 L5.4 56 Z"
-                fill={`url(#rx-bz-m-${uid})`}
-                stroke="#e0f2fe"
-                strokeWidth="0.72"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M117.6 49 L123.8 54 L123.8 66 L117.6 71 L114.6 64 L114.6 56 Z"
-                fill={`url(#rx-bz-m-${uid})`}
-                stroke="#e0f2fe"
-                strokeWidth="0.72"
-                strokeLinejoin="round"
-              />
-            </>
-          )}
-        </g>
-      )}
-
-      {/* Sequence 6 — Conqueror (/crests/conqueror.png): Clean custom PNG slot (ambient glow only, zero tacked-on SVG bezel) */}
-
-      {/* Sequence 5 — Beyonder (/crests/elite.png): Sculpted Royal-Amethyst chronometer bezel with faceted cardinal clasps & hex ticks */}
-      {emblemKey === 'elite' && (
-        <g>
-          <circle
-            cx="60"
-            cy="60"
-            r="61.2"
-            stroke={`url(#rx-bz-m-${uid})`}
-            strokeWidth={compact ? 2.5 : 1.95}
-            strokeOpacity="0.96"
-          />
-          <circle
-            cx="60"
-            cy="60"
-            r="57.8"
-            stroke="#F3E8FF"
-            strokeWidth="0.85"
-            strokeOpacity="0.34"
-          />
-          {!compact &&
-            [30, 90, 150, 210, 270, 330].map((deg) => (
-              <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                <line
-                  x1="60"
-                  y1="-4.8"
-                  x2="60"
-                  y2="1.2"
-                  stroke="#E9D5FF"
-                  strokeWidth="1.25"
-                  strokeLinecap="round"
-                  opacity="0.75"
-                />
-              </g>
-            ))}
-          {!compact &&
-            [0, 90, 180, 270].map((deg) => (
-              <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                <path
-                  d="M60 -9.4 L64.2 -0.8 L60 3.0 L55.8 -0.8 Z"
-                  fill={`url(#rx-bz-m-${uid})`}
-                  stroke="#F3E8FF"
-                  strokeWidth="0.72"
-                  strokeLinejoin="round"
-                />
-              </g>
-            ))}
-        </g>
-      )}
-
-      {/* Sequence 3 — Supreme (/crests/emperor.png?v=2): Molten Solar-Amber double bezel with 4 golden cardinal spikes & 4 diagonal pointers */}
-      {emblemKey === 'mythic' && (
-        <g>
-          <circle
-            cx="60"
-            cy="60"
-            r="61.5"
-            stroke={`url(#rx-bz-phoenix-${uid})`}
-            strokeWidth={compact ? 2.6 : 2.1}
-          />
-          <circle
-            cx="60"
-            cy="60"
-            r="57.8"
-            stroke="#FEF08A"
-            strokeWidth="0.95"
-            strokeOpacity="0.52"
-          />
-          {!compact &&
-            [0, 45, 90, 135, 180, 225, 270, 315].map((deg, idx) => {
-              const major = idx % 2 === 0;
-              return (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d={
-                      major
-                        ? 'M60 -9.8 L64.0 -0.8 L60 2.8 L56.0 -0.8 Z'
-                        : 'M60 -6.4 L62.4 -1.0 L60 1.6 L57.6 -1.0 Z'
-                    }
-                    fill={`url(#rx-bz-phoenix-${uid})`}
-                    stroke="#FEF08A"
-                    strokeWidth={major ? 0.8 : 0.55}
-                    strokeLinejoin="round"
-                  />
-                </g>
-              );
-            })}
-        </g>
-      )}
-
-      {/* Sequence 1 — Primordial (/crests/primordial.png): Clean custom PNG slot (Lunar Platinum & Void Eclipse ambient glow only) */}
-      {/* Sequence 4 — Ascendant (/crests/ascendant.png): Clean custom PNG slot (ambient glow only, zero floating octagon) */}
+      {/* Pure PNG rendering for all 10 Sequence ranks: zero hand-coded SVG bezel overrides */}
 
       {/* Role — Sentinel ONLY: Preserved hexagonal guardian bezel with electric-sapphire edge light */}
       {emblemKey === 'sentinel' && (
@@ -361,8 +145,8 @@ const TierBezelArchitecture: React.FC<{
         </g>
       )}
 
-      {/* Role — Monarch & Sequence 0 — Transcended (/crests/monarch.png): Rose-Gold & Blood Ruby Layered Sovereign Crown-Ring bezel */}
-      {(emblemKey === 'monarch' || emblemKey === 'transcended_apex') && (
+      {/* Role — Monarch ONLY: Preserved Rose-Gold & Blood Ruby Layered Sovereign Crown-Ring bezel */}
+      {emblemKey === 'monarch' && (
         <g>
           {/* Outer sculpted rose-gold sovereign ring */}
           <circle
@@ -479,53 +263,41 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
   }, [meta.imageSrc]);
 
   const compact = sizePx <= 28;
-  const isBreakoutTier =
-    emblemKey === 'elite' ||
-    emblemKey === 'mythic' ||
-    emblemKey === 'seeker' ||
-    emblemKey === 'emperor' ||
-    emblemKey === 'transcended' ||
-    emblemKey === 'transcended_apex' ||
-    emblemKey === 'sentinel' ||
-    emblemKey === 'conqueror' ||
-    emblemKey === 'knight' ||
-    emblemKey === 'monarch';
-
-  const isSentinelFamily = emblemKey === 'sentinel' || emblemKey === 'otaku';
-  const isMonarchFamily = emblemKey === 'monarch' || emblemKey === 'transcended_apex';
+  const isSentinelRole = emblemKey === 'sentinel';
+  const isMonarchRole = emblemKey === 'monarch';
+  const isRoleBadge = isSentinelRole || isMonarchRole;
   const assetEntry =
     emblemKey in SEQUENCE_EMBLEM_ASSETS
       ? SEQUENCE_EMBLEM_ASSETS[emblemKey as SequenceEmblemAssetKey]
       : null;
   const imgTintFilter = assetEntry?.imgFilter ?? '';
 
-  const ambientInsetClass =
-    sizePx >= 96 ? '-inset-14' : sizePx >= 56 ? '-inset-7' : '-inset-4';
-
-  const ambientGradient = isMonarchFamily
-    ? 'radial-gradient(circle, rgba(242,201,188,0.34) 0%, rgba(225,29,72,0.40) 28%, rgba(190,18,60,0.16) 50%, transparent 70%)'
-    : isSentinelFamily
-    ? 'radial-gradient(circle, rgba(186,230,253,0.34) 0%, rgba(56,189,248,0.40) 28%, rgba(30,64,175,0.18) 50%, transparent 70%)'
+  // Tight ~115% diameter radial bloom blending cleanly into #0B0D12 at controlled 0.18-0.28 opacity
+  const ambientGradient = isMonarchRole
+    ? 'radial-gradient(circle, rgba(225,29,72,0.28) 0%, rgba(190,18,60,0.12) 48%, rgba(11,13,18,0) 74%)'
+    : isSentinelRole
+    ? 'radial-gradient(circle, rgba(56,189,248,0.28) 0%, rgba(30,64,175,0.12) 48%, rgba(11,13,18,0) 74%)'
+    : emblemKey === 'otaku'
+    ? 'radial-gradient(circle, rgba(234,179,8,0.26) 0%, rgba(202,138,4,0.10) 50%, rgba(11,13,18,0) 74%)'
     : emblemKey === 'conqueror' || emblemKey === 'knight'
-    ? 'radial-gradient(circle, rgba(199,210,254,0.30) 0%, rgba(99,102,241,0.36) 30%, rgba(49,46,129,0.16) 52%, transparent 70%)'
-    : emblemKey === 'seeker'
-    ? 'radial-gradient(circle, rgba(254,243,199,0.30) 0%, rgba(224,242,254,0.28) 32%, rgba(245,208,254,0.16) 52%, transparent 70%)'
-    : emblemKey === 'emperor'
-    ? 'radial-gradient(circle, rgba(241,245,249,0.26) 0%, rgba(196,181,253,0.34) 30%, rgba(76,29,149,0.18) 54%, transparent 72%)'
+    ? 'radial-gradient(circle, rgba(220,38,38,0.26) 0%, rgba(153,27,27,0.11) 50%, rgba(11,13,18,0) 74%)'
     : emblemKey === 'transcended'
-    ? 'radial-gradient(circle, rgba(253,164,175,0.28) 0%, rgba(244,63,94,0.36) 32%, rgba(159,18,57,0.16) 54%, transparent 72%)'
-    : `radial-gradient(circle, ${meta.glowRgba} 0%, transparent 68%)`;
+    ? 'radial-gradient(circle, rgba(37,99,235,0.28) 0%, rgba(29,78,216,0.12) 50%, rgba(11,13,18,0) 74%)'
+    : emblemKey === 'emperor'
+    ? 'radial-gradient(circle, rgba(212,175,55,0.26) 0%, rgba(190,18,60,0.12) 50%, rgba(11,13,18,0) 74%)'
+    : emblemKey === 'transcended_apex'
+    ? 'radial-gradient(circle, rgba(225,29,72,0.26) 0%, rgba(242,201,188,0.10) 50%, rgba(11,13,18,0) 74%)'
+    : `radial-gradient(circle, ${meta.midHex}40 0%, ${meta.deepHex}18 50%, rgba(11,13,18,0) 74%)`;
 
   const computedImgFilter = (() => {
     const parts: string[] = [];
     if (imgTintFilter && !raw) parts.push(imgTintFilter);
     if (!raw && !crisp && !hideBezel) {
-      if (showAmbientGlow && (isMonarchFamily || isSentinelFamily)) {
-        parts.push(
-          `drop-shadow(0 0 ${sizePx >= 96 ? 18 : 9}px ${meta.glowRgba}) drop-shadow(0 4px ${sizePx >= 96 ? 18 : 10}px rgba(0,0,0,0.65))`
-        );
+      if (showAmbientGlow) {
+        const dropBlur = sizePx >= 96 ? 14 : sizePx >= 56 ? 10 : 6;
+        parts.push(`drop-shadow(0 0 ${dropBlur}px ${meta.midHex}88)`);
       } else {
-        parts.push(`drop-shadow(0 4px ${isBreakoutTier ? 14 : 10}px ${meta.glowRgba})`);
+        parts.push(`drop-shadow(0 0 ${sizePx >= 56 ? 8 : 5}px ${meta.midHex}52)`);
       }
     }
     return parts.length > 0 ? parts.join(' ') : undefined;
@@ -541,8 +313,9 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
       {showAmbientGlow && !hideBezel && !raw && (
         <span
           aria-hidden="true"
-          className={`pointer-events-none absolute ${ambientInsetClass} rounded-full`}
+          className="pointer-events-none absolute rounded-full"
           style={{
+            inset: '-7.5%',
             background: ambientGradient,
           }}
         />
@@ -575,8 +348,8 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
         </span>
       )}
 
-      {/* Steady blood-ruby crystal sheen centered on Monarch's star gem */}
-      {!raw && (emblemKey === 'monarch' || emblemKey === 'transcended_apex') && !imgFailed && (
+      {/* Steady blood-ruby crystal sheen centered on Monarch ROLE badge only */}
+      {!raw && isMonarchRole && !imgFailed && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute z-10 rounded-full mix-blend-screen"
@@ -603,8 +376,8 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
         </span>
       )}
 
-      {/* Steady ice-sapphire crystal sheen centered on Sentinel / Awakened Aegis star core */}
-      {!raw && (emblemKey === 'sentinel' || emblemKey === 'otaku') && !imgFailed && (
+      {/* Steady electric-sapphire crystal sheen centered on Sentinel ROLE badge ONLY (never on Radiant Citrine Awakened) */}
+      {!raw && isSentinelRole && !imgFailed && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute z-10 rounded-full mix-blend-screen"
@@ -631,8 +404,10 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
         </span>
       )}
 
-      {/* Tier-escalating sculptural bezel & breakout silhouette */}
-      {!hideBezel && !raw && <TierBezelArchitecture emblemKey={emblemKey} compact={compact} />}
+      {/* Sculptural bezel strictly for Sentinel & Monarch staff role badges */}
+      {!hideBezel && !raw && isRoleBadge && (
+        <TierBezelArchitecture emblemKey={emblemKey} compact={compact} />
+      )}
     </span>
   );
 };
@@ -1110,22 +885,32 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
               >
                 {AMBIENT_PARTICLE_SEEDS.slice(0, particleCount).map((p, idx) => {
                   const color =
-                    emblemKey === 'emperor' || emblemKey === 'mythic'
+                    emblemKey === 'emperor'
+                      ? idx % 3 === 0
+                        ? '#F5D061'
+                        : idx % 3 === 1
+                        ? '#E11D48'
+                        : '#D4AF37'
+                      : emblemKey === 'mythic'
                       ? idx % 2 === 0
                         ? '#FEF08A'
                         : '#F59E0B'
-                      : emblemKey === 'otaku' || emblemKey === 'sentinel'
+                      : emblemKey === 'otaku'
+                      ? idx % 2 === 0
+                        ? '#FDE047'
+                        : '#EAB308'
+                      : emblemKey === 'sentinel'
                       ? idx % 2 === 0
                         ? '#E0F2FE'
                         : '#38BDF8'
                       : emblemKey === 'conqueror' || emblemKey === 'knight'
                       ? idx % 2 === 0
-                        ? '#C7D2FE'
-                        : '#6366F1'
+                        ? '#EF4444'
+                        : '#DC2626'
                       : emblemKey === 'transcended'
                       ? idx % 2 === 0
-                        ? '#FDA4AF'
-                        : '#F43F5E'
+                        ? '#60A5FA'
+                        : '#2563EB'
                       : emblemKey === 'monarch' || emblemKey === 'transcended_apex'
                       ? idx % 3 === 0
                         ? '#f2c9bc'

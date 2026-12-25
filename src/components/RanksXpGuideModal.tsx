@@ -311,45 +311,50 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
               const emb = COLLECTOR_EMBLEMS[seq.emblemKey] ?? COLLECTOR_EMBLEMS.newbie;
               const isCurrent = seq.sequenceNumber === currentSeqNum;
               const isUnlocked = totalXp >= seq.minXp;
-              const emblemPx = Math.round(70 * asset.opticalScale);
+              const emblemPx = Math.round(72 * asset.opticalScale);
 
               return (
                 <article
                   key={seq.sequenceNumber}
                   data-testid={`sequence-card-${seq.sequenceNumber}`}
                   data-current={isCurrent ? 'true' : 'false'}
-                  className="relative rounded-2xl bg-gradient-to-b from-[#0D111C] to-[#080B12] p-4 flex items-center gap-4 overflow-visible transition-colors"
+                  className="relative rounded-2xl bg-gradient-to-b from-[#0C101B] to-[#080A11] p-4 flex items-center gap-4 overflow-visible transition-colors"
                   style={
                     isCurrent
                       ? {
-                          backgroundImage: `radial-gradient(ellipse 68% 92% at 0% 0%, ${emb.midHex}1c 0%, transparent 62%), linear-gradient(180deg, #0D111C 0%, #080B12 100%)`,
-                          border: `1px solid ${emb.midHex}4a`,
-                          boxShadow: `inset 0 1px 0 ${emb.lightHex}1e, 0 10px 28px -18px ${emb.glowRgba}`,
+                          border: `1px solid ${emb.midHex}59`,
+                          boxShadow: `inset 0 1px 0 ${emb.lightHex}14`,
                         }
                       : {
                           border: '1px solid rgba(255,255,255,0.08)',
                         }
                   }
                 >
-                  {/* Left Column: Large 70px unclipped emblem anchor + restrained ~12% radial ambient glow */}
+                  {/* Left Column: 72px unclipped emblem vertically centered + tight ~115% 2-layer luxury aura */}
                   <div className="relative shrink-0 w-[72px] h-[72px] flex items-center justify-center overflow-visible">
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute -inset-4 rounded-full"
+                      className={`pointer-events-none absolute rounded-full ${
+                        isCurrent && !reducedMotion ? 'rx-cer-aura-breathe' : ''
+                      }`}
                       style={{
-                        background: `radial-gradient(circle, ${emb.midHex}1f 0%, ${emb.deepHex}0d 46%, transparent 72%)`,
+                        inset: '-7.5%',
+                        opacity: isCurrent ? 0.28 : 0.18,
+                        background: `radial-gradient(circle, ${emb.midHex}cc 0%, ${emb.deepHex}55 48%, rgba(11,13,18,0) 74%)`,
                       }}
                     />
-                    <CollectorEmblem
-                      emblemKey={seq.emblemKey}
-                      sizePx={emblemPx}
-                      showAmbientGlow={false}
-                      hideBezel={false}
-                      raw={false}
-                    />
+                    <div className={isCurrent && !reducedMotion ? 'rx-cer-idle-float' : ''}>
+                      <CollectorEmblem
+                        emblemKey={seq.emblemKey}
+                        sizePx={emblemPx}
+                        showAmbientGlow={false}
+                        hideBezel={false}
+                        raw={false}
+                      />
+                    </div>
                   </div>
 
-                  {/* Right Column: Clean info hierarchy + minimal top-right status + single bottom-right Preview › pill */}
+                  {/* Right Column: Tight hierarchy + minimal top-right status + bottom row lore & Preview › on exact same line */}
                   <div className="flex-1 min-w-0">
                     {/* Top Row */}
                     <div className="flex items-start justify-between gap-2 min-w-0">
@@ -396,9 +401,9 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                       </div>
                     </div>
 
-                    {/* Bottom Row: Concise lore + single refined Preview › button */}
-                    <div className="mt-2.5 flex flex-col gap-2.5 sm:flex-row sm:items-end sm:justify-between sm:gap-3 min-w-0">
-                      <p className="text-[12.5px] sm:text-sm text-slate-400 leading-relaxed min-w-0">
+                    {/* Bottom Row: Concise 1–2 line lore + sleek Preview › pill aligned on the exact same bottom line */}
+                    <div className="mt-2.5 flex items-end justify-between gap-3 min-w-0">
+                      <p className="text-[12px] sm:text-[13px] text-slate-400 leading-snug line-clamp-2 min-w-0">
                         {emb.description}
                       </p>
 
@@ -406,7 +411,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                         type="button"
                         data-testid={`preview-seq-btn-${seq.sequenceNumber}`}
                         onClick={() => setReplaySeq(seq.sequenceNumber)}
-                        className="self-end sm:self-auto px-3.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-medium text-slate-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer active:scale-95"
+                        className="px-3 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-[11.5px] font-medium text-slate-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer active:scale-95"
                       >
                         <span>Preview</span>
                         <ChevronRight className="w-3.5 h-3.5 text-slate-300" />

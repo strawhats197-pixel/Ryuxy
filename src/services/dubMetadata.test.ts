@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CACHE_KEY_PREFIX,
   buildGroupedAudioPills,
   buildUnifiedAudioSegments,
+  getMediaAudioFlags,
   inferLocalDubMetadata,
+  matchesAudioFilter,
   resolveDisplayAudioCounts,
 } from './dubMetadata';
-import type {AnimeMedia} from '../types/anime';
+import type {AnimeMedia, DirectLink} from '../types/anime';
 
 test('resolveDisplayAudioCounts uses total episode count for FINISHED confirmed dubbed shows without separate counter', () => {
   const counts = resolveDisplayAudioCounts({
@@ -120,8 +123,39 @@ test('buildGroupedAudioPills merges matching positive counts into one compact pi
   ]);
 });
 
-test('inferLocalDubMetadata detects verified English and Hindi dub external links', () => {
+test('CACHE_KEY_PREFIX is bumped to invalidate stale false-positive cache entries', () => {
+  assert.equal(CACHE_KEY_PREFIX, 'v10_audio_flags_verified');
+});
+
+test('inferLocalDubMetadata rejects streaming-platform guesswork (Muse India, Netflix, Hulu, Disney+, HIDIVE, Max, Tubi TV)', () => {
   const anime = {
+    id: 999991,
+    type: 'ANIME',
+    format: 'TV',
+    status: 'RELEASING',
+    title: {romaji: 'SUB ONLY TEST', english: 'Sub Only Test'},
+    coverImage: {},
+    externalLinks: [
+      {site: 'Crunchyroll', url: 'https://www.crunchyroll.com/series/sub-only'},
+      {site: 'Netflix', url: 'https://www.netflix.com/title/123456', language: 'English'},
+      {site: 'Hulu', url: 'https://www.hulu.com/series/123456'},
+      {site: 'Disney+', url: 'https://www.disneyplus.com/series/123456'},
+      {site: 'HIDIVE', url: 'https://www.hidive.com/tv/123456'},
+      {site: 'Max', url: 'https://www.max.com/shows/123456'},
+      {site: 'Tubi TV', url: 'https://tubitv.com/series/123456'},
+      {site: 'Muse India', url: 'https://www.youtube.com/@MuseIndia'},
+      {site: 'Ani-One India', url: 'https://www.youtube.com/@AniOneIndia'},
+      {site: 'JioCinema', url: 'https://www.jiocinema.com/tv-shows/123456'},
+    ],
+  } as AnimeMedia & {externalLinks: {site: string; url: string; language?: string}[]};
+
+  const result = inferLocalDubMetadata(anime, 12);
+  assert.equal(result.hasEnglishDub, false);
+  assert.equal(result.hasHindiDub, false);
+});
+
+test('inferLocalDubMetadata detects explicit Hindi/English dub tags and confirmed voice actor languages', () => {
+  const taggedAnime = {
     id: 21,
     type: 'ANIME',
     format: 'TV',
@@ -129,29 +163,110 @@ test('inferLocalDubMetadata detects verified English and Hindi dub external link
     title: {romaji: 'ONE PIECE', english: 'One Piece'},
     coverImage: {},
     externalLinks: [
-      {site: 'Crunchyroll', url: 'https://www.crunchyroll.com/series/one-piece'},
-      {site: 'Hoopla', url: 'https://www.hoopladigital.com/title/123'},
-      {site: 'Netflix', url: 'https://www.netflix.com/title/80107103'},
-      {site: 'Muse India', url: 'https://www.youtube.com/@MuseIndia'},
+      {site: 'Official Stream', url: 'https://example.com/one-piece/hindi-dub'},
+      {site: 'Archive', url: 'https://example.com/one-piece/eng-dub'},
     ],
   } as AnimeMedia & {externalLinks: {site: string; url: string}[]};
 
-  const result = inferLocalDubMetadata(anime, 1122);
-  assert.equal(result.hasEnglishDub, true);
-  assert.equal(result.hasHindiDub, true);
+  const taggedRes = inferLocalDubMetadata(taggedAnime, 1122);
+  assert.equal(taggedRes.hasEnglishDub, true);
+  assert.equal(taggedRes.hasHindiDub, true);
 
-  const pills = buildGroupedAudioPills({
-    sub: 1122,
-    hasEng: result.hasEnglishDub,
-    eng: result.dubEpisodes,
-    hasHindi: result.hasHindiDub,
-    hindi: result.hindiEpisodes,
-  });
-  assert.deepEqual(pills, [
-    {count: 1122, tracks: ['sub']},
-    {count: null, tracks: ['eng']},
-    {count: null, tracks: ['hindi']},
-  ]);
+  const langTaggedHindi = {
+    id: 22,
+    type: 'ANIME',
+    format: 'TV',
+    status: 'FINISHED',
+    title: {romaji: 'HINDI LANG', english: 'Hindi Lang'},
+    coverImage: {},
+    externalLinks: [{site: 'Stream', url: 'https://example.com/show', language: 'Hindi'}],
+  } as AnimeMedia & {externalLinks: {site: string; url: string; language: string}[]};
+
+  const langRes = inferLocalDubMetadata(langTaggedHindi, 12);
+  assert.equal(langRes.hasHindiDub, true);
+  assert.equal(langRes.hasEnglishDub, false);
+
+  const vaAnime = {
+    id: 23,
+    type: 'ANIME',
+    format: 'TV',
+    status: 'FINISHED',
+    title: {romaji: 'VA VERIFIED', english: 'VA Verified'},
+    coverImage: {},
+    characters: {
+      edges: [
+        {voiceActors: [{languageV2: 'Japanese'}, {languageV2: 'English'}]},
+      ],
+    },
+  } as unknown as AnimeMedia;
+
+  const vaRes = inferLocalDubMetadata(vaAnime, 24);
+  assert.equal(vaRes.hasEnglishDub, true);
+  assert.equal(vaRes.hasHindiDub, false);
+});
+
+test('inferLocalDubMetadata and getMediaAudioFlags never mark strictly unreleased media as dubbed', () => {
+  const unreleased = {
+    id: 999992,
+    type: 'ANIME',
+    format: 'TV',
+    status: 'NOT_YET_RELEASED',
+    title: {romaji: 'FUTURE SHOW', english: 'Future Show'},
+    coverImage: {},
+    externalLinks: [
+      {site: 'Stream', url: 'https://example.com/hindi-dub', language: 'Hindi'},
+      {site: 'Stream', url: 'https://example.com/eng-dub'},
+    ],
+  } as AnimeMedia & {externalLinks: {site: string; url: string; language?: string}[]};
+
+  const local = inferLocalDubMetadata(unreleased, 0);
+  assert.equal(local.hasEnglishDub, false);
+  assert.equal(local.hasHindiDub, false);
+
+  const flags = getMediaAudioFlags(unreleased, []);
+  assert.deepEqual(flags, {hasSub: false, hasEng: false, hasHindi: false});
+});
+
+test('getMediaAudioFlags and matchesAudioFilter honor verified direct links and cinema origin', () => {
+  const subOnlyAnime = {
+    id: 50001,
+    type: 'ANIME',
+    format: 'TV',
+    status: 'FINISHED',
+    title: {romaji: 'SUB SHOW', english: 'Sub Show'},
+    coverImage: {},
+  } as AnimeMedia;
+
+  const links: DirectLink[] = [
+    {
+      id: 'lnk-1',
+      anilistId: 50001,
+      buttonLabel: 'Hindi Dub',
+      url: 'https://t.me/example/1',
+      languageCategory: 'hindi_dub',
+      audioTracks: ['hindi_dub'],
+      platformType: 'telegram',
+    } as DirectLink,
+  ];
+
+  const flags = getMediaAudioFlags(subOnlyAnime, links, null);
+  assert.deepEqual(flags, {hasSub: true, hasEng: false, hasHindi: true});
+  assert.equal(matchesAudioFilter('all', flags), true);
+  assert.equal(matchesAudioFilter('sub', flags), true);
+  assert.equal(matchesAudioFilter('eng_dub', flags), false);
+  assert.equal(matchesAudioFilter('hindi_dub', flags), true);
+
+  const kdrama = {
+    id: 200001234,
+    type: 'CINEMA',
+    format: 'TV',
+    status: 'FINISHED',
+    countryOfOrigin: 'KR',
+    title: {romaji: 'K-Drama', english: 'K-Drama'},
+    coverImage: {},
+  } as AnimeMedia;
+  const kFlags = getMediaAudioFlags(kdrama, []);
+  assert.deepEqual(kFlags, {hasSub: true, hasEng: false, hasHindi: false});
 });
 
 test('buildUnifiedAudioSegments keeps all tracks in one unified pill descriptor', () => {

@@ -240,63 +240,85 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
           data-testid="ceremony-center-stage"
           className="relative rounded-2xl bg-[#0B0E16]/85 border border-white/[0.08] px-4 py-4 sm:py-5 flex flex-col items-center text-center overflow-visible"
         >
-          {/* Ambient radial spotlight directly behind crest */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 w-[220px] h-[176px] rounded-full"
-            style={{
-              background: `radial-gradient(circle, ${emb.midHex}38 0%, ${emb.deepHex}18 48%, transparent 76%)`,
-            }}
-          />
-
           <div
             className="relative z-10 flex items-center justify-center overflow-visible my-0.5"
-            style={{width: 170, height: 170}}
+            style={{width: crestDisplayPx, height: crestDisplayPx}}
           >
+            {/* Tight ~115% diameter breathing ambient radial bloom blending into #0B0D12 */}
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute rounded-full ${
+                reducedMotion ? 'opacity-25' : 'rx-cer-aura-breathe'
+              }`}
+              style={{
+                inset: '-7.5%',
+                background: `radial-gradient(circle, ${emb.midHex}cc 0%, ${emb.deepHex}55 48%, rgba(11,13,18,0) 74%)`,
+              }}
+            />
+
+            {/* Single razor-thin 1px expanding shockwave ring on reveal / Replay Assembly */}
             {!reducedMotion && (
-              <>
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -inset-5 rounded-full rx-cer-volumetric-spin"
-                  style={{
-                    opacity: isApex ? 0.24 : 0.16,
-                    background: `conic-gradient(from 0deg, transparent 0deg, ${emb.lightHex}52 24deg, transparent 58deg, transparent 120deg, ${emb.midHex}48 152deg, transparent 186deg, transparent 240deg, ${emb.lightHex}40 274deg, transparent 312deg)`,
-                    maskImage:
-                      'radial-gradient(circle, black 16%, rgba(0,0,0,0.45) 48%, transparent 76%)',
-                    WebkitMaskImage:
-                      'radial-gradient(circle, black 16%, rgba(0,0,0,0.45) 48%, transparent 76%)',
-                  }}
-                />
-                <div
-                  aria-hidden="true"
-                  className="rx-cer-flash-bloom pointer-events-none absolute -inset-3 rounded-full"
-                  style={{
-                    background: `radial-gradient(circle, ${emb.lightHex}58 0%, ${emb.midHex}22 40%, transparent 72%)`,
-                  }}
-                />
-                <div
-                  aria-hidden="true"
-                  className="rx-cer-shockwave pointer-events-none absolute inset-2 rounded-full"
-                  style={{
-                    border: `1.25px solid ${emb.lightHex}`,
-                    boxShadow: `0 0 16px ${emb.midHex}50`,
-                  }}
-                />
-              </>
+              <div
+                aria-hidden="true"
+                className="rx-cer-shockwave pointer-events-none absolute inset-0 rounded-full"
+                style={{
+                  border: `1px solid ${emb.lightHex}`,
+                }}
+              />
             )}
 
+            {/* Idle micro-levitation wrapper wrapping the 850ms Forge-Reveal */}
             <div
               className={`relative z-10 flex items-center justify-center overflow-visible ${
-                reducedMotion ? '' : 'rx-cer-emblem-materialize'
+                reducedMotion ? '' : 'rx-cer-idle-float'
               }`}
             >
-              <CollectorEmblem
-                emblemKey={meta.emblemKey}
-                sizePx={crestDisplayPx}
-                showAmbientGlow
-                hideBezel={false}
-                raw={false}
-              />
+              <div
+                className={`relative flex items-center justify-center overflow-visible ${
+                  reducedMotion ? '' : 'rx-cer-emblem-materialize'
+                }`}
+              >
+                <CollectorEmblem
+                  emblemKey={meta.emblemKey}
+                  sizePx={crestDisplayPx}
+                  showAmbientGlow
+                  hideBezel={false}
+                  raw={false}
+                />
+
+                {/* Diagonal metallic specular light-sweep sheen masked cleanly to emblem bounds */}
+                {!reducedMotion && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 overflow-hidden z-20"
+                    style={{
+                      maskImage: `url(${emb.imageSrc})`,
+                      WebkitMaskImage: `url(${emb.imageSrc})`,
+                      maskSize: 'contain',
+                      WebkitMaskSize: 'contain',
+                      maskPosition: 'center',
+                      WebkitMaskPosition: 'center',
+                      maskRepeat: 'no-repeat',
+                      WebkitMaskRepeat: 'no-repeat',
+                    }}
+                  >
+                    <div
+                      className="rx-cer-sheen-sweep absolute -inset-y-4 w-[52%]"
+                      style={{
+                        left: '24%',
+                        background: `linear-gradient(90deg, transparent 0%, ${emb.lightHex}33 28%, rgba(255,255,255,0.72) 50%, ${emb.lightHex}28 72%, transparent 100%)`,
+                      }}
+                    />
+                    <div
+                      className="rx-cer-idle-glint absolute -inset-y-4 w-[44%]"
+                      style={{
+                        left: '28%',
+                        background: `linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.44) 50%, transparent 100%)`,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 

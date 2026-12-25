@@ -4,7 +4,7 @@ import {apiUrl, hasConfiguredCloudBackend} from './appMeta';
 import {getPreferredTitle, isMangaMedia} from './anilist';
 import {idbCacheGet, idbCacheSet} from './idbCache';
 import {deriveLinkAudioTracks} from './sheets';
-import {isStrictlyUnreleasedMedia} from './mediaUtils';
+import {isBookMedia, isStrictlyUnreleasedMedia} from './mediaUtils';
 import {isCinemaMedia} from './tmdb';
 import {AnimeMedia, DirectLink} from '../types/anime';
 
@@ -20,10 +20,53 @@ export interface DubLookupResult {
 
 const CACHE_TTL_MS = 24 * 3600 * 1000;
 const NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000;
-const CACHE_KEY_PREFIX = 'v9_audio_flags';
+export const CACHE_KEY_PREFIX = 'v10_audio_flags_verified';
 const MAX_MEM_CACHE = 400;
 const memCache = new Map<string, DubLookupResult>();
+const memCacheById = new Map<number, DubLookupResult>();
 const inFlight = new Map<string, Promise<DubLookupResult | null>>();
+const cacheListeners = new Set<() => void>();
+let cacheVersion = 0;
+let notifyTimer: number | null = null;
+
+function notifyDubCacheListeners(): void {
+  cacheVersion += 1;
+  if (typeof window === 'undefined') {
+    cacheListeners.forEach((fn) => fn());
+    return;
+  }
+  if (notifyTimer !== null) return;
+  notifyTimer = window.setTimeout(() => {
+    notifyTimer = null;
+    cacheListeners.forEach((fn) => fn());
+  }, 120);
+}
+
+export function subscribeDubCache(listener: () => void): () => void {
+  cacheListeners.add(listener);
+  return () => {
+    cacheListeners.delete(listener);
+  };
+}
+
+export function useDubCacheVersion(): number {
+  const [ver, setVer] = useState(cacheVersion);
+  useEffect(() => {
+    setVer(cacheVersion);
+    return subscribeDubCache(() => setVer(cacheVersion));
+  }, []);
+  return ver;
+}
+
+export function getCachedDubInfoById(animeId: number): DubLookupResult | null {
+  const entry = memCacheById.get(animeId);
+  if (!entry) return null;
+  const ttl = entry.hasEnglishDub || entry.hasHindiDub ? CACHE_TTL_MS : NEGATIVE_CACHE_TTL_MS;
+  if (Date.now() - entry.cachedAt < ttl) {
+    return entry;
+  }
+  return null;
+}
 
 let activeRequests = 0;
 const MAX_CONCURRENT = 4;
@@ -48,36 +91,31 @@ function releaseSlot(): void {
   if (next) next();
 }
 
-const VERIFIED_HINDI_STREAMING_SITES = new Set([
-  'muse india',
-  'ani-one india',
-  'jiocinema',
-  'sony yay!',
-  'sony yay',
-  'crunchyroll india',
-]);
+const EXPLICIT_HINDI_DUB_TAG_RE =
+  /\bhindi[-_\s]?dub(?:bed)?\b|\bhi[-_\s]?dub(?:bed)?\b|\(hindi\)|\[hindi\]/i;
+const EXPLICIT_ENGLISH_DUB_TAG_RE =
+  /\benglish[-_\s]?dub(?:bed)?\b|\beng[-_\s]?dub(?:bed)?\b|\/dub(?:bed)?\b|\(dub\)|\[dub\]|\bdubbed\b/i;
 
-const VERIFIED_ENGLISH_DUB_SITES = new Set([
-  'adult swim',
-  'cartoon network',
-  'toonami',
-  'funimation',
-  'hoopla',
-  'disney+',
-  'disney plus',
-  'max',
-  'hidive',
-  'netflix',
-  'hulu',
-  'sentai filmworks',
-  'tubi tv',
-]);
+const ENGLISH_ORIGIN_COUNTRIES = new Set(['US', 'GB', 'CA', 'AU', 'NZ', 'IE']);
+
+export type AudioFilterMode = 'all' | 'sub' | 'eng_dub' | 'hindi_dub';
+
+export function isEnglishOriginalCinemaMedia(
+  media: Pick<AnimeMedia, 'id' | 'type' | 'countryOfOrigin'>
+): boolean {
+  if (!isCinemaMedia(media)) return false;
+  const origin = String(media.countryOfOrigin || '').trim().toUpperCase();
+  return ENGLISH_ORIGIN_COUNTRIES.has(origin);
+}
 
 /**
- * Inspect explicit external links from AniList without guessing from popularity, status, or title fragments.
+ * Inspect strictly verified local audio signals ONLY:
+ * - Confirmed voice actor languages (English / Hindi) if present on the media object
+ * - Explicit language-tagged metadata (link.language === 'Hindi' or explicit dub track tags)
+ * Never guesses dub availability from streaming platform names, popularity, or status.
  */
 export function inferLocalDubMetadata(anime: AnimeMedia, _airedEps: number): DubLookupResult {
-  if (isMangaMedia(anime) || isCinemaMedia(anime) || isStrictlyUnreleasedMedia(anime)) {
+  if (isBookMedia(anime) || isMangaMedia(anime) || isCinemaMedia(anime) || isStrictlyUnreleasedMedia(anime)) {
     return {
       hasEnglishDub: false,
       dubEpisodes: 0,
@@ -92,26 +130,36 @@ export function inferLocalDubMetadata(anime: AnimeMedia, _airedEps: number): Dub
 
   const extAnime = anime as AnimeMedia & {
     externalLinks?: {site?: string | null; url?: string | null; language?: string | null}[] | null;
+    characters?: {
+      edges?: {
+        voiceActors?: {languageV2?: string | null; language?: string | null}[] | null;
+      }[] | null;
+    } | null;
   };
+
+  // 1) Confirmed voice actor languages from AniList/Jikan character data
+  const charEdges = Array.isArray(extAnime.characters?.edges) ? extAnime.characters.edges : [];
+  for (const edge of charEdges) {
+    const vas = Array.isArray(edge?.voiceActors) ? edge.voiceActors : [];
+    for (const va of vas) {
+      const vaLang = String(va?.languageV2 || va?.language || '').trim().toLowerCase();
+      if (vaLang === 'english') hasEnglishDub = true;
+      if (vaLang === 'hindi') hasHindiDub = true;
+    }
+  }
+
+  // 2) Explicit language tags & explicit dub track tags ONLY (no platform-name guesswork)
   const links = Array.isArray(extAnime.externalLinks) ? extAnime.externalLinks : [];
-
   for (const link of links) {
-    const site = String(link?.site || '').trim().toLowerCase();
+    const site = String(link?.site || '').trim();
     const lang = String(link?.language || '').trim().toLowerCase();
-    const url = String(link?.url || '').trim().toLowerCase();
+    const url = String(link?.url || '').trim();
+    const combined = `${site} ${url}`;
 
-    if (
-      lang === 'hindi' ||
-      VERIFIED_HINDI_STREAMING_SITES.has(site) ||
-      /\bhindi\b|\bhi-dub\b|\bhindi-dub\b/.test(url) ||
-      /\bhindi\b/.test(site)
-    ) {
+    if (lang === 'hindi' || EXPLICIT_HINDI_DUB_TAG_RE.test(combined)) {
       hasHindiDub = true;
     }
-    if (
-      VERIFIED_ENGLISH_DUB_SITES.has(site) ||
-      /\benglish-dub\b|\beng-dub\b|\/dub\b|\(dub\)|\[dub\]|\bdubbed\b/i.test(url)
-    ) {
+    if (EXPLICIT_ENGLISH_DUB_TAG_RE.test(combined)) {
       hasEnglishDub = true;
     }
   }
@@ -123,6 +171,60 @@ export function inferLocalDubMetadata(anime: AnimeMedia, _airedEps: number): Dub
     hindiEpisodes: 0,
     cachedAt: Date.now(),
   };
+}
+
+export function getMediaAudioFlags(
+  media: AnimeMedia,
+  directLinks: DirectLink[],
+  dubLookup?: DubLookupResult | null
+): {hasSub: boolean; hasEng: boolean; hasHindi: boolean} {
+  if (isBookMedia(media) || isMangaMedia(media) || isStrictlyUnreleasedMedia(media)) {
+    return {hasSub: false, hasEng: false, hasHindi: false};
+  }
+
+  let linkSub = false;
+  let linkEng = false;
+  let linkHindi = false;
+  for (const l of directLinks) {
+    if (l.platformType === 'website') continue;
+    const matches =
+      l.exactSeasonOnly === true
+        ? (l.targetAnilistId || l.anilistId) === media.id
+        : l.anilistId === media.id || l.targetAnilistId === media.id;
+    if (!matches) continue;
+    const tracks = deriveLinkAudioTracks(l);
+    if (tracks.includes('sub') || l.languageCategory === 'sub') linkSub = true;
+    if (tracks.includes('eng_dub') || l.languageCategory === 'eng_dub') linkEng = true;
+    if (tracks.includes('hindi_dub') || l.languageCategory === 'hindi_dub') linkHindi = true;
+  }
+
+  if (isCinemaMedia(media)) {
+    const isEngOrig = isEnglishOriginalCinemaMedia(media);
+    return {
+      hasSub: !isEngOrig || linkSub,
+      hasEng: isEngOrig || linkEng,
+      hasHindi: linkHindi,
+    };
+  }
+
+  const local = inferLocalDubMetadata(media, getReleasedSubEpisodeCount(media));
+  const resolved = dubLookup ?? getCachedDubInfoById(media.id);
+  return {
+    hasSub: true,
+    hasEng: Boolean(resolved?.hasEnglishDub) || local.hasEnglishDub || linkEng,
+    hasHindi: Boolean(resolved?.hasHindiDub) || local.hasHindiDub || linkHindi,
+  };
+}
+
+export function matchesAudioFilter(
+  filter: AudioFilterMode,
+  flags: {hasSub: boolean; hasEng: boolean; hasHindi: boolean}
+): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'sub') return flags.hasSub;
+  if (filter === 'eng_dub') return flags.hasEng;
+  if (filter === 'hindi_dub') return flags.hasHindi;
+  return true;
 }
 
 export type AudioTrackKind = 'sub' | 'eng' | 'hindi';
@@ -278,13 +380,30 @@ export function getReleasedSubEpisodeCount(anime: AnimeMedia): number {
   return 0;
 }
 
+function extractAnimeIdFromKey(key: string): number {
+  const prefix = `${CACHE_KEY_PREFIX}_`;
+  if (!key.startsWith(prefix)) return 0;
+  const idPart = key.slice(prefix.length).split('_')[0];
+  const parsed = Number.parseInt(idPart, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
 function setDubMemCache(key: string, val: DubLookupResult): void {
   if (memCache.has(key)) memCache.delete(key);
   memCache.set(key, val);
+  const animeId = extractAnimeIdFromKey(key);
+  if (animeId > 0) {
+    memCacheById.set(animeId, val);
+  }
   if (memCache.size > MAX_MEM_CACHE) {
     const oldest = memCache.keys().next().value;
-    if (oldest !== undefined) memCache.delete(oldest);
+    if (oldest !== undefined) {
+      const oldId = extractAnimeIdFromKey(oldest);
+      memCache.delete(oldest);
+      if (oldId > 0) memCacheById.delete(oldId);
+    }
   }
+  notifyDubCacheListeners();
 }
 
 function readDubMemCache(key: string): DubLookupResult | null {
@@ -490,18 +609,15 @@ export async function fetchAnimeDubInfo(anime: AnimeMedia): Promise<DubLookupRes
         airedEps,
         DUB_METADATA_FALLBACK_URL
       );
-      if (directDubCount > 0 || local.hasEnglishDub || local.hasHindiDub) {
-        const directRes: DubLookupResult = {
-          hasEnglishDub: directDubCount > 0 || local.hasEnglishDub,
-          dubEpisodes: directDubCount,
-          hasHindiDub: local.hasHindiDub,
-          hindiEpisodes: local.hindiEpisodes,
-          cachedAt: Date.now(),
-        };
-        writeDubCache(key, directRes);
-        return directRes;
-      }
-      return null;
+      const directRes: DubLookupResult = {
+        hasEnglishDub: directDubCount > 0 || local.hasEnglishDub,
+        dubEpisodes: directDubCount,
+        hasHindiDub: local.hasHindiDub,
+        hindiEpisodes: local.hindiEpisodes,
+        cachedAt: Date.now(),
+      };
+      writeDubCache(key, directRes);
+      return directRes;
     } catch {
       return local.hasEnglishDub || local.hasHindiDub ? local : null;
     } finally {

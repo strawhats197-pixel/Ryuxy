@@ -28,12 +28,26 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
+import {
+  AudioAvailabilityBadges,
+  AudioFilterPills,
+} from '../components/AudioAvailabilityBadges';
 import {MediaPosterImage} from '../components/MediaPosterImage';
 import {MiniSkeletonLoader} from '../components/MiniSkeletonLoader';
 import {ObsidianSortSelect} from '../components/ObsidianPopovers';
 import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
 import {ScrollTopPill} from '../components/ScrollTopPill';
 import {computeAvailableEpisodeCap, useVault} from '../context/VaultContext';
+import {
+  AudioFilterMode,
+  fetchAnimeDubInfo,
+  getCachedDubInfoById,
+  getMediaAudioFlags,
+  isEnglishOriginalCinemaMedia,
+  matchesAudioFilter,
+  useAnimeAudioCounts,
+  useDubCacheVersion,
+} from '../services/dubMetadata';
 import {HAPTIC_INCREMENT_MS, triggerHaptic} from '../services/haptics';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {getCachedResolvedMediaRating} from '../services/appMeta';
@@ -45,9 +59,9 @@ import {
   findWatchlistDuplicateGroups,
 } from '../services/part3Logic';
 import {addRecentSearch} from '../services/searchHistory';
-import {isBookMedia} from '../services/mediaUtils';
+import {isBookMedia, isStrictlyUnreleasedMedia} from '../services/mediaUtils';
 import {isCinemaMedia} from '../services/tmdb';
-import {AnimeMedia, WatchStatus, WatchlistEntry} from '../types/anime';
+import {AnimeMedia, DirectLink, WatchStatus, WatchlistEntry} from '../types/anime';
 
 interface MyListsViewProps {
   onSelectAnimeId: (id: number, options?: {scrollTo?: 'launcher'}) => void;
@@ -184,6 +198,7 @@ interface WatchlistEntryCardProps {
   isEditingProgress: boolean;
   progressInput: string;
   selectedCustomList: {id: string; name: string} | null;
+  directLinks: DirectLink[];
   onSelectAnime: (id: number) => void;
   onStartEditProgress: (entry: WatchlistEntry) => void;
   airedCap: number | null;
@@ -192,6 +207,7 @@ interface WatchlistEntryCardProps {
   onSelectTag: (tag: string) => void;
   onToggleCustomList: (listId: string, anilistId: number) => void;
   onIncrement: (entry: WatchlistEntry, isOngoing: boolean) => void;
+  onStartWatching: (entry: WatchlistEntry) => void;
   onOpenMenu: (entry: WatchlistEntry) => void;
   onSwipeFlash: (id: number) => void;
   hapticsEnabled: boolean;
@@ -204,6 +220,7 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
     isEditingProgress,
     progressInput,
     selectedCustomList,
+    directLinks,
     airedCap,
     onSelectAnime,
     onStartEditProgress,
@@ -212,6 +229,7 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
     onSelectTag,
     onToggleCustomList,
     onIncrement,
+    onStartWatching,
     onOpenMenu,
     onSwipeFlash,
     hapticsEnabled,
@@ -225,8 +243,16 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
     const isManga = isEntryManga(entry);
     const isCinema = isEntryCinema(entry);
     const isMovie = entry.format === 'MOVIE';
+    const isWatchLater = entry.status === 'watch_later';
     const isOngoing = entry.mediaStatus === 'RELEASING';
     const isUnreleased = entry.mediaStatus === 'NOT_YET_RELEASED';
+    const mediaObj = useMemo(() => entryToMedia(entry), [entry]);
+    const showAudioMeta = !isBook && !isManga && !isUnreleased && !isStrictlyUnreleasedMedia(mediaObj);
+    const audioCounts = useAnimeAudioCounts(mediaObj, directLinks, showAudioMeta);
+    const isEngOrigCinema = isCinema && isEnglishOriginalCinemaMedia(mediaObj);
+    const hasSubBadge = showAudioMeta && (!isEngOrigCinema || audioCounts.sub > 0);
+    const hasEngBadge = showAudioMeta && (isEngOrigCinema || audioCounts.hasEng);
+    const hasHindiBadge = showAudioMeta && audioCounts.hasHindi;
     const availableCap =
       computeAvailableEpisodeCap({
         type: entry.mediaType,
@@ -419,54 +445,68 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
                     : 'Series'
                   : entry.format.replace('_', ' ')}
               </span>
-              <span aria-hidden="true">·</span>
-
-              {isEditingProgress ? (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    onSaveInlineProgress(entry);
-                  }}
-                  className="inline-flex items-center gap-1"
-                >
-                  <input
-                    type="number"
-                    min={0}
-                    max={isOngoing ? 20000 : availableCap ?? total ?? 5000}
-                    value={progressInput}
-                    onChange={(e) => onProgressInputChange(e.target.value)}
-                    autoFocus
-                    className="w-14 h-5 rounded-md bg-[var(--rx-bg)] border border-[var(--rx-accent)] px-1.5 text-[11px] font-mono text-[var(--rx-text)]"
-                  />
-                  <button
-                    type="submit"
-                    className="h-5 px-1.5 rounded-md bg-[var(--rx-accent)] text-white text-[10px] font-bold"
+              {isWatchLater ? (
+                !isMovie && total ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono font-medium text-[var(--rx-text-muted)] whitespace-nowrap">
+                      {total}
+                      {entry.mediaStatus === 'RELEASING' ? '+' : ''} {unit}
+                    </span>
+                  </>
+                ) : null
+              ) : isEditingProgress ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      onSaveInlineProgress(entry);
+                    }}
+                    className="inline-flex items-center gap-1"
                   >
-                    OK
-                  </button>
-                </form>
+                    <input
+                      type="number"
+                      min={0}
+                      max={isOngoing ? 20000 : availableCap ?? total ?? 5000}
+                      value={progressInput}
+                      onChange={(e) => onProgressInputChange(e.target.value)}
+                      autoFocus
+                      className="w-14 h-5 rounded-md bg-[var(--rx-bg)] border border-[var(--rx-accent)] px-1.5 text-[11px] font-mono text-[var(--rx-text)]"
+                    />
+                    <button
+                      type="submit"
+                      className="h-5 px-1.5 rounded-md bg-[var(--rx-accent)] text-white text-[10px] font-bold"
+                    >
+                      OK
+                    </button>
+                  </form>
+                </>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isMovie) return;
-                    onStartEditProgress(entry);
-                  }}
-                  title={isMovie ? undefined : 'Tap to edit progress'}
-                  className={`font-mono font-medium text-[var(--rx-text)] transition-colors whitespace-nowrap ${
-                    isMovie ? '' : 'hover:text-[var(--rx-accent-text)]'
-                  }`}
-                >
-                  {isMovie
-                    ? watchedCount >= 1 || entry.status === 'completed'
-                      ? 'Completed'
-                      : 'Unwatched'
-                    : total
-                    ? `${watchedCount} / ${total}${
-                        entry.mediaStatus === 'RELEASING' ? '+' : ''
-                      } ${unit}`
-                    : `${watchedCount} ${unit}`}
-                </button>
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isMovie) return;
+                      onStartEditProgress(entry);
+                    }}
+                    title={isMovie ? undefined : 'Tap to edit progress'}
+                    className={`font-mono font-medium text-[var(--rx-text)] transition-colors whitespace-nowrap ${
+                      isMovie ? '' : 'hover:text-[var(--rx-accent-text)]'
+                    }`}
+                  >
+                    {isMovie
+                      ? watchedCount >= 1 || entry.status === 'completed'
+                        ? 'Completed'
+                        : 'Unwatched'
+                      : total
+                      ? `${watchedCount} / ${total}${
+                          entry.mediaStatus === 'RELEASING' ? '+' : ''
+                        } ${unit}`
+                      : `${watchedCount} ${unit}`}
+                  </button>
+                </>
               )}
 
               {statusMeta && (
@@ -504,72 +544,123 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
                   </span>
                 </>
               )}
+              {!isWatchLater && showAudioMeta && (
+                <AudioAvailabilityBadges
+                  hasSub={hasSubBadge}
+                  hasEng={hasEngBadge}
+                  hasHindi={hasHindiBadge}
+                  className="ml-0.5"
+                />
+              )}
             </div>
 
-            {/* Progress Bar + Inline Quick Actions ([+1 Ep]/[+1 Ch] & [⋮]) — eliminates bottom-left dead space */}
-            <div className="flex items-center gap-2 w-full max-w-full min-w-0">
-              <div className="flex items-center gap-2 flex-1 min-w-0">
-                <div className="h-1.5 flex-1 min-w-0 rounded-full bg-[var(--rx-bg)] overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all duration-200"
-                    style={{
-                      width: `${pct}%`,
-                      background:
-                        'linear-gradient(90deg, var(--rx-accent) 0%, var(--rx-secondary) 100%)',
-                    }}
-                  />
+            {/* Bottom Row: Watch Later = Verified Audio Badges + Start Pill + [⋮]; Active/Completed = Progress Bar + Inline Quick Actions */}
+            {isWatchLater ? (
+              <div className="flex items-center justify-between gap-2 w-full max-w-full min-w-0">
+                <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+                  {showAudioMeta ? (
+                    <AudioAvailabilityBadges
+                      hasSub={hasSubBadge}
+                      hasEng={hasEngBadge}
+                      hasHindi={hasHindiBadge}
+                    />
+                  ) : null}
                 </div>
-                <span className="text-[10.5px] font-mono text-[var(--rx-text-muted)] tabular-nums shrink-0 whitespace-nowrap">
-                  {!isMovie && (!total || total <= 0)
-                    ? isBook
-                      ? `Pg ${watchedCount}`
-                      : isManga
-                      ? `Ch ${watchedCount}`
-                      : `Ep ${watchedCount}`
-                    : progressLabel}
-                </span>
-              </div>
 
-              <div className="flex items-center gap-1 shrink-0">
-                {isUnreleased ? (
-                  <span className="h-7 px-2 rounded-lg bg-violet-500/12 border border-violet-400/25 text-violet-300 text-[10.5px] font-semibold flex items-center whitespace-nowrap">
-                    Upcoming
-                  </span>
-                ) : !isDone ? (
+                <div className="flex items-center gap-1 shrink-0">
+                  {isUnreleased ? (
+                    <span className="h-7 px-2 rounded-lg bg-violet-500/12 border border-violet-400/25 text-violet-300 text-[10.5px] font-semibold flex items-center whitespace-nowrap">
+                      Upcoming
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic(HAPTIC_INCREMENT_MS, hapticsEnabled);
+                        onStartWatching(entry);
+                      }}
+                      className="h-7 px-2.5 rounded-full bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-opacity"
+                    >
+                      <Play className="w-2.5 h-2.5 fill-current shrink-0" />
+                      <span>Start</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
-                    onClick={() => {
-                      triggerHaptic(HAPTIC_INCREMENT_MS, hapticsEnabled);
-                      onIncrement(entry, isOngoing);
-                    }}
-                    className="h-7 px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap"
+                    onClick={() => onOpenMenu(entry)}
+                    aria-label={`Actions for ${entry.title}`}
+                    className="h-7 w-7 rounded-lg bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] flex items-center justify-center"
                   >
-                    {isMovie ? (
-                      <>
-                        <Check className="w-3 h-3" />
-                        <span>Done</span>
-                      </>
-                    ) : (
-                      <span>{isBook ? '+1 Pg' : isManga ? '+1 Ch' : '+1 Ep'}</span>
-                    )}
+                    <MoreVertical className="w-3.5 h-3.5" />
                   </button>
-                ) : (
-                  <div className="h-7 px-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-medium flex items-center gap-1">
-                    <Check className="w-3 h-3" />
-                    <span>Done</span>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => onOpenMenu(entry)}
-                  aria-label={`Actions for ${entry.title}`}
-                  className="h-7 w-7 rounded-lg bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] flex items-center justify-center"
-                >
-                  <MoreVertical className="w-3.5 h-3.5" />
-                </button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="flex items-center gap-2 w-full max-w-full min-w-0">
+                <div className="flex items-center gap-2 flex-1 min-w-0">
+                  <div className="h-1.5 flex-1 min-w-0 rounded-full bg-[var(--rx-bg)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-200"
+                      style={{
+                        width: `${pct}%`,
+                        background:
+                          'linear-gradient(90deg, var(--rx-accent) 0%, var(--rx-secondary) 100%)',
+                      }}
+                    />
+                  </div>
+                  <span className="text-[10.5px] font-mono text-[var(--rx-text-muted)] tabular-nums shrink-0 whitespace-nowrap">
+                    {!isMovie && (!total || total <= 0)
+                      ? isBook
+                        ? `Pg ${watchedCount}`
+                        : isManga
+                        ? `Ch ${watchedCount}`
+                        : `Ep ${watchedCount}`
+                      : progressLabel}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {isUnreleased ? (
+                    <span className="h-7 px-2 rounded-lg bg-violet-500/12 border border-violet-400/25 text-violet-300 text-[10.5px] font-semibold flex items-center whitespace-nowrap">
+                      Upcoming
+                    </span>
+                  ) : !isDone ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic(HAPTIC_INCREMENT_MS, hapticsEnabled);
+                        onIncrement(entry, isOngoing);
+                      }}
+                      className="h-7 px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap"
+                    >
+                      {isMovie ? (
+                        <>
+                          <Check className="w-3 h-3" />
+                          <span>Done</span>
+                        </>
+                      ) : (
+                        <span>{isBook ? '+1 Pg' : isManga ? '+1 Ch' : '+1 Ep'}</span>
+                      )}
+                    </button>
+                  ) : (
+                    <div className="h-7 px-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-medium flex items-center gap-1">
+                      <Check className="w-3 h-3" />
+                      <span>Done</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenMenu(entry)}
+                    aria-label={`Actions for ${entry.title}`}
+                    className="h-7 w-7 rounded-lg bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] flex items-center justify-center"
+                  >
+                    <MoreVertical className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -614,6 +705,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     authReady,
     currentUserProfile,
     watchlistArray,
+    directLinks,
     airedEpisodeCaps,
     customLists,
     preferences,
@@ -635,6 +727,8 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
 
   const [activeTab, setActiveTab] = useState<WatchStatus>('watching');
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');
+  const [audioFilter, setAudioFilter] = useState<AudioFilterMode>('all');
+  const dubCacheVersion = useDubCacheVersion();
   const [sortBy, setSortBy] = useState<'recent' | 'az' | 'rating'>('recent');
   const [franchiseView, setFranchiseView] = useState(false);
   const [expandedFranchises, setExpandedFranchises] = useState<Record<string, boolean>>({});
@@ -711,6 +805,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   }, [
     activeTab,
     mediaFilter,
+    audioFilter,
     sortBy,
     searchQuery,
     selectedTag,
@@ -797,6 +892,35 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     }
   }, [newEpsOnly, activeTab, selectedCustomList, newEpsCount]);
 
+  const showAudioFilterStrip =
+    mediaFilter === 'ALL' || mediaFilter === 'ANIME' || mediaFilter === 'CINEMA';
+  const effectiveAudioFilter: AudioFilterMode = showAudioFilterStrip ? audioFilter : 'all';
+
+  useEffect(() => {
+    if (!showAudioFilterStrip || (audioFilter !== 'eng_dub' && audioFilter !== 'hindi_dub')) {
+      return;
+    }
+    const candidates = scopedList
+      .filter((item) => !isEntryBook(item) && !isEntryManga(item) && !isEntryCinema(item))
+      .slice(0, 40);
+    for (const item of candidates) {
+      if (getCachedDubInfoById(item.anilistId)) continue;
+      const media = entryToMedia(item);
+      if (isStrictlyUnreleasedMedia(media)) continue;
+      void fetchAnimeDubInfo(media);
+    }
+  }, [showAudioFilterStrip, audioFilter, scopedList]);
+
+  const entryMatchesAudio = useCallback(
+    (item: WatchlistEntry): boolean => {
+      if (effectiveAudioFilter === 'all') return true;
+      const flags = getMediaAudioFlags(entryToMedia(item), directLinks);
+      return matchesAudioFilter(effectiveAudioFilter, flags);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [effectiveAudioFilter, directLinks, dubCacheVersion]
+  );
+
   const counts = useMemo(() => {
     const map: Record<WatchStatus, number> = {
       watching: 0,
@@ -806,10 +930,11 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     };
     for (const item of scopedList) {
       if (selectedTag && !(item.customTags ?? []).includes(selectedTag)) continue;
+      if (!entryMatchesAudio(item)) continue;
       map[item.status] = (map[item.status] ?? 0) + 1;
     }
     return map;
-  }, [scopedList, selectedTag]);
+  }, [scopedList, selectedTag, entryMatchesAudio]);
 
   const listTabs: {value: WatchStatus; label: string}[] = useMemo(
     () => [
@@ -846,12 +971,14 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         if (mediaFilter === 'ANIME' && (isEntryBook(item) || isEntryManga(item) || isEntryCinema(item))) {
           return false;
         }
+        if (!entryMatchesAudio(item)) return false;
         return true;
       });
     } else {
       list = scopedList.filter((item) => {
         if (item.status !== activeTab) return false;
         if (selectedTag && !(item.customTags ?? []).includes(selectedTag)) return false;
+        if (!entryMatchesAudio(item)) return false;
         if (newEpsOnly && activeTab === 'watching') {
           const cap = getKnownAiredCap(item);
           if (cap === null || cap <= (item.episodesWatched || 0)) return false;
@@ -885,6 +1012,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     sortBy,
     newEpsOnly,
     getKnownAiredCap,
+    entryMatchesAudio,
   ]);
 
   const franchiseScopeEntries = useMemo(() => {
@@ -892,9 +1020,11 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       return filtered;
     }
     return scopedList.filter(
-      (item) => !selectedTag || (item.customTags ?? []).includes(selectedTag)
+      (item) =>
+        (!selectedTag || (item.customTags ?? []).includes(selectedTag)) &&
+        entryMatchesAudio(item)
     );
-  }, [selectedCustomList, filtered, scopedList, selectedTag]);
+  }, [selectedCustomList, filtered, scopedList, selectedTag, entryMatchesAudio]);
 
   const allScopedFranchises = useMemo(
     () => buildWatchlistFranchiseGroups(franchiseScopeEntries),
@@ -985,6 +1115,14 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       void incrementEpisode(entry, {isReleasing: isOngoing});
     },
     [incrementEpisode]
+  );
+
+  const handleStartWatchingCard = useCallback(
+    (entry: WatchlistEntry) => {
+      void upsertWatchlist(entryToMedia(entry), {status: 'watching'});
+      showToast(`Moved ${entry.title} to Watching`, 'success');
+    },
+    [upsertWatchlist, showToast]
   );
 
   const handleSwipeFlashCard = useCallback((id: number) => {
@@ -1535,6 +1673,17 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             <span>New List</span>
           </button>
         </div>
+
+        {showAudioFilterStrip && (
+          <div className="w-full max-w-full min-w-0 box-border flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            <AudioFilterPills
+              value={audioFilter}
+              onChange={setAudioFilter}
+              compact
+              ariaLabel="Filter list by verified audio language"
+            />
+          </div>
+        )}
       </div>
 
       {!selectedCustomList && availableTags.length > 0 && (
@@ -1783,22 +1932,32 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           </div>
           <div className="space-y-1">
             <h3 className="font-display text-base font-semibold text-[var(--rx-text)]">
-              {selectedCustomList
+              {effectiveAudioFilter !== 'all'
+                ? `No verified ${
+                    effectiveAudioFilter === 'eng_dub'
+                      ? 'Eng Dub'
+                      : effectiveAudioFilter === 'hindi_dub'
+                      ? 'Hindi Dub'
+                      : 'Sub'
+                  } titles here`
+                : selectedCustomList
                 ? `Nothing in "${selectedCustomList.emoji} ${selectedCustomList.name}" yet`
                 : `Nothing in ${listTabs.find((t) => t.value === activeTab)?.label}${
                     selectedTag ? ` tagged "${selectedTag}"` : ''
                   } yet`}
             </h3>
             <p className="text-xs text-[var(--rx-text-muted)]">
-              Open any anime, manga, or cinema title to track episodes, chapters, custom tags, and links.
+              {effectiveAudioFilter !== 'all'
+                ? 'Switch the audio filter to All or add verified links on a title to see it here.'
+                : 'Open any anime, manga, or cinema title to track episodes, chapters, custom tags, and links.'}
             </p>
           </div>
           <button
-            onClick={onGoExplore}
+            onClick={effectiveAudioFilter !== 'all' ? () => setAudioFilter('all') : onGoExplore}
             className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-sm font-medium text-white inline-flex items-center gap-2"
           >
             <Sparkles className="w-4 h-4" />
-            <span>Browse Directory</span>
+            <span>{effectiveAudioFilter !== 'all' ? 'Show All Audio' : 'Browse Directory'}</span>
           </button>
         </div>
       ) : (
@@ -1812,6 +1971,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 isEditingProgress={editingProgressId === entry.anilistId}
                 progressInput={editingProgressId === entry.anilistId ? progressInput : ''}
                 selectedCustomList={selectedCustomList}
+                directLinks={directLinks}
                 airedCap={getKnownAiredCap(entry)}
                 onSelectAnime={onSelectAnimeId}
                 onStartEditProgress={handleStartEditProgress}
@@ -1820,6 +1980,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 onSelectTag={setSelectedTag}
                 onToggleCustomList={handleToggleCustomListCard}
                 onIncrement={handleIncrementCard}
+                onStartWatching={handleStartWatchingCard}
                 onOpenMenu={handleOpenCardMenu}
                 onSwipeFlash={handleSwipeFlashCard}
                 hapticsEnabled={preferences.hapticsEnabled !== false}

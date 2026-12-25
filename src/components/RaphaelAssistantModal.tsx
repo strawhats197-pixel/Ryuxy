@@ -28,6 +28,8 @@ import {
 import {useVault} from '../context/VaultContext';
 import {RaphaelSigilIcon} from './RaphaelSigilIcon';
 import {
+  getCachedRaphaelLogoUrl,
+  getProcessedRaphaelLogoUrl,
   resolveRaphaelVisualState,
   type RaphaelVisualState,
 } from '../services/raphaelLogoEngine';
@@ -189,38 +191,110 @@ const CelestialSigilStage: React.FC<{
   state: RaphaelVisualState;
   compact?: boolean;
   children?: React.ReactNode;
-}> = ({state, compact = false, children}) => (
-  <div
-    data-raphael-stage-state={state}
-    className={`relative w-full max-w-full min-w-0 box-border flex flex-col items-center text-center ${
-      compact ? 'px-2 py-6' : 'px-2 py-8 sm:py-10'
-    }`}
-  >
-    <div className="relative z-10 w-full max-w-full min-w-0 box-border flex flex-col items-center text-center space-y-5">
-      {/* Floating Transparent Celestial Crescent & Astral Star directly on OLED #050507 */}
-      <div className="relative inline-flex items-center justify-center py-2 max-w-full">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -inset-12 rounded-full transition-opacity duration-700"
-          style={{
-            background:
-              state === 'thinking'
-                ? 'radial-gradient(circle, rgba(243,223,162,0.16) 0%, rgba(16,185,129,0.09) 42%, transparent 72%)'
-                : 'radial-gradient(circle, rgba(243,223,162,0.11) 0%, rgba(16,185,129,0.06) 44%, transparent 72%)',
-          }}
-        />
-        <RaphaelSigilIcon
-          size={112}
-          mode="full"
-          state={state}
-          className="relative z-10"
-        />
-      </div>
+}> = ({state, compact = false, children}) => {
+  const [logoUrl, setLogoUrl] = useState<string>(() => getCachedRaphaelLogoUrl() || '');
 
-      {children}
+  useEffect(() => {
+    let cancelled = false;
+    const cached = getCachedRaphaelLogoUrl();
+    if (cached) {
+      setLogoUrl(cached);
+      return;
+    }
+    void getProcessedRaphaelLogoUrl().then((url) => {
+      if (!cancelled && url) {
+        setLogoUrl(url);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return (
+    <div
+      data-raphael-stage-state={state}
+      className={`relative w-full max-w-full min-w-0 box-border flex flex-col items-center justify-center text-center ${
+        compact ? 'px-2 py-4' : 'px-2 py-5 sm:py-7'
+      }`}
+    >
+      <div className="relative z-10 w-full max-w-full min-w-0 box-border flex flex-col items-center text-center gap-6">
+        {/* Ultra-calm Obsidian & Brushed Champagne-Gold Focal Medallion */}
+        <div className="relative inline-flex items-center justify-center w-[118px] h-[118px] shrink-0">
+          {/* Restrained warm-gold ambient glow — zero green/grey wash */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-8 rounded-full"
+            style={{
+              background:
+                state === 'thinking'
+                  ? 'radial-gradient(circle, rgba(229,200,138,0.18) 0%, rgba(200,162,90,0.06) 44%, transparent 72%)'
+                  : 'radial-gradient(circle, rgba(229,200,138,0.12) 0%, rgba(200,162,90,0.03) 44%, transparent 72%)',
+            }}
+          />
+
+          {/* Single slow hairline golden orbital light-ring shimmer (~12s pure linear rotation) */}
+          <svg
+            viewBox="0 0 120 120"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 w-full h-full overflow-visible animate-[spin_12s_linear_infinite]"
+          >
+            <defs>
+              <linearGradient id="rx-raphael-orbit-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#F5DFA8" stopOpacity="0.88" />
+                <stop offset="32%" stopColor="#C8A25A" stopOpacity="0.28" />
+                <stop offset="68%" stopColor="#F5DFA8" stopOpacity="0.04" />
+                <stop offset="100%" stopColor="#E5C88A" stopOpacity="0.0" />
+              </linearGradient>
+            </defs>
+            <circle
+              cx="60"
+              cy="60"
+              r="55"
+              fill="none"
+              stroke="rgba(229,200,138,0.1)"
+              strokeWidth="0.75"
+            />
+            <circle
+              cx="60"
+              cy="60"
+              r="55"
+              fill="none"
+              stroke="url(#rx-raphael-orbit-gold)"
+              strokeWidth="1.15"
+              strokeLinecap="round"
+              strokeDasharray="118 228"
+            />
+          </svg>
+
+          {/* Dark-obsidian & brushed champagne-gold focal medallion */}
+          <div className="relative z-10 w-[88px] h-[88px] rounded-full bg-gradient-to-b from-[#141724] via-[#0D1019] to-[#080A11] border border-[#E5C88A]/25 shadow-[0_18px_42px_-16px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(245,223,168,0.18)] flex items-center justify-center">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-[5px] rounded-full border border-white/[0.05]"
+            />
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt="Raphael Wisdom King Crest"
+                draggable={false}
+                decoding="async"
+                className="relative z-10 w-[62%] h-[62%] object-contain select-none pointer-events-none"
+                style={{
+                  filter: 'drop-shadow(0 0 8px rgba(245, 223, 168, 0.28))',
+                }}
+              />
+            ) : (
+              <Sparkles className="relative z-10 w-7 h-7 text-[#E5C88A]/85" />
+            )}
+          </div>
+        </div>
+
+        {children}
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   open,
@@ -1165,44 +1239,47 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         <div
           className={`max-w-3xl mx-auto w-full max-w-full min-w-0 box-border space-y-4 ${
             chatMessages.length === 0 && !streamingReply
-              ? 'min-h-full flex-1 flex flex-col justify-center'
+              ? 'my-auto py-4 sm:py-6 flex flex-col justify-center'
               : ''
           }`}
         >
           {chatMessages.length === 0 && !streamingReply && (
             <CelestialSigilStage state={raphaelState}>
-              <div className="w-full max-w-full sm:max-w-md min-w-0 box-border space-y-1.5">
-                <p className="text-xs sm:text-sm text-slate-200/95 leading-relaxed break-words whitespace-normal">
-                  Notice. Ready for multi-turn discovery, screenshot identification, list updates, and theme playback.
+              <div className="w-full max-w-md min-w-0 box-border space-y-2">
+                <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-[#E5C88A]/85">
+                  WISDOM KING
+                </div>
+                <p className="text-[13px] sm:text-sm text-zinc-200/95 leading-snug font-medium">
+                  Notice. Ready for discovery, screenshot ID, list updates &amp; themes.
                 </p>
               </div>
 
               <div className="w-full max-w-lg min-w-0 box-border pt-1">
-                <div className="grid grid-cols-2 gap-2 w-full">
+                <div className="grid grid-cols-2 gap-2.5 w-full">
                   {[
                     {
                       label: 'Discover',
                       prompt: 'Dark psychological thriller like Death Note',
                       icon: Compass,
-                      accent: 'text-emerald-300',
+                      accent: 'text-[#E5C88A]',
                     },
                     {
                       label: 'Action',
                       prompt: 'Hype battle shonen with god-tier animation',
                       icon: Flame,
-                      accent: 'text-amber-300',
+                      accent: 'text-amber-300/90',
                     },
                     {
                       label: 'Music',
                       prompt: 'Play Attack on Titan openings and endings',
                       icon: Music2,
-                      accent: 'text-sky-300',
+                      accent: 'text-sky-300/90',
                     },
                     {
                       label: 'Screenshot ID',
                       prompt: '',
                       icon: Camera,
-                      accent: 'text-violet-300',
+                      accent: 'text-zinc-300',
                       upload: true,
                     },
                   ].map((card) => {
@@ -1218,13 +1295,13 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                             void handleAsk(card.prompt);
                           }
                         }}
-                        className="group flex flex-col items-start gap-1 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] p-3 text-left transition min-w-0"
+                        className="group flex flex-col items-start gap-1.5 rounded-2xl bg-gradient-to-b from-[#0E111A] to-[#090B12] hover:from-[#131724] hover:to-[#0C0F19] border border-white/[0.08] hover:border-[#E5C88A]/35 p-3.5 text-left transition-all duration-150 active:scale-[0.985] min-w-0 shadow-[0_10px_28px_-18px_rgba(0,0,0,0.9)] cursor-pointer"
                       >
-                        <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-zinc-300">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.04em] text-zinc-100">
                           <Icon className={`w-3.5 h-3.5 shrink-0 ${card.accent}`} />
                           <span>{card.label}</span>
                         </span>
-                        <span className="text-[11.5px] text-zinc-400 group-hover:text-zinc-200 leading-snug line-clamp-2 transition-colors">
+                        <span className="w-full text-[11.5px] text-zinc-400 group-hover:text-zinc-200 leading-snug truncate transition-colors">
                           {card.upload ? 'Upload a frame to identify the anime' : card.prompt}
                         </span>
                       </button>
@@ -1500,7 +1577,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             </div>
           )}
 
-          <div className="relative w-full max-w-full min-w-0 box-border rounded-2xl bg-[#101218] px-3 py-2 flex items-end gap-1.5 border border-white/[0.08] shadow-[0_14px_34px_-16px_rgba(0,0,0,0.85)]">
+          <div className="relative w-full max-w-full min-w-0 box-border rounded-full bg-[#0B0E17]/95 backdrop-blur-xl px-2.5 py-1.5 flex items-center gap-1 border border-white/[0.1] focus-within:border-[#E5C88A]/45 shadow-[0_18px_42px_-16px_rgba(0,0,0,0.92)] transition-colors">
             <input
               ref={fileRef}
               type="file"
@@ -1613,7 +1690,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                 type="button"
                 onClick={handleStop}
                 aria-label="Stop response"
-                className="h-9 px-3.5 rounded-full bg-white text-[#08080A] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 hover:bg-zinc-200 transition"
+                className="h-9 px-3.5 rounded-full bg-gradient-to-b from-[#F0D69A] to-[#C8A25A] text-[#080A10] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 hover:brightness-105 shadow-[0_6px_18px_-6px_rgba(229,200,138,0.45)] transition cursor-pointer"
               >
                 <Square className="w-3 h-3 fill-current" />
                 <span>Stop</span>
@@ -1623,7 +1700,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                 type="button"
                 onClick={() => void handleAsk()}
                 aria-label="Send message to Raphael"
-                className="h-9 w-9 rounded-full bg-white text-[#08080A] inline-flex items-center justify-center shrink-0 hover:bg-zinc-200 transition disabled:opacity-40"
+                className="h-9 w-9 rounded-full bg-gradient-to-b from-[#F0D69A] to-[#C8A25A] text-[#080A10] inline-flex items-center justify-center shrink-0 hover:brightness-105 shadow-[0_6px_18px_-6px_rgba(229,200,138,0.45)] transition disabled:opacity-40 cursor-pointer"
               >
                 <Send className="w-4 h-4" />
               </button>

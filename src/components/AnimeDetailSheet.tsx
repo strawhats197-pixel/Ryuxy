@@ -116,6 +116,7 @@ import {
   fetchAnimeDubInfo,
   getReleasedSubEpisodeCount,
   inferLocalDubMetadata,
+  isEnglishOriginalCinemaMedia,
   resolveDisplayAudioCounts,
 } from '../services/dubMetadata';
 import {
@@ -1923,10 +1924,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   const audioAvailability = useMemo(() => {
     const directTracks = new Set(directLinks.flatMap((l) => deriveLinkAudioTracks(l)));
+    const isEngOrigCinema = detail ? isEnglishOriginalCinemaMedia(detail) : false;
     return {
       hasSub: !isManga,
       hasEng:
-        isCinema ||
+        isEngOrigCinema ||
         directTracks.has('eng_dub') ||
         Boolean(dubLookup?.hasEnglishDub) ||
         Boolean(localDubMeta?.hasEnglishDub),
@@ -1935,7 +1937,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         Boolean(dubLookup?.hasHindiDub) ||
         Boolean(localDubMeta?.hasHindiDub),
     };
-  }, [isManga, isCinema, directLinks, dubLookup, localDubMeta]);
+  }, [detail, isManga, directLinks, dubLookup, localDubMeta]);
 
   useEffect(() => {
     if (!statusMenuOpen) {
@@ -3547,10 +3549,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   }
                   if (showSubBadge) {
                     segments.push(
-                      <span key="sub" className="text-emerald-300 font-medium tabular-nums">
-                        {isCinema
-                          ? 'SUB'
-                          : resolvedCounts.sub > 0
+                      <span
+                        key="sub"
+                        className="inline-flex items-center px-1.5 py-[2px] rounded-md bg-[#0E111A] border border-white/[0.1] text-[9.5px] font-semibold tracking-[0.04em] leading-none text-emerald-300 tabular-nums"
+                      >
+                        {!isCinema && resolvedCounts.sub > 0
                           ? `SUB ${resolvedCounts.sub}`
                           : 'SUB'}
                       </span>
@@ -3558,21 +3561,25 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   }
                   if (showEngBadge) {
                     segments.push(
-                      <span key="eng" className="text-sky-300 font-medium tabular-nums">
-                        {isCinema
-                          ? 'ENG'
-                          : resolvedCounts.eng > 0
-                          ? `ENG ${resolvedCounts.eng}`
-                          : 'ENG'}
+                      <span
+                        key="eng"
+                        className="inline-flex items-center px-1.5 py-[2px] rounded-md bg-[#0E111A] border border-white/[0.1] text-[9.5px] font-semibold tracking-[0.04em] leading-none text-sky-300 tabular-nums"
+                      >
+                        {!isCinema && resolvedCounts.eng > 0
+                          ? `EN DUB ${resolvedCounts.eng}`
+                          : 'EN DUB'}
                       </span>
                     );
                   }
                   if (showHindiBadge) {
                     segments.push(
-                      <span key="hin" className="text-amber-300 font-medium tabular-nums">
+                      <span
+                        key="hin"
+                        className="inline-flex items-center px-1.5 py-[2px] rounded-md bg-[#0E111A] border border-white/[0.1] text-[9.5px] font-semibold tracking-[0.04em] leading-none text-amber-300 tabular-nums"
+                      >
                         {!isCinema && resolvedCounts.hindi > 0
-                          ? `HIN ${resolvedCounts.hindi}`
-                          : 'HIN'}
+                          ? `HI DUB ${resolvedCounts.hindi}`
+                          : 'HI DUB'}
                       </span>
                     );
                   }

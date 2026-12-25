@@ -47,7 +47,16 @@ const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
   knight: buildWavePaletteFromEmblem('knight'),
   elite: buildWavePaletteFromEmblem('elite'),
   mythic: buildWavePaletteFromEmblem('mythic'),
-  emperor: buildWavePaletteFromEmblem('emperor'),
+  emperor: {
+    ...buildWavePaletteFromEmblem('emperor'),
+    c0: '#F5D061',
+    c1: '#D4AF37',
+    c2: '#78350F',
+    c3: '#E11D48',
+    c4: '#BE123C',
+    glow: 'rgba(212, 175, 55, 0.48)',
+    ringBorder: 'rgba(245, 208, 97, 0.46)',
+  },
   transcended: buildWavePaletteFromEmblem('transcended'),
   transcended_apex: {
     ...buildWavePaletteFromEmblem('transcended_apex'),
@@ -79,7 +88,7 @@ export function resolveNavWavePalette(coatKey: LuxuryFrameKey | null): NavWavePa
 }
 
 const PRISMATIC_AURORA_STRANDS = ['#A5F3FC', '#F5D0FE', '#FEF3C7', '#BAE6FD', '#E9D5FF'] as const;
-const LUNAR_ECLIPSE_STRANDS = ['#F1F5F9', '#C4B5FD', '#6D28D9', '#E2E8F0', '#818CF8'] as const;
+const PRIMORDIAL_SOVEREIGN_STRANDS = ['#F5D061', '#D4AF37', '#E11D48', '#BE123C', '#FB7185'] as const;
 const SOVEREIGN_MONARCH_STRANDS = ['#fff7f5', '#f2c9bc', '#e11d48', '#dda698', '#fb7185'] as const;
 
 function resolveStrandColors(
@@ -91,7 +100,7 @@ function resolveStrandColors(
     return [...SOVEREIGN_MONARCH_STRANDS];
   }
   if (tierKey === 'emperor') {
-    return [...LUNAR_ECLIPSE_STRANDS];
+    return [...PRIMORDIAL_SOVEREIGN_STRANDS];
   }
   if (auroraShift) {
     return [...PRISMATIC_AURORA_STRANDS];
@@ -133,10 +142,10 @@ const SENTINEL_STRAND_GRADIENTS: readonly (readonly string[])[] = [
   ['#7dd3fc', '#1d4ed8', '#e0f2fe', '#38bdf8'],
 ];
 
-const LUNAR_ECLIPSE_STRAND_GRADIENTS: readonly (readonly string[])[] = [
-  ['#F1F5F9', '#C4B5FD', '#4C1D95', '#E2E8F0'],
-  ['#C4B5FD', '#6D28D9', '#F8FAFC', '#C4B5FD'],
-  ['#E2E8F0', '#818CF8', '#4C1D95', '#F1F5F9'],
+const PRIMORDIAL_SOVEREIGN_GRADIENTS: readonly (readonly string[])[] = [
+  ['#F5D061', '#D4AF37', '#78350F', '#BE123C'],
+  ['#D4AF37', '#E11D48', '#F5D061', '#FB7185'],
+  ['#F5D061', '#BE123C', '#78350F', '#D4AF37'],
 ];
 
 function toEvenGradientStops(colors: readonly string[]): StrandGradientStop[] {
@@ -155,14 +164,14 @@ function resolveStrandGradientStops(
   if (coatKey === 'monarch' || palette.c0 === '#fff7f5') {
     return MONARCH_STRAND_GRADIENTS[strandIdx % MONARCH_STRAND_GRADIENTS.length];
   }
-  if (coatKey === 'sentinel' || coatKey === 'otaku') {
+  if (coatKey === 'sentinel') {
     return toEvenGradientStops(
       SENTINEL_STRAND_GRADIENTS[strandIdx % SENTINEL_STRAND_GRADIENTS.length]
     );
   }
   if (coatKey === 'emperor') {
     return toEvenGradientStops(
-      LUNAR_ECLIPSE_STRAND_GRADIENTS[strandIdx % LUNAR_ECLIPSE_STRAND_GRADIENTS.length]
+      PRIMORDIAL_SOVEREIGN_GRADIENTS[strandIdx % PRIMORDIAL_SOVEREIGN_GRADIENTS.length]
     );
   }
   if (auroraShift) {
@@ -1034,7 +1043,13 @@ export const PentagonActiveMedallion: React.FC<{
                 cy="6"
                 r={evolution.accentMotif === 'sparks' ? '1.25' : '1.15'}
                 fill={
-                  evolution.accentMotif === 'crown_crest' && idx % 2 === 1
+                  coatKey === 'emperor'
+                    ? idx % 3 === 0
+                      ? '#F5D061'
+                      : idx % 3 === 1
+                      ? '#E11D48'
+                      : '#D4AF37'
+                    : evolution.accentMotif === 'crown_crest' && idx % 2 === 1
                     ? '#f43f5e'
                     : idx % 2 === 0
                     ? palette.c0
@@ -1466,7 +1481,13 @@ export const NavPerimeterEnergyWave: React.FC<{
                 cy={NAV_WAVE_TOP_PAD}
                 r={evolution.accentMotif === 'sparks' ? '1.4' : '1.3'}
                 fill={
-                  evolution.accentMotif === 'crown_crest' && idx % 2 === 1
+                  coatKey === 'emperor'
+                    ? idx % 3 === 0
+                      ? '#F5D061'
+                      : idx % 3 === 1
+                      ? '#E11D48'
+                      : '#D4AF37'
+                    : evolution.accentMotif === 'crown_crest' && idx % 2 === 1
                     ? '#f43f5e'
                     : idx % 2 === 0
                     ? palette.c0
@@ -1934,7 +1955,13 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                   cy="-2.5"
                   r="1.4"
                   fill={
-                    evolution.accentMotif === 'crown_crest' && idx % 2 === 1
+                    coatKey === 'emperor'
+                      ? idx % 3 === 0
+                        ? '#F5D061'
+                        : idx % 3 === 1
+                        ? '#E11D48'
+                        : '#D4AF37'
+                      : evolution.accentMotif === 'crown_crest' && idx % 2 === 1
                       ? '#f43f5e'
                       : idx % 2 === 0
                       ? palette.c0

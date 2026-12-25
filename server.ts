@@ -11246,63 +11246,10 @@ async function startServer() {
     }
   };
 
-  const ENGLISH_LICENSORS = new Set([
-    'funimation',
-    'crunchyroll',
-    'sentai filmworks',
-    'viz media',
-    'aniplex of america',
-    'gkids',
-    'netflix',
-    'disney platform distribution',
-    'disney+',
-    'disney plus',
-    'amazon',
-    'amazon prime video',
-    'hidive',
-    'hulu',
-    'discotek media',
-    'eleven arts',
-    'nyav post',
-    'bang zoom! entertainment',
-    'studiopolis',
-    'mediablasters',
-    'adv films',
-    'bandai entertainment',
-    'geneon entertainment usa',
-    'tokyopop',
-    'manga entertainment',
-    'shout! factory',
-    'adult swim',
-    'cartoon network',
-    'max',
-    'toho',
-  ]);
-
-  const VERIFIED_HINDI_STREAMING_SITES = new Set([
-    'muse india',
-    'ani-one india',
-    'jiocinema',
-    'sony yay!',
-    'sony yay',
-    'crunchyroll india',
-  ]);
-
-  const VERIFIED_ENGLISH_DUB_SITES = new Set([
-    'adult swim',
-    'cartoon network',
-    'toonami',
-    'funimation',
-    'hoopla',
-    'disney+',
-    'disney plus',
-    'max',
-    'hidive',
-    'netflix',
-    'hulu',
-    'sentai filmworks',
-    'tubi tv',
-  ]);
+  const SERVER_EXPLICIT_HINDI_DUB_RE =
+    /\bhindi[-_\s]?dub(?:bed)?\b|\bhi[-_\s]?dub(?:bed)?\b|\(hindi\)|\[hindi\]/i;
+  const SERVER_EXPLICIT_ENGLISH_DUB_RE =
+    /\benglish[-_\s]?dub(?:bed)?\b|\beng[-_\s]?dub(?:bed)?\b|\/dub(?:bed)?\b|\(dub\)|\[dub\]|\bdubbed\b/i;
 
   const normalizeDubTitle = (raw: string): string =>
     raw
@@ -11323,7 +11270,7 @@ async function startServer() {
       return;
     }
 
-    const cacheKey = `v9_audio_flags_${anilistId || 0}_${malId || 0}_${airedEps}_${status}_${normalizeDubTitle(clientTitle)}`;
+    const cacheKey = `v10_audio_flags_verified_${anilistId || 0}_${malId || 0}_${airedEps}_${status}_${normalizeDubTitle(clientTitle)}`;
     const cached = dubInfoCache.get(cacheKey);
     const cacheMaxAge = cached?.source === 'none' ? 5 * 60 * 1000 : 24 * 3600 * 1000;
     if (cached && Date.now() - cached.ts < cacheMaxAge) {
@@ -11359,6 +11306,11 @@ async function startServer() {
                     episodes
                     title { english romaji }
                     externalLinks { site url language }
+                    characters(perPage: 8, sort: [ROLE, RELEVANCE]) {
+                      edges {
+                        voiceActors { id languageV2 }
+                      }
+                    }
                   }
                 }`,
                 variables: {id: anilistId},
@@ -11387,6 +11339,11 @@ async function startServer() {
               episodes?: number | null;
               title?: {english?: string | null; romaji?: string | null};
               externalLinks?: {site?: string | null; url?: string | null; language?: string | null}[];
+              characters?: {
+                edges?: {
+                  voiceActors?: {id?: number | null; languageV2?: string | null}[];
+                }[];
+              };
             };
           };
         } | null,
@@ -11409,25 +11366,35 @@ async function startServer() {
         }
         if (media.title?.english) candidateTitles.push(media.title.english);
         if (media.title?.romaji) candidateTitles.push(media.title.romaji);
+        // Confirmed voice actor language data (never guessing from platform names)
+        const charEdges = Array.isArray(media.characters?.edges) ? media.characters.edges : [];
+        for (const edge of charEdges) {
+          const vas = Array.isArray(edge?.voiceActors) ? edge.voiceActors : [];
+          for (const va of vas) {
+            const vaLang = String(va?.languageV2 || '').trim().toLowerCase();
+            if (vaLang === 'english') {
+              hasEnglishDub = true;
+              sources.push('anilist_english_va');
+            }
+            if (vaLang === 'hindi') {
+              hasHindiDub = true;
+              sources.push('anilist_hindi_va');
+            }
+          }
+        }
+
         const links = Array.isArray(media.externalLinks) ? media.externalLinks : [];
         for (const link of links) {
-          const site = String(link?.site || '').trim().toLowerCase();
+          const site = String(link?.site || '').trim();
           const lang = String(link?.language || '').trim().toLowerCase();
-          const url = String(link?.url || '').trim().toLowerCase();
+          const url = String(link?.url || '').trim();
+          const combined = `${site} ${url}`;
 
-          if (
-            lang === 'hindi' ||
-            VERIFIED_HINDI_STREAMING_SITES.has(site) ||
-            /\bhindi\b|\bhi-dub\b|\bhindi-dub\b/.test(url) ||
-            /\bhindi\b/.test(site)
-          ) {
+          if (lang === 'hindi' || SERVER_EXPLICIT_HINDI_DUB_RE.test(combined)) {
             hasHindiDub = true;
             sources.push('anilist_hindi');
           }
-          if (
-            VERIFIED_ENGLISH_DUB_SITES.has(site) ||
-            /\benglish-dub\b|\beng-dub\b|\/dub\b|\(dub\)|\[dub\]|\bdubbed\b/i.test(url)
-          ) {
+          if (SERVER_EXPLICIT_ENGLISH_DUB_RE.test(combined)) {
             hasEnglishDub = true;
             sources.push('anilist_dub_link');
           }
