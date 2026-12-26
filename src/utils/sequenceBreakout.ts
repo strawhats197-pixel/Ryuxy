@@ -90,9 +90,9 @@ export const BREAKOUT_FRAME_SPECS: Readonly<Record<CollectorEmblemKey, BreakoutF
     otaku: Object.freeze({
       key: 'otaku',
       frameStyle: 'halo_frost',
-      cardinalSpireCount: 2,
-      diagonalPipCount: 0,
-      vertexPipCount: 6,
+      cardinalSpireCount: 4,
+      diagonalPipCount: 4,
+      vertexPipCount: 0,
       particleMode: 'frost_stars',
       particleCount: 5,
       particleColors: ['#CBD5E1', '#7DD3FC', '#38BDF8'] as const,

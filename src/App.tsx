@@ -1777,12 +1777,12 @@ const AppShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setRaphaelOpen(true)}
-              className={`rx-raphael-flagship-pill h-[36px] pl-3 pr-3.5 rounded-full text-[13px] font-semibold tracking-[0.02em] text-[#F7EFE0] active:scale-[0.96] flex items-center justify-center gap-2 shrink-0 whitespace-nowrap cursor-pointer ${
+              className={`rx-raphael-flagship-pill h-[36px] pl-3 pr-3.5 rounded-full text-[13px] font-semibold tracking-[0.02em] text-[#F0F9FF] active:scale-[0.96] flex items-center justify-center gap-2 shrink-0 whitespace-nowrap cursor-pointer ${
                 ['explore', 'manga', 'lists'].includes(activeTab) ? 'flex-1' : ''
               }`}
               title="Open Raphael"
             >
-              <RaphaelMark size={16} className="shrink-0" />
+              <RaphaelMark size={18} className="shrink-0" />
               <span>Raphael</span>
             </button>
           </div>
@@ -1928,10 +1928,10 @@ const AppShell: React.FC = () => {
                 }
                 setRaphaelOpen(true);
               }}
-              className="rx-raphael-flagship-pill h-[36px] pl-3 pr-3.5 rounded-full text-[13px] font-semibold tracking-[0.02em] text-[#F7EFE0] active:scale-[0.96] inline-flex items-center gap-2 shrink-0 whitespace-nowrap cursor-pointer"
+              className="rx-raphael-flagship-pill h-[36px] pl-3 pr-3.5 rounded-full text-[13px] font-semibold tracking-[0.02em] text-[#F0F9FF] active:scale-[0.96] inline-flex items-center gap-2 shrink-0 whitespace-nowrap cursor-pointer"
               aria-label="Open Raphael"
             >
-              <RaphaelMark size={16} className="shrink-0" />
+              <RaphaelMark size={18} className="shrink-0" />
               <span>Raphael</span>
             </button>
             <button

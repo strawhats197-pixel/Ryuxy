@@ -52,33 +52,6 @@ export const TierBezelArchitecture: React.FC<TierBezelArchitectureProps> = ({
 
   const octOuter = useMemo(() => buildRegularPolygonPoints(8, 67.4, 60, 60, -22.5), []);
   const octInner = useMemo(() => buildRegularPolygonPoints(8, 64.2, 60, 60, -22.5), []);
-  const aegisHexOuter = useMemo(() => buildRegularPolygonPoints(6, 65.2, 60, 60, -90), []);
-  const aegisHexMid = useMemo(() => buildRegularPolygonPoints(6, 63.3, 60, 60, -90), []);
-  const aegisHexInner = useMemo(() => buildRegularPolygonPoints(6, 61.4, 60, 60, -90), []);
-  const aegisHexVertices = useMemo(() => {
-    const out: Array<{x: number; y: number; ox: number; oy: number; ix: number; iy: number; deg: number}> = [];
-    for (let i = 0; i < 6; i += 1) {
-      const deg = -90 + i * 60;
-      const rad = (deg * Math.PI) / 180;
-      out.push({
-        x: 60 + 63.3 * Math.cos(rad),
-        y: 60 + 63.3 * Math.sin(rad),
-        ox: 60 + 65.2 * Math.cos(rad),
-        oy: 60 + 65.2 * Math.sin(rad),
-        ix: 60 + 61.4 * Math.cos(rad),
-        iy: 60 + 61.4 * Math.sin(rad),
-        deg,
-      });
-    }
-    return out;
-  }, []);
-  const aegisHexPlatePath = useMemo(() => {
-    const toD = (pts: string) => {
-      const coords = pts.split(' ');
-      return `M ${coords[0]} L ${coords.slice(1).join(' L ')} Z`;
-    };
-    return `${toD(aegisHexOuter)} ${toD(aegisHexInner)}`;
-  }, [aegisHexOuter, aegisHexInner]);
 
   return (
     <svg
@@ -235,119 +208,70 @@ export const TierBezelArchitecture: React.FC<TierBezelArchitectureProps> = ({
         </g>
       )}
 
-      {/* Seq 7 · Awakened: sleek dark brushed gunmetal-titanium hexagonal Aegis frame + 6 ice-sapphire clasps */}
+      {/* Seq 7 · Awakened: circular brushed-titanium & arctic-sapphire orbital halo + 4 cardinal diamond spikes + 4 subtle diagonal pips */}
       {spec.frameStyle === 'halo_frost' && (
         <g>
           {showFrame && (
             <>
-              {/* Grounded outer depth rim behind slim gunmetal-titanium plate */}
-              <polygon
-                points={aegisHexOuter}
-                fill="none"
-                stroke="#0B1120"
-                strokeWidth={compact ? 2.2 : 1.65}
-                strokeOpacity="0.88"
-                strokeLinejoin="round"
-              />
-              {/* 1) Solid slimmer chamfered dark brushed gunmetal-titanium flange plate */}
-              <path
-                d={aegisHexPlatePath}
-                fill={`url(#rx-bz-ti-plate-${uid})`}
-                fillRule="evenodd"
-                stroke={`url(#rx-bz-ti-chamfer-${uid})`}
-                strokeWidth={compact ? 0.65 : 0.55}
-                strokeLinejoin="round"
-              />
-              {/* Crisp raised razor-thin #E2E8F0 specular bevel crest */}
-              <polygon
-                points={aegisHexMid}
-                fill="none"
-                stroke="#E2E8F0"
-                strokeWidth={compact ? 0.42 : 0.36}
-                strokeOpacity="0.38"
-                strokeLinejoin="round"
-              />
-              {!compact &&
-                aegisHexVertices.map((v, idx) => {
-                  const next = aegisHexVertices[(idx + 1) % 6];
-                  const isLitEdge = idx === 0 || idx === 4 || idx === 5;
-                  return (
-                    <g key={`hex-edge-${idx}`}>
-                      <line
-                        x1={v.ox}
-                        y1={v.oy}
-                        x2={next.ox}
-                        y2={next.oy}
-                        stroke={isLitEdge ? '#E2E8F0' : '#0F172A'}
-                        strokeWidth="0.6"
-                        strokeOpacity={isLitEdge ? 0.62 : 0.78}
-                        strokeLinecap="round"
-                      />
-                      <line
-                        x1={v.ox}
-                        y1={v.oy}
-                        x2={v.ix}
-                        y2={v.iy}
-                        stroke={idx === 0 || idx === 5 ? '#E2E8F0' : '#0F172A'}
-                        strokeWidth="0.48"
-                        strokeOpacity="0.54"
-                      />
-                    </g>
-                  );
-                })}
-              {/* 2) Recessed dark inner bevel groove */}
-              <polygon
-                points={aegisHexInner}
-                fill="none"
-                stroke="#0B1120"
-                strokeWidth={compact ? 1.45 : 1.25}
-                strokeLinejoin="round"
-              />
-              {/* 3) Crisp #38BDF8 inner arctic-sapphire hairline */}
-              <polygon
-                points={aegisHexInner}
-                fill="none"
-                stroke="#38BDF8"
-                strokeWidth={compact ? 0.85 : 0.7}
+              <circle
+                cx="60"
+                cy="60"
+                r="60.4"
+                stroke={`url(#rx-bz-ice-${uid})`}
+                strokeWidth={compact ? 1.9 : 1.25}
                 strokeOpacity="0.92"
-                strokeLinejoin="round"
               />
+              {!compact && (
+                <>
+                  <path
+                    d="M 12.74 17.44 A 63.6 63.6 0 0 1 107.26 17.44"
+                    stroke="#CBD5E1"
+                    strokeOpacity="0.46"
+                    strokeWidth="0.85"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M 12.74 102.56 A 63.6 63.6 0 0 0 107.26 102.56"
+                    stroke="#38BDF8"
+                    strokeOpacity="0.54"
+                    strokeWidth="0.85"
+                    strokeLinecap="round"
+                  />
+                </>
+              )}
             </>
           )}
           {showSpires && (
             <>
-              {aegisHexVertices.map((v, idx) => {
-                const isNorthSouth = idx === 0 || idx === 3;
-                const scale = isNorthSouth ? 0.92 : 0.74;
-                return (
-                  <g
-                    key={`clasp-${idx}`}
-                    transform={`translate(${v.x.toFixed(2)} ${v.y.toFixed(2)}) rotate(${v.deg + 90}) scale(${scale})`}
-                  >
-                    {/* Machined titanium diamond prong setting */}
-                    <path
-                      d="M0 -6.4 L4.8 0 L0 6.4 L-4.8 0 Z"
-                      fill={`url(#rx-bz-ti-plate-${uid})`}
-                      stroke="#1E293B"
-                      strokeWidth="0.6"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d="M0 -5.6 L4.0 0 L0 5.6 L-4.0 0 Z"
-                      fill="#0369A1"
-                      stroke="#7DD3FC"
-                      strokeWidth="0.38"
-                      strokeLinejoin="round"
-                    />
-                    {/* 4-facet 3D ice-sapphire crystal cut */}
-                    <path d="M0 -5.2 L0 0 L-3.6 0 Z" fill="#FFFFFF" fillOpacity="0.88" />
-                    <path d="M0 -5.2 L3.6 0 L0 0 Z" fill="#7DD3FC" fillOpacity="0.95" />
-                    <path d="M0 0 L-3.6 0 L0 5.2 Z" fill="#38BDF8" fillOpacity="0.92" />
-                    <path d="M0 0 L3.6 0 L0 5.2 Z" fill="#0369A1" fillOpacity="0.96" />
-                    <path d="M0 -2.4 L1.5 0 L0 2.4 L-1.5 0 Z" fill="#E0F2FE" fillOpacity="0.72" />
-                  </g>
-                );
-              })}
+              {[0, 90, 180, 270].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -9.8 L63.4 -1.8 L60 1.2 L56.6 -1.8 Z"
+                    fill={`url(#rx-bz-ti-${uid})`}
+                    stroke="#CBD5E1"
+                    strokeWidth="0.5"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M60 -9.4 L60 0.6 L57.0 -1.8 Z" fill="#FFFFFF" fillOpacity="0.52" />
+                  <path
+                    d="M60 -4.2 L61.4 -1.9 L60 0.1 L58.6 -1.9 Z"
+                    fill="#38BDF8"
+                    stroke="#E0F2FE"
+                    strokeWidth="0.34"
+                  />
+                </g>
+              ))}
+              {[45, 135, 225, 315].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -6.7 L62.0 -3.2 L60 -0.6 L58.0 -3.2 Z"
+                    fill={`url(#rx-bz-ice-${uid})`}
+                    stroke="#E0F2FE"
+                    strokeWidth="0.4"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              ))}
             </>
           )}
         </g>
@@ -1100,44 +1024,6 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
             className="relative z-10 w-full h-full object-contain overflow-visible"
             style={computedImgFilter ? {filter: computedImgFilter} : undefined}
           />
-        ) : emblemKey === 'otaku' && !raw ? (
-          <span
-            className="relative z-10 w-full h-full inline-flex items-center justify-center overflow-visible"
-            style={computedImgFilter ? {filter: computedImgFilter} : undefined}
-          >
-            {/* Unified dark obsidian-sapphire interior clipped strictly to inner hexagon polygon (aegisHexInner R=61.4 -> 102.33% square) */}
-            <span
-              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center overflow-hidden"
-              style={{
-                width: '102.34%',
-                height: '102.34%',
-                clipPath:
-                  'polygon(50% 0%, 93.3% 25%, 93.3% 75%, 50% 100%, 6.7% 75%, 6.7% 25%)',
-                WebkitClipPath:
-                  'polygon(50% 0%, 93.3% 25%, 93.3% 75%, 50% 100%, 6.7% 75%, 6.7% 25%)',
-                background:
-                  'radial-gradient(circle at 50% 48%, #0B1220 0%, #070C17 62%, #04070D 100%)',
-              }}
-            >
-              <img
-                src={meta.imageSrc}
-                alt={`${meta.title} — ${meta.materialName} Collector Emblem`}
-                draggable={false}
-                referrerPolicy="no-referrer"
-                decoding="async"
-                onError={() => setImgFailed(true)}
-                className="w-full h-full object-contain"
-                style={{
-                  transform: 'scale(1.10)',
-                  mixBlendMode: 'lighten',
-                  maskImage:
-                    'radial-gradient(circle closest-side at 50% 50%, #000 80%, rgba(0,0,0,0.6) 92%, transparent 99%)',
-                  WebkitMaskImage:
-                    'radial-gradient(circle closest-side at 50% 50%, #000 80%, rgba(0,0,0,0.6) 92%, transparent 99%)',
-                }}
-              />
-            </span>
-          </span>
         ) : (
           <span
             className="relative z-10 w-full h-full inline-flex items-center justify-center"
@@ -1422,7 +1308,7 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
       : 6;
 
   // Tier blueprint silhouette polygon paths matching actual restored crest silhouettes
-  const isHexTier = emblemKey === 'sentinel' || emblemKey === 'otaku';
+  const isHexTier = emblemKey === 'sentinel';
   const isOctTier =
     emblemKey === 'conqueror' ||
     emblemKey === 'knight' ||

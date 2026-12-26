@@ -22,9 +22,9 @@ test('all 10 Sequence ranks have unique breakout specs and clean particle config
   assert.equal(frameStyles.size, 10, 'Every Sequence 9 -> 0 should have its own breakout frame style');
 
   assert.equal(getBreakoutFrameSpec('otaku').frameStyle, 'halo_frost');
-  assert.equal(getBreakoutFrameSpec('otaku').cardinalSpireCount, 2);
-  assert.equal(getBreakoutFrameSpec('otaku').diagonalPipCount, 0);
-  assert.equal(getBreakoutFrameSpec('otaku').vertexPipCount, 6);
+  assert.equal(getBreakoutFrameSpec('otaku').cardinalSpireCount, 4);
+  assert.equal(getBreakoutFrameSpec('otaku').diagonalPipCount, 4);
+  assert.equal(getBreakoutFrameSpec('otaku').vertexPipCount, 0);
   assert.equal(getBreakoutFrameSpec('otaku').particleMode, 'frost_stars');
 
   assert.equal(getBreakoutFrameSpec('conqueror').frameStyle, 'halo_garnet');

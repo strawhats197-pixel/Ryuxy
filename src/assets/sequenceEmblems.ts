@@ -84,7 +84,7 @@ export const SEQUENCE_EMBLEM_ASSETS: Readonly<
   otaku: Object.freeze({
     sequenceNumber: 7,
     emblemKey: 'otaku',
-    imageSrc: '/crests/awakened.png?v=9',
+    imageSrc: '/crests/awakened.png?v=13',
     materialName: 'Arctic Sapphire & Brushed Titanium',
     highlightHex: '#7DD3FC',
     midHex: '#38BDF8',
