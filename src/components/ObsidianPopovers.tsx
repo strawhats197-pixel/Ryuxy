@@ -1,6 +1,11 @@
 import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Check, ChevronDown, X} from 'lucide-react';
+import {ChevronDown} from 'lucide-react';
+import {RxCheckIcon, RxCloseIcon} from './icons/RyuxyIcons';
+import {
+  computeStaggerDelayMs,
+  resolvePopoverTransformOrigin,
+} from '../utils/motionPhysics';
 
 export interface ObsidianOption<T extends string = string> {
   value: T;
@@ -87,6 +92,8 @@ export const PortalAnchoredMenu: React.FC<PortalAnchoredMenuProps> = ({
 }) => {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<ComputedPopoverPos | null>(null);
+  const [mounted, setMounted] = useState(open);
+  const [visible, setVisible] = useState(false);
 
   const recalc = useCallback(() => {
     if (!anchorEl || typeof window === 'undefined') return;
@@ -104,11 +111,21 @@ export const PortalAnchoredMenu: React.FC<PortalAnchoredMenuProps> = ({
   }, [anchorEl, menuWidth, estimatedHeight, align]);
 
   useLayoutEffect(() => {
-    if (!open || !anchorEl) {
-      setPos(null);
-      return;
+    if (open && anchorEl) {
+      setMounted(true);
+      recalc();
+      let raf = 0;
+      raf = window.requestAnimationFrame(() => {
+        setVisible(true);
+      });
+      return () => window.cancelAnimationFrame(raf);
     }
-    recalc();
+    setVisible(false);
+    const t = window.setTimeout(() => {
+      setMounted(false);
+      setPos(null);
+    }, 170);
+    return () => window.clearTimeout(t);
   }, [open, anchorEl, recalc]);
 
   useEffect(() => {
@@ -144,28 +161,33 @@ export const PortalAnchoredMenu: React.FC<PortalAnchoredMenuProps> = ({
     };
   }, [open, anchorEl, onClose]);
 
-  if (!open || !anchorEl || typeof document === 'undefined' || !pos) return null;
+  if (!mounted || !anchorEl || typeof document === 'undefined' || !pos) return null;
 
   return createPortal(
     <>
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="fixed inset-0 z-[9998] bg-black/25"
+        className={`rx-popover-backdrop liquid-glass-scrim fixed inset-0 z-[9998] ${
+          visible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
       />
       <div
         ref={menuRef}
         role={role}
         aria-label={ariaLabel}
         data-ryu-hide="true"
+        data-upward={pos.openUpward ? 'true' : 'false'}
         style={{
           top: `${pos.top}px`,
           left: `${pos.left}px`,
           width: `${pos.minWidth}px`,
           maxHeight: `${pos.maxHeight}px`,
-          transformOrigin: `${align === 'right' ? 'right' : 'left'} ${pos.openUpward ? 'bottom' : 'top'}`,
+          transformOrigin: resolvePopoverTransformOrigin(align, pos.openUpward),
         }}
-        className="fixed z-[9999] rounded-xl bg-[#14141B] border border-white/[0.12] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.85)] overflow-y-auto overscroll-contain"
+        className={`rx-popover-surface liquid-glass-surface ${
+          visible ? 'is-open' : 'is-closed'
+        } fixed z-[9999] rounded-2xl p-1.5 overflow-y-auto overscroll-contain`}
       >
         {children}
       </div>
@@ -213,16 +235,17 @@ export function ObsidianSortSelect<T extends string>({
           e.stopPropagation();
           setOpen((prev) => !prev);
         }}
-        className={`inline-flex items-center justify-between gap-1.5 min-h-[34px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.10] text-xs font-medium text-zinc-100 whitespace-nowrap transition-colors shrink-0 ${className}`}
+        className={`liquid-glass-pill rx-press-spring inline-flex items-center justify-between gap-1.5 min-h-[34px] px-3 text-xs font-medium whitespace-nowrap shrink-0 ${className}`}
       >
         <span className="inline-flex items-center gap-1.5 truncate">
           {prefixIcon}
           <span className="truncate">{activeOption?.label ?? value}</span>
         </span>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-150 ${
+          className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-200 ${
             open ? 'rotate-180' : ''
           }`}
+          style={{transitionTimingFunction: 'cubic-bezier(0.32, 1.18, 0.36, 1)'}}
         />
       </button>
 
@@ -237,7 +260,7 @@ export function ObsidianSortSelect<T extends string>({
         ariaLabel={ariaLabel}
       >
         <div className="space-y-0.5">
-          {options.map((opt) => {
+          {options.map((opt, idx) => {
             const selected = opt.value === value;
             return (
               <button
@@ -250,14 +273,17 @@ export function ObsidianSortSelect<T extends string>({
                   onChange(opt.value);
                   setOpen(false);
                 }}
-                className={`w-full min-h-[38px] px-3 rounded-lg flex items-center justify-between gap-2 text-left text-[13px] transition-colors ${
+                style={{
+                  transitionDelay: open ? `${computeStaggerDelayMs(idx)}ms` : '0ms',
+                }}
+                className={`rx-popover-item w-full min-h-[38px] px-3 rounded-lg flex items-center justify-between gap-2 text-left text-[13px] active:scale-[0.97] ${
                   selected
                     ? 'bg-white/[0.10] text-white font-semibold'
                     : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
                 }`}
               >
                 <span className="truncate">{opt.label}</span>
-                {selected && <Check className="w-3.5 h-3.5 text-white shrink-0" />}
+                {selected && <RxCheckIcon className="rx-icon-pop w-3.5 h-3.5 text-white shrink-0" />}
               </button>
             );
           })}
@@ -292,6 +318,20 @@ export const ObsidianBottomSheet: React.FC<ObsidianBottomSheetProps> = ({
   footer,
   maxHeightClass = 'max-h-[84dvh]',
 }) => {
+  const [mounted, setMounted] = useState(open);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      const raf = window.requestAnimationFrame(() => setVisible(true));
+      return () => window.cancelAnimationFrame(raf);
+    }
+    setVisible(false);
+    const t = window.setTimeout(() => setMounted(false), 230);
+    return () => window.clearTimeout(t);
+  }, [open]);
+
   useEffect(() => {
     if (!open || typeof document === 'undefined') return;
     const prev = document.body.style.overflow;
@@ -306,7 +346,7 @@ export const ObsidianBottomSheet: React.FC<ObsidianBottomSheetProps> = ({
     };
   }, [open, onClose]);
 
-  if (!open || typeof document === 'undefined') return null;
+  if (!mounted || typeof document === 'undefined') return null;
 
   return createPortal(
     <div
@@ -315,15 +355,19 @@ export const ObsidianBottomSheet: React.FC<ObsidianBottomSheetProps> = ({
       aria-label={ariaLabel}
       data-ryu-hide="true"
       onClick={onClose}
-      className="fixed inset-0 z-[120] bg-black/65 backdrop-blur-[2px] flex items-end justify-center p-0"
+      className={`rx-sheet-backdrop liquid-glass-scrim fixed inset-0 z-[120] flex items-end justify-center p-0 ${
+        visible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+      }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full sm:max-w-lg ${maxHeightClass} rounded-t-[20px] bg-[#0E0E13] text-white flex flex-col overflow-hidden shadow-[0_-18px_50px_rgba(0,0,0,0.85)]`}
+        className={`rx-sheet-panel liquid-glass-surface ${
+          visible ? 'is-open' : 'is-closed'
+        } w-full sm:max-w-lg ${maxHeightClass} rounded-t-[28px] border-b-0 text-white flex flex-col overflow-hidden`}
       >
         {/* Drag handle */}
         <div className="pt-2.5 pb-1 flex justify-center shrink-0">
-          <div className="w-9 h-1 rounded-full bg-white/[0.16]" aria-hidden="true" />
+          <div className="w-9 h-1 rounded-full bg-white/[0.20]" aria-hidden="true" />
         </div>
 
         {/* Header */}
@@ -340,9 +384,9 @@ export const ObsidianBottomSheet: React.FC<ObsidianBottomSheetProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="w-9 h-9 -mr-1.5 rounded-full hover:bg-white/[0.08] active:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white transition-colors shrink-0"
+            className="liquid-glass-close-orb w-9 h-9 -mr-1.5 flex items-center justify-center shrink-0"
           >
-            <X className="w-4.5 h-4.5" />
+            <RxCloseIcon className="w-4 h-4" strokeWidth={2.2} />
           </button>
         </div>
 
@@ -353,7 +397,7 @@ export const ObsidianBottomSheet: React.FC<ObsidianBottomSheetProps> = ({
 
         {/* Footer */}
         {footer && (
-          <div className="px-5 pt-3 pb-[calc(0.9rem+env(safe-area-inset-bottom,0px))] border-t border-white/[0.08] bg-[#0E0E13] shrink-0">
+          <div className="px-5 pt-3 pb-[calc(0.9rem+env(safe-area-inset-bottom,0px))] border-t border-white/[0.08] bg-black/25 shrink-0">
             {footer}
           </div>
         )}

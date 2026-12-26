@@ -209,11 +209,15 @@ function computeCornerPositionPx(
 ): {x: number; y: number} {
   if (typeof window === 'undefined') return {x: 240, y: 520};
   const isDesktop = window.innerWidth >= 1024;
+  const effectiveMobileOffset =
+    !isDesktop && navVisible && !hasBottomComposer
+      ? Math.max(78, typeof perchBottomOffsetPx === 'number' ? perchBottomOffsetPx : 0)
+      : perchBottomOffsetPx;
   const bottomOffset = resolveRyuPerchBottomOffsetPx({
     navHeightPx: readNavHeightPx(),
     navVisible,
     isDesktop,
-    perchBottomOffsetPx,
+    perchBottomOffsetPx: effectiveMobileOffset,
     hasBottomComposer,
   });
   const bounds = getViewportBounds(sizePx);
@@ -607,6 +611,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
   const [pulseKey, setPulseKey] = useState(0);
   const [hopKey, setHopKey] = useState(0);
   const [perchCorner, setPerchCorner] = useState<RyuPerchCorner>('bottom-right');
+  const [profilePopoverOpen, setProfilePopoverOpen] = useState(false);
   const [warpPhase, setWarpPhase] = useState<WarpPhase>('idle');
   const [riftKey, setRiftKey] = useState(0);
   const [isDragArmed, setIsDragArmed] = useState(false);
@@ -1146,6 +1151,16 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
     };
   }, []);
 
+  // Fade Ryu smoothly out whenever the right-side Liquid-Glass Profile popover is open
+  useEffect(() => {
+    const onPopover = (ev: Event) => {
+      const detail = (ev as CustomEvent<{open?: boolean}>).detail;
+      setProfilePopoverOpen(Boolean(detail?.open));
+    };
+    window.addEventListener('ryuxy:profile-popover', onPopover);
+    return () => window.removeEventListener('ryuxy:profile-popover', onPopover);
+  }, []);
+
   // Automatically detect when a bottom chat composer bar (Squad Chat, Raphael AI) is mounted
   useEffect(() => {
     if (!enabled || hidden || typeof document === 'undefined' || typeof window === 'undefined') {
@@ -1645,7 +1660,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
     : typeof perchBottomOffsetPx === 'number'
     ? `${perchBottomOffsetPx}px`
     : !isDesktop && navVisible
-    ? `calc(var(--nav-height, ${RYU_DEFAULT_MOBILE_NAV_HEIGHT_PX}px) - ${RYU_MOBILE_NAV_TOP_PAD_PX}px + ${RYU_MOBILE_NAV_GAP_PX}px + env(safe-area-inset-bottom, 0px))`
+    ? `calc(78px + env(safe-area-inset-bottom, 0px))`
     : `${RYU_DESKTOP_BOTTOM_PX}px`;
 
   const cornerAnchorStyle: React.CSSProperties =
@@ -1694,7 +1709,8 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
       data-ryu-stage={stageMeta.stage}
       data-ryu-nav-visible={String(navVisible)}
       data-ryu-composer-raised={String(hasBottomComposer)}
-      className="fixed inset-0 pointer-events-none z-[9999] overflow-hidden"
+      data-ryu-popover-hidden={String(profilePopoverOpen)}
+      className={`fixed inset-0 pointer-events-none z-[9999] overflow-hidden transition-opacity duration-200 ${profilePopoverOpen ? 'opacity-0' : 'opacity-100'}`}
     >
       <div
         ref={wrapperRef}
@@ -1764,7 +1780,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
                   onPointerUp={handlePointerUp}
                   onPointerCancel={handlePointerCancel}
                   aria-label="Interact with Ryu Companion (tap for reaction, press and hold to drag, double-tap for Rift Portal, long-press for Sanctuary)"
-                  className={`pointer-events-auto relative w-full h-full flex items-center justify-center touch-none select-none focus:outline-none ${
+                  className={`${profilePopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'} relative w-full h-full flex items-center justify-center touch-none select-none focus:outline-none ${
                     isDragging ? 'cursor-grabbing' : 'cursor-grab'
                   }`}
                   style={{WebkitTapHighlightColor: 'transparent', touchAction: 'none'}}

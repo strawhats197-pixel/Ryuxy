@@ -1,30 +1,34 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Award,
-  Bell,
   BellRing,
   CalendarDays,
   Captions,
-  Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   Clock,
   Copy,
-  Download,
   Flame,
   Megaphone,
   Mic,
   Play,
-  Plus,
   RefreshCw,
   Send,
   Sparkles,
   Users,
-  X,
 } from 'lucide-react';
+import {
+  RxBellIcon as Bell,
+  RxCheckIcon as Check,
+  RxCloseIcon as X,
+  RxDownloadIcon as Download,
+  RxPlusIcon as Plus,
+} from '../components/icons/RyuxyIcons';
 import {useAppUpdater} from '../context/AppUpdateContext';
+import {MonarchStagedBuildCard} from '../components/MonarchStagedBuildCard';
 import {MiniSkeletonLoader} from '../components/MiniSkeletonLoader';
+import {buildGlidingLensTransform} from '../utils/motionPhysics';
 import {useVault} from '../context/VaultContext';
 import {ANIME_QUOTES, getDailyAnimeQuoteIndex} from '../data/animeQuotes';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
@@ -124,6 +128,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const {
     hasUpdate,
     release,
+    mandatoryStatus,
     isCurrentReleaseSkipped,
     openModal: openUpdateModal,
   } = useAppUpdater();
@@ -135,8 +140,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [weeklyAllAiring, setWeeklyAllAiring] = useState<AiringScheduleItem[]>(() => initialSwr?.weeklyAllAiring ?? []);
   const [weeklySchedule, setWeeklySchedule] = useState<AiringScheduleItem[]>([]);
   const [scheduleScope, setScheduleScope] = useState<'watching' | 'all'>('watching');
+  const [scheduleStretching, setScheduleStretching] = useState(false);
+  const prevScheduleScopeRef = useRef<'watching' | 'all'>('watching');
   const userToggledScheduleRef = useRef(false);
   const [selectedWeekday, setSelectedWeekday] = useState<number>(() => new Date().getDay());
+
+  useEffect(() => {
+    if (prevScheduleScopeRef.current !== scheduleScope) {
+      prevScheduleScopeRef.current = scheduleScope;
+      setScheduleStretching(true);
+      const t = window.setTimeout(() => setScheduleStretching(false), 185);
+      return () => window.clearTimeout(t);
+    }
+  }, [scheduleScope]);
   const [dismissedAnnouncementMsg, setDismissedAnnouncementMsg] = useState('');
   const [dismissedUpdateBanner, setDismissedUpdateBanner] = useState(false);
   const [quoteOffset, setQuoteOffset] = useState(0);
@@ -582,7 +598,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   return (
     <div
       {...pullHandlers}
-      className="w-full max-w-full min-w-0 box-border space-y-6 pb-[calc(9.5rem+env(safe-area-inset-bottom,0px))] lg:pb-12"
+      className="w-full max-w-full min-w-0 box-border space-y-5 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] lg:pb-12"
     >
       {(isPulling || isPullRefreshing) && (
         <div
@@ -612,82 +628,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
       )}
-      {/* Unified Smart Priority Top Banner (1. App Update → 2. Monarch/Sentinel Broadcast → 3. Daily Anime Quote) */}
-      {showUpdateBanner ? (
-        <section
-          aria-label="App Update Notice"
-          className="rx-glass-card rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 border border-emerald-400/40 bg-emerald-500/10"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <Download className="w-4 h-4 shrink-0 text-emerald-400" />
-            <div className="min-w-0">
-              <div className="text-[10px] font-mono uppercase tracking-wider font-bold text-emerald-300">
-                App Update
-              </div>
-              <p className="text-xs font-medium text-[var(--rx-text)] truncate">
-                Ryuxy {release?.tagName || release?.name || serverVersion || 'update'} available
-                {serverVersion && serverVersion !== APP_VERSION ? ` (Server ${serverVersion})` : ''}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={openUpdateModal}
-              className="rx-pill-cta min-h-[30px] px-3 rounded-lg text-white text-[11px] font-semibold whitespace-nowrap"
-            >
-              Update
-            </button>
-            <button
-              type="button"
-              onClick={() => setDismissedUpdateBanner(true)}
-              aria-label="Dismiss update banner"
-              className="h-7 w-7 rounded-lg hover:bg-white/10 flex items-center justify-center text-[var(--rx-text-muted)]"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </section>
-      ) : showAnnouncementBanner && announcement ? (
-        <section
-          aria-label="Broadcast Announcement"
-          className={`rx-glass-card rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 border ${
-            announcement.tone === 'amber'
-              ? 'border-amber-400/40 bg-amber-500/10 text-amber-200'
-              : announcement.tone === 'violet'
-              ? 'border-violet-400/40 bg-violet-500/10 text-violet-200'
-              : 'border-[var(--rx-accent)]/45 bg-[var(--rx-accent-soft)] text-[var(--rx-text)]'
-          }`}
-        >
-          <div className="flex items-start gap-2 min-w-0">
-            <Megaphone className="w-4 h-4 shrink-0 mt-0.5 text-[var(--rx-accent-bright)]" />
-            <div className="min-w-0">
-              <div className="text-[10px] font-mono uppercase tracking-wider font-bold text-[var(--rx-accent-text)]">
-                Broadcast
-              </div>
-              <p className="text-xs font-medium leading-snug line-clamp-2">{announcement.message}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setDismissedAnnouncementMsg(announcement.message)}
-            aria-label="Dismiss announcement"
-            className="h-7 w-7 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0 text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </section>
-      ) : null}
-
-      {/* Hero Banner Carousel (Compact Above-the-Fold) */}
+      {/* Hero Banner Carousel (Full-bleed under floating transparent header on mobile) */}
       <section
         onTouchStart={handleHeroTouchStart}
         onTouchMove={handleHeroTouchMove}
         onTouchEnd={handleHeroTouchEnd}
-        className="relative w-full max-w-full min-w-0 box-border rounded-3xl overflow-hidden bg-slate-950 border border-[var(--rx-border)] min-h-[245px] sm:min-h-[305px] flex items-end select-none"
+        className="rx-hero-depth relative -mx-3 sm:mx-0 w-[calc(100%+1.5rem)] sm:w-full max-w-none sm:max-w-full min-w-0 box-border rounded-b-[28px] sm:rounded-3xl overflow-hidden bg-[#06070B] border-b border-white/[0.08] sm:border min-h-[348px] sm:min-h-[360px] flex items-end select-none"
       >
         {loading && !currentHero ? (
-          <div className="w-full h-[245px] sm:h-[305px] bg-white/5 animate-pulse" />
+          <div className="w-full h-[348px] sm:h-[360px] bg-white/[0.04] animate-pulse" />
         ) : currentHero ? (
           <>
             {!preferences.dataSaver ? (
@@ -704,7 +653,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   e.currentTarget.onerror = null;
                   e.currentTarget.src = FALLBACK_HERO;
                 }}
-                className="absolute inset-0 w-full h-full object-cover opacity-75 transition-opacity duration-500"
+                className="absolute inset-0 w-full h-full object-cover opacity-88 transition-opacity duration-500"
               />
             ) : (
               <div
@@ -715,95 +664,98 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 }}
               />
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/55 to-black/15" />
-            <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/40 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#06070B]/60 via-transparent to-transparent h-28 pointer-events-none" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#06070B] via-[#06070B]/65 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#06070B]/92 via-[#06070B]/50 to-transparent" />
 
-            <div className="relative z-10 w-full max-w-2xl min-w-0 box-border px-4 sm:px-7 pt-4 pb-9 sm:pb-10 flex flex-col gap-2">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-[var(--rx-secondary)]">
+            <div className="relative z-10 w-full max-w-2xl min-w-0 box-border px-5 sm:px-8 pt-20 pb-9 sm:pb-11 flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium tracking-[0.1em] uppercase text-zinc-300/90">
                 {isPinnedHeroSlide ? (
                   <>
-                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                    <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent)] text-white text-[11px] font-bold">
-                      Featured Spotlight
-                    </span>
+                    <span className="text-amber-300/95 font-semibold">Featured</span>
                     {spotlightOverride?.customTagline && (
-                      <span className="text-amber-200 font-semibold truncate max-w-[240px]">
-                        · {spotlightOverride.customTagline}
-                      </span>
+                      <>
+                        <span aria-hidden="true" className="text-white/25">·</span>
+                        <span className="normal-case tracking-normal text-zinc-200 truncate max-w-[220px]">
+                          {spotlightOverride.customTagline}
+                        </span>
+                      </>
                     )}
                   </>
                 ) : (
-                  <>
-                    <Flame className="w-3.5 h-3.5" />
-                    <span>Trending Spotlight #{safeHeroIdx + 1}</span>
-                  </>
+                  <span>Spotlight #{safeHeroIdx + 1}</span>
                 )}
                 {heroResolvedRating && heroResolvedRating.source !== 'tmdb' ? (
-                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 font-mono text-amber-300 text-[11px] tabular-nums font-semibold">
-                    ★ {heroResolvedRating.rating.toFixed(1)}
-                    {heroResolvedRating.source === 'imdb' ? ' IMDb' : ''}
-                  </span>
+                  <>
+                    <span aria-hidden="true" className="text-white/25">·</span>
+                    <span className="font-mono text-amber-300/95 tabular-nums font-semibold tracking-normal">
+                      ★ {heroResolvedRating.rating.toFixed(1)}
+                      {heroResolvedRating.source === 'imdb' ? ' IMDb' : ''}
+                    </span>
+                  </>
                 ) : null}
                 {typeof currentHero.seasonsCount === 'number' && currentHero.seasonsCount >= 2 && (
-                  <span className="px-2 py-0.5 rounded-full bg-white/15 text-white text-[11px]">
-                    {currentHero.seasonsCount} Seasons
-                  </span>
+                  <>
+                    <span aria-hidden="true" className="text-white/25">·</span>
+                    <span className="normal-case tracking-normal text-zinc-300">
+                      {currentHero.seasonsCount} Seasons
+                    </span>
+                  </>
                 )}
               </div>
 
-              <h1 className="font-display text-xl sm:text-3xl font-bold text-white leading-tight line-clamp-2 break-words [text-wrap:balance]">
+              <h1 className="font-display text-2xl sm:text-[34px] font-semibold tracking-tight text-white leading-[1.12] line-clamp-2 break-words [text-wrap:balance]">
                 {getPreferredTitle(currentHero.title)}
               </h1>
 
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300 tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-300/85 tabular-nums">
                 <span>{currentHero.format?.replace('_', ' ') || 'TV'}</span>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="text-white/25">·</span>
                 <span>
                   {currentHero.episodes ? `${currentHero.episodes} Episodes` : 'Ongoing'}
                 </span>
                 {currentHero.genres.length > 0 && (
                   <>
-                    <span aria-hidden="true">·</span>
-                    <span>{currentHero.genres.slice(0, 3).join(' / ')}</span>
+                    <span aria-hidden="true" className="text-white/25">·</span>
+                    <span>{currentHero.genres.slice(0, 2).join(' · ')}</span>
                   </>
                 )}
-                {heroAudioFlags.sub && (
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white/15 text-white text-[10px]">
-                    <Captions className="w-3 h-3" /> Sub
-                  </span>
-                )}
-                {heroAudioFlags.eng && (
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white/15 text-white text-[10px]">
-                    <Mic className="w-3 h-3" /> Eng
-                  </span>
-                )}
-                {heroAudioFlags.hindi && (
-                  <span className="px-1.5 py-0.5 rounded bg-amber-400/25 text-amber-200 text-[10px] font-bold">
-                    HI
-                  </span>
+                {(heroAudioFlags.sub || heroAudioFlags.eng || heroAudioFlags.hindi) && (
+                  <>
+                    <span aria-hidden="true" className="text-white/25">·</span>
+                    <span className="text-zinc-200 font-medium">
+                      {[
+                        heroAudioFlags.sub ? 'Sub' : '',
+                        heroAudioFlags.eng ? 'Eng' : '',
+                        heroAudioFlags.hindi ? 'HI' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' / ')}
+                    </span>
+                  </>
                 )}
               </div>
 
-              <p className="text-xs sm:text-sm text-slate-200 line-clamp-2 break-words leading-relaxed">
+              <p className="text-xs sm:text-[13.5px] text-zinc-300/85 line-clamp-2 break-words leading-relaxed max-w-xl">
                 {stripHtml(currentHero.description)}
               </p>
 
-              <div className="flex flex-wrap items-center gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2.5 pt-1.5">
                 <button
                   onClick={() => onSelectAnime(currentHero)}
-                  className="rx-pill-cta min-h-[42px] px-4 sm:px-5 rounded-xl text-white font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  className="liquid-glass-cta min-h-[40px] px-5 rounded-full font-semibold text-xs sm:text-[13px] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
-                  <Play className="w-4 h-4 fill-current shrink-0" />
+                  <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                   <span>Watch &amp; Track</span>
                 </button>
                 <button
                   onClick={() => handleToggleWatchLater(currentHero)}
-                  className="min-h-[42px] px-3.5 sm:px-4 rounded-xl bg-black/70 hover:bg-black/85 border border-white/15 text-white font-medium text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  className="liquid-glass-pill min-h-[40px] px-4 font-medium text-xs sm:text-[13px] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   {watchlist[currentHero.id]?.status === 'watch_later' ? (
-                    <BellRing className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
+                    <BellRing className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                   ) : (
-                    <Bell className="w-4 h-4 shrink-0" />
+                    <Bell className="w-3.5 h-3.5 text-zinc-200 shrink-0" />
                   )}
                   <span>
                     {watchlist[currentHero.id]?.status === 'watch_later'
@@ -843,17 +795,89 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
+      <MonarchStagedBuildCard />
+      {/* Unified Smart Priority Banner (1. App Update → 2. Monarch/Sentinel Broadcast) */}
+      {showUpdateBanner ? (
+        <section
+          aria-label="App Update Notice"
+          className="liquid-glass-surface rounded-[22px] px-3.5 py-2.5 flex items-center justify-between gap-2.5"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Download className="w-4 h-4 shrink-0 text-emerald-400" />
+            <div className="min-w-0">
+              <div className="text-[10px] font-mono uppercase tracking-wider font-bold text-emerald-300">
+                App Update
+              </div>
+              <p className="text-xs font-medium text-[var(--rx-text)] truncate">
+                {mandatoryStatus?.showCountdown
+                  ? `Update available · Required in ${mandatoryStatus.daysRemaining} ${
+                      mandatoryStatus.daysRemaining === 1 ? 'day' : 'days'
+                    }`
+                  : `Ryuxy ${release?.tagName || release?.name || serverVersion || 'update'} available${
+                      serverVersion && serverVersion !== APP_VERSION ? ` (Server ${serverVersion})` : ''
+                    }`}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={openUpdateModal}
+              className="liquid-glass-cta min-h-[30px] px-3.5 rounded-full text-[11px] font-semibold whitespace-nowrap"
+            >
+              Update
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedUpdateBanner(true)}
+              aria-label="Dismiss update banner"
+              className="liquid-glass-close-orb h-7 w-7 flex items-center justify-center shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </section>
+      ) : showAnnouncementBanner && announcement ? (
+        <section
+          aria-label="Broadcast Announcement"
+          className={`rx-glass-card rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 border ${
+            announcement.tone === 'amber'
+              ? 'border-amber-400/40 bg-amber-500/10 text-amber-200'
+              : announcement.tone === 'violet'
+              ? 'border-violet-400/40 bg-violet-500/10 text-violet-200'
+              : 'border-[var(--rx-accent)]/45 bg-[var(--rx-accent-soft)] text-[var(--rx-text)]'
+          }`}
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <Megaphone className="w-4 h-4 shrink-0 mt-0.5 text-[var(--rx-accent-bright)]" />
+            <div className="min-w-0">
+              <div className="text-[10px] font-mono uppercase tracking-wider font-bold text-[var(--rx-accent-text)]">
+                Broadcast
+              </div>
+              <p className="text-xs font-medium leading-snug line-clamp-2">{announcement.message}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDismissedAnnouncementMsg(announcement.message)}
+            aria-label="Dismiss announcement"
+            className="h-7 w-7 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0 text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </section>
+      ) : null}
+
       {/* 2. Continue Watching & Reading */}
-      <section aria-label="Continue Watching and Reading" className="w-full max-w-full min-w-0 box-border space-y-3">
+      <section aria-label="Continue Watching and Reading" className="w-full max-w-full min-w-0 box-border space-y-2.5">
         <div className="flex items-center justify-between gap-3 min-w-0">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <Play className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
+            <h2 className="font-display text-[15px] sm:text-base font-semibold tracking-tight text-white truncate">
               Continue Watching &amp; Reading
             </h2>
           </div>
           {continueItems.length > 0 && (
-            <span className="text-xs text-[var(--rx-text-muted)] font-mono tabular-nums shrink-0">
+            <span className="text-[11px] text-zinc-500 font-mono tabular-nums shrink-0">
               {continueItems.length} active
             </span>
           )}
@@ -867,14 +891,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <button
               type="button"
               onClick={onOpenExploreUpcoming}
-              className="min-h-[34px] px-3 rounded-xl bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/35 text-[var(--rx-accent-text)] text-xs font-semibold inline-flex items-center gap-1 transition-opacity shrink-0"
+              className="liquid-glass-pill is-active min-h-[34px] px-3.5 text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
             >
               <span>Browse Explore</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
         ) : (
-          <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1">
+          <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1">
             {continueItems.map((item) => {
               const isBusy = incrementingId === item.entry.anilistId;
               return (
@@ -937,15 +961,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* 3. Top Rated This Season (Unified poster cards with corner + / ✓ quick-action badge) */}
-      <section aria-label="Top Rated This Season" className="w-full max-w-full min-w-0 box-border space-y-3">
+      <section aria-label="Top Rated This Season" className="w-full max-w-full min-w-0 box-border space-y-2.5">
         <div className="flex items-center justify-between gap-4 min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <Award className="w-4 h-4 text-amber-400 shrink-0" />
-            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
-              Top Rated This Season
-            </h2>
-          </div>
-          <span className="text-xs text-[var(--rx-text-muted)] font-mono shrink-0">
+          <h2 className="font-display text-[15px] sm:text-base font-semibold tracking-tight text-white truncate">
+            Top Rated This Season
+          </h2>
+          <span className="text-[11px] text-zinc-500 font-mono shrink-0">
             {currentSeasonMeta.label}
           </span>
         </div>
@@ -959,7 +980,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </p>
           </div>
         ) : (
-          <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
+          <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
             {topRatedSeasonal.map((anime) => {
               const title = getPreferredTitle(anime.title);
               const entryStatus = watchlist[anime.id]?.status;
@@ -1011,17 +1032,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       onClick={() => handleToggleWatchLater(anime)}
                       aria-label={isSaved ? `${title} saved` : `Add ${title} to Watch Later`}
                       title={isSaved ? 'Saved in your list' : 'Quick add to Watch Later'}
-                      className={`absolute top-2 right-2 w-7 h-7 rounded-lg backdrop-blur-md border flex items-center justify-center transition active:scale-95 ${
+                      className={`rx-press-spring absolute top-2 right-2 w-7 h-7 rounded-lg backdrop-blur-md border flex items-center justify-center transition-colors ${
                         isSaved
                           ? 'bg-emerald-500/85 border-emerald-300/60 text-white'
                           : 'bg-black/75 hover:bg-[var(--rx-accent)] border-white/20 text-white'
                       }`}
                     >
-                      {isSaved ? (
-                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                      ) : (
-                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                      )}
+                      <span key={isSaved ? 'saved' : 'unsaved'} className="rx-icon-pop">
+                        {isSaved ? (
+                          <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                        ) : (
+                          <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                        )}
+                      </span>
                     </button>
                   </div>
 
@@ -1043,24 +1066,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* 4. Squad Activity — auto-hidden when empty */}
       {squadActivityItems.length > 0 && (
-        <section aria-label="Squad Activity" className="w-full max-w-full min-w-0 box-border space-y-3">
+        <section aria-label="Squad Activity" className="w-full max-w-full min-w-0 box-border space-y-2.5">
           <div className="flex items-center justify-between gap-3 min-w-0">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              <Users className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
-              <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
-                Squad Activity
-              </h2>
-            </div>
-            <span className="text-xs text-[var(--rx-text-muted)] font-mono tabular-nums shrink-0">
+            <h2 className="font-display text-[15px] sm:text-base font-semibold tracking-tight text-white truncate">
+              Squad Activity
+            </h2>
+            <span className="text-[11px] text-zinc-500 font-mono tabular-nums shrink-0">
               {squadActivityItems.length} recent
             </span>
           </div>
 
-          <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1">
+          <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex gap-2.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1">
             {squadActivityItems.map((act) => (
               <article
                 key={act.id}
-                className="w-[244px] sm:w-[260px] shrink-0 snap-start rounded-2xl bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] p-3 flex flex-col gap-2.5"
+                className="w-[244px] sm:w-[260px] shrink-0 snap-start rounded-2xl bg-[#0B0C10] border border-white/[0.06] p-3 flex flex-col gap-2"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <button
@@ -1121,18 +1141,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
       )}
 
       {/* 5. Streamlined Airing Schedule (single clean poster strip, no duplicate stacked list) */}
-      <section aria-label="Airing Schedule" className="w-full max-w-full min-w-0 box-border pt-2 space-y-3">
+      <section aria-label="Airing Schedule" className="w-full max-w-full min-w-0 box-border pt-1 space-y-2.5">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] flex items-center gap-2">
-            <CalendarDays className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-            <span>Airing Schedule</span>
+          <h2 className="font-display text-[15px] sm:text-base font-semibold tracking-tight text-white">
+            Airing Schedule
           </h2>
 
           <div
-            className="inline-flex items-center rounded-full bg-white/[0.06] p-0.5 gap-0.5 shrink-0"
+            className="liquid-glass-surface relative inline-grid grid-cols-2 items-center rounded-full p-0.5 shrink-0"
             role="tablist"
             aria-label="Weekly schedule filter"
           >
+            <div
+              aria-hidden="true"
+              className="liquid-glass-active-lens absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/2)]"
+              style={{
+                transform: buildGlidingLensTransform(
+                  scheduleScope === 'all' ? 1 : 0,
+                  scheduleStretching
+                ),
+              }}
+            />
             <button
               type="button"
               role="tab"
@@ -1141,9 +1170,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 userToggledScheduleRef.current = true;
                 setScheduleScope('watching');
               }}
-              className={`min-h-[30px] px-3 rounded-full text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
+              className={`rx-press-spring relative z-10 min-h-[30px] px-3 rounded-full text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
                 scheduleScope === 'watching'
-                  ? 'bg-white text-[#08080A]'
+                  ? 'rx-segmented-tab-active'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -1157,9 +1186,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 userToggledScheduleRef.current = true;
                 setScheduleScope('all');
               }}
-              className={`min-h-[30px] px-3 rounded-full text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
+              className={`rx-press-spring relative z-10 min-h-[30px] px-3 rounded-full text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
                 scheduleScope === 'all'
-                  ? 'bg-white text-[#08080A]'
+                  ? 'rx-segmented-tab-active'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -1169,7 +1198,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {/* Compact single-line day strip */}
-        <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
           {DISPLAY_WEEKDAYS.map((dayIdx) => {
             const active = selectedWeekday === dayIdx;
             const isToday = dayIdx === new Date().getDay();
@@ -1177,18 +1206,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 key={dayIdx}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setSelectedWeekday(dayIdx)}
-                className={`min-h-[32px] px-3 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
-                  active
-                    ? 'bg-white text-[#08080A]'
-                    : 'bg-white/[0.05] hover:bg-white/[0.09] text-zinc-300'
+                className={`liquid-glass-pill min-h-[32px] px-3.5 text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer ${
+                  active ? 'is-active rx-toggle-squash' : ''
                 }`}
               >
                 <span>{WEEKDAY_LABELS[dayIdx]}</span>
                 {isToday && (
                   <span
                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      active ? 'bg-[#08080A]' : 'bg-emerald-400'
+                      active ? 'bg-current opacity-85' : 'bg-[var(--rx-accent-bright)]'
                     }`}
                     aria-label="Today"
                   />
@@ -1221,7 +1249,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             )}
           </div>
         ) : (
-          <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
+          <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
             {weeklyByDay[selectedWeekday].slice(0, 14).map((slot) => {
               const m = slot.media;
               const title = getPreferredTitle(m.title);
@@ -1266,12 +1294,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
-      {/* 6. Recently Added Telegram Drops (flat #0D0E12 container with hairline dividers) */}
-      <section className="w-full max-w-full min-w-0 box-border space-y-3">
+      {/* 6. Recently Added Telegram Drops (flat #0B0C10 container with hairline dividers) */}
+      <section className="w-full max-w-full min-w-0 box-border space-y-2.5">
         <div className="flex items-center justify-between gap-3 min-w-0">
-          <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] flex items-center gap-2 truncate">
-            <Send className="w-4 h-4 text-sky-400 shrink-0" />
-            <span className="truncate">Recently Added Telegram Drops</span>
+          <h2 className="font-display text-[15px] sm:text-base font-semibold tracking-tight text-white truncate">
+            Recently Added Telegram Drops
           </h2>
           <span className="text-[11px] text-zinc-500 font-mono shrink-0">
             {user ? 'Live' : 'Sign in'}
@@ -1425,7 +1452,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
             </div>
 
-            <span className="rx-pill-cta min-h-[34px] px-3.5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+            <span className="liquid-glass-cta min-h-[34px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0">
               <span>Explore</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </span>
@@ -1434,17 +1461,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
       })()}
 
       {/* 8. Upcoming & Coming Soon */}
-      <section className="w-full max-w-full min-w-0 box-border space-y-3">
+      <section className="w-full max-w-full min-w-0 box-border space-y-2.5">
         <div className="flex items-center justify-between gap-4 min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <Sparkles className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
-            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
-              Upcoming &amp; Coming Soon
-            </h2>
-          </div>
+          <h2 className="font-display text-[15px] sm:text-base font-semibold tracking-tight text-white truncate">
+            Upcoming &amp; Coming Soon
+          </h2>
           <button
             onClick={onOpenExploreUpcoming}
-            className="text-xs font-medium text-[var(--rx-accent-text)] hover:underline shrink-0"
+            className="text-xs font-medium text-zinc-400 hover:text-white transition-colors shrink-0"
           >
             View all
           </button>
@@ -1453,7 +1477,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         {loading ? (
           <MiniSkeletonLoader label="Scanning upcoming…" size={88} />
         ) : (
-          <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
+          <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
             {dedupeUpcomingMedia(upcoming).slice(0, 12).map((anime) => {
               const title = getPreferredTitle(anime.title);
               const dateStr = formatAniListDate(anime.startDate, anime.season, anime.seasonYear);
@@ -1492,7 +1516,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       }
                       className={`absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center transition-colors backdrop-blur-sm ${
                         reminded
-                          ? 'bg-white text-[#08080A]'
+                          ? 'rx-theme-active-pill'
                           : 'bg-black/65 hover:bg-black/80 text-white'
                       }`}
                     >

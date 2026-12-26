@@ -9,6 +9,8 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import {doc, getDoc, setDoc} from 'firebase/firestore';
+import {db} from '../lib/firebase';
 import {
   APP_VERSION,
   checkForSwUpdate,
@@ -30,6 +32,18 @@ import {
   skipVersionTag,
 } from '../services/appMeta';
 import {GitHubReleaseInfo} from '../types/anime';
+import {
+  buildReleaseGatePayload,
+  evaluateMandatoryUpdateStatus,
+  isMonarchUid,
+  isStagedBuildNewer,
+  MandatoryUpdateEvaluation,
+  parseReleaseGateDoc,
+  RELEASE_GATE_COLLECTION,
+  RELEASE_GATE_DOC_ID,
+  ReleaseGateDoc,
+} from '../utils/releaseGate';
+import {useVault} from './VaultContext';
 
 export type DownloadPhase =
   | 'idle'
@@ -46,6 +60,12 @@ export interface AppUpdateContextValue {
   lastCheckedAt: number | null;
   checkError: string;
   release: GitHubReleaseInfo | null;
+  releaseGate: ReleaseGateDoc | null;
+  mandatoryStatus: MandatoryUpdateEvaluation | null;
+  stagedBuild: GitHubReleaseInfo | null;
+  approvingRelease: boolean;
+  approveError: string;
+  justApprovedTag: string;
   swUpdateAvailable: boolean;
   swStatusMessage: string;
   hasUpdate: boolean;
@@ -62,6 +82,8 @@ export interface AppUpdateContextValue {
   skipThisVersion: () => void;
   checkForUpdates: (options?: {manual?: boolean}) => Promise<void>;
   startDownloadUpdate: () => Promise<void>;
+  downloadStagedBuildForMonarch: () => Promise<void>;
+  approveStagedBuild: () => Promise<void>;
   installDownloadedApk: () => Promise<void>;
   grantInstallPermissionAndInstall: () => Promise<void>;
   applySwUpdate: () => Promise<void>;
@@ -70,6 +92,11 @@ export interface AppUpdateContextValue {
 const AppUpdateContext = createContext<AppUpdateContextValue | null>(null);
 
 export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
+  const {user} = useVault();
+  const userUid = user?.uid ?? null;
+  const isMonarchUser = isMonarchUid(userUid);
+  const prevIsMonarchRef = useRef(isMonarchUser);
+
   const [installedVersion, setInstalledVersion] = useState(APP_VERSION);
   const [isNativeAndroid, setIsNativeAndroid] = useState(
     () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
@@ -78,6 +105,11 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
   const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const [checkError, setCheckError] = useState('');
   const [release, setRelease] = useState<GitHubReleaseInfo | null>(null);
+  const [releaseGate, setReleaseGate] = useState<ReleaseGateDoc | null>(null);
+  const [stagedBuild, setStagedBuild] = useState<GitHubReleaseInfo | null>(null);
+  const [approvingRelease, setApprovingRelease] = useState(false);
+  const [approveError, setApproveError] = useState('');
+  const [justApprovedTag, setJustApprovedTag] = useState('');
   const [swUpdateAvailable, setSwUpdateAvailable] = useState(false);
   const [swStatusMessage, setSwStatusMessage] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -139,12 +171,56 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         setSwStatusMessage('');
       }
 
-      const ghRelease = await fetchLatestGithubRelease(GITHUB_RELEASE_REPO, appInfo.version);
+      // 1) Read approved global release gate (fail open to null if missing or unreachable)
+      let gate: ReleaseGateDoc | null = null;
+      try {
+        const snap = await getDoc(doc(db, RELEASE_GATE_COLLECTION, RELEASE_GATE_DOC_ID));
+        if (snap.exists()) {
+          gate = parseReleaseGateDoc(snap.data());
+        }
+      } catch {
+        gate = null;
+      }
       if (!isMountedRef.current) return;
+      setReleaseGate(gate);
+
+      const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+      const evaluation = evaluateMandatoryUpdateStatus({
+        installedVersion: appInfo.version,
+        gate,
+        isMonarch: isMonarchUser,
+        hostname,
+      });
+
+      // Build user-facing release strictly from approved Firestore release_gate
+      // so regular users NEVER see unapproved GitHub releases.
+      let approvedRelease: GitHubReleaseInfo | null = null;
+      if (gate) {
+        approvedRelease = {
+          tagName: gate.approvedTag,
+          name: `Ryuxy ${gate.approvedTag}`,
+          body: gate.releaseNotes,
+          publishedAt: gate.approvedAt ? new Date(gate.approvedAt).toISOString() : '',
+          htmlUrl: RYUXY_WEBSITE_URL,
+          apkAsset: gate.approvedApkUrl
+            ? {
+                name: `Ryuxy-${gate.approvedTag}.apk`,
+                downloadUrl: gate.approvedApkUrl,
+                sizeBytes: 0,
+                contentType: 'application/vnd.android.package-archive',
+              }
+            : null,
+          hasUpdate: evaluation.updateAvailable,
+          installedVersion: appInfo.version,
+        };
+      }
+
       if (
         !downloadingRef.current &&
         downloadedTagRef.current &&
-        normalizeVersionLabel(downloadedTagRef.current) !== normalizeVersionLabel(ghRelease.tagName)
+        approvedRelease &&
+        normalizeVersionLabel(downloadedTagRef.current) !==
+          normalizeVersionLabel(approvedRelease.tagName)
       ) {
         downloadedTagRef.current = '';
         setDownloadedFilePath('');
@@ -156,10 +232,31 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
           prev === 'downloaded' || prev === 'needs_permission' ? 'idle' : prev
         );
       }
-      setRelease(ghRelease);
+
+      setRelease(approvedRelease);
       setLastCheckedAt(Date.now());
 
-      if (manual && ghRelease.hasUpdate) {
+      // 2) Monarch ONLY: check GitHub latest release for staged APK preview & approval
+      if (isMonarchUser) {
+        try {
+          const ghRelease = await fetchLatestGithubRelease(GITHUB_RELEASE_REPO, appInfo.version);
+          if (!isMountedRef.current) return;
+          if (ghRelease.tagName && isStagedBuildNewer(ghRelease.tagName, gate?.approvedTag)) {
+            setStagedBuild(ghRelease);
+            setJustApprovedTag('');
+          } else {
+            setStagedBuild(null);
+          }
+        } catch {
+          // Keep existing stagedBuild state if GitHub check temporarily fails
+        }
+      } else {
+        setStagedBuild(null);
+        setJustApprovedTag('');
+        setApproveError('');
+      }
+
+      if (manual && approvedRelease?.hasUpdate) {
         clearDismissedReleaseTag();
       }
 
@@ -167,12 +264,13 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         typeof window !== 'undefined' &&
         new URLSearchParams(window.location.search).get('autostart') === '1';
 
-      if (ghRelease.hasUpdate) {
+      if (approvedRelease?.hasUpdate) {
         if (
           manual ||
           (!autostartSkip &&
-            !isReleaseDismissed(ghRelease.tagName) &&
-            !isVersionSkipped(ghRelease.tagName))
+            !evaluation.isLocked &&
+            !isReleaseDismissed(approvedRelease.tagName) &&
+            !isVersionSkipped(approvedRelease.tagName))
         ) {
           setModalOpen(true);
         }
@@ -192,7 +290,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         setChecking(false);
       }
     }
-  }, []);
+  }, [isMonarchUser]);
 
   useEffect(() => {
     if (startupRanRef.current) return;
@@ -212,6 +310,18 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
     const timer = globalThis.setTimeout(run, 2500);
     return () => globalThis.clearTimeout(timer);
   }, [checkForUpdates]);
+
+  // Re-evaluate gate & staged preview when Monarch signs in or out
+  useEffect(() => {
+    if (prevIsMonarchRef.current === isMonarchUser) return;
+    prevIsMonarchRef.current = isMonarchUser;
+    if (!isMonarchUser) {
+      setStagedBuild(null);
+      setJustApprovedTag('');
+      setApproveError('');
+    }
+    void checkForUpdates({manual: false});
+  }, [isMonarchUser, checkForUpdates]);
 
   const openModal = useCallback(() => {
     prewarmRenderBackend();
@@ -485,6 +595,104 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
     triggerReload();
   }, []);
 
+  const downloadStagedBuildForMonarch = useCallback(async () => {
+    if (!isMonarchUser || !stagedBuild) return;
+    const apk = stagedBuild.apkAsset;
+    const targetUrl = apk?.downloadUrl || stagedBuild.htmlUrl || RYUXY_WEBSITE_URL;
+    if (isNativeAndroidUpdaterAvailable() && apk?.downloadUrl) {
+      try {
+        const result = await RyuxyUpdater.downloadApk({
+          url: apk.downloadUrl,
+          fallbackUrl: getRenderApkProxyUrl(),
+          fileName: apk.name || `Ryuxy-${stagedBuild.tagName}.apk`,
+          expectedSize: apk.sizeBytes,
+          ...(apk.sha256 ? {expectedSha256: apk.sha256} : {}),
+        });
+        await RyuxyUpdater.installApk({filePath: result.filePath});
+        return;
+      } catch {
+        // Fall through to opening URL in browser
+      }
+    }
+    if (Capacitor.isNativePlatform()) {
+      await Browser.open({url: targetUrl}).catch(() => undefined);
+    } else {
+      const anchor = document.createElement('a');
+      anchor.href = targetUrl;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      if (apk?.name) anchor.download = apk.name;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    }
+  }, [isMonarchUser, stagedBuild]);
+
+  const approveStagedBuild = useCallback(async () => {
+    if (!isMonarchUser || !userUid || !stagedBuild || approvingRelease) return;
+    setApprovingRelease(true);
+    setApproveError('');
+    try {
+      const payload = buildReleaseGatePayload({
+        tagName: stagedBuild.tagName,
+        apkUrl: stagedBuild.apkAsset?.downloadUrl || '',
+        releaseNotes: stagedBuild.body || '',
+        approvedBy: userUid,
+      });
+      await setDoc(doc(db, RELEASE_GATE_COLLECTION, RELEASE_GATE_DOC_ID), payload);
+      if (!isMountedRef.current) return;
+      setReleaseGate(payload);
+      setJustApprovedTag(payload.approvedTag);
+      setStagedBuild(null);
+      const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+      const evalResult = evaluateMandatoryUpdateStatus({
+        installedVersion,
+        gate: payload,
+        isMonarch: true,
+        hostname,
+      });
+      setRelease({
+        tagName: payload.approvedTag,
+        name: `Ryuxy ${payload.approvedTag}`,
+        body: payload.releaseNotes,
+        publishedAt: new Date(payload.approvedAt).toISOString(),
+        htmlUrl: RYUXY_WEBSITE_URL,
+        apkAsset: payload.approvedApkUrl
+          ? {
+              name: `Ryuxy-${payload.approvedTag}.apk`,
+              downloadUrl: payload.approvedApkUrl,
+              sizeBytes: 0,
+              contentType: 'application/vnd.android.package-archive',
+            }
+          : null,
+        hasUpdate: evalResult.updateAvailable,
+        installedVersion,
+      });
+    } catch (err) {
+      if (!isMountedRef.current) return;
+      setApproveError(
+        sanitizeUpdateErrorMessage(
+          err instanceof Error ? err.message : undefined,
+          'Could not publish release approval. Please check your connection and try again.'
+        )
+      );
+    } finally {
+      if (isMountedRef.current) {
+        setApprovingRelease(false);
+      }
+    }
+  }, [isMonarchUser, userUid, stagedBuild, approvingRelease, installedVersion]);
+
+  const mandatoryStatus = useMemo<MandatoryUpdateEvaluation>(() => {
+    const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+    return evaluateMandatoryUpdateStatus({
+      installedVersion,
+      gate: releaseGate,
+      isMonarch: isMonarchUser,
+      hostname,
+    });
+  }, [installedVersion, releaseGate, isMonarchUser]);
+
   const hasUpdate = Boolean(release?.hasUpdate || swUpdateAvailable);
   const isCurrentReleaseSkipped = Boolean(
     release?.hasUpdate &&
@@ -506,6 +714,12 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       lastCheckedAt,
       checkError,
       release,
+      releaseGate,
+      mandatoryStatus,
+      stagedBuild,
+      approvingRelease,
+      approveError,
+      justApprovedTag,
       swUpdateAvailable,
       swStatusMessage,
       hasUpdate,
@@ -522,6 +736,8 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       skipThisVersion,
       checkForUpdates,
       startDownloadUpdate,
+      downloadStagedBuildForMonarch,
+      approveStagedBuild,
       installDownloadedApk: triggerInstallDownloadedApk,
       grantInstallPermissionAndInstall,
       applySwUpdate,
@@ -533,6 +749,12 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       lastCheckedAt,
       checkError,
       release,
+      releaseGate,
+      mandatoryStatus,
+      stagedBuild,
+      approvingRelease,
+      approveError,
+      justApprovedTag,
       swUpdateAvailable,
       swStatusMessage,
       hasUpdate,
@@ -549,6 +771,8 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       skipThisVersion,
       checkForUpdates,
       startDownloadUpdate,
+      downloadStagedBuildForMonarch,
+      approveStagedBuild,
       triggerInstallDownloadedApk,
       grantInstallPermissionAndInstall,
       applySwUpdate,

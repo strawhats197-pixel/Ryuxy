@@ -40,7 +40,7 @@ export const RecentSearchesDropdown: React.FC<RecentSearchesDropdownProps> = ({
       onPointerDown={(e) => {
         e.stopPropagation();
       }}
-      className="absolute left-0 right-0 top-full mt-1.5 z-50 rounded-2xl bg-[#0e1422] border border-white/15 shadow-2xl p-2.5 space-y-2"
+      className="liquid-glass-surface absolute left-0 right-0 top-full mt-1.5 z-50 rounded-2xl p-2.5 space-y-2"
     >
       <div className="flex items-center justify-between px-1">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--rx-text-muted)]">
@@ -60,7 +60,7 @@ export const RecentSearchesDropdown: React.FC<RecentSearchesDropdownProps> = ({
         {items.map((term) => (
           <div
             key={term}
-            className="inline-flex items-center rounded-xl bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 overflow-hidden max-w-full transition-colors"
+            className="liquid-glass-pill inline-flex items-center overflow-hidden max-w-full"
           >
             <button
               type="button"

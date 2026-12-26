@@ -3,11 +3,9 @@ import {createPortal} from 'react-dom';
 import {
   BookmarkCheck,
   BookOpen,
-  Check,
   ChevronDown,
   ChevronRight,
   Copy,
-  Download,
   Flame,
   FolderHeart,
   Globe,
@@ -17,17 +15,22 @@ import {
   Minus,
   MoreVertical,
   Play,
-  Plus,
   RotateCcw,
-  Search,
   Share2,
   Sparkles,
   Star,
   Tag,
   Trash2,
   Undo2,
-  X,
 } from 'lucide-react';
+import {
+  RxCheckIcon as Check,
+  RxCloseIcon as X,
+  RxDownloadIcon as Download,
+  RxFiltersIcon as SlidersHorizontal,
+  RxPlusIcon as Plus,
+  RxSearchIcon as Search,
+} from '../components/icons/RyuxyIcons';
 import {
   AudioAvailabilityBadges,
   AudioFilterPills,
@@ -728,8 +731,28 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const [activeTab, setActiveTab] = useState<WatchStatus>('watching');
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');
   const [audioFilter, setAudioFilter] = useState<AudioFilterMode>('all');
+  const [audioFiltersOpen, setAudioFiltersOpen] = useState(false);
+  const audioFiltersRef = useRef<HTMLDivElement | null>(null);
   const dubCacheVersion = useDubCacheVersion();
   const [sortBy, setSortBy] = useState<'recent' | 'az' | 'rating'>('recent');
+
+  useEffect(() => {
+    if (!audioFiltersOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (audioFiltersRef.current && !audioFiltersRef.current.contains(e.target as Node)) {
+        setAudioFiltersOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAudioFiltersOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [audioFiltersOpen]);
   const [franchiseView, setFranchiseView] = useState(false);
   const [expandedFranchises, setExpandedFranchises] = useState<Record<string, boolean>>({});
   const [mergingDuplicates, setMergingDuplicates] = useState(false);
@@ -1490,10 +1513,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             onClick={() => setFranchiseView((v) => !v)}
             title="Group seasons, movies & sequels by franchise"
             aria-label="Toggle Franchise View"
-            className={`min-h-[36px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              franchiseView
-                ? 'rx-pill-cta border-transparent text-white'
-                : 'bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border-[var(--rx-border)] text-[var(--rx-text)]'
+            aria-pressed={franchiseView}
+            className={`liquid-glass-pill min-h-[34px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              franchiseView ? 'is-active' : ''
             }`}
           >
             <Layers className="w-3.5 h-3.5 shrink-0" />
@@ -1517,7 +1539,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             disabled={filtered.length === 0}
             aria-label="Share current shelf"
             title="Share current shelf"
-            className="w-9 h-9 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] inline-flex items-center justify-center disabled:opacity-45 shrink-0"
+            className="liquid-glass-pill w-9 h-9 inline-flex items-center justify-center disabled:opacity-45 shrink-0 cursor-pointer"
           >
             <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
           </button>
@@ -1551,7 +1573,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               }}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter your lists..."
-              className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-9 pr-8 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
+              className="liquid-glass-input w-full min-h-[38px] rounded-full pl-9 pr-8 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none"
             />
             {searchQuery && (
               <button
@@ -1573,35 +1595,101 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               }}
             />
           </div>
-          <ObsidianSortSelect
-            value={sortBy}
-            options={[
-              {value: 'recent', label: 'Recent'},
-              {value: 'az', label: 'A–Z'},
-              {value: 'rating', label: 'Rating'},
-            ]}
-            ariaLabel="Sort my list"
-            align="right"
-            className="min-h-[38px]"
-            onChange={(val) => setSortBy(val)}
-          />
+          <div className="flex items-center gap-1.5 shrink-0">
+            {showAudioFilterStrip && (
+              <div ref={audioFiltersRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setAudioFiltersOpen((v) => !v)}
+                  aria-expanded={audioFiltersOpen}
+                  aria-haspopup="menu"
+                  aria-label="Filter list by audio language"
+                  className={`liquid-glass-pill min-h-[36px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                    audioFilter !== 'all' || audioFiltersOpen ? 'is-active' : ''
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">
+                    {audioFilter === 'all'
+                      ? 'Filters'
+                      : audioFilter === 'sub'
+                      ? 'Sub'
+                      : audioFilter === 'eng_dub'
+                      ? 'Eng Dub'
+                      : 'Hindi Dub'}
+                  </span>
+                  {audioFilter !== 'all' && (
+                    <span
+                      aria-hidden="true"
+                      className="w-1.5 h-1.5 rounded-full bg-white shrink-0 sm:hidden"
+                    />
+                  )}
+                </button>
+                {audioFiltersOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Audio language filter"
+                    className="absolute right-0 top-[calc(100%+8px)] z-50 w-[264px] rounded-2xl bg-[#14161F]/90 backdrop-blur-2xl border border-white/[0.18] shadow-2xl p-3 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Audio / Language
+                      </span>
+                      {audioFilter !== 'all' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAudioFilter('all');
+                            setAudioFiltersOpen(false);
+                          }}
+                          className="text-[11px] font-medium text-zinc-300 hover:text-white"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <AudioFilterPills
+                      value={audioFilter}
+                      onChange={(mode) => {
+                        setAudioFilter(mode);
+                        setAudioFiltersOpen(false);
+                      }}
+                      compact
+                      ariaLabel="Filter list by verified audio language"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+            <ObsidianSortSelect
+              value={sortBy}
+              options={[
+                {value: 'recent', label: 'Recent'},
+                {value: 'az', label: 'A–Z'},
+                {value: 'rating', label: 'Rating'},
+              ]}
+              ariaLabel="Sort my list"
+              align="right"
+              className="min-h-[38px]"
+              onChange={(val) => setSortBy(val)}
+            />
+          </div>
         </div>
 
-        <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
           {listTabs.map((tab) => {
             const isActive = !selectedCustomList && activeTab === tab.value;
             return (
               <button
                 key={tab.value}
                 type="button"
+                aria-pressed={isActive}
                 onClick={() => {
                   setSelectedCustomListId('');
                   setActiveTab(tab.value);
                 }}
-                className={`min-h-[30px] px-2 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors ${
-                  isActive
-                    ? 'rx-pill-cta text-white'
-                    : 'bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                className={`liquid-glass-pill min-h-[32px] px-3 text-[11px] sm:text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer ${
+                  isActive ? 'is-active rx-toggle-squash' : ''
                 }`}
               >
                 <span>{tab.label}</span>
@@ -1616,10 +1704,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             <button
               type="button"
               onClick={() => setNewEpsOnly((prev) => !prev)}
-              className={`min-h-[30px] px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap border transition-colors ${
-                newEpsOnly
-                  ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
-                  : 'bg-sky-500/10 border-sky-400/30 text-sky-300 hover:bg-sky-500/15'
+              aria-pressed={newEpsOnly}
+              className={`liquid-glass-pill min-h-[32px] px-3 text-[11px] sm:text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer ${
+                newEpsOnly ? 'is-active' : 'text-sky-300'
               }`}
             >
               <span>New Eps ({newEpsCount})</span>
@@ -1631,10 +1718,8 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             return (
               <div
                 key={list.id}
-                className={`inline-flex items-center rounded-xl border shrink-0 overflow-hidden transition-colors ${
-                  isSelected
-                    ? 'bg-[var(--rx-accent-soft)] text-[var(--rx-text)]'
-                    : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border-[var(--rx-border)]'
+                className={`liquid-glass-pill inline-flex items-center shrink-0 overflow-hidden ${
+                  isSelected ? 'is-active' : ''
                 }`}
                 style={{
                   borderColor: isSelected ? list.accentColor : undefined,
@@ -1643,7 +1728,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 <button
                   type="button"
                   onClick={() => setSelectedCustomListId(isSelected ? '' : list.id)}
-                  className="min-h-[32px] pl-2.5 pr-2 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="min-h-[32px] pl-3 pr-2 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <span>{list.emoji}</span>
                   <span>{list.name}</span>
@@ -1656,7 +1741,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                     void deleteCustomList(list.id);
                   }}
                   aria-label={`Delete custom list ${list.name}`}
-                  className="min-h-[32px] px-2 text-[var(--rx-text-muted)] hover:text-rose-400 border-l border-[var(--rx-border)]"
+                  className="min-h-[32px] px-2 text-zinc-400 hover:text-rose-400 border-l border-white/[0.12] cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
                 </button>
@@ -1667,23 +1752,13 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           <button
             type="button"
             onClick={() => setShowCreateList(true)}
-            className="min-h-[32px] px-2.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-dashed border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-accent-text)] inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+            className="liquid-glass-pill min-h-[32px] px-3 text-xs font-semibold text-[var(--rx-accent-text)] inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>New List</span>
           </button>
         </div>
 
-        {showAudioFilterStrip && (
-          <div className="w-full max-w-full min-w-0 box-border flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-            <AudioFilterPills
-              value={audioFilter}
-              onChange={setAudioFilter}
-              compact
-              ariaLabel="Filter list by verified audio language"
-            />
-          </div>
-        )}
       </div>
 
       {!selectedCustomList && availableTags.length > 0 && (

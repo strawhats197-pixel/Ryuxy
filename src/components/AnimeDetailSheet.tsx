@@ -3971,7 +3971,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                               <div
                                 aria-hidden="true"
                                 onClick={() => setStatusMenuOpen(false)}
-                                className="fixed inset-0 z-[149] bg-black/55"
+                                className="liquid-glass-scrim fixed inset-0 z-[149]"
                               />
                               <div
                                 role="menu"
@@ -3985,7 +3985,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                   left: statusPopoverPos.left,
                                   right: statusPopoverPos.right,
                                 }}
-                                className={`fixed z-[150] w-[216px] rounded-xl bg-[#14141B] border border-white/[0.12] p-1.5 shadow-2xl ${statusPopoverPos.originClass}`}
+                                className={`liquid-glass-surface fixed z-[150] w-[216px] rounded-2xl p-1.5 ${statusPopoverPos.originClass}`}
                               >
                                 {isUnreleased && (
                                   <p className="px-3 pt-1 pb-1.5 text-[10px] text-amber-300/90 leading-tight border-b border-white/[0.08] mb-1">
@@ -4968,7 +4968,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         })}
                       </div>
                     )}
-                    <div className="border-t border-white/[0.06] divide-y divide-white/[0.06] max-h-80 overflow-y-auto">
+                    <div className="border-t border-white/[0.05] divide-y divide-white/[0.05] max-h-80 overflow-y-auto">
                       {pagedChapters.map((ch, localIdx) => {
                         const originalIdx = chapters.findIndex((c) => c.id === ch.id);
                         const chNum = ch.numericChapter ?? localIdx + 1;
@@ -4980,7 +4980,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         return (
                           <div
                             key={ch.id}
-                            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-white/[0.04] transition-colors"
+                            className="w-full px-1 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.025] transition-colors"
                           >
                             <button
                               type="button"
@@ -4992,19 +4992,27 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                 );
                                 setActiveReaderIdx(originalIdx >= 0 ? originalIdx : localIdx);
                               }}
-                              className="min-w-0 flex-1 text-left"
+                              className="min-w-0 flex-1 text-left flex items-center gap-2.5"
                             >
-                              <div
-                                className={`text-xs sm:text-sm font-medium truncate ${
-                                  isRead ? 'text-slate-400' : 'text-white'
+                              <span
+                                aria-hidden="true"
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                  isRead ? 'bg-zinc-600' : 'bg-[var(--rx-accent-bright)]'
                                 }`}
-                              >
-                                {ch.label}
-                              </div>
-                              <div className="text-[11px] text-slate-400 truncate">
-                                {ch.scanlationGroup || 'MangaDex'}
-                                {ch.volume ? ` · Vol ${ch.volume}` : ''}
-                                {ch.pagesCount ? ` · ${ch.pagesCount} pages` : ''}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div
+                                  className={`text-[13px] sm:text-sm font-medium truncate ${
+                                    isRead ? 'text-zinc-500' : 'text-zinc-100'
+                                  }`}
+                                >
+                                  {ch.label}
+                                </div>
+                                <div className="text-[11px] text-zinc-500 truncate mt-0.5">
+                                  {ch.scanlationGroup || 'MangaDex'}
+                                  {ch.volume ? ` · Vol ${ch.volume}` : ''}
+                                  {ch.pagesCount ? ` · ${ch.pagesCount} pages` : ''}
+                                </div>
                               </div>
                             </button>
                             <div className="flex items-center gap-1.5 shrink-0">
@@ -5014,10 +5022,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                 onClick={() => void handleDownloadChapter(ch)}
                                 title={isOffline ? 'Saved Offline' : 'Download Offline'}
                                 aria-label={isOffline ? 'Saved Offline' : 'Download Chapter'}
-                                className={`min-h-[30px] min-w-[30px] px-2 rounded-lg flex items-center justify-center text-[11px] font-semibold border ${
+                                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
                                   isOffline
-                                    ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
-                                    : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-300'
+                                    ? 'text-emerald-400'
+                                    : 'hover:bg-white/[0.07] text-zinc-400 hover:text-white'
                                 }`}
                               >
                                 {isDownloading ? (
@@ -5038,10 +5046,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                   );
                                   setActiveReaderIdx(originalIdx >= 0 ? originalIdx : localIdx);
                                 }}
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 ${
+                                className={`text-[11.5px] font-medium px-2 py-1 rounded-full transition-colors shrink-0 ${
                                   isRead
-                                    ? 'bg-emerald-500/15 text-emerald-300'
-                                    : 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)]'
+                                    ? 'text-zinc-500 hover:text-zinc-300'
+                                    : 'text-zinc-200 hover:text-white'
                                 }`}
                               >
                                 {isRead ? 'Read' : 'Open'}
@@ -5391,18 +5399,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       )}
 
                       {activeTabSites.length > 0 && (
-                        <div className="grid grid-cols-2 gap-2.5">
-                          {activeTabSites.map((site, idx) => {
+                        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-nowrap pb-0.5 pr-2">
+                          {activeTabSites.map((site) => {
                             const url = buildSearchUrl(site.urlTemplate, title);
                             const isVerified = siteAvailability[site.id]?.available === true;
-                            const spanFull =
-                              activeTabSites.length % 2 === 1 && idx === activeTabSites.length - 1;
                             return (
                               <div
                                 key={site.id}
-                                className={`rx-obsidian-source-tile min-h-[44px] flex items-center justify-between gap-1 rounded-xl px-2.5 sm:px-3.5 py-2.5 transition-colors ${
-                                  spanFull ? 'col-span-2' : ''
-                                }`}
+                                className="h-9 pl-3.5 pr-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] inline-flex items-center gap-1 shrink-0 transition-colors"
                               >
                                 <button
                                   type="button"
@@ -5415,18 +5419,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                       ? `${site.name} · Verified match`
                                       : `Search on ${site.name}`
                                   }
-                                  className="flex-1 min-w-0 flex items-center justify-between gap-1.5 text-left cursor-pointer group"
+                                  className="inline-flex items-center gap-1.5 text-left cursor-pointer group whitespace-nowrap"
                                 >
-                                  <span className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                                    <span
-                                      aria-hidden="true"
-                                      className="w-1.5 h-1.5 rounded-full shrink-0 bg-slate-500/80"
-                                    />
-                                    <span className="font-semibold text-[12.5px] sm:text-[13px] text-white truncate">
-                                      {site.name}
-                                    </span>
+                                  <span className="font-medium text-[12.5px] text-zinc-100 group-hover:text-white transition-colors">
+                                    {site.name}
                                   </span>
-                                  <ExternalLink className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-white/45 group-hover:text-white/85 shrink-0 transition-colors" />
+                                  <ExternalLink className="w-3 h-3 text-zinc-500 group-hover:text-zinc-200 shrink-0 transition-colors" />
                                 </button>
 
                                 <button
@@ -5434,9 +5432,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                   onClick={() => void toggleHiddenStreamSite(site.name)}
                                   title={`Hide ${site.name}`}
                                   aria-label={`Hide ${site.name}`}
-                                  className="w-5 h-5 sm:w-6 sm:h-6 rounded-md text-white/45 hover:text-white/85 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                                  className="w-5 h-5 rounded-full text-zinc-600/80 hover:text-zinc-200 hover:bg-white/[0.07] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                                 >
-                                  <EyeOff className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                                  <EyeOff className="w-3 h-3" />
                                 </button>
                               </div>
                             );
@@ -6528,53 +6526,64 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             !isBook &&
             !isCinema &&
             ((detail.studios?.nodes?.length ?? 0) > 0 || (detail.staff?.edges?.length ?? 0) > 0) && (
-              <section className="border-t border-white/[0.06] pt-5 space-y-2.5">
-                <div className="flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Studios &amp; Creators
-                  </h2>
-                </div>
-                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-nowrap">
-                  {(detail.studios?.nodes ?? []).slice(0, 4).map((st) => (
-                    <button
-                      key={st.name}
-                      type="button"
-                      onClick={() =>
+              <section className="border-t border-white/[0.06] pt-4 space-y-1.5">
+                <h2 className="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500">
+                  Studios &amp; Creators
+                </h2>
+                <p className="text-[13px] leading-relaxed text-zinc-300 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {[
+                    ...(detail.studios?.nodes ?? []).slice(0, 4).map((st) => ({
+                      key: `studio-${st.name}`,
+                      label: st.name,
+                      sub: '',
+                      isStudio: true,
+                      onClick: () =>
                         setSpotlightCredit({
                           kind: 'studio',
                           name: st.name,
                           roleLabel: 'Animation Studio',
-                        })
-                      }
-                      className="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-xl bg-[var(--rx-accent-soft)]/60 hover:bg-[var(--rx-accent-soft)] text-xs font-semibold text-white inline-flex items-center gap-1.5 transition"
-                    >
-                      <Building2 className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                      <span>{st.name}</span>
-                    </button>
-                  ))}
-                  {(detail.staff?.edges ?? []).slice(0, 6).map((st) => (
-                    <button
-                      key={`${st.node.id}-${st.role || ''}`}
-                      type="button"
-                      onClick={() =>
+                        }),
+                    })),
+                    ...(detail.staff?.edges ?? []).slice(0, 6).map((st) => ({
+                      key: `staff-${st.node.id}-${st.role || ''}`,
+                      label: st.node.name.full || 'Staff',
+                      sub: st.role || '',
+                      isStudio: false,
+                      onClick: () =>
                         setSpotlightCredit({
                           kind: 'staff',
                           id: st.node.id,
                           name: st.node.name.full || 'Staff',
                           roleLabel: st.role || 'Staff',
-                        })
-                      }
-                      className="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-xs font-medium text-slate-200 inline-flex items-center gap-1.5 transition"
+                        }),
+                    })),
+                  ].map((credit, idx, arr) => (
+                    <span
+                      key={credit.key}
+                      className="inline-flex items-center gap-x-2"
                     >
-                      <User className="w-3.5 h-3.5 text-slate-400" />
-                      <span>{st.node.name.full}</span>
-                      {st.role && (
-                        <span className="text-[10px] text-slate-400">· {st.role}</span>
+                      <button
+                        type="button"
+                        onClick={credit.onClick}
+                        className={`text-left hover:text-white transition-colors cursor-pointer ${
+                          credit.isStudio ? 'font-medium text-zinc-100' : 'text-zinc-400'
+                        }`}
+                      >
+                        {credit.label}
+                        {credit.sub && (
+                          <span className="text-zinc-500 text-[11.5px] ml-1">
+                            ({credit.sub})
+                          </span>
+                        )}
+                      </button>
+                      {idx < arr.length - 1 && (
+                        <span aria-hidden="true" className="text-zinc-600 select-none">
+                          ·
+                        </span>
                       )}
-                    </button>
+                    </span>
                   ))}
-                </div>
+                </p>
               </section>
             )}
 

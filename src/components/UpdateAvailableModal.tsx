@@ -57,13 +57,13 @@ export const UpdateAvailableModal: React.FC = () => {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+      className="liquid-glass-scrim fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Ryuxy Update Available"
     >
-      <div className="w-full max-w-md sm:max-w-lg max-h-[84dvh] overflow-y-auto rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl">
-        <div className="p-5 border-b border-[var(--rx-border)] flex items-start justify-between gap-3">
+      <div className="liquid-glass-surface w-full max-w-md sm:max-w-lg max-h-[84dvh] overflow-y-auto rounded-[28px]">
+        <div className="p-5 border-b border-white/[0.08] flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-11 h-11 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-text)] flex items-center justify-center shrink-0">
               <Sparkles className="w-5 h-5" />
@@ -96,7 +96,7 @@ export const UpdateAvailableModal: React.FC = () => {
             type="button"
             onClick={() => closeModal(true)}
             aria-label="Dismiss update notification"
-            className="min-h-[40px] min-w-[40px] rounded-xl bg-white/10 hover:bg-white/15 flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] shrink-0"
+            className="liquid-glass-close-orb h-9 w-9 flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -235,7 +235,7 @@ export const UpdateAvailableModal: React.FC = () => {
             <button
               type="button"
               onClick={() => closeModal(true)}
-              className="min-h-[42px] px-4 rounded-xl bg-white/8 hover:bg-white/15 border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] whitespace-nowrap"
+              className="liquid-glass-pill min-h-[42px] px-4 text-xs font-semibold whitespace-nowrap"
             >
               Later
             </button>
@@ -244,7 +244,7 @@ export const UpdateAvailableModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void applySwUpdate()}
-                className="min-h-[42px] px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="liquid-glass-pill min-h-[42px] px-4 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Reload Web App</span>
@@ -255,7 +255,7 @@ export const UpdateAvailableModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void installDownloadedApk()}
-                className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-xs font-bold text-white inline-flex items-center gap-2 whitespace-nowrap"
+                className="liquid-glass-cta min-h-[42px] px-5 rounded-full text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap"
               >
                 <PackageCheck className="w-4 h-4" />
                 <span>Install Update</span>
@@ -266,7 +266,7 @@ export const UpdateAvailableModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void grantInstallPermissionAndInstall()}
-                className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-xs font-bold text-white inline-flex items-center gap-2 whitespace-nowrap"
+                className="liquid-glass-cta min-h-[42px] px-5 rounded-full text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap"
               >
                 <ShieldAlert className="w-4 h-4" />
                 <span>Allow &amp; Install</span>
@@ -277,7 +277,7 @@ export const UpdateAvailableModal: React.FC = () => {
               <button
                 type="button"
                 disabled
-                className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-xs font-bold text-white inline-flex items-center gap-2 opacity-75 whitespace-nowrap"
+                className="liquid-glass-cta min-h-[42px] px-5 rounded-full text-xs font-bold inline-flex items-center gap-2 opacity-75 whitespace-nowrap"
               >
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Opening Installer...</span>
@@ -292,7 +292,7 @@ export const UpdateAvailableModal: React.FC = () => {
                   type="button"
                   disabled={downloadPhase === 'downloading'}
                   onClick={() => void startDownloadUpdate()}
-                  className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-xs font-bold text-white inline-flex items-center gap-2 disabled:opacity-65 whitespace-nowrap"
+                  className="liquid-glass-cta min-h-[42px] px-5 rounded-full text-xs font-bold inline-flex items-center gap-2 disabled:opacity-65 whitespace-nowrap"
                 >
                   {downloadPhase === 'downloading' ? (
                     <>

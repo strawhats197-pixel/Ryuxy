@@ -126,6 +126,7 @@ const WatchlistImporterModal = React.lazy(() =>
   import('../components/WatchlistImporterModal').then((m) => ({default: m.WatchlistImporterModal}))
 );
 import {useAppUpdater} from '../context/AppUpdateContext';
+import {MonarchStagedBuildCard} from '../components/MonarchStagedBuildCard';
 import {MonarchTelemetry, useVault} from '../context/VaultContext';
 import {
   APP_GUIDE_CATEGORIES,
@@ -282,6 +283,7 @@ const HELP_TROUBLESHOOTING_FAQS: ReadonlyArray<{question: string; answer: string
 interface ProfileAdminViewProps {
   onSelectMedia?: (media: AnimeMedia) => void;
   onBack?: () => void;
+  requestedSection?: {section: ProfileSection; seq: number} | null;
 }
 
 function resolveMemberMatch<
@@ -334,6 +336,7 @@ function formatShortTime(ts: unknown): string {
 export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   onSelectMedia,
   onBack,
+  requestedSection,
 }) => {
   const {
     user,
@@ -415,7 +418,33 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   useEffect(() => acquireScope('admin'), [acquireScope]);
 
   const {isInstalled} = usePWAInstall();
-  const [section, setSection] = useState<ProfileSection>('account');
+  const [section, setSection] = useState<ProfileSection>(
+    requestedSection?.section || 'account'
+  );
+
+  useEffect(() => {
+    if (requestedSection?.section) {
+      setSection(requestedSection.section);
+    }
+  }, [requestedSection?.seq, requestedSection?.section]);
+
+  useEffect(() => {
+    const onSectionEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<string>).detail;
+      if (
+        detail === 'account' ||
+        detail === 'appearance' ||
+        detail === 'extensions' ||
+        detail === 'ai' ||
+        detail === 'updates' ||
+        detail === 'admin'
+      ) {
+        setSection(detail);
+      }
+    };
+    window.addEventListener('ryuxy:profile-section', onSectionEvent);
+    return () => window.removeEventListener('ryuxy:profile-section', onSectionEvent);
+  }, []);
   const [importerOpen, setImporterOpen] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const [analyticsPageOpen, setAnalyticsPageOpen] = useState(false);
@@ -2224,71 +2253,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       ref={sectionContainerRef}
       className="rx-profile-enter w-full max-w-full min-w-0 overflow-x-clip box-border space-y-4 sm:space-y-5 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-10"
     >
-      {/* Profile Header with Top-Left Back Button & Sleek Borderless Underline Tabs */}
-      <div className="flex items-center gap-2 w-full max-w-full min-w-0 box-border border-b border-white/[0.07]">
-        {onBack && (
-          <>
-            <button
-              type="button"
-              onClick={onBack}
-              aria-label="Back to previous tab"
-              className="min-h-[44px] px-2 -ml-1 text-xs sm:text-sm font-medium text-zinc-300 hover:text-white inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4 shrink-0" />
-              <span>Back</span>
-            </button>
-            <span aria-hidden="true" className="h-4 w-px bg-white/10 shrink-0" />
-          </>
-        )}
-
-        <div
-          role="tablist"
-          aria-label="Profile sections"
-          className="rx-tab-scroll-fade flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0 pl-1 pr-8"
-        >
-          {sectionTabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = section === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSection(tab.key)}
-                className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'text-white'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                <Icon
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    active ? 'text-[var(--rx-accent-bright)]' : 'opacity-75'
-                  }`}
-                />
-                <span>{tab.label}</span>
-                {tab.badge && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent)] shrink-0" />
-                )}
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--rx-accent)] rounded-full"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       {/* SECTION 1: ACCOUNT, LIFETIME LEVELS, ACCOUNT LINKING & GUIDE */}
       {section === 'account' && (
         <div
           data-testid="account-obsidian-bento"
-          className="rx-ob-canvas -mx-3 sm:-mx-6 lg:-mx-8 px-3 sm:px-6 lg:px-8 -mt-4 sm:-mt-5 pb-6 w-auto min-w-0 box-border space-y-3.5"
+          className="rx-ob-canvas -mx-3 sm:-mx-6 lg:-mx-8 px-3 sm:px-6 lg:px-8 -mt-1 pb-6 w-auto min-w-0 box-border space-y-3.5"
         >
+          <MonarchStagedBuildCard compact />
           {/* Full-Bleed Edge-to-Edge Cover Hero + Overlapping Identity + Compact Level Card */}
           {(() => {
             const rawBanner = (currentUserProfile.bannerUrl || '').trim();
@@ -2313,7 +2284,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             return (
               <section
                 data-testid="profile-collector-pass"
-                className="relative w-full max-w-full min-w-0 box-border space-y-3.5 overflow-visible"
+                className="relative w-full max-w-full min-w-0 box-border space-y-4 overflow-visible"
               >
                 {/* Full-Bleed Edge-to-Edge Cover Banner fading smoothly into #000000 / Light canvas */}
                 <div className="overflow-visible">
@@ -2428,32 +2399,33 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           )}
                         </div>
 
-                        {/* Line 2: RYX-XXXX · Streak */}
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-slate-300/90 min-w-0">
+                        {/* Line 2: RYX-XXXX · quiet streak */}
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-zinc-400 min-w-0">
                           {user && friendCode && (
                             <button
                               type="button"
                               onClick={() => void handleCopyFriendId()}
                               aria-label={`Copy friend code ${friendCode}`}
-                              className="inline-flex items-center gap-1 font-mono font-semibold text-slate-200 hover:text-white transition-colors min-w-0 cursor-pointer"
+                              className="inline-flex items-center gap-1 font-mono text-zinc-300 hover:text-white transition-colors min-w-0 cursor-pointer"
                             >
                               <span className="truncate">{friendCode}</span>
                               {copiedFriendId ? (
                                 <Check className="w-3 h-3 text-emerald-400 shrink-0" />
                               ) : (
-                                <Copy className="w-3 h-3 text-slate-400 shrink-0" />
+                                <Copy className="w-3 h-3 text-zinc-500 shrink-0" />
                               )}
                             </button>
                           )}
-                          {user && friendCode && (
-                            <span aria-hidden="true" className="text-slate-600 select-none">
+                          {user && friendCode && xpStats.dailyStreak > 0 && (
+                            <span aria-hidden="true" className="text-zinc-600 select-none">
                               ·
                             </span>
                           )}
-                          <span className="inline-flex items-center gap-1 font-semibold text-orange-200/95 tabular-nums shrink-0">
-                            <Flame className="w-3 h-3 text-orange-400 shrink-0" />
-                            <span>{xpStats.dailyStreak}d streak</span>
-                          </span>
+                          {xpStats.dailyStreak > 0 && (
+                            <span className="text-zinc-400 tabular-nums shrink-0">
+                              {xpStats.dailyStreak}d streak
+                            </span>
+                          )}
                         </div>
 
                         {/* Line 3: Rank Badges */}
@@ -2628,35 +2600,35 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 data-testid="quick-row-ryu"
                 onClick={openSanctuary}
                 aria-label={`Open ${ryuDisplayName} Sanctuary (Stage ${ryuEvo.stage} ${ryuEvo.title})`}
-                className="rx-ob-card rx-ob-card-hover group w-full max-w-full min-w-0 box-border rounded-2xl py-3 px-3.5 flex items-center justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/25"
+                className="group w-full max-w-full min-w-0 box-border border-y border-white/[0.06] py-3 px-1 flex items-center justify-between gap-3 transition-colors cursor-pointer hover:bg-white/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/25"
               >
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <div className="w-8 h-8 rounded-xl bg-white/[0.05] flex items-center justify-center shrink-0 overflow-hidden">
+                  <div className="w-7 h-7 rounded-lg bg-white/[0.04] flex items-center justify-center shrink-0 overflow-hidden">
                     <RyuSpiritAvatar
                       pose="idle_happy"
                       stage={ryuEvo.stage}
-                      size={26}
+                      size={24}
                       showParticles={false}
                       disableMotion
                     />
                   </div>
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-[13px] font-semibold text-white truncate">
+                    <span className="text-[13px] font-medium text-zinc-100 truncate">
                       {ryuDisplayName}{' '}
-                      <span className="font-normal text-slate-400">
-                        · Stage {ryuEvo.stage} {ryuEvo.title}
+                      <span className="font-normal text-zinc-500">
+                        · {ryuEvo.title}
                       </span>
                     </span>
                     {!ryuEnabled && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-white/[0.06] text-[10px] font-mono text-slate-400 shrink-0">
+                      <span className="text-[10.5px] font-mono text-zinc-500 shrink-0">
                         Off
                       </span>
                     )}
                   </div>
                 </div>
-                <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-slate-300 group-hover:text-white transition-colors shrink-0 whitespace-nowrap">
+                <span className="inline-flex items-center gap-0.5 text-xs font-medium text-zinc-400 group-hover:text-white transition-colors shrink-0 whitespace-nowrap">
                   <span>Sanctuary</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 transition-all shrink-0" />
+                  <ChevronRight className="w-3.5 h-3.5 text-zinc-500 group-hover:translate-x-0.5 transition-all shrink-0" />
                 </span>
               </button>
             );

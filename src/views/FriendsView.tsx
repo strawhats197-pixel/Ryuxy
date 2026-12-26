@@ -280,6 +280,9 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   useEffect(() => acquireScope('social'), [acquireScope]);
 
   const [section, setSection] = useState<FriendsSection>('friends');
+  const [arenaSubMode, setArenaSubMode] = useState<'trivia' | 'polls'>('trivia');
+  const [showRequestsDrawer, setShowRequestsDrawer] = useState(false);
+  const [showSharedListsDrawer, setShowSharedListsDrawer] = useState(false);
   const [selectedFriend, setSelectedFriend] = useState<FriendProfile | null>(null);
 
   useEffect(() => {
@@ -1202,55 +1205,43 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
           </div>
         </div>
       )}
-      {/* Sleek borderless horizontal underline sub-tabs with right-edge scroll fade */}
-      <div className="w-full max-w-full min-w-0 box-border border-b border-white/[0.07]">
+      {/* Liquid-Glass 3-tab segmented switcher: Friends · Arena · Leaderboard */}
+      <div className="w-full max-w-full min-w-0 box-border">
         <div
           role="tablist"
           aria-label="Friends sections"
-          className="rx-tab-scroll-fade flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar pr-8"
+          className="liquid-glass-surface relative grid grid-cols-3 w-full rounded-full p-1"
         >
+          <div
+            aria-hidden="true"
+            className="liquid-glass-active-lens absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)]"
+            style={{
+              transform: `translate3d(${
+                section === 'leaderboard'
+                  ? 200
+                  : section === 'arena' || section === 'polls'
+                  ? 100
+                  : 0
+              }%, 0, 0)`,
+            }}
+          />
           {(
             [
               {
                 key: 'friends' as const,
-                label: 'My Friends',
+                label: 'Friends',
                 icon: Users,
-                badgeCount: incomingFriendRequests.length,
+                badgeCount: incomingFriendRequests.length + (pendingReqCount > 0 ? pendingReqCount : 0),
               },
-              {
-                key: 'arena' as const,
-                label: 'Arena',
-                icon: Swords,
-                badgeCount: 0,
-              },
-              {
-                key: 'leaderboard' as const,
-                label: 'Leaderboard',
-                icon: Trophy,
-                badgeCount: 0,
-              },
-              {
-                key: 'shared' as const,
-                label: `Shared Lists (${sharedWatchlists.length})`,
-                icon: ListPlus,
-                badgeCount: 0,
-              },
-              {
-                key: 'polls' as const,
-                label: `Polls (${polls.length})`,
-                icon: Vote,
-                badgeCount: 0,
-              },
-              {
-                key: 'requests' as const,
-                label: `Requests (${pendingReqCount})`,
-                icon: MessageSquarePlus,
-                badgeCount: 0,
-              },
+              { key: 'arena' as const, label: 'Arena', icon: Swords, badgeCount: 0 },
+              { key: 'leaderboard' as const, label: 'Leaderboard', icon: Trophy, badgeCount: 0 },
             ]
           ).map((tab) => {
             const Icon = tab.icon;
-            const active = section === tab.key;
+            const active =
+              section === tab.key ||
+              (tab.key === 'friends' && (section === 'shared' || section === 'requests')) ||
+              (tab.key === 'arena' && section === 'polls');
             return (
               <button
                 key={tab.key}
@@ -1258,28 +1249,16 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setSection(tab.key)}
-                className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'text-white'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                className={`rx-press-spring relative z-10 min-h-[38px] py-2 px-2 rounded-full text-[12.5px] sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                  active ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                <Icon
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    active ? 'text-[var(--rx-accent-bright)]' : 'opacity-75'
-                  }`}
-                />
-                <span>{tab.label}</span>
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[var(--rx-accent-bright)]' : 'opacity-70'}`} />
+                <span className="truncate">{tab.label}</span>
                 {tab.badgeCount > 0 && (
-                  <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[var(--rx-accent)] text-white text-[10px] font-bold leading-none tabular-nums">
+                  <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] border border-[var(--rx-accent)]/30 text-[10px] font-semibold leading-none tabular-nums">
                     {tab.badgeCount}
                   </span>
-                )}
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--rx-accent)] rounded-full"
-                  />
                 )}
               </button>
             );
@@ -1299,7 +1278,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 value={friendSearch}
                 onChange={(e) => setFriendSearch(e.target.value)}
                 placeholder="Find by RYX-XXXX, @handle, or name…"
-                className="w-full min-h-[44px] rounded-xl bg-white/[0.04] focus:bg-white/[0.065] pl-10 pr-9 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[var(--rx-accent)]/45 transition-colors"
+                className="liquid-glass-input w-full min-h-[42px] rounded-full pl-10 pr-9 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
               />
               {friendSearch.length > 0 && (
                 <button
@@ -1515,35 +1494,35 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-rose-300/90">
                 Incoming Requests ({activeIncomingRequests.length})
               </div>
-              <div className="space-y-2">
+              <div className="divide-y divide-white/[0.05] border-y border-white/[0.05]">
                 {activeIncomingRequests.map((req) => (
                   <div
                     key={req.id}
-                    className="rounded-2xl bg-rose-500/[0.07] p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 w-full max-w-full min-w-0"
+                    className="py-3 flex items-center justify-between gap-3 w-full max-w-full min-w-0"
                   >
                     <button
                       type="button"
                       onClick={() => openPublicProfile(req.fromUid)}
-                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                      className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                     >
                       {req.fromPhoto ? (
                         <img
                           src={req.fromPhoto}
                           alt={req.fromName}
                           referrerPolicy="no-referrer"
-                          className="w-9 h-9 rounded-full object-cover shrink-0"
+                          className="w-10 h-10 rounded-full object-cover shrink-0 bg-white/[0.06]"
                         />
                       ) : (
-                        <div className="w-9 h-9 rounded-full bg-white/[0.08] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                        <div className="w-10 h-10 rounded-full bg-white/[0.08] text-white text-xs font-semibold flex items-center justify-center shrink-0">
                           {getSafeDisplayInitial(req.fromName)}
                         </div>
                       )}
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-white truncate">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[13.5px] font-medium text-white truncate">
                           {req.fromName}
                         </div>
-                        <div className="text-[11px] text-zinc-400 truncate">
-                          {req.fromUsername ? `@${req.fromUsername} · ` : ''}Wants to connect
+                        <div className="text-[11.5px] text-zinc-500 truncate">
+                          {req.fromUsername ? `@${req.fromUsername} · ` : ''}Sent friend request
                         </div>
                       </div>
                     </button>
@@ -1617,7 +1596,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 </p>
               </div>
             ) : (
-              <div className="space-y-2 w-full max-w-full min-w-0">
+              <div className="divide-y divide-white/[0.05] border-t border-white/[0.05] w-full max-w-full min-w-0">
                 {myFriendsList.map((fp) => {
                   const matchPct = friendMatchScores.get(fp.uid) ?? null;
                   const fpEff = computeEffectiveXp(fp);
@@ -1630,12 +1609,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   return (
                     <div
                       key={fp.uid}
-                      className="rounded-2xl bg-white/[0.03] hover:bg-white/[0.045] transition-colors p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full max-w-full min-w-0"
+                      className="py-3 flex items-center justify-between gap-3 w-full max-w-full min-w-0 hover:bg-white/[0.02] transition-colors"
                     >
                       <button
                         type="button"
                         onClick={() => openPublicProfile(fp.uid)}
-                        className="flex items-center gap-3 w-full sm:w-auto min-w-0 flex-1 text-left cursor-pointer"
+                        className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                       >
                         <AvatarEnergyWaveFrame
                           coatKey={resolveUserWaveCoatKey({
@@ -1645,7 +1624,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                             lifetimeLevel: level,
                           })}
                           enabled={preferences?.navCoatEnabled !== false}
-                          size="lg"
+                          size="sm"
                           className="shrink-0"
                         >
                           {fp.photoURL ? (
@@ -1653,18 +1632,18 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               src={fp.photoURL}
                               alt={fp.displayName}
                               referrerPolicy="no-referrer"
-                              className="w-11 h-11 rounded-full object-cover bg-[var(--rx-bg)]"
+                              className="w-10 h-10 rounded-full object-cover bg-[var(--rx-bg)]"
                             />
                           ) : (
-                            <div className="w-11 h-11 rounded-full bg-white/[0.08] text-white text-sm font-bold flex items-center justify-center">
+                            <div className="w-10 h-10 rounded-full bg-white/[0.08] text-white text-xs font-semibold flex items-center justify-center">
                               {getSafeDisplayInitial(fp.displayName)}
                             </div>
                           )}
                         </AvatarEnergyWaveFrame>
 
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                            <span className="text-sm font-semibold text-white truncate max-w-full">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-[13.5px] font-medium text-white truncate">
                               {fp.displayName}
                             </span>
                             <RoleBadge role={resolvedFpRole} />
@@ -1675,30 +1654,21 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               size="xs"
                             />
                           </div>
-                          <div className="text-xs text-zinc-400 tabular-nums truncate">
-                            {matchPct !== null && (
-                              <>
-                                <span className="text-rose-300 font-medium">
-                                  {matchPct}% Taste Match
-                                </span>
-                                <span className="mx-1.5 text-zinc-600">·</span>
-                              </>
-                            )}
-                            <span>{fp.completedCount} completed</span>
-                            <span className="mx-1.5 text-zinc-600">·</span>
-                            <span>{fp.episodesWatched} ep</span>
+                          <div className="text-[11.5px] text-zinc-500 tabular-nums truncate mt-0.5">
+                            {fp.completedCount} completed · {fp.episodesWatched} ep
+                            {matchPct !== null ? ` · ${matchPct}% match` : ''}
                           </div>
                         </div>
                       </button>
 
-                      <div className="flex items-center justify-end gap-2 w-full sm:w-auto shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => openPublicProfile(fp.uid)}
-                          className="min-h-[34px] px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] text-xs font-medium text-zinc-100 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors cursor-pointer"
+                          aria-label={`View ${fp.displayName}'s lists`}
+                          className="h-8 px-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.09] text-[11.5px] font-medium text-zinc-200 hover:text-white inline-flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors cursor-pointer"
                         >
-                          <Eye className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
-                          <span>View Lists</span>
+                          <span>Lists</span>
                         </button>
                         <button
                           type="button"
@@ -1740,10 +1710,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               ? 'Tap again to confirm removal'
                               : 'Remove friend'
                           }
-                          className={`min-h-[34px] px-2 rounded-lg flex items-center justify-center shrink-0 text-[11px] font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
+                          className={`h-8 px-2 rounded-full flex items-center justify-center shrink-0 text-[11px] font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
                             confirmRemoveFriendUid === fp.uid
                               ? 'bg-rose-600 text-white'
-                              : 'min-w-[34px] bg-white/[0.04] hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300'
+                              : 'w-8 text-zinc-500 hover:bg-rose-500/15 hover:text-rose-300'
                           }`}
                         >
                           {confirmRemoveFriendUid === fp.uid ? (
@@ -1785,34 +1755,34 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 </button>
 
                 {pendingSentOpen && (
-                  <div className="pb-3.5 space-y-2">
+                  <div className="pb-2 divide-y divide-white/[0.05]">
                     {activeOutgoingRequests.map((req) => (
                       <div
                         key={req.id}
-                        className="rounded-xl bg-white/[0.03] px-3 py-2.5 flex items-center justify-between gap-2.5 w-full max-w-full min-w-0"
+                        className="py-2.5 flex items-center justify-between gap-3 w-full max-w-full min-w-0"
                       >
                         <button
                           type="button"
                           onClick={() => openPublicProfile(req.toUid)}
-                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                         >
                           {req.toPhoto ? (
                             <img
                               src={req.toPhoto}
                               alt={req.toName}
                               referrerPolicy="no-referrer"
-                              className="w-8 h-8 rounded-full object-cover shrink-0"
+                              className="w-10 h-10 rounded-full object-cover shrink-0 bg-white/[0.06]"
                             />
                           ) : (
-                            <div className="w-8 h-8 rounded-full bg-white/[0.08] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                            <div className="w-10 h-10 rounded-full bg-white/[0.08] text-white text-xs font-semibold flex items-center justify-center shrink-0">
                               {getSafeDisplayInitial(req.toName)}
                             </div>
                           )}
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-white truncate">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[13.5px] font-medium text-white truncate">
                               {req.toName}
                             </div>
-                            <div className="text-[11px] text-zinc-400">Request pending</div>
+                            <div className="text-[11.5px] text-zinc-500">Request pending</div>
                           </div>
                         </button>
                         <button
@@ -2025,11 +1995,86 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         </div>
       )}
 
-      {/* Daily Trivia Arena */}
-      {section === 'arena' && (
-        <Suspense fallback={<RyuxyLoader variant="section" caption="Entering Trivia Arena…" />}>
-          <TriviaArenaPanel />
-        </Suspense>
+      {/* Tucked Collapsible Secondary Rows inside Friends */}
+      {section === 'friends' && (
+        <div className="pt-2 space-y-2 border-t border-white/[0.06]">
+          <button
+            type="button"
+            onClick={() => setShowRequestsDrawer((v) => !v)}
+            aria-expanded={showRequestsDrawer}
+            className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.07] transition-colors"
+          >
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-white/90">
+              <MessageSquarePlus className="w-3.5 h-3.5 text-zinc-400" />
+              <span>Upload Requests</span>
+              {pendingReqCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-white/15 text-white text-[10px] font-semibold tabular-nums">
+                  {pendingReqCount}
+                </span>
+              )}
+            </span>
+            <ChevronDown className={`w-4 h-4 text-zinc-400 transition-transform duration-200 ${showRequestsDrawer ? 'rotate-180' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSharedListsDrawer((v) => !v)}
+            aria-expanded={showSharedListsDrawer}
+            className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.07] transition-colors"
+          >
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-white/90">
+              <ListPlus className="w-3.5 h-3.5 text-zinc-400" />
+              <span>Shared Lists</span>
+              {sharedWatchlists.length > 0 && (
+                <span className="text-[11px] font-medium text-zinc-400 tabular-nums">
+                  {sharedWatchlists.length}
+                </span>
+              )}
+            </span>
+            <ChevronDown className={`w-4 h-4 text-zinc-400 transition-transform duration-200 ${showSharedListsDrawer ? 'rotate-180' : ''}`} />
+          </button>
+        </div>
+      )}
+
+      {/* Daily Trivia Arena + Tucked Squad Polls toggle */}
+      {(section === 'arena' || section === 'polls') && (
+        <div className="space-y-4">
+          <div className="liquid-glass-surface relative inline-grid grid-cols-2 items-center p-1 rounded-full">
+            <div
+              aria-hidden="true"
+              className="liquid-glass-active-lens absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/2)]"
+              style={{
+                transform: `translate3d(${
+                  section === 'polls' || arenaSubMode === 'polls' ? 100 : 0
+                }%, 0, 0)`,
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => { setArenaSubMode('trivia'); setSection('arena'); }}
+              className={`rx-press-spring relative z-10 min-h-[32px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                section === 'arena' && arenaSubMode === 'trivia' ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Swords className="w-3.5 h-3.5" />
+              <span>Trivia Arena</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setArenaSubMode('polls'); setSection('arena'); }}
+              className={`rx-press-spring relative z-10 min-h-[32px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                section === 'polls' || arenaSubMode === 'polls' ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Vote className="w-3.5 h-3.5" />
+              <span>Squad Polls{polls.length > 0 ? ` (${polls.length})` : ''}</span>
+            </button>
+          </div>
+          {section === 'arena' && arenaSubMode === 'trivia' && (
+            <Suspense fallback={<RyuxyLoader variant="section" caption="Entering Trivia Arena…" />}>
+              <TriviaArenaPanel />
+            </Suspense>
+          )}
+        </div>
       )}
 
       {/* Multi-Scope Squad & Global Vault Leaderboard */}
@@ -2418,7 +2463,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       )}
 
       {/* Collaborative Shared Watchlists */}
-      {section === 'shared' && (
+      {(section === 'shared' || (section === 'friends' && showSharedListsDrawer)) && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
             onSubmit={(e) => void handleCreateSharedList(e)}
@@ -2672,7 +2717,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       )}
 
       {/* Group Watch-Together Polls */}
-      {section === 'polls' && (
+      {(section === 'polls' || (section === 'arena' && arenaSubMode === 'polls')) && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
             onSubmit={(e) => void handleCreatePoll(e)}
@@ -2944,7 +2989,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       )}
 
       {/* Anime Request Box */}
-      {section === 'requests' && (
+      {(section === 'requests' || (section === 'friends' && showRequestsDrawer)) && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
             onSubmit={(e) => void handleSubmitRequest(e)}

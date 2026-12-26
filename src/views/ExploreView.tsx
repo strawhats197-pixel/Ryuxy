@@ -3,23 +3,25 @@ import {createPortal} from 'react-dom';
 import {
   Building2,
   Calendar,
-  Check,
   ChevronDown,
   Clapperboard,
   Dices,
   EyeOff,
-  Filter,
   Image as ImageIcon,
   Layers,
-  LayoutGrid,
   Loader2,
   Play,
   RotateCcw,
-  Search,
   Sparkles,
   Tv,
-  X,
 } from 'lucide-react';
+import {
+  RxCheckIcon as Check,
+  RxCloseIcon as X,
+  RxFiltersIcon as Filter,
+  RxGridIcon as LayoutGrid,
+  RxSearchIcon as Search,
+} from '../components/icons/RyuxyIcons';
 import {AIRecommenderPanel} from '../components/AIRecommenderPanel';
 import {AnimeCard, CardBadgePrefs} from '../components/AnimeCard';
 import {ObsidianBottomSheet, ObsidianSortSelect} from '../components/ObsidianPopovers';
@@ -61,6 +63,8 @@ interface ExploreViewProps {
   onSelectAnime: (anime: AnimeMedia) => void;
   initialStatusFilter?: MediaStatus | '';
   initialPanel?: 'picks' | 'wallpapers' | null;
+  exploreMode?: ExploreMode;
+  onExploreModeChange?: (mode: ExploreMode) => void;
 }
 
 type ExploreMode = 'anime' | 'cinema';
@@ -186,9 +190,20 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   onSelectAnime,
   initialStatusFilter = '',
   initialPanel = null,
+  exploreMode: controlledExploreMode,
+  onExploreModeChange,
 }) => {
   const {user, watchlist, directLinks, upsertWatchlist} = useVault();
-  const [exploreMode, setExploreMode] = useState<ExploreMode>('anime');
+  const [internalExploreMode, setInternalExploreMode] = useState<ExploreMode>('anime');
+  const exploreMode: ExploreMode = controlledExploreMode ?? internalExploreMode;
+  const setExploreMode = useCallback(
+    (mode: ExploreMode) => {
+      setInternalExploreMode(mode);
+      onExploreModeChange?.(mode);
+    },
+    [onExploreModeChange]
+  );
+  const prevExploreModeRef = useRef<ExploreMode>(exploreMode);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const searchSeqRef = useRef(0);
@@ -628,9 +643,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   ]);
 
   const activeFilterCount =
-    exploreMode === 'anime'
+    (exploreMode === 'anime'
       ? [genre, format, status].filter(Boolean).length
-      : [cinemaKind !== 'all' ? cinemaKind : '', cinemaGenreId].filter(Boolean).length;
+      : [cinemaKind !== 'all' ? cinemaKind : '', cinemaGenreId].filter(Boolean).length) +
+    (audioFilter !== 'all' ? 1 : 0);
 
   const clearFilters = () => {
     setQuery('');
@@ -759,10 +775,22 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [discoverOpen]);
 
+  useEffect(() => {
+    if (prevExploreModeRef.current === exploreMode) return;
+    prevExploreModeRef.current = exploreMode;
+    setDiscoverOpen(false);
+    setShowWallpapers(false);
+    setMatchedStudio(null);
+    if (exploreMode === 'cinema') {
+      setShowSeasonal(false);
+      setAudioFilter('all');
+    }
+  }, [exploreMode]);
+
   return (
     <div className="w-full max-w-full min-w-0 box-border space-y-2.5 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8">
-      {/* Sticky Top Mode Switcher: Anime | Cinema + Customize (flush opaque surface, zero bleed-through) */}
-      <div className="sticky top-[calc(3rem+max(env(safe-area-inset-top,2.25rem),2.25rem))] lg:top-0 z-30 -mx-3 px-3 sm:-mx-6 sm:px-6 -mt-3 pt-1.5 pb-1.5 max-w-[100vw] min-w-0 box-border bg-[var(--rx-bg)] border-b border-[var(--rx-border)] shadow-sm flex flex-wrap items-center justify-between gap-2">
+      {/* Desktop Mode Switcher (mobile uses Pill 2 Explore dock: Anime · Manga · Cinema) */}
+      <div className="hidden lg:flex items-center justify-between gap-2 pb-1">
         <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1 max-w-full min-w-0">
           <button
             type="button"
@@ -807,10 +835,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           <button
             type="button"
             onClick={() => setCustomizeOpen((v) => !v)}
-            className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              customizeOpen || displayPrefs.hideSaved
-                ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)] text-[var(--rx-accent-text)]'
-                : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
+            aria-pressed={customizeOpen || displayPrefs.hideSaved}
+            className={`liquid-glass-pill min-h-[36px] px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              customizeOpen || displayPrefs.hideSaved ? 'is-active' : ''
             }`}
           >
             <LayoutGrid className="w-3.5 h-3.5" />
@@ -848,7 +875,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               ? 'Search movies, TV series, K-dramas, Marvel, A24...'
               : 'Search anime, movies, studios (MAPPA, ufotable)...'
           }
-          className="w-full min-h-[40px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
+          className="liquid-glass-input w-full min-h-[42px] rounded-full pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none"
         />
         <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
           {loading && query.trim().length >= 2 && (
@@ -888,7 +915,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       </div>
 
       {/* Compact Ergonomic Filter Bar */}
-      <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap pb-0.5">
+      <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap pb-0.5">
         {exploreMode === 'anime' ? (
           <ObsidianSortSelect
             value={
@@ -933,14 +960,27 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         <button
           type="button"
           onClick={() => setFiltersOpen(true)}
-          className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
-            activeFilterCount > 0
-              ? 'rx-pill-cta border-transparent text-white'
-              : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)] hover:border-[var(--rx-accent)]/60'
+          aria-pressed={activeFilterCount > 0}
+          className={`liquid-glass-pill min-h-[34px] px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+            activeFilterCount > 0 ? 'is-active' : ''
           }`}
         >
           <Filter className="w-3 h-3" />
           <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+        </button>
+
+        {/* Compact mobile Customize trigger */}
+        <button
+          type="button"
+          onClick={() => setCustomizeOpen((v) => !v)}
+          aria-label="Customize grid"
+          aria-pressed={customizeOpen || displayPrefs.hideSaved}
+          className={`liquid-glass-pill lg:hidden min-h-[34px] px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+            customizeOpen || displayPrefs.hideSaved ? 'is-active' : ''
+          }`}
+        >
+          <LayoutGrid className="w-3 h-3" />
+          <span>Grid</span>
         </button>
 
         {exploreMode === 'anime' ? (
@@ -949,10 +989,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               <button
                 type="button"
                 onClick={() => setCombineSeasons((v) => !v)}
-                className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
-                  combineSeasons
-                    ? 'rx-pill-cta border-transparent text-white'
-                    : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
+                aria-pressed={combineSeasons}
+                className={`liquid-glass-pill min-h-[34px] px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                  combineSeasons ? 'is-active' : ''
                 }`}
               >
                 <Layers className="w-3 h-3 text-[var(--rx-secondary)]" />
@@ -965,6 +1004,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 ref={discoverBtnRef}
                 type="button"
                 aria-expanded={discoverOpen}
+                aria-pressed={showAi || discoverOpen}
                 aria-haspopup="menu"
                 onClick={() => {
                   if (discoverBtnRef.current && typeof window !== 'undefined') {
@@ -976,10 +1016,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                   }
                   setDiscoverOpen((v) => !v);
                 }}
-                className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
-                  showAi || discoverOpen
-                    ? 'rx-pill-cta border-transparent text-white'
-                    : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
+                className={`liquid-glass-pill min-h-[34px] px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                  showAi || discoverOpen ? 'is-active' : ''
                 }`}
               >
                 <Sparkles className="w-3 h-3 text-[var(--rx-secondary)]" />
@@ -992,11 +1030,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <button
               key={opt.value}
               type="button"
+              aria-pressed={cinemaKind === opt.value}
               onClick={() => setCinemaKind(opt.value)}
-              className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                cinemaKind === opt.value
-                  ? 'rx-pill-cta border-transparent text-white'
-                  : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
+              className={`liquid-glass-pill min-h-[34px] px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                cinemaKind === opt.value ? 'is-active' : ''
               }`}
             >
               {opt.shortLabel}
@@ -1008,7 +1045,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           <button
             type="button"
             onClick={clearFilters}
-            className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-xs font-semibold text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+            className="liquid-glass-pill min-h-[34px] px-3 py-1.5 text-xs font-semibold text-zinc-300 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" />
             <span>Reset</span>
@@ -1016,15 +1053,6 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         )}
       </div>
 
-      {/* Compact Audio Language Filter Strip (All / Sub / Eng Dub / Hindi Dub) */}
-      <div className="w-full max-w-full min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-        <AudioFilterPills
-          value={audioFilter}
-          onChange={setAudioFilter}
-          compact
-          ariaLabel={`Filter ${exploreMode} by verified audio language`}
-        />
-      </div>
 
       {/* Discover Popover (AI Picks vs Random Pick) */}
       {discoverOpen &&
@@ -1284,7 +1312,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 onClick={() => updateDisplayPrefs({density: opt.id})}
                 className={`min-h-[38px] rounded-full text-xs font-semibold transition-colors ${
                   displayPrefs.density === opt.id
-                    ? 'bg-white text-[#08080A]'
+                    ? 'rx-theme-active-pill'
                     : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
                 }`}
               >
@@ -1349,7 +1377,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               }}
               className={`min-h-[38px] px-2.5 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                 showAi
-                  ? 'bg-white text-[#08080A]'
+                  ? 'rx-theme-active-pill'
                   : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
               }`}
             >
@@ -1406,7 +1434,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <button
               type="button"
               onClick={() => setFiltersOpen(false)}
-              className="flex-1 min-h-[42px] px-5 rounded-full bg-white text-[#08080A] text-xs font-bold"
+              className="flex-1 min-h-[42px] px-5 rounded-full rx-theme-active-pill text-xs font-bold"
             >
               Apply Filters
             </button>
@@ -1427,7 +1455,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                     onClick={() => setFormat(opt.value)}
                     className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold transition-colors ${
                       format === opt.value
-                        ? 'bg-white text-[#08080A]'
+                        ? 'rx-theme-active-pill'
                         : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
                     }`}
                   >
@@ -1449,7 +1477,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                     onClick={() => setStatus(opt.value)}
                     className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold transition-colors ${
                       status === opt.value
-                        ? 'bg-white text-[#08080A]'
+                        ? 'rx-theme-active-pill'
                         : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
                     }`}
                   >
@@ -1469,7 +1497,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                   onClick={() => setGenre('')}
                   className={`min-h-[34px] px-3 rounded-full text-xs font-semibold transition-colors ${
                     genre === ''
-                      ? 'bg-white text-[#08080A]'
+                      ? 'rx-theme-active-pill'
                       : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
                   }`}
                 >
@@ -1482,7 +1510,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                     onClick={() => setGenre(genre === g ? '' : g)}
                     className={`min-h-[34px] px-3 rounded-full text-xs font-semibold transition-colors ${
                       genre === g
-                        ? 'bg-white text-[#08080A]'
+                        ? 'rx-theme-active-pill'
                         : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
                     }`}
                   >
@@ -1506,7 +1534,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                     onClick={() => setCinemaKind(opt.value)}
                     className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold transition-colors ${
                       cinemaKind === opt.value
-                        ? 'bg-white text-[#08080A]'
+                        ? 'rx-theme-active-pill'
                         : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
                     }`}
                   >
@@ -1526,7 +1554,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                   onClick={() => setCinemaGenreId('')}
                   className={`min-h-[34px] px-3 rounded-full text-xs font-semibold transition-colors ${
                     cinemaGenreId === ''
-                      ? 'bg-white text-[#08080A]'
+                      ? 'rx-theme-active-pill'
                       : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
                   }`}
                 >
@@ -1539,7 +1567,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                     onClick={() => setCinemaGenreId(cinemaGenreId === g.id ? '' : g.id)}
                     className={`min-h-[34px] px-3 rounded-full text-xs font-semibold transition-colors ${
                       cinemaGenreId === g.id
-                        ? 'bg-white text-[#08080A]'
+                        ? 'rx-theme-active-pill'
                         : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
                     }`}
                   >
@@ -1550,6 +1578,18 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             </div>
           </>
         )}
+
+        <div className="space-y-2.5 pt-2 border-t border-white/[0.08]">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            Audio / Language
+          </div>
+          <AudioFilterPills
+            value={audioFilter}
+            onChange={setAudioFilter}
+            compact
+            ariaLabel={`Filter ${exploreMode} by verified audio language`}
+          />
+        </div>
       </ObsidianBottomSheet>
 
       {/* Random Pick (Dice) Modal (Portal z-[100]) */}

@@ -1103,7 +1103,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Raphael Page"
-      className="fixed inset-0 z-[100] w-full max-w-full min-w-0 box-border overflow-x-hidden bg-[#07080D] text-white flex flex-col"
+      className="rx-origin-top-right-overlay fixed inset-0 z-[100] w-full max-w-full min-w-0 box-border overflow-x-hidden bg-[#07080D] text-white flex flex-col"
     >
       {/* Whisper-soft top-center warm ambient light + ultra-faint radial dot-matrix texture */}
       <div
@@ -1116,16 +1116,16 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       />
 
       {/* Top App Bar — frosted obsidian glass */}
-      <header className="relative z-10 shrink-0 w-full max-w-full min-w-0 box-border border-b border-white/[0.06] bg-[rgba(9,10,15,0.88)] backdrop-blur-xl pt-[calc(env(safe-area-inset-top)+0.65rem)] px-3 sm:px-4 pb-2.5">
+      <header className="relative z-10 shrink-0 w-full max-w-full min-w-0 box-border border-b border-white/[0.08] bg-[rgba(9,10,15,0.72)] backdrop-blur-2xl pt-[calc(env(safe-area-inset-top)+0.65rem)] px-3 sm:px-4 pb-2.5">
         <div className="max-w-3xl mx-auto w-full max-w-full min-w-0 box-border flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
               onClick={onClose}
               aria-label="Back from Raphael"
-              className="h-9 w-9 rounded-full hover:bg-white/[0.06] text-white/75 hover:text-[#F7EFE0] inline-flex items-center justify-center shrink-0 transition cursor-pointer"
+              className="liquid-glass-close-orb h-9 w-9 inline-flex items-center justify-center shrink-0 cursor-pointer"
             >
-              <ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-4.5 h-4.5" />
             </button>
 
             <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
@@ -1505,7 +1505,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             </div>
           )}
 
-          <div className="rx-raphael-composer-dock relative w-full max-w-full min-w-0 box-border rounded-[24px] backdrop-blur-xl px-2 py-1.5 flex items-center gap-1.5 transition-all duration-200">
+          <div className="liquid-glass-input rx-raphael-composer-dock relative w-full max-w-full min-w-0 box-border rounded-[26px] px-2 py-1.5 flex items-center gap-1.5 transition-all duration-200">
             <input
               ref={fileRef}
               type="file"

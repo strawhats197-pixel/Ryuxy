@@ -298,7 +298,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const [fallbackUrl, setFallbackUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [currentPageIdx, setCurrentPageIdx] = useState(0);
-  const [showHud, setShowHud] = useState(true);
+  const [showHud, setShowHud] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showChapterDrawer, setShowChapterDrawer] = useState(false);
   const [showSourceDrawer, setShowSourceDrawer] = useState(false);
@@ -856,8 +856,14 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchCancel}
-        className={`flex-1 overflow-auto ${
-          isHorizontal ? 'flex items-center justify-center p-2 pt-16 pb-24' : 'pt-14 pb-28'
+        className={`flex-1 overflow-auto transition-[padding] duration-200 ${
+          isHorizontal
+            ? showHud
+              ? 'flex items-center justify-center p-2 pt-16 pb-24'
+              : 'flex items-center justify-center p-1 pb-6'
+            : showHud
+            ? 'pt-14 pb-28'
+            : 'pt-0 pb-8'
         }`}
       >
         {loading ? (
@@ -970,16 +976,65 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         </div>
       )}
 
-      {settings.showPageIndicator && pages.length > 0 && !anyDrawerOpen && (
+      {settings.showPageIndicator && pages.length > 0 && !anyDrawerOpen && showHud && (
         <div
           data-testid="manga-page-indicator"
-          className={`fixed right-3 z-20 rounded-lg bg-[#0E0E13]/85 backdrop-blur-md px-2.5 py-1 text-[11px] font-mono text-white pointer-events-none transition-all duration-200 ${
-            showHud
-              ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]'
-              : 'bottom-[calc(1rem+env(safe-area-inset-bottom,0px))]'
-          }`}
+          className="fixed right-3 z-20 rounded-lg bg-[#0E0E13]/85 backdrop-blur-md px-2.5 py-1 text-[11px] font-mono text-white pointer-events-none transition-all duration-200 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]"
         >
           {currentPageIdx + 1} / {pages.length}
+        </div>
+      )}
+
+      {/* Whisper-thin unobtrusive bottom progress/scrub bar during active reading */}
+      {!showHud && !anyDrawerOpen && pages.length > 0 && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          data-testid="manga-scrub-bar"
+          className="fixed inset-x-0 bottom-0 z-20 px-4 pt-2 pb-[max(env(safe-area-inset-bottom),0.55rem)] flex items-center gap-3 pointer-events-none"
+        >
+          <div className="pointer-events-auto relative flex-1 h-4 flex items-center">
+            <div className="w-full h-[2px] rounded-full bg-white/15 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-150 ${
+                  isLightBg ? 'bg-slate-900/70' : 'bg-white/80'
+                }`}
+                style={{
+                  width: `${
+                    pages.length > 1
+                      ? Math.round((currentPageIdx / (pages.length - 1)) * 100)
+                      : 100
+                  }%`,
+                }}
+              />
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0, pages.length - 1)}
+              value={currentPageIdx}
+              onChange={(e) => {
+                const nextIdx = Number(e.target.value);
+                setCurrentPageIdx(nextIdx);
+                if (!isHorizontal && scrollContainerRef.current) {
+                  const targetEl = scrollContainerRef.current.querySelector(
+                    `[data-page-idx="${nextIdx}"]`
+                  ) as HTMLElement | null;
+                  targetEl?.scrollIntoView({block: 'start', behavior: 'auto'});
+                }
+              }}
+              aria-label="Reading progress scrub bar"
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            />
+          </div>
+          {settings.showPageIndicator && (
+            <span
+              className={`text-[10px] font-mono tabular-nums shrink-0 drop-shadow-sm ${
+                isLightBg ? 'text-slate-900/65' : 'text-white/55'
+              }`}
+            >
+              {currentPageIdx + 1}/{pages.length}
+            </span>
+          )}
         </div>
       )}
 

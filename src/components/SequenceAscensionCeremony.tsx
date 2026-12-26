@@ -27,10 +27,7 @@ import {
   CollectorEmblem,
   TierBezelArchitecture,
 } from './CollectorEmblem';
-import {
-  AvatarEnergyWaveFrame,
-  NavPerimeterEnergyWave,
-} from './NavEnergyWave';
+import {AvatarEnergyWaveFrame} from './NavEnergyWave';
 import type {LuxuryFrameKey} from './SovereignRoleBadge';
 
 export interface SequenceAscensionCeremonyProps {
@@ -205,15 +202,15 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
     return () => mq.removeEventListener?.('change', sync);
   }, []);
 
-  const strandReadout = `${waveProfile.strands} strand${waveProfile.strands === 1 ? '' : 's'} · ${waveProfile.tabStrands} tab${waveProfile.effectLabel ? ` · ${waveProfile.effectLabel}` : ''}`;
+  const strandReadout = `${waveProfile.strands} strand${waveProfile.strands === 1 ? '' : 's'}${waveProfile.effectLabel ? ` · ${waveProfile.effectLabel}` : ''}`;
   const baseHeroPx = isDesktopViewport ? 212 : 200;
   const crestDisplayPx = Math.round(baseHeroPx * asset.opticalScale);
   const lowerMaterial = emb.materialName.toLowerCase();
   const avatarRingCopy = lowerMaterial.includes('obsidian')
-    ? `Synced ${lowerMaterial} electric ring around your profile avatar and active nav bar.`
+    ? `Synced ${lowerMaterial} ring around your profile avatar.`
     : emb.materialName.includes('&')
-      ? `Synced obsidian, ${lowerMaterial} electric ring around your profile avatar and active nav bar.`
-      : `Synced obsidian & ${lowerMaterial} electric ring around your profile avatar and active nav bar.`;
+      ? `Synced obsidian, ${lowerMaterial} ring around your profile avatar.`
+      : `Synced obsidian & ${lowerMaterial} ring around your profile avatar.`;
 
   return createPortal(
     <div
@@ -497,13 +494,13 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
 
         {/* Lower "LIVE PFP AURA & NAVIGATION WAVE" Glass Dock */}
         <section
-          aria-label={`Live PFP aura and navigation wave for ${meta.fullLabel}`}
+          aria-label={`Live PFP aura for ${meta.fullLabel}`}
           data-testid="ceremony-wave-preview"
           className="relative z-20 mt-1 rounded-2xl bg-[#0B0E16]/82 border border-white/[0.08] p-3 sm:p-3.5 flex flex-col gap-2 overflow-visible backdrop-blur-md"
         >
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 min-w-0">
             <span className="text-[9.5px] font-mono font-semibold uppercase tracking-[0.12em] text-white/70 whitespace-nowrap">
-              Live PFP Aura &amp; Navigation Wave
+              Live PFP Aura
             </span>
             <span className="text-[9.5px] font-mono text-slate-400 tabular-nums leading-snug">
               {strandReadout}
@@ -551,20 +548,6 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
             </div>
           </div>
 
-          {/* Full-width NavPerimeterEnergyWave text-only pill bar (exact 54px height) */}
-          <div className="relative w-full h-[54px] rounded-full bg-[#06080D]/90 border border-white/[0.08] flex items-center justify-center px-4 overflow-visible mt-0.5">
-            <NavPerimeterEnergyWave
-              coatKey={previewCoatKey}
-              enabled
-              quality="ultra"
-            />
-            <span
-              data-testid="wave-bar-label"
-              className="relative z-10 text-center text-[10px] font-mono font-semibold uppercase tracking-[0.18em] text-white/80 whitespace-nowrap"
-            >
-              {meta.title.toUpperCase()} NAVIGATION ENERGY WAVE
-            </span>
-          </div>
         </section>
 
         {/* Action Controls for Live Unlock Celebration Queue ONLY (!isReplay) */}

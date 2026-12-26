@@ -76,25 +76,25 @@ export const CelestialForgeStage: React.FC<CelestialForgeStageProps> = ({
     active: false,
   });
 
-  // Strictly 8–10 ultra-soft micro bokeh dust motes drifting barely perceptibly (opacity 0.15–0.30)
+  // 14–18 fine jewel-like tier-colored stardust motes drifting gracefully upward
   const bokehMotes = useMemo<BokehMote[]>(() => {
     const rng = createSeededRng(7300 + sequenceNumber * 71);
-    const count = Math.min(10, Math.max(8, spec.idleParticleCount));
+    const count = 14 + (sequenceNumber % 5);
     const out: BokehMote[] = [];
     for (let i = 0; i < count; i += 1) {
       out.push({
-        xFrac: 0.14 + rng() * 0.72,
-        yFrac: 0.1 + rng() * 0.8,
-        radius: 1.8 + rng() * 3.8,
-        vx: (rng() - 0.5) * 0.008,
-        vy: -0.004 - rng() * 0.008,
+        xFrac: 0.1 + rng() * 0.8,
+        yFrac: 0.08 + rng() * 0.84,
+        radius: 0.9 + rng() * 2.2,
+        vx: (rng() - 0.5) * 0.01,
+        vy: -0.012 - rng() * 0.016,
         phase: rng() * Math.PI * 2,
-        baseAlpha: 0.15 + rng() * 0.15,
+        baseAlpha: 0.22 + rng() * 0.34,
         isHighlight: i % 3 === 0,
       });
     }
     return out;
-  }, [sequenceNumber, spec.idleParticleCount]);
+  }, [sequenceNumber]);
 
   // Minimal DPR-scaled canvas solely for ultra-soft drifting studio bokeh dust motes
   useEffect(() => {
@@ -229,7 +229,6 @@ export const CelestialForgeStage: React.FC<CelestialForgeStageProps> = ({
   );
 
   const svgSizePx = Math.round(crestSizePx * 1.38);
-  const rimId = `rx-horo-rim-${sequenceNumber}-${replayKey}`;
 
   return (
     <div
@@ -257,6 +256,50 @@ export const CelestialForgeStage: React.FC<CelestialForgeStageProps> = ({
             'radial-gradient(ellipse 75% 75% at 50% 50%, rgba(0,0,0,1) 25%, rgba(0,0,0,0.45) 75%, transparent 100%)',
         }}
       />
+
+      {/* Soft Breathing Radial Core Aura behind the crest */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full z-0 ${
+          reducedMotion ? 'opacity-70' : 'rx-horo-core-breathe'
+        }`}
+        style={{
+          width: Math.round(crestSizePx * 1.48),
+          height: Math.round(crestSizePx * 1.48),
+          background: `radial-gradient(circle, ${spec.primary}38 0%, ${spec.secondary}1f 38%, transparent 72%)`,
+          filter: 'blur(22px)',
+        }}
+      />
+
+      {/* Staggered 4-Point Diamond Star-Glints around the outer halo */}
+      {!reducedMotion &&
+        [
+          {top: '14%', left: '19%', size: 11, delay: '0s'},
+          {top: '22%', right: '16%', size: 13, delay: '1.35s'},
+          {bottom: '19%', left: '16%', size: 10, delay: '2.7s'},
+          {bottom: '14%', right: '21%', size: 12, delay: '3.9s'},
+        ].map((g, i) => (
+          <svg
+            key={`glint-${sequenceNumber}-${i}`}
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+            className="rx-horo-star-glint pointer-events-none absolute z-30"
+            style={{
+              width: g.size,
+              height: g.size,
+              top: g.top,
+              bottom: g.bottom,
+              left: g.left,
+              right: g.right,
+              animationDelay: g.delay,
+            }}
+          >
+            <path
+              d="M8 0 L9.25 6.75 L16 8 L9.25 9.25 L8 16 L6.75 9.25 L0 8 L6.75 6.75 Z"
+              fill={spec.core}
+            />
+          </svg>
+        ))}
 
       {/* Per-Sequence Studio Backdrop Optical Cue */}
       {!reducedMotion && spec.key === 'solar_eclipse_rim' && (
@@ -453,6 +496,13 @@ export const CelestialForgeStage: React.FC<CelestialForgeStageProps> = ({
             </g>
           </g>
         )}
+        {/* Two whisper-thin concentric horology rings slowly counter-rotating behind the crest */}
+        <g className={reducedMotion ? 'opacity-25' : 'rx-horo-ring-cw-slow'}>
+          <circle cx="140" cy="140" r="116" stroke={spec.primary} strokeOpacity="0.28" strokeWidth="0.75" strokeDasharray="54 18 6 18" />
+        </g>
+        <g className={reducedMotion ? 'opacity-22' : 'rx-horo-ring-ccw-slow'}>
+          <circle cx="140" cy="140" r="138" stroke={spec.core} strokeOpacity="0.24" strokeWidth="0.75" strokeDasharray="18 14 2 14" />
+        </g>
       </svg>
 
       {/* Interactive Apple-Card 3D Metallic Tilt Container (+/-10deg, damped spring return) */}
@@ -469,6 +519,11 @@ export const CelestialForgeStage: React.FC<CelestialForgeStageProps> = ({
             : 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
+        {/* Gentle zero-gravity float wrapper (4.8s ease-in-out infinite) */}
+        <div
+          className={`relative flex items-center justify-center overflow-visible ${reducedMotion ? '' : 'rx-horo-float'}`}
+          style={{width: crestSizePx, height: crestSizePx}}
+        >
         {/* Macro Camera Rack-Focus & Silhouette-to-Reveal Entrance Wrapper */}
         <div
           key={`crest-${sequenceNumber}-${replayKey}`}
@@ -479,12 +534,11 @@ export const CelestialForgeStage: React.FC<CelestialForgeStageProps> = ({
         >
           {children}
 
-          {/* Conic Specular Rim-Light Sweep tracing the exact perimeter bezel once on reveal */}
+          {/* Continuous rotating conic metallic bezel rim-light chase (7.5s linear infinite) */}
           {!reducedMotion && (
             <div
-              key={`rim-${rimId}`}
               aria-hidden="true"
-              className="rx-horo-rim-sweep pointer-events-none absolute -inset-[2px] rounded-full z-30"
+              className="rx-horo-bezel-chase pointer-events-none absolute -inset-[2px] rounded-full z-30"
               style={{
                 padding: spec.key === 'void_blackout' ? '2px' : '1.5px',
                 background:
@@ -558,6 +612,18 @@ export const CelestialForgeStage: React.FC<CelestialForgeStageProps> = ({
               />
             )}
 
+            {/* Periodic diagonal crystal light-sheen sweep (~5.5s, screen) */}
+            {!reducedMotion && (
+              <div
+                className="rx-horo-periodic-sheen absolute -inset-y-8 w-[46%]"
+                style={{
+                  left: '26%',
+                  background: `linear-gradient(90deg, transparent 0%, ${spec.primary}18 30%, rgba(255,255,255,0.48) 50%, ${spec.core}22 66%, transparent 100%)`,
+                  mixBlendMode: 'screen',
+                }}
+              />
+            )}
+
             {/* 2. Real-Time Tilt-Bound Metallic Specular Glare (overlay / soft-light) */}
             <div
               className="absolute inset-0 transition-opacity duration-300"
@@ -576,6 +642,7 @@ export const CelestialForgeStage: React.FC<CelestialForgeStageProps> = ({
               }}
             />
           </div>
+        </div>
         </div>
       </div>
     </div>
