@@ -1,27 +1,20 @@
 import React, {useId} from 'react';
 
 export interface RaphaelMarkProps {
-  /** Square icon dimension in px (default 18). */
+  /** Square icon dimension in px (default 16). */
   size?: number;
-  /** Subtle ambient ice-sapphire drop-shadow (intended for the larger welcome tile only). */
-  glow?: boolean;
   className?: string;
 }
 
 /**
- * Minimalist Vesica Lens brand mark for Raphael AI:
- * Two crisp symmetrical arcs forming a horizontal vesica piscis optical lens,
- * a delicate inner aperture ring, and a luminous pinpoint core dot.
- * Finished in ice-white (#E0F2FE) -> crystalline sky-blue (#7DD3FC) -> sapphire (#38BDF8).
+ * Crisp thin-stroke outlined Sparkles emblem for Raphael in Moonlight Platinum-Ice
+ * (#F8FAFC -> #BAE6FD -> #7DD3FC). Uses userSpaceOnUse gradient coordinates so
+ * axis-aligned micro-sparkle strokes render consistently at every size.
  */
-export const RaphaelMark: React.FC<RaphaelMarkProps> = ({
-  size = 18,
-  glow = false,
-  className = '',
-}) => {
+export const RaphaelMark: React.FC<RaphaelMarkProps> = ({size = 16, className = ''}) => {
   const rawId = useId();
   const safeId = rawId.replace(/:/g, '');
-  const gradId = `rx-raphael-lens-${safeId}`;
+  const strokeGradId = `rx-raphael-ice-${safeId}`;
 
   return (
     <svg
@@ -29,43 +22,37 @@ export const RaphaelMark: React.FC<RaphaelMarkProps> = ({
       height={size}
       viewBox="0 0 24 24"
       fill="none"
+      stroke={`url(#${strokeGradId})`}
+      strokeWidth="1.75"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
       className={className}
-      style={
-        glow
-          ? {filter: 'drop-shadow(0 0 8px rgba(56, 189, 248, 0.36))'}
-          : undefined
-      }
     >
       <defs>
-        <linearGradient id={gradId} x1="2.75" y1="7" x2="21.25" y2="17" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#E0F2FE" />
-          <stop offset="50%" stopColor="#7DD3FC" />
-          <stop offset="100%" stopColor="#38BDF8" />
+        <linearGradient
+          id={strokeGradId}
+          x1="2"
+          y1="2"
+          x2="22"
+          y2="22"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor="#F8FAFC" />
+          <stop offset="52%" stopColor="#BAE6FD" />
+          <stop offset="100%" stopColor="#7DD3FC" />
         </linearGradient>
       </defs>
 
-      <path
-        d="M2.75 12 C6.4 6.75 17.6 6.75 21.25 12"
-        stroke={`url(#${gradId})`}
-        strokeWidth="1.5"
-      />
-      <path
-        d="M2.75 12 C6.4 17.25 17.6 17.25 21.25 12"
-        stroke={`url(#${gradId})`}
-        strokeWidth="1.5"
-      />
-      <circle
-        cx="12"
-        cy="12"
-        r="4.1"
-        stroke={`url(#${gradId})`}
-        strokeWidth="1.25"
-        opacity="0.72"
-      />
-      <circle cx="12" cy="12" r="1.75" fill="#F0F9FF" />
+      {/* Primary hollow 4-point sparkle */}
+      <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+
+      {/* Top-right + micro-star */}
+      <path d="M20 3v4" />
+      <path d="M22 5h-4" />
+
+      {/* Bottom-left micro-sparkle */}
+      <circle cx="4" cy="17" r="2" />
     </svg>
   );
 };

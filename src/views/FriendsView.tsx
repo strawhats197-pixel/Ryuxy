@@ -2200,14 +2200,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
                             <AvatarEnergyWaveFrame
                               coatKey={resolveUserWaveCoatKey({
-                                role: resolvedRole,
-                                sentinelUids,
-                                staffSettings,
                                 lifetimeLevel: entry.level,
-                                waveStyle:
-                                  entry.uid === user.uid && preferences?.navWaveStyle === 'level'
-                                    ? 'level'
-                                    : 'role',
                               })}
                               enabled={preferences?.navCoatEnabled !== false}
                               size="lg"
@@ -2322,14 +2315,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
                             <AvatarEnergyWaveFrame
                               coatKey={resolveUserWaveCoatKey({
-                                role: resolvedRole,
-                                sentinelUids,
-                                staffSettings,
                                 lifetimeLevel: entry.level,
-                                waveStyle:
-                                  isCurrentUser && preferences?.navWaveStyle === 'level'
-                                    ? 'level'
-                                    : 'role',
                               })}
                               enabled={preferences?.navCoatEnabled !== false}
                               size="sm"

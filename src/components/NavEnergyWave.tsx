@@ -238,13 +238,10 @@ export function resolveUserWaveCoatKey(params: {
   sentinelUids?: string[];
   staffSettings?: Partial<StaffSettings> | null;
   lifetimeLevel?: number | null;
-  waveStyle?: 'role' | 'level';
+  /** @deprecated Legacy preference ignored; waves always follow active Sequence. */
+  waveStyle?: string;
 }): LuxuryFrameKey {
-  if (params.waveStyle === 'level') {
-    return getLuxuryFrameKey('member', false, false, params.lifetimeLevel);
-  }
-  const {effectiveRole, isMonarch, isSentinel} = detectStaffAuraEligibility(params);
-  return getLuxuryFrameKey(effectiveRole, isMonarch, isSentinel, params.lifetimeLevel);
+  return getLuxuryFrameKey('member', false, false, params.lifetimeLevel);
 }
 
 const NAV_BAR_HEIGHT = 54;

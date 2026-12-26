@@ -1029,19 +1029,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
 
   const energyWaveEnabled = preferences.navCoatEnabled !== false;
   const friendWaveCoatKey = resolveUserWaveCoatKey({
-    uid: publicProfileUid,
-    role: effectiveRole,
-    isOwner: isMonarchProfile,
-    isAdmin: isMonarchProfile || isSentinelProfile,
-    sentinelUids,
-    staffSettings,
     lifetimeLevel: levelNumber,
-    waveStyle:
-      publicProfileUid && user?.uid && publicProfileUid === user.uid
-        ? preferences.navWaveStyle === 'level'
-          ? 'level'
-          : 'role'
-        : 'role',
   });
 
   const levelEmblemKey = getLevelEmblemKeyForLevel(levelNumber);

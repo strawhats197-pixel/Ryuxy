@@ -93,14 +93,15 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
   const effectiveRole: StaffRole | undefined =
     role || (isOwner ? 'owner' : isAdmin ? 'admin' : undefined);
   const frameKey = getLuxuryFrameKey(effectiveRole, isOwner, isAdmin, lifetimeLevel);
-  const resolvedWaveCoatKey = coatKey !== undefined ? coatKey : frameKey;
-  const activeCoatKey: LuxuryFrameKey = resolvedWaveCoatKey ?? frameKey;
+  const sequenceFrameKey = getLuxuryFrameKey('member', false, false, lifetimeLevel);
+  const resolvedWaveCoatKey = coatKey !== undefined ? coatKey : sequenceFrameKey;
+  const activeCoatKey: LuxuryFrameKey = resolvedWaveCoatKey ?? sequenceFrameKey;
   const ringStyle = METALLIC_RING_STYLES[activeCoatKey] ?? METALLIC_RING_STYLES.default;
   const showImage = isSignedIn && Boolean(avatarUrl) && !imgFailed;
   const showElectricWave = Boolean(energyWaveEnabled && isSignedIn && resolvedWaveCoatKey);
   const shouldRenderBadge = Boolean(showEmblemBadge && isSignedIn);
   const resolvedBadgeSize = emblemBadgeSize ?? inferEmblemBadgeSize(sizeClass, waveSize);
-  const badgeEmblemKey = resolveAvatarEmblemKey(activeCoatKey);
+  const badgeEmblemKey = resolveAvatarEmblemKey(frameKey);
 
   const medallionNode = !showImage ? (
     <div

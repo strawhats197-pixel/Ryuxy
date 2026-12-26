@@ -1319,9 +1319,6 @@ export function parseAndValidateVaultBackup(
     if (typeof rawPrefs.navCoatEnabled === 'boolean') {
       sanitizedPrefs.navCoatEnabled = rawPrefs.navCoatEnabled;
     }
-    if (rawPrefs.navWaveStyle === 'role' || rawPrefs.navWaveStyle === 'level') {
-      sanitizedPrefs.navWaveStyle = rawPrefs.navWaveStyle;
-    }
     if (rawPrefs.navWaveQuality === 'balanced' || rawPrefs.navWaveQuality === 'ultra') {
       sanitizedPrefs.navWaveQuality = rawPrefs.navWaveQuality;
     }

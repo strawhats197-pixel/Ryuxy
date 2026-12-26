@@ -972,7 +972,6 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   githubRepo: '',
   customAvatarUrl: '',
   navCoatEnabled: true,
-  navWaveStyle: 'role',
   navWaveQuality: 'balanced',
   androidAppIcon: 'ryuxy_01',
   ryuCompanionEnabled: true,
@@ -1455,7 +1454,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           aiBaseUrl: typeof parsed.aiBaseUrl === 'string' ? parsed.aiBaseUrl : '',
           customAvatarUrl: '',
           navCoatEnabled: parsed.navCoatEnabled !== false,
-          navWaveStyle: parsed.navWaveStyle === 'level' ? 'level' : 'role',
           navWaveQuality: parsed.navWaveQuality === 'ultra' ? 'ultra' : 'balanced',
           ryuCompanionEnabled: parsed.ryuCompanionEnabled !== false,
           ryuCompanionName:
@@ -13573,9 +13571,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           dataSaver: Boolean(parsed.preferences.dataSaver),
           ...(typeof parsed.preferences.navCoatEnabled === 'boolean'
             ? {navCoatEnabled: parsed.preferences.navCoatEnabled}
-            : {}),
-          ...(parsed.preferences.navWaveStyle === 'role' || parsed.preferences.navWaveStyle === 'level'
-            ? {navWaveStyle: parsed.preferences.navWaveStyle}
             : {}),
           ...(parsed.preferences.navWaveQuality === 'balanced' || parsed.preferences.navWaveQuality === 'ultra'
             ? {navWaveQuality: parsed.preferences.navWaveQuality}

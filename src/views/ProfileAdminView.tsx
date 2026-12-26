@@ -925,33 +925,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     [user?.uid, userRole, isMonarchAccount, isAdmin, sentinelUids, staffSettings]
   );
   const energyWaveEnabled = preferences.navCoatEnabled !== false;
-  const activeWaveStyle = preferences.navWaveStyle === 'level' ? 'level' : 'role';
   const activeWaveQuality = preferences.navWaveQuality === 'ultra' ? 'ultra' : 'balanced';
   const profileWaveCoatKey = useMemo(
     () =>
       energyWaveEnabled
         ? resolveUserWaveCoatKey({
-            uid: user?.uid,
-            role: userRole,
-            isOwner: isMonarchAccount,
-            isAdmin,
-            sentinelUids,
-            staffSettings,
             lifetimeLevel: lifetimeInfo.level,
-            waveStyle: activeWaveStyle,
           })
         : null,
-    [
-      energyWaveEnabled,
-      user?.uid,
-      userRole,
-      isMonarchAccount,
-      isAdmin,
-      sentinelUids,
-      staffSettings,
-      lifetimeInfo.level,
-      activeWaveStyle,
-    ]
+    [energyWaveEnabled, lifetimeInfo.level]
   );
 
   const handleCopyFriendId = async () => {
@@ -3670,9 +3652,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           ) ?? DISPLAY_SCALE_OPTIONS[1];
 
         const waveSummary = energyWaveEnabled
-          ? `${activeWaveStyle === 'level' ? 'Level' : 'Role'} · ${
-              activeWaveQuality === 'ultra' ? '60fps' : '30fps'
-            }`
+          ? `Sequence · ${activeWaveQuality === 'ultra' ? '60fps' : '30fps'}`
           : 'Off';
 
         const activeIconId = getIconVariantByIndex(iconRotationState.currentIconIndex);
@@ -4115,28 +4095,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
                   {openPrefRow === 'wave' && (
                     <div className="pb-4 pt-0.5 space-y-2.5">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-[12px] text-zinc-400 shrink-0">Style</span>
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            aria-pressed={activeWaveStyle === 'role'}
-                            onClick={() => updatePreferences({navWaveStyle: 'role'})}
-                            className={`${pillCls(activeWaveStyle === 'role')} min-h-[30px] px-3 text-[11.5px]`}
-                          >
-                            Role
-                          </button>
-                          <button
-                            type="button"
-                            aria-pressed={activeWaveStyle === 'level'}
-                            onClick={() => updatePreferences({navWaveStyle: 'level'})}
-                            className={`${pillCls(activeWaveStyle === 'level')} min-h-[30px] px-3 text-[11.5px]`}
-                          >
-                            Level
-                          </button>
-                        </div>
-                      </div>
-
                       <div className="flex items-center justify-between gap-3">
                         <span className="text-[12px] text-zinc-400 shrink-0">Quality</span>
                         <div className="inline-flex items-center gap-1.5">

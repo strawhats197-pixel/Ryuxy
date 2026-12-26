@@ -963,29 +963,12 @@ const AppShell: React.FC = () => {
   );
   const energyWaveEnabled = preferences.navCoatEnabled !== false;
   const waveQuality = preferences.navWaveQuality === 'ultra' ? 'ultra' : 'balanced';
-  const waveStyle = preferences.navWaveStyle === 'level' ? 'level' : 'role';
   const activeCoatKey = useMemo(
     () =>
       resolveUserWaveCoatKey({
-        uid: user?.uid,
-        role: userRole,
-        isOwner: isMonarchAccount,
-        isAdmin,
-        sentinelUids,
-        staffSettings,
         lifetimeLevel: ryuLevel,
-        waveStyle,
       }),
-    [
-      user?.uid,
-      userRole,
-      isMonarchAccount,
-      isAdmin,
-      sentinelUids,
-      staffSettings,
-      ryuLevel,
-      waveStyle,
-    ]
+    [ryuLevel]
   );
   const navCoatKey: LuxuryFrameKey | null = energyWaveEnabled ? activeCoatKey : null;
 
