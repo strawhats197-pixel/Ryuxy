@@ -488,7 +488,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
         </section>
       </main>
 
-      {/* Restored dark-obsidian Preview Card */}
+      {/* Open Celestial Forge Preview Card */}
       {replaySeq !== null && (
         <SequenceAscensionCeremony
           sequenceNumber={replaySeq}
@@ -498,6 +498,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
           soundEnabled={preferences.soundEffectsEnabled !== false}
           hapticsEnabled={preferences.hapticsEnabled !== false}
           reducedMotion={reducedMotion}
+          onSelectSequence={(seq) => setReplaySeq(seq)}
           onNext={() => setReplaySeq(null)}
           onSkipAll={() => setReplaySeq(null)}
         />

@@ -1,7 +1,9 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   FastForward,
   RotateCcw,
   Share2,
@@ -15,8 +17,14 @@ import {triggerHaptic} from '../services/haptics';
 import {getWaveEvolutionProfile} from '../services/part2Logic';
 import {getSequenceByNumber, SequenceNumber} from '../services/xpConstants';
 import {
+  SEQUENCE_ORDER_ASC,
+  classifySwipeGesture,
+  getAdjacentSequence,
+  getForgeChoreographySpec,
+} from '../utils/celestialForge';
+import {CelestialForgeStage} from './CelestialForgeStage';
+import {
   CollectorEmblem,
-  EmblemAmbientParticles,
   TierBezelArchitecture,
 } from './CollectorEmblem';
 import {
@@ -33,6 +41,7 @@ export interface SequenceAscensionCeremonyProps {
   soundEnabled?: boolean;
   hapticsEnabled?: boolean;
   reducedMotion?: boolean;
+  onSelectSequence?: (seq: SequenceNumber) => void;
   onNext: () => void;
   onSkipAll: () => void;
   onShare?: () => void;
@@ -46,8 +55,8 @@ function getCeremonyPalette(seq: SequenceNumber) {
 }
 
 /**
- * Restored dark-obsidian LevelMilestoneModal Preview Card layout adapted cleanly
- * for the Pure 10-Sequence system (ZERO numeric "Lv. X" or "Levels" copy anywhere).
+ * Flagship open-stage obsidian Sequence Emblem Preview & Ascension Ceremony
+ * powered by bespoke per-Sequence Celestial Forge choreographies and swipe navigation.
  */
 export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps> = ({
   sequenceNumber,
@@ -57,18 +66,33 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
   soundEnabled = true,
   hapticsEnabled = true,
   reducedMotion = false,
+  onSelectSequence,
   onNext,
   onSkipAll,
   onShare,
 }) => {
   const {user, activeAvatarUrl} = useVault();
-  const {meta, emb, asset} = useMemo(
-    () => getCeremonyPalette(sequenceNumber),
-    [sequenceNumber]
-  );
+  const [internalSeq, setInternalSeq] = useState<SequenceNumber>(sequenceNumber);
   const [replayKey, setReplayKey] = useState(0);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const fxFiredKeyRef = useRef<string | null>(null);
+  const swipeStartRef = useRef<{x: number; y: number} | null>(null);
+
+  useEffect(() => {
+    setInternalSeq(sequenceNumber);
+  }, [sequenceNumber]);
+
+  const canNavigate = isReplay || typeof onSelectSequence === 'function';
+  const activeSeq = onSelectSequence ? sequenceNumber : internalSeq;
+
+  const {meta, emb, asset} = useMemo(
+    () => getCeremonyPalette(activeSeq),
+    [activeSeq]
+  );
+  const forgeSpec = useMemo(
+    () => getForgeChoreographySpec(activeSeq),
+    [activeSeq]
+  );
 
   const previewAvatarUrl = user && activeAvatarUrl && !avatarFailed ? activeAvatarUrl : null;
   const previewDisplayName = user?.displayName?.trim() || 'Ryuxy Explorer';
@@ -77,34 +101,91 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
     setAvatarFailed(false);
   }, [activeAvatarUrl]);
 
+  const navigateToSequence = useCallback(
+    (target: SequenceNumber) => {
+      if (!canNavigate || target === activeSeq) return;
+      if (onSelectSequence) {
+        onSelectSequence(target);
+      } else {
+        setInternalSeq(target);
+      }
+      setReplayKey((k) => k + 1);
+    },
+    [canNavigate, activeSeq, onSelectSequence]
+  );
+
+  const stepSequence = useCallback(
+    (direction: 'prev' | 'next') => {
+      const nextSeq = getAdjacentSequence(activeSeq, direction);
+      if (nextSeq !== activeSeq) {
+        navigateToSequence(nextSeq);
+      }
+    },
+    [activeSeq, navigateToSequence]
+  );
+
   useEffect(() => {
-    const key = `${sequenceNumber}-${replayKey}`;
+    const key = `${activeSeq}-${replayKey}`;
     if (fxFiredKeyRef.current !== key) {
       fxFiredKeyRef.current = key;
-      playAscensionChime(sequenceNumber, {enabled: soundEnabled});
+      playAscensionChime(activeSeq, {enabled: soundEnabled});
       const pattern =
-        sequenceNumber === 0
+        activeSeq === 0
           ? [36, 40, 56, 42, 85]
-          : sequenceNumber <= 3
+          : activeSeq <= 3
           ? [28, 34, 62]
           : [20, 30, 42];
       triggerHaptic(pattern, hapticsEnabled);
     }
-  }, [sequenceNumber, replayKey, soundEnabled, hapticsEnabled]);
+  }, [activeSeq, replayKey, soundEnabled, hapticsEnabled]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (queueRemaining >= 2) onSkipAll();
+        if (queueRemaining >= 2 && !isReplay) onSkipAll();
         else onNext();
+        return;
+      }
+      if (!canNavigate) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        stepSequence('prev');
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        stepSequence('next');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [queueRemaining, onNext, onSkipAll]);
+  }, [queueRemaining, isReplay, canNavigate, onNext, onSkipAll, stepSequence]);
 
-  const hasMoreQueued = queueRemaining >= 2;
-  const isApex = sequenceNumber === 0;
+  const handleCardPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (!canNavigate) return;
+    swipeStartRef.current = {x: e.clientX, y: e.clientY};
+  }, [canNavigate]);
+
+  const handleCardPointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (!canNavigate || !swipeStartRef.current) return;
+    const dx = e.clientX - swipeStartRef.current.x;
+    const dy = e.clientY - swipeStartRef.current.y;
+    swipeStartRef.current = null;
+    const dir = classifySwipeGesture(dx, dy, 48, 1.4);
+    if (dir === 'left') {
+      // Swipe left -> advance toward Seq 0 (next)
+      stepSequence('next');
+    } else if (dir === 'right') {
+      // Swipe right -> retreat toward Seq 9 (prev)
+      stepSequence('prev');
+    }
+  }, [canNavigate, stepSequence]);
+
+  const handleCardPointerCancel = useCallback(() => {
+    swipeStartRef.current = null;
+  }, []);
+
+  const hasMoreQueued = queueRemaining >= 2 && !isReplay;
+  const isAtFirst = activeSeq === 9;
+  const isAtLast = activeSeq === 0;
   const previewCoatKey = meta.emblemKey as LuxuryFrameKey;
   const waveProfile = useMemo(
     () => getWaveEvolutionProfile(previewCoatKey),
@@ -125,7 +206,7 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
   }, []);
 
   const strandReadout = `${waveProfile.strands} strand${waveProfile.strands === 1 ? '' : 's'} · ${waveProfile.tabStrands} tab${waveProfile.effectLabel ? ` · ${waveProfile.effectLabel}` : ''}`;
-  const baseHeroPx = isDesktopViewport ? 228 : 208;
+  const baseHeroPx = isDesktopViewport ? 212 : 200;
   const crestDisplayPx = Math.round(baseHeroPx * asset.opticalScale);
   const lowerMaterial = emb.materialName.toLowerCase();
   const avatarRingCopy = lowerMaterial.includes('obsidian')
@@ -137,63 +218,68 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
   return createPortal(
     <div
       data-testid="sequence-ascension-ceremony"
-      data-sequence={sequenceNumber}
+      data-sequence={activeSeq}
       role="dialog"
       aria-modal="true"
       aria-label={`Preview ${meta.fullLabel}`}
-      className="fixed inset-0 z-[220] w-full bg-[#050507]/95 backdrop-blur-xl text-white overflow-y-auto overflow-x-hidden flex items-center justify-center min-h-full px-0 py-2.5 sm:p-4"
+      className="fixed inset-0 z-[220] w-full bg-[#040508]/96 backdrop-blur-xl text-white overflow-y-auto overflow-x-hidden flex items-center justify-center min-h-full px-0 py-2 sm:p-4"
       style={{
         paddingTop: 'max(env(safe-area-inset-top, 0px), 10px)',
         paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 10px)',
       }}
     >
-      {/* Full-viewport soft ambient light bloom behind the framed card */}
+      {/* Full-viewport atmospheric tier wash */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-0"
+        className="pointer-events-none fixed inset-0 z-0 transition-all duration-500 ease-out"
         style={{
-          background: `radial-gradient(ellipse 92% 72% at 50% 42%, ${emb.midHex}${isApex ? '2c' : '22'} 0%, ${emb.deepHex}16 48%, rgba(5,5,7,0.95) 84%, #050507 100%)`,
+          background: `radial-gradient(ellipse 92% 72% at 50% 38%, ${forgeSpec.secondary}${activeSeq === 0 ? '2e' : '22'} 0%, ${forgeSpec.deep}1a 48%, rgba(4,5,8,0.96) 84%, #040508 100%)`,
         }}
       />
 
-      {/* Proportional Content-Sized Dark-Obsidian Preview Card */}
+      {/* Open Atmospheric Obsidian Showcase Sheet */}
       <div
         data-testid="milestone-sanctuary-card"
-        className="relative z-10 w-[calc(100%-16px)] max-w-lg h-auto max-h-[92dvh] overflow-y-auto overflow-x-hidden my-auto rounded-3xl bg-[#080A10]/96 py-3.5 px-4 sm:py-4 sm:px-5 flex flex-col gap-2.5"
+        onPointerDown={handleCardPointerDown}
+        onPointerUp={handleCardPointerUp}
+        onPointerCancel={handleCardPointerCancel}
+        className="relative z-10 w-[calc(100%-16px)] max-w-lg h-auto max-h-[94dvh] overflow-y-auto overflow-x-hidden my-auto rounded-3xl bg-[#06070B]/98 px-4 pt-3 pb-3.5 sm:px-5 sm:pt-4 sm:pb-4.5 flex flex-col gap-2 touch-pan-y"
         style={{
-          border: `1px solid ${emb.midHex}42`,
-          boxShadow: `0 0 0 1px rgba(255,255,255,0.05), 0 0 28px -12px ${emb.midHex}38, 0 24px 64px -16px rgba(0,0,0,0.95)`,
+          border: `1px solid ${forgeSpec.primary}2b`,
+          boxShadow: `0 0 0 1px rgba(255,255,255,0.04), 0 0 42px -18px ${forgeSpec.secondary}4d, 0 28px 72px -18px rgba(0,0,0,0.96)`,
+          transition: 'border-color 500ms ease, box-shadow 500ms ease',
         }}
       >
-        {/* Subtle L-shaped Architectural Corner Brackets in all 4 corners */}
-        <span
+        {/* Live Tier-Shifting Volumetric Radial Spotlight behind the open emblem stage */}
+        <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-3 left-3 w-3.5 h-3.5 border-t border-l rounded-tl-[5px]"
-          style={{borderColor: `${emb.lightHex}78`}}
-        />
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute top-3 right-3 w-3.5 h-3.5 border-t border-r rounded-tr-[5px]"
-          style={{borderColor: `${emb.lightHex}78`}}
-        />
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-3 left-3 w-3.5 h-3.5 border-b border-l rounded-bl-[5px]"
-          style={{borderColor: `${emb.lightHex}78`}}
-        />
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-3 right-3 w-3.5 h-3.5 border-b border-r rounded-br-[5px]"
-          style={{borderColor: `${emb.lightHex}78`}}
+          className="pointer-events-none absolute inset-x-0 top-0 h-[430px] z-0 transition-all duration-500 ease-out"
+          style={{
+            background: `radial-gradient(circle 225px at 50% 50%, ${forgeSpec.primary}${Math.round(forgeSpec.spotlightOpacity * 255).toString(16).padStart(2, '0')} 0%, ${forgeSpec.secondary}26 36%, ${forgeSpec.deep}10 64%, transparent 82%)`,
+          }}
         />
 
-        {/* Top Bar inside card: Single clean "← Back to Sequences" pill (no redundant × close button) */}
-        <div className="flex items-center justify-between gap-2 min-w-0">
+        {/* Subtle Feathered Top-Down Volumetric Light Cone illuminating the emblem */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 -top-6 -translate-x-1/2 w-[96%] max-w-[440px] h-[360px] z-0 transition-all duration-500 ease-out"
+          style={{
+            background: `conic-gradient(from 180deg at 50% 0%, transparent 132deg, ${forgeSpec.core}12 152deg, ${forgeSpec.primary}1c 180deg, ${forgeSpec.core}12 208deg, transparent 228deg)`,
+            WebkitMaskImage:
+              'linear-gradient(180deg, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.65) 55%, transparent 100%)',
+            maskImage:
+              'linear-gradient(180deg, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.65) 55%, transparent 100%)',
+            filter: 'blur(14px)',
+          }}
+        />
+
+        {/* Top Bar: Single Clean "← Back to Sequences" Button (no duplicate ×) */}
+        <div className="relative z-20 flex items-center justify-between gap-2 min-w-0">
           <button
             type="button"
             data-testid="ascension-back-btn"
             onClick={onNext}
-            className="min-h-[36px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-sm font-semibold text-white/90 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-transform active:scale-95 cursor-pointer"
+            className="min-h-[38px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-sm font-semibold text-white/90 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
             <span>{isReplay ? 'Back to Sequences' : 'Done'}</span>
@@ -212,8 +298,8 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
           )}
         </div>
 
-        {/* Left-Aligned Header Block (Line 1: Eyebrow, Line 2: TITLE + Material Pill inline) */}
-        <div className="text-left space-y-1 px-0.5 min-w-0">
+        {/* Sequence Eyebrow, Title & Material Pill (consistent single-or-wrapped height prevents bounce) */}
+        <div className="relative z-20 text-left space-y-1 px-0.5 min-w-0 min-h-[60px] sm:min-h-[54px] flex flex-col justify-start">
           <div
             data-testid="ceremony-xp-label"
             className="text-[10px] font-mono font-semibold uppercase tracking-[0.16em] text-slate-400 tabular-nums"
@@ -223,15 +309,15 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
               : `${meta.label.toUpperCase()} · ${totalXp.toLocaleString()} XP · ASCENDED`}
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+          <div className="flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0">
             <h2
-              className={`font-display text-[clamp(1.22rem,5vw,1.8rem)] font-black uppercase tracking-[0.07em] leading-none bg-gradient-to-r bg-clip-text text-transparent ${emb.titleGradientClass}`}
+              className={`font-display text-[clamp(1.24rem,5vw,1.8rem)] font-black uppercase tracking-[0.07em] leading-none bg-gradient-to-r bg-clip-text text-transparent ${emb.titleGradientClass}`}
             >
               {meta.title}
             </h2>
 
             <span
-              className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-mono font-medium tracking-[0.03em] whitespace-nowrap"
+              className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] sm:text-[9.5px] font-mono font-medium tracking-[0.02em] whitespace-nowrap transition-colors duration-500"
               style={{
                 color: emb.lightHex,
                 backgroundColor: `${emb.midHex}1a`,
@@ -243,132 +329,113 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
           </div>
         </div>
 
-        {/* Central Emblem Showcase Panel */}
+        {/* OPEN CINEMATIC HERO STAGE (ZERO cramped bordered inner box) */}
         <section
-          key={`${sequenceNumber}-${replayKey}`}
           data-testid="ceremony-center-stage"
-          className="relative rounded-2xl bg-[#0B0E16]/85 border border-white/[0.08] px-3.5 pt-5 pb-3 sm:pt-5 sm:pb-3.5 flex flex-col items-center justify-center text-center overflow-visible"
+          className="relative z-10 w-full flex flex-col items-center justify-center text-center overflow-visible"
         >
-          <div
-            className="relative z-10 flex items-center justify-center overflow-visible mt-1 mb-5 sm:mt-1 sm:mb-4"
-            style={{width: crestDisplayPx, height: crestDisplayPx}}
+          {/* Edge < / > Chevrons flanking the open stage */}
+          {canNavigate && (
+            <>
+              <button
+                type="button"
+                data-testid="seq-nav-prev"
+                aria-label="Previous sequence"
+                disabled={isAtFirst}
+                onClick={() => stepSequence('prev')}
+                className={`absolute -left-2 sm:-left-1 top-[128px] -translate-y-1/2 z-30 w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center border transition-all ${
+                  isAtFirst
+                    ? 'bg-white/[0.02] border-white/[0.05] text-white/20 cursor-not-allowed'
+                    : 'bg-black/45 hover:bg-white/[0.12] border-white/[0.14] text-white/80 hover:text-white active:scale-90 cursor-pointer backdrop-blur-md'
+                }`}
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                data-testid="seq-nav-next"
+                aria-label="Next sequence"
+                disabled={isAtLast}
+                onClick={() => stepSequence('next')}
+                className={`absolute -right-2 sm:-right-1 top-[128px] -translate-y-1/2 z-30 w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center border transition-all ${
+                  isAtLast
+                    ? 'bg-white/[0.02] border-white/[0.05] text-white/20 cursor-not-allowed'
+                    : 'bg-black/45 hover:bg-white/[0.12] border-white/[0.14] text-white/80 hover:text-white active:scale-90 cursor-pointer backdrop-blur-md'
+                }`}
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </>
+          )}
+
+          {/* Celestial Forge 60fps Canvas + Bespoke SVG + Interactive 3D Medal Tilt */}
+          <CelestialForgeStage
+            sequenceNumber={activeSeq}
+            replayKey={replayKey}
+            crestSizePx={crestDisplayPx}
+            reducedMotion={reducedMotion}
           >
-            {/* Soft luminous radial aura fading smoothly from ~0.32 at center to 0 at edges */}
+            {/* Living soft ambient aura hugging the crest */}
             <div
               aria-hidden="true"
-              className={`pointer-events-none absolute rounded-full ${
-                reducedMotion ? 'opacity-[0.32]' : 'rx-cer-aura-breathe'
+              className={`pointer-events-none absolute rounded-full transition-colors duration-500 ${
+                reducedMotion ? 'opacity-[0.3]' : 'rx-cer-aura-breathe'
               }`}
               style={{
-                inset: '-16%',
-                background: `radial-gradient(circle, ${emb.midHex} 0%, ${emb.deepHex}72 44%, rgba(11,13,18,0) 74%)`,
+                inset: '-14%',
+                background: `radial-gradient(circle, ${forgeSpec.secondary}88 0%, ${forgeSpec.deep}4d 45%, rgba(6,7,11,0) 74%)`,
               }}
             />
 
-            {/* Single razor-thin 1px expanding shockwave ring triggered on core lock-in */}
-            {!reducedMotion && (
-              <div
-                aria-hidden="true"
-                className="rx-cer-shockwave pointer-events-none absolute inset-0 rounded-full"
-                style={{
-                  border: `1px solid ${emb.lightHex}`,
-                }}
-              />
-            )}
-
-            {/* Stage 4: Idle micro-levitation wrapper carrying all assembled layers */}
+            {/* Unclipped high-resolution Sequence Crest PNG inside its outer breakout SVG frame */}
             <div
-              className={`relative z-10 flex items-center justify-center overflow-visible ${
-                reducedMotion ? '' : 'rx-cer-idle-float'
-              }`}
-              style={{width: crestDisplayPx, height: crestDisplayPx}}
+              className="relative z-10 flex items-center justify-center rounded-full"
+              style={{
+                filter: `drop-shadow(0 0 14px ${forgeSpec.secondary}66) drop-shadow(0 10px 26px rgba(0,0,0,0.78))`,
+              }}
             >
-              {/* Stage 3: Core watch-medallion PNG lock-in + ignition flash + diagonal glass sheen */}
-              <div
-                className={`relative z-10 flex items-center justify-center overflow-visible ${
-                  reducedMotion ? '' : 'rx-cer-emblem-materialize'
-                }`}
-                style={{width: crestDisplayPx, height: crestDisplayPx}}
-              >
-                <div
-                  className="relative flex items-center justify-center rounded-full"
-                  style={{
-                    filter: `drop-shadow(0 0 12px ${emb.midHex}59) drop-shadow(0 4px 16px rgba(0,0,0,0.65))`,
-                  }}
-                >
-                  <CollectorEmblem
-                    emblemKey={meta.emblemKey}
-                    sizePx={crestDisplayPx}
-                    showAmbientGlow={false}
-                    hideBezel
-                    crisp
-                    raw={false}
-                  />
-                </div>
-
-                {/* Single diagonal metallic sheen sweep masked inside circular crystal dial */}
-                {!reducedMotion && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 rounded-full overflow-hidden z-20"
-                  >
-                    <div
-                      className="rx-cer-sheen-sweep absolute -inset-y-6 w-[48%]"
-                      style={{
-                        left: '26%',
-                        background: `linear-gradient(90deg, transparent 0%, ${emb.lightHex}2e 26%, rgba(255,255,255,0.68) 50%, ${emb.lightHex}24 74%, transparent 100%)`,
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Stage 1: Outer breakout frame lock-in (0ms -> 380ms) */}
-              <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute inset-0 z-20 overflow-visible ${
-                  reducedMotion ? '' : 'rx-cer-frame-lock'
-                }`}
-              >
-                <TierBezelArchitecture
-                  emblemKey={meta.emblemKey}
-                  compact={false}
-                  layer="frame"
-                />
-              </div>
-
-              {/* Stage 2: Cardinal spires & vertex pips snap inward (140ms -> 480ms) */}
-              <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute inset-0 z-20 overflow-visible ${
-                  reducedMotion ? '' : 'rx-cer-spires-snap'
-                }`}
-              >
-                <TierBezelArchitecture
-                  emblemKey={meta.emblemKey}
-                  compact={false}
-                  layer="spires"
-                />
-              </div>
-
-              {/* Stage 4: Ambient perimeter star glints, ember sparks & orbs (500ms+) */}
-              {!reducedMotion && (
-                <EmblemAmbientParticles
-                  emblemKey={meta.emblemKey}
-                  baseDelayMs={500}
-                  scale={1.12}
-                  className="z-30"
-                />
-              )}
+              <CollectorEmblem
+                emblemKey={meta.emblemKey}
+                sizePx={crestDisplayPx}
+                showAmbientGlow={false}
+                hideBezel
+                crisp
+                raw={false}
+              />
             </div>
-          </div>
 
+            {/* Outer breakout metallic frame & cardinal spires */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-20 overflow-visible"
+            >
+              <TierBezelArchitecture
+                emblemKey={meta.emblemKey}
+                compact={false}
+                layer="frame"
+              />
+            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-20 overflow-visible"
+            >
+              <TierBezelArchitecture
+                emblemKey={meta.emblemKey}
+                compact={false}
+                layer="spires"
+              />
+            </div>
+          </CelestialForgeStage>
+
+          {/* Generous mt-4 vertical clearance below the hero emblem & breakout spikes */}
           <div
-            className={`relative z-10 mt-1 space-y-0.5 max-w-[330px] sm:max-w-[400px] ${
+            key={`caption-${activeSeq}-${replayKey}`}
+            className={`relative z-20 mt-4 space-y-1 max-w-[330px] sm:max-w-[400px] ${
               reducedMotion ? '' : 'rx-cer-text-rise'
             }`}
           >
-            <div className="font-display text-[13.5px] font-bold text-[#F1F5F9] leading-snug text-balance">
+            <div className="font-display text-[14px] font-bold text-[#F1F5F9] leading-snug text-balance">
               {emb.insigniaLabel}
             </div>
             <p className="text-[11.5px] text-slate-400 leading-snug text-balance">
@@ -376,26 +443,64 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
             </p>
           </div>
 
-          <div className="relative z-10 pt-2">
+          {/* Replay Ascension trigger */}
+          <div className="relative z-20 pt-2">
             <button
               type="button"
               data-testid="ascension-replay-btn"
               onClick={() => setReplayKey((k) => k + 1)}
-              className="min-h-[32px] px-4 rounded-full bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.14] text-[11.5px] font-semibold text-white/90 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95"
+              className="min-h-[34px] px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.14] text-[11.5px] font-semibold text-white/90 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95"
             >
-              <RotateCcw className="w-3 h-3" />
-              <span>Replay Assembly</span>
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Replay Ascension</span>
             </button>
           </div>
+
+          {/* Tactile 10-Dot Sequence Rail (Seq 9 -> Seq 0 left-to-right) */}
+          {canNavigate && (
+            <nav
+              aria-label="Sequence tier selector"
+              data-testid="sequence-dot-rail"
+              className="relative z-20 mt-1.5 flex items-center justify-center gap-0.5 sm:gap-1"
+            >
+              {SEQUENCE_ORDER_ASC.map((seq) => {
+                const isActive = seq === activeSeq;
+                const dotSpec = getForgeChoreographySpec(seq);
+                const dotMeta = getSequenceByNumber(seq);
+                return (
+                  <button
+                    key={seq}
+                    type="button"
+                    data-testid={`sequence-dot-${seq}`}
+                    aria-label={`Preview ${dotMeta.fullLabel}`}
+                    aria-current={isActive ? 'true' : undefined}
+                    onClick={() => navigateToSequence(seq)}
+                    className="py-2 px-1 flex items-center justify-center cursor-pointer group focus:outline-none"
+                  >
+                    <span
+                      className={`block rounded-full transition-all duration-300 ease-out ${
+                        isActive ? 'w-6 h-1.5' : 'w-1.5 h-1.5 group-hover:scale-125'
+                      }`}
+                      style={{
+                        backgroundColor: isActive ? dotSpec.primary : 'rgba(255,255,255,0.24)',
+                        boxShadow: isActive
+                          ? `0 0 10px ${dotSpec.primary}cc, 0 0 18px ${dotSpec.secondary}80`
+                          : 'none',
+                      }}
+                    />
+                  </button>
+                );
+              })}
+            </nav>
+          )}
         </section>
 
-        {/* Lower "LIVE PFP AURA & NAVIGATION WAVE" Panel */}
+        {/* Lower "LIVE PFP AURA & NAVIGATION WAVE" Glass Dock */}
         <section
           aria-label={`Live PFP aura and navigation wave for ${meta.fullLabel}`}
           data-testid="ceremony-wave-preview"
-          className="relative rounded-2xl bg-[#0B0E16]/85 border border-white/[0.08] p-3 sm:p-3.5 flex flex-col gap-2 overflow-visible"
+          className="relative z-20 mt-1 rounded-2xl bg-[#0B0E16]/82 border border-white/[0.08] p-3 sm:p-3.5 flex flex-col gap-2 overflow-visible backdrop-blur-md"
         >
-          {/* Split header row: wraps cleanly on narrow mobile instead of squeezing right text vertically */}
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 min-w-0">
             <span className="text-[9.5px] font-mono font-semibold uppercase tracking-[0.12em] text-white/70 whitespace-nowrap">
               Live PFP Aura &amp; Navigation Wave
@@ -405,7 +510,6 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
             </span>
           </div>
 
-          {/* Middle profile row: 60px avatar in live synced ring + name/badge + 2-line description */}
           <div className="flex items-center gap-4 min-w-0">
             <div className="shrink-0 flex items-center justify-center overflow-visible">
               <AvatarEnergyWaveFrame
@@ -447,7 +551,7 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
             </div>
           </div>
 
-          {/* Bottom full-width rounded-pill NavPerimeterEnergyWave text-only bar (NO mini 5-tab icons) */}
+          {/* Full-width NavPerimeterEnergyWave text-only pill bar (exact 54px height) */}
           <div className="relative w-full h-[54px] rounded-full bg-[#06080D]/90 border border-white/[0.08] flex items-center justify-center px-4 overflow-visible mt-0.5">
             <NavPerimeterEnergyWave
               coatKey={previewCoatKey}
@@ -465,7 +569,7 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
 
         {/* Action Controls for Live Unlock Celebration Queue ONLY (!isReplay) */}
         {!isReplay && (
-          <div className="w-full flex items-center justify-center gap-3 pt-0.5">
+          <div className="relative z-20 w-full flex items-center justify-center gap-3 pt-0.5">
             <button
               type="button"
               data-testid="ascension-continue-btn"
@@ -495,3 +599,4 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
     document.body
   );
 };
+

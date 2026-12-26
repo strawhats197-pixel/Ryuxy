@@ -8045,6 +8045,531 @@ html[data-display-scale="large"] {
   display: none !important;
 }
 
+/* --------------------------------------------------------------------------
+ * Apple / Luxury Horology Studio Reveal Engine (Preview Stage)
+ * Weighted physical damping cubic-bezier(0.22, 1, 0.36, 1), zero bounce.
+ * -------------------------------------------------------------------------- */
 
+@keyframes rx-horo-rack-standard {
+  0% {
+    opacity: 0.42;
+    filter: blur(8px) brightness(0.45) contrast(1.15);
+    transform: perspective(1050px) scale(1.08) rotateX(14deg);
+  }
+  34% {
+    opacity: 0.92;
+    filter: blur(2.5px) brightness(0.72) contrast(1.08);
+    transform: perspective(1050px) scale(1.028) rotateX(4deg);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px) brightness(1) contrast(1);
+    transform: perspective(1050px) scale(1) rotateX(0deg);
+  }
+}
 
+/* Seq 9 Initiate: crisp cold-titanium macro rack-focus */
+@keyframes rx-horo-rack-titanium {
+  0% {
+    opacity: 0.48;
+    filter: blur(7px) brightness(0.48) contrast(1.14);
+    transform: perspective(1050px) scale(1.07) rotateX(11deg);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px) brightness(1) contrast(1);
+    transform: perspective(1050px) scale(1) rotateX(0deg);
+  }
+}
+
+/* Seq 6 Conqueror: heavy authoritative 3D pitch-in (rotateX 20deg -> 0deg) */
+@keyframes rx-horo-rack-cobalt {
+  0% {
+    opacity: 0.36;
+    filter: blur(8px) brightness(0.38) contrast(1.18);
+    transform: perspective(1050px) translateY(-10px) scale(1.1) rotateX(20deg);
+  }
+  42% {
+    opacity: 0.96;
+    filter: blur(2px) brightness(0.76) contrast(1.08);
+    transform: perspective(1050px) translateY(0px) scale(1.025) rotateX(4deg);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px) brightness(1) contrast(1);
+    transform: perspective(1050px) translateY(0px) scale(1) rotateX(0deg);
+  }
+}
+
+/* Seq 3 Beyonder: silhouette holds longer behind backlit solar corona before lighting face */
+@keyframes rx-horo-rack-eclipse-rim {
+  0% {
+    opacity: 0.52;
+    filter: blur(8px) brightness(0.28) contrast(1.25);
+    transform: perspective(1050px) scale(1.09) rotateX(14deg);
+  }
+  38% {
+    opacity: 0.98;
+    filter: blur(1.8px) brightness(0.46) contrast(1.2);
+    transform: perspective(1050px) scale(1.025) rotateX(3deg);
+  }
+  72% {
+    opacity: 1;
+    filter: blur(0px) brightness(0.92) contrast(1.04);
+    transform: perspective(1050px) scale(1.005) rotateX(0deg);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px) brightness(1) contrast(1);
+    transform: perspective(1050px) scale(1) rotateX(0deg);
+  }
+}
+
+/* Seq 2 Eternal: poised pearlescent macro rack-focus */
+@keyframes rx-horo-rack-opal {
+  0% {
+    opacity: 0.44;
+    filter: blur(8px) brightness(0.5) contrast(1.14);
+    transform: perspective(1050px) scale(1.08) rotateX(13deg);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px) brightness(1) contrast(1);
+    transform: perspective(1050px) scale(1) rotateX(0deg);
+  }
+}
+
+/* Seq 1 Primordial: deep void-obsidian blackout reveal before center prism ignites */
+@keyframes rx-horo-rack-void {
+  0% {
+    opacity: 0.4;
+    filter: blur(8px) brightness(0.14) contrast(1.32);
+    transform: perspective(1050px) scale(1.08) rotateX(14deg);
+  }
+  36% {
+    opacity: 0.95;
+    filter: blur(2px) brightness(0.24) contrast(1.28);
+    transform: perspective(1050px) scale(1.025) rotateX(4deg);
+  }
+  68% {
+    opacity: 1;
+    filter: blur(0px) brightness(0.86) contrast(1.08);
+    transform: perspective(1050px) scale(1.004) rotateX(0deg);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px) brightness(1) contrast(1);
+    transform: perspective(1050px) scale(1) rotateX(0deg);
+  }
+}
+
+/* Seq 0 Transcended: apex poised weighted settle */
+@keyframes rx-horo-rack-apex {
+  0% {
+    opacity: 0.4;
+    filter: blur(9px) brightness(0.32) contrast(1.22);
+    transform: perspective(1050px) scale(1.095) rotateX(15deg);
+  }
+  42% {
+    opacity: 1;
+    filter: blur(1.5px) brightness(0.72) contrast(1.1);
+    transform: perspective(1050px) scale(1.02) rotateX(3deg);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px) brightness(1) contrast(1);
+    transform: perspective(1050px) scale(1) rotateX(0deg);
+  }
+}
+
+/* Conic specular rim-light sweeping smoothly around the bezel perimeter */
+@keyframes rx-horo-rim-sweep {
+  0% {
+    opacity: 0;
+    transform: rotate(-110deg);
+  }
+  18% {
+    opacity: 0.95;
+  }
+  72% {
+    opacity: 0.85;
+    transform: rotate(220deg);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(290deg);
+  }
+}
+
+/* Diagonal anamorphic crystal softbox reflection gliding once across the emblem */
+@keyframes rx-horo-crystal-sheen {
+  0% {
+    opacity: 0;
+    transform: translateX(-165%) skewX(-24deg);
+  }
+  20% {
+    opacity: 0.92;
+  }
+  72% {
+    opacity: 0.78;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(175%) skewX(-24deg);
+  }
+}
+
+/* Seq 9 horizontal cold-titanium studio light wipe */
+@keyframes rx-horo-titanium-wipe {
+  0% {
+    opacity: 0;
+    transform: translateY(-195%);
+  }
+  24% {
+    opacity: 0.88;
+  }
+  76% {
+    opacity: 0.68;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(195%);
+  }
+}
+
+/* Seq 7 razor-thin vertical optical slit expanding silently and fading */
+@keyframes rx-horo-vertical-slit {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scaleY(0.15) scaleX(1.6);
+  }
+  22% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scaleY(1) scaleX(1);
+  }
+  65% {
+    opacity: 0.35;
+    transform: translate(-50%, -50%) scaleY(1.06) scaleX(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scaleY(1.08) scaleX(0.4);
+  }
+}
+
+/* Anamorphic horizontal lens flare (Seq 7 & Seq 0) */
+@keyframes rx-horo-anamorphic-h {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scaleX(0.08);
+  }
+  28% {
+    opacity: 0.92;
+    transform: translate(-50%, -50%) scaleX(1);
+  }
+  68% {
+    opacity: 0.55;
+    transform: translate(-50%, -50%) scaleX(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scaleX(1.1);
+  }
+}
+
+@keyframes rx-horo-anamorphic-h-reverse {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scaleX(1.08);
+  }
+  30% {
+    opacity: 0.68;
+    transform: translate(-50%, -50%) scaleX(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scaleX(0.15);
+  }
+}
+
+/* Seq 3 warm backlit solar-eclipse corona blooming softly behind silhouette */
+@keyframes rx-horo-solar-corona {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.84);
+  }
+  34% {
+    opacity: 0.92;
+    transform: translate(-50%, -50%) scale(1.03);
+  }
+  75% {
+    opacity: 0.48;
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+  100% {
+    opacity: 0.24;
+    transform: translate(-50%, -50%) scale(1.05);
+  }
+}
+
+/* Seq 5 serene amethyst cathedral top-down softbox bloom */
+@keyframes rx-horo-cathedral-bloom {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scaleY(0.7);
+  }
+  45% {
+    opacity: 0.95;
+    transform: translateX(-50%) scaleY(1);
+  }
+  100% {
+    opacity: 0.45;
+    transform: translateX(-50%) scaleY(1.04);
+  }
+}
+
+/* Seq 2 slow-motion iridescent opal-pearl holographic foil shift */
+@keyframes rx-horo-opal-foil {
+  0% {
+    opacity: 0;
+    transform: rotate(-35deg) scale(1.08);
+  }
+  32% {
+    opacity: 0.72;
+  }
+  72% {
+    opacity: 0.42;
+    transform: rotate(35deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(70deg) scale(1);
+  }
+}
+
+/* Seq 0 continuous subtle warm holographic metallic idle sheen */
+@keyframes rx-horo-apex-idle-sheen {
+  0%, 100% {
+    opacity: 0;
+    transform: translateX(-180%) skewX(-22deg);
+  }
+  16% {
+    opacity: 0.72;
+  }
+  42% {
+    opacity: 0.46;
+    transform: translateX(185%) skewX(-22deg);
+  }
+  43% {
+    opacity: 0;
+  }
+}
+
+/* Ultra-fine 0.75px horological calibration hairline locks */
+@keyframes rx-horo-ring-lock {
+  0% {
+    opacity: 0;
+    transform: rotate(-18deg) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes rx-horo-compass-lock {
+  0% {
+    opacity: 0;
+    transform: rotate(-45deg) scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes rx-horo-stroke-trace {
+  0% {
+    stroke-dashoffset: var(--rx-trace-len, 784);
+    opacity: 0.1;
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.42;
+  }
+}
+
+@keyframes rx-horo-octagon-settle {
+  0% {
+    opacity: 0.25;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes rx-horo-escapement-cw {
+  0% {
+    opacity: 0;
+    transform: rotate(-28deg) scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes rx-horo-escapement-ccw {
+  0% {
+    opacity: 0;
+    transform: rotate(28deg) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+.rx-horo-crest-standard {
+  animation: rx-horo-rack-standard 1.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-crest-titanium {
+  animation: rx-horo-rack-titanium 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-crest-cobalt {
+  animation: rx-horo-rack-cobalt 1.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-crest-eclipse-rim {
+  animation: rx-horo-rack-eclipse-rim 1.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-crest-opal {
+  animation: rx-horo-rack-opal 1.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-crest-void {
+  animation: rx-horo-rack-void 1.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-crest-apex {
+  animation: rx-horo-rack-apex 1.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rx-horo-rim-sweep {
+  animation: rx-horo-rim-sweep 1.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-crystal-sheen {
+  animation: rx-horo-crystal-sheen 1.18s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+.rx-horo-titanium-wipe {
+  animation: rx-horo-titanium-wipe 1.14s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+.rx-horo-vertical-slit {
+  animation: rx-horo-vertical-slit 1.05s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-anamorphic-h {
+  animation: rx-horo-anamorphic-h 1.12s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+.rx-horo-anamorphic-h-reverse {
+  animation: rx-horo-anamorphic-h-reverse 1.18s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both;
+}
+.rx-horo-solar-corona {
+  animation: rx-horo-solar-corona 1.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-cathedral-bloom {
+  animation: rx-horo-cathedral-bloom 1.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-opal-foil {
+  animation: rx-horo-opal-foil 1.35s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+.rx-horo-apex-idle-sheen {
+  animation: rx-horo-apex-idle-sheen 5.8s cubic-bezier(0.22, 1, 0.36, 1) 1.5s infinite;
+}
+
+.rx-horo-ring-lock {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rx-horo-ring-lock 1.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-compass-lock {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rx-horo-compass-lock 1.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-octagon-settle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rx-horo-octagon-settle 1.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-stroke-trace {
+  stroke-dasharray: var(--rx-trace-len, 784);
+  stroke-dashoffset: var(--rx-trace-len, 784);
+  animation: rx-horo-stroke-trace 1.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-escapement-cw {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rx-horo-escapement-cw 1.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-horo-escapement-ccw {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rx-horo-escapement-ccw 1.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-horo-crest-standard,
+  .rx-horo-crest-titanium,
+  .rx-horo-crest-cobalt,
+  .rx-horo-crest-eclipse-rim,
+  .rx-horo-crest-opal,
+  .rx-horo-crest-void,
+  .rx-horo-crest-apex,
+  .rx-horo-rim-sweep,
+  .rx-horo-crystal-sheen,
+  .rx-horo-titanium-wipe,
+  .rx-horo-vertical-slit,
+  .rx-horo-anamorphic-h,
+  .rx-horo-anamorphic-h-reverse,
+  .rx-horo-solar-corona,
+  .rx-horo-cathedral-bloom,
+  .rx-horo-opal-foil,
+  .rx-horo-apex-idle-sheen,
+  .rx-horo-ring-lock,
+  .rx-horo-compass-lock,
+  .rx-horo-octagon-settle,
+  .rx-horo-stroke-trace,
+  .rx-horo-escapement-cw,
+  .rx-horo-escapement-ccw {
+    animation: none !important;
+  }
+}
+
+[data-data-saver="true"] .rx-horo-crest-standard,
+[data-data-saver="true"] .rx-horo-crest-titanium,
+[data-data-saver="true"] .rx-horo-crest-cobalt,
+[data-data-saver="true"] .rx-horo-crest-eclipse-rim,
+[data-data-saver="true"] .rx-horo-crest-opal,
+[data-data-saver="true"] .rx-horo-crest-void,
+[data-data-saver="true"] .rx-horo-crest-apex,
+[data-data-saver="true"] .rx-horo-rim-sweep,
+[data-data-saver="true"] .rx-horo-crystal-sheen,
+[data-data-saver="true"] .rx-horo-titanium-wipe,
+[data-data-saver="true"] .rx-horo-vertical-slit,
+[data-data-saver="true"] .rx-horo-anamorphic-h,
+[data-data-saver="true"] .rx-horo-anamorphic-h-reverse,
+[data-data-saver="true"] .rx-horo-solar-corona,
+[data-data-saver="true"] .rx-horo-cathedral-bloom,
+[data-data-saver="true"] .rx-horo-opal-foil,
+[data-data-saver="true"] .rx-horo-apex-idle-sheen,
+[data-data-saver="true"] .rx-horo-ring-lock,
+[data-data-saver="true"] .rx-horo-compass-lock,
+[data-data-saver="true"] .rx-horo-octagon-settle,
+[data-data-saver="true"] .rx-horo-stroke-trace,
+[data-data-saver="true"] .rx-horo-escapement-cw,
+[data-data-saver="true"] .rx-horo-escapement-ccw {
+  animation: none !important;
+}
 
