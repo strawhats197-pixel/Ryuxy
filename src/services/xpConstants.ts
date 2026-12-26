@@ -21,13 +21,13 @@ export const XP_REBALANCE_VERSION = 'xp_rebalance_v4_10seq';
 export type SequenceTierKey =
   | 'newbie'          // Seq 9 · Initiate (Forged Titanium)
   | 'wanderer'        // Seq 8 · Wanderer (Glacial Jade)
-  | 'otaku'           // Seq 7 · Awakened (Radiant Citrine & Brushed Titanium)
-  | 'conqueror'       // Seq 6 · Conqueror (Crimson Iron & Blood Garnet)
-  | 'elite'           // Seq 5 · Beyonder (Royal Amethyst)
-  | 'transcended'     // Seq 4 · Ascendant (Astral Cobalt & Smoked Platinum)
-  | 'mythic'          // Seq 3 · Supreme (Molten Solar-Amber)
+  | 'otaku'           // Seq 7 · Awakened (Arctic Sapphire & Brushed Titanium)
+  | 'conqueror'       // Seq 6 · Conqueror (Midnight Cobalt)
+  | 'elite'           // Seq 5 · Saint (Royal Amethyst)
+  | 'transcended'     // Seq 4 · Ascendant (Imperial Forest Emerald & Obsidian)
+  | 'mythic'          // Seq 3 · Beyonder (Molten Solar-Amber)
   | 'seeker'          // Seq 2 · Eternal (Opal Aurora)
-  | 'emperor'         // Seq 1 · Primordial (Sovereign Gold & Imperial Ruby)
+  | 'emperor'         // Seq 1 · Primordial (Obsidian & Molten Antique Gold)
   | 'transcended_apex'; // Seq 0 · Transcended (Rose-Gold & Blood Ruby)
 
 export type SequenceNumber = 9 | 8 | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0;
@@ -39,9 +39,9 @@ export interface SequenceTierMeta {
   rankIndex: number;
   label: string;       // e.g. 'Sequence 3'
   shortLabel: string;  // e.g. 'SEQ 3'
-  title: string;       // e.g. 'Supreme'
-  fullLabel: string;   // e.g. 'Sequence 3 · Supreme'
-  compactBadge: string; // e.g. 'SEQ 3 · SUPREME'
+  title: string;       // e.g. 'Beyonder'
+  fullLabel: string;   // e.g. 'Sequence 3 · Beyonder'
+  compactBadge: string; // e.g. 'SEQ 3 · BEYONDER'
   materialName: string;
   emblemKey: SequenceTierKey;
   minXp: number;
@@ -103,15 +103,15 @@ export const SEQUENCE_TIERS: readonly SequenceTierMeta[] = [
     title: 'Awakened',
     fullLabel: 'Sequence 7 · Awakened',
     compactBadge: 'SEQ 7 · AWAKENED',
-    materialName: 'Radiant Citrine & Brushed Titanium',
+    materialName: 'Arctic Sapphire & Brushed Titanium',
     emblemKey: 'otaku',
     minXp: 15000,
     maxXp: 39999,
     minLevel: 3,
     maxLevel: 3,
-    color: '#EAB308',
-    secondaryColor: '#FDE047',
-    subtitle: 'The radiant-citrine veil parts — a sculpted aegis shield guards your awakening path.',
+    color: '#38BDF8',
+    secondaryColor: '#7DD3FC',
+    subtitle: 'A layered brushed-titanium aegis guarding a razor-cut arctic sapphire star.',
   },
   {
     sequenceNumber: 6,
@@ -121,24 +121,24 @@ export const SEQUENCE_TIERS: readonly SequenceTierMeta[] = [
     title: 'Conqueror',
     fullLabel: 'Sequence 6 · Conqueror',
     compactBadge: 'SEQ 6 · CONQUEROR',
-    materialName: 'Crimson Iron & Blood Garnet',
+    materialName: 'Midnight Cobalt',
     emblemKey: 'conqueror',
     minXp: 40000,
     maxXp: 99999,
     minLevel: 4,
     maxLevel: 4,
-    color: '#DC2626',
-    secondaryColor: '#EF4444',
-    subtitle: 'Razor-forged dark titanium wings locked around twin blood-garnet cores.',
+    color: '#6366F1',
+    secondaryColor: '#818CF8',
+    subtitle: 'A forged brushed-platinum war-crown enthroned around a blazing midnight-cobalt sapphire.',
   },
   {
     sequenceNumber: 5,
     rankIndex: 5,
     label: 'Sequence 5',
     shortLabel: 'SEQ 5',
-    title: 'Beyonder',
-    fullLabel: 'Sequence 5 · Beyonder',
-    compactBadge: 'SEQ 5 · BEYONDER',
+    title: 'Saint',
+    fullLabel: 'Sequence 5 · Saint',
+    compactBadge: 'SEQ 5 · SAINT',
     materialName: 'Royal Amethyst',
     emblemKey: 'elite',
     minXp: 100000,
@@ -147,7 +147,7 @@ export const SEQUENCE_TIERS: readonly SequenceTierMeta[] = [
     maxLevel: 5,
     color: '#A855F7',
     secondaryColor: '#D8B4FE',
-    subtitle: 'Stepping beyond ordinary archives into a faceted royal-amethyst chronometer seal.',
+    subtitle: 'Sanctified in royal amethyst — a faceted chronometer seal of serene authority.',
   },
   {
     sequenceNumber: 4,
@@ -157,24 +157,24 @@ export const SEQUENCE_TIERS: readonly SequenceTierMeta[] = [
     title: 'Ascendant',
     fullLabel: 'Sequence 4 · Ascendant',
     compactBadge: 'SEQ 4 · ASCENDANT',
-    materialName: 'Astral Cobalt & Smoked Platinum',
+    materialName: 'Imperial Emerald & Obsidian',
     emblemKey: 'transcended',
     minXp: 200000,
     maxXp: 349999,
     minLevel: 6,
     maxLevel: 6,
-    color: '#2563EB',
-    secondaryColor: '#60A5FA',
-    subtitle: 'An ascending platinum apex piercing a swirling cobalt-sapphire nebula.',
+    color: '#059669',
+    secondaryColor: '#10B981',
+    subtitle: 'Ascending through uncharted tiers beneath a radiant imperial-emerald compass star.',
   },
   {
     sequenceNumber: 3,
     rankIndex: 7,
     label: 'Sequence 3',
     shortLabel: 'SEQ 3',
-    title: 'Supreme',
-    fullLabel: 'Sequence 3 · Supreme',
-    compactBadge: 'SEQ 3 · SUPREME',
+    title: 'Beyonder',
+    fullLabel: 'Sequence 3 · Beyonder',
+    compactBadge: 'SEQ 3 · BEYONDER',
     materialName: 'Molten Solar-Amber',
     emblemKey: 'mythic',
     minXp: 350000,
@@ -183,7 +183,7 @@ export const SEQUENCE_TIERS: readonly SequenceTierMeta[] = [
     maxLevel: 7,
     color: '#FB923C',
     secondaryColor: '#FEF08A',
-    subtitle: 'Forged in flame, rising across legends on molten solar-amber wings.',
+    subtitle: 'Stepping beyond mortal limits on blazing solar-amber phoenix wings.',
   },
   {
     sequenceNumber: 2,
@@ -211,15 +211,15 @@ export const SEQUENCE_TIERS: readonly SequenceTierMeta[] = [
     title: 'Primordial',
     fullLabel: 'Sequence 1 · Primordial',
     compactBadge: 'SEQ 1 · PRIMORDIAL',
-    materialName: 'Sovereign Gold & Imperial Ruby',
+    materialName: 'Monarch Violet & Void Obsidian',
     emblemKey: 'emperor',
     minXp: 750000,
     maxXp: 999999,
     minLevel: 9,
     maxLevel: 9,
-    color: '#D4AF37',
-    secondaryColor: '#F5D061',
-    subtitle: 'Five ancient blades forged in obsidian and sovereign gold around an imperial ruby core.',
+    color: '#7C3AED',
+    secondaryColor: '#C084FC',
+    subtitle: 'Forged in primordial shadow — pitch-black obsidian arcs cradling an abyssal monarch-violet prism.',
   },
   {
     sequenceNumber: 0,

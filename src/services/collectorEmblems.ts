@@ -3,13 +3,13 @@ import {SEQUENCE_EMBLEM_ASSETS} from '../assets/sequenceEmblems';
 export type CollectorEmblemKey =
   | 'newbie'           // Seq 9 · Initiate — Forged Titanium
   | 'wanderer'         // Seq 8 · Wanderer — Glacial Jade
-  | 'otaku'            // Seq 7 · Awakened — Radiant Citrine & Brushed Titanium
-  | 'conqueror'        // Seq 6 · Conqueror — Crimson Iron & Blood Garnet
-  | 'elite'            // Seq 5 · Beyonder — Royal Amethyst
-  | 'transcended'      // Seq 4 · Ascendant — Astral Cobalt & Smoked Platinum
-  | 'mythic'           // Seq 3 · Supreme — Molten Solar-Amber
+  | 'otaku'            // Seq 7 · Awakened — Arctic Sapphire & Brushed Titanium
+  | 'conqueror'        // Seq 6 · Conqueror — Midnight Cobalt
+  | 'elite'            // Seq 5 · Saint — Royal Amethyst
+  | 'transcended'      // Seq 4 · Ascendant — Imperial Forest Emerald & Obsidian
+  | 'mythic'           // Seq 3 · Beyonder — Molten Solar-Amber
   | 'seeker'           // Seq 2 · Eternal — Opal Aurora
-  | 'emperor'          // Seq 1 · Primordial — Sovereign Gold & Imperial Ruby
+  | 'emperor'          // Seq 1 · Primordial — Obsidian & Molten Antique Gold
   | 'transcended_apex' // Seq 0 · Transcended — Rose-Gold & Blood Ruby
   | 'knight'           // Legacy alias mapped to Conqueror
   | 'sentinel'         // Staff role emblem
@@ -107,8 +107,8 @@ export const COLLECTOR_EMBLEMS: Record<CollectorEmblemKey, CollectorEmblemMeta> 
     rimRgba: SEQUENCE_EMBLEM_ASSETS.otaku.rimRgba,
     surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.otaku.surfaceTintRgba,
     titleGradientClass: SEQUENCE_EMBLEM_ASSETS.otaku.titleGradientClass,
-    insigniaLabel: 'Sculpted Aegis Shield & Citrine Core',
-    description: 'The radiant-citrine veil parts — a sculpted aegis shield guards your awakening path.',
+    insigniaLabel: 'Sculpted Aegis Shield & Sapphire Core',
+    description: 'A layered brushed-titanium aegis guarding a razor-cut arctic sapphire star.',
   },
   conqueror: {
     key: 'conqueror',
@@ -125,13 +125,13 @@ export const COLLECTOR_EMBLEMS: Record<CollectorEmblemKey, CollectorEmblemMeta> 
     rimRgba: SEQUENCE_EMBLEM_ASSETS.conqueror.rimRgba,
     surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.conqueror.surfaceTintRgba,
     titleGradientClass: SEQUENCE_EMBLEM_ASSETS.conqueror.titleGradientClass,
-    insigniaLabel: 'Crimson Shard-Wing Seal',
-    description: 'Razor-forged dark titanium wings locked around twin blood-garnet cores.',
+    insigniaLabel: 'Sculpted War-Crown & Cobalt Core',
+    description: 'A forged brushed-platinum war-crown enthroned around a blazing midnight-cobalt sapphire.',
   },
   elite: {
     key: 'elite',
     kind: 'level',
-    title: 'Beyonder',
+    title: 'Saint',
     materialName: SEQUENCE_EMBLEM_ASSETS.elite.materialName,
     imageSrc: SEQUENCE_EMBLEM_ASSETS.elite.imageSrc,
     minLevel: 5,
@@ -143,8 +143,8 @@ export const COLLECTOR_EMBLEMS: Record<CollectorEmblemKey, CollectorEmblemMeta> 
     rimRgba: SEQUENCE_EMBLEM_ASSETS.elite.rimRgba,
     surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.elite.surfaceTintRgba,
     titleGradientClass: SEQUENCE_EMBLEM_ASSETS.elite.titleGradientClass,
-    insigniaLabel: 'Royal Amethyst Hexagonal Core',
-    description: 'Stepping beyond ordinary archives into a faceted royal-amethyst chronometer seal.',
+    insigniaLabel: 'Octagonal Fluted Amethyst Crystal Crest',
+    description: 'Sanctified in royal amethyst — a faceted chronometer seal of serene authority.',
   },
   transcended: {
     key: 'transcended',
@@ -161,13 +161,13 @@ export const COLLECTOR_EMBLEMS: Record<CollectorEmblemKey, CollectorEmblemMeta> 
     rimRgba: SEQUENCE_EMBLEM_ASSETS.transcended.rimRgba,
     surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.transcended.surfaceTintRgba,
     titleGradientClass: SEQUENCE_EMBLEM_ASSETS.transcended.titleGradientClass,
-    insigniaLabel: 'Astral Apex & Nebula Seal',
-    description: 'An ascending platinum apex piercing a swirling cobalt-sapphire nebula.',
+    insigniaLabel: 'Imperial Emerald Filigree Compass',
+    description: 'Ascending through uncharted tiers beneath a radiant imperial-emerald compass star.',
   },
   mythic: {
     key: 'mythic',
     kind: 'level',
-    title: 'Supreme',
+    title: 'Beyonder',
     materialName: SEQUENCE_EMBLEM_ASSETS.mythic.materialName,
     imageSrc: SEQUENCE_EMBLEM_ASSETS.mythic.imageSrc,
     minLevel: 7,
@@ -179,8 +179,8 @@ export const COLLECTOR_EMBLEMS: Record<CollectorEmblemKey, CollectorEmblemMeta> 
     rimRgba: SEQUENCE_EMBLEM_ASSETS.mythic.rimRgba,
     surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.mythic.surfaceTintRgba,
     titleGradientClass: SEQUENCE_EMBLEM_ASSETS.mythic.titleGradientClass,
-    insigniaLabel: 'Molten Solar-Amber Phoenix',
-    description: 'Forged in flame, rising across legends on molten solar-amber wings.',
+    insigniaLabel: 'Imperial Solar-Phoenix Sun-Crest',
+    description: 'Stepping beyond mortal limits on blazing solar-amber phoenix wings.',
   },
   seeker: {
     key: 'seeker',
@@ -215,8 +215,8 @@ export const COLLECTOR_EMBLEMS: Record<CollectorEmblemKey, CollectorEmblemMeta> 
     rimRgba: SEQUENCE_EMBLEM_ASSETS.emperor.rimRgba,
     surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.emperor.surfaceTintRgba,
     titleGradientClass: SEQUENCE_EMBLEM_ASSETS.emperor.titleGradientClass,
-    insigniaLabel: 'Sovereign Five-Blade Seal',
-    description: 'Five ancient blades forged in obsidian and sovereign gold around an imperial ruby core.',
+    insigniaLabel: 'Obsidian Astrolabe & Monarch Violet Prism',
+    description: 'Forged in primordial shadow — pitch-black obsidian arcs cradling an abyssal monarch-violet prism.',
   },
   transcended_apex: {
     key: 'transcended_apex',
@@ -251,8 +251,8 @@ export const COLLECTOR_EMBLEMS: Record<CollectorEmblemKey, CollectorEmblemMeta> 
     rimRgba: SEQUENCE_EMBLEM_ASSETS.conqueror.rimRgba,
     surfaceTintRgba: SEQUENCE_EMBLEM_ASSETS.conqueror.surfaceTintRgba,
     titleGradientClass: SEQUENCE_EMBLEM_ASSETS.conqueror.titleGradientClass,
-    insigniaLabel: 'Crimson Shard-Wing Seal',
-    description: 'Razor-forged dark titanium wings locked around twin blood-garnet cores.',
+    insigniaLabel: 'Crossed Vanguard Blades & Cobalt Seal',
+    description: 'Commanding conquered archives behind twin forged blades and a midnight-cobalt seal.',
   },
   sentinel: {
     key: 'sentinel',

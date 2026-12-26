@@ -181,7 +181,6 @@ import {
   getEffectiveUserRole,
   resolveDisplayedTop5Badges,
 } from '../services/part2Logic';
-import {TabPillGlide} from '../components/MicroInteractions';
 import {getSequenceByXp, getSequenceProgress} from '../services/xpConstants';
 import {
   isSwipeTargetBlocked,
@@ -2689,88 +2688,118 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 : wrappedPeriod === 'yearly'
                 ? yearlyWrappedStats
                 : monthlyWrappedStats;
+            const wrappedTabIdx =
+              wrappedPeriod === 'monthly' ? 0 : wrappedPeriod === 'yearly' ? 1 : 2;
             return (
-              <section className="rx-ob-card w-full max-w-full rounded-2xl overflow-hidden min-w-0 box-border">
-                <div className="p-4 space-y-3.5">
-                  {/* Top Header: Dynamic Month Wrapped + Top Genre (no duplicated streak) | Subtle gold Wrapped pill */}
+              <section className="rx-wrapped-bezel-shell relative w-full max-w-full min-w-0 box-border">
+                <div className="rx-wrapped-bezel-inner relative w-full overflow-hidden">
+                <div className="relative z-10 p-4 space-y-3.5">
+                  {/* Top Header: Dynamic Month Wrapped + Top Genre | Sculpted Champagne-Obsidian Wrapped pill */}
                   <div className="flex items-center justify-between gap-2 min-w-0">
                     <div className="min-w-0">
-                      <h3 className="font-display text-sm sm:text-[15px] font-bold text-white leading-snug truncate">
+                      <h3 className="font-display text-sm sm:text-[15px] font-semibold text-white/95 leading-snug truncate">
                         {activeWrapped.monthLabel} Wrapped
                       </h3>
-                      <p className="text-[11.5px] text-slate-400 leading-snug truncate mt-0.5">
-                        Top Genre: <span className="text-slate-200 font-medium">{activeWrapped.topGenre}</span>
+                      <p className="text-[11.5px] text-white/50 leading-snug truncate mt-0.5">
+                        Top Genre: <span className="text-white/80 font-medium">{activeWrapped.topGenre}</span>
                       </p>
                     </div>
                     <button
                       type="button"
                       data-testid="profile-wrapped-btn"
                       onClick={() => setWrappedOpen(true)}
-                      className="rx-wrapped-gold-btn px-4 py-2 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer"
+                      className="rx-wrapped-gold-btn px-3.5 py-1.5 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 cursor-pointer"
                     >
-                      <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                      <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#F3D37A]" />
                       <span>
                         <span className="hidden min-[420px]:inline">Ryuxy </span>Wrapped
                       </span>
                     </button>
                   </div>
 
-                  {/* Borderless TabPillGlide Segmented Control: Monthly | Yearly | All-Time */}
-                  <TabPillGlide<'monthly' | 'yearly' | 'all_time'>
-                    ariaLabel="Stats period"
-                    variant="neutral"
-                    value={wrappedPeriod}
-                    onChange={setWrappedPeriod}
-                    options={[
-                      {value: 'monthly', label: 'Monthly'},
-                      {value: 'yearly', label: 'Yearly'},
-                      {value: 'all_time', label: 'All-Time'},
-                    ]}
-                    buttonClassName="min-h-[30px] text-[11.5px]"
-                  />
+                  {/* Recessed Obsidian Segmented Track: Monthly | Yearly | All-Time */}
+                  <div
+                    role="tablist"
+                    aria-label="Stats period"
+                    className="relative grid grid-cols-3 bg-black/45 border border-white/[0.06] rounded-xl p-1 shadow-[inset_0_1px_2px_rgba(0,0,0,0.45)]"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-lg bg-white/[0.11] border border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_2px_8px_rgba(0,0,0,0.35)] transition-transform duration-200 ease-out"
+                      style={{
+                        transform: `translate3d(${wrappedTabIdx * 100}%, 0, 0)`,
+                      }}
+                    />
+                    {(
+                      [
+                        {value: 'monthly', label: 'Monthly'},
+                        {value: 'yearly', label: 'Yearly'},
+                        {value: 'all_time', label: 'All-Time'},
+                      ] as const
+                    ).map((opt) => {
+                      const active = wrappedPeriod === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setWrappedPeriod(opt.value)}
+                          className={`relative z-10 min-h-[30px] px-2 rounded-lg text-[11.5px] whitespace-nowrap transition-colors cursor-pointer ${
+                            active
+                              ? 'text-white font-semibold'
+                              : 'text-white/45 hover:text-white/75 font-medium'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                  {/* Borderless 3-Column KPI Row */}
-                  <div className="grid grid-cols-3 gap-2 pt-1 tabular-nums">
-                    <div className="text-center">
-                      <div className="font-mono text-xl sm:text-[22px] font-bold text-white leading-tight">
+                  {/* 3 Elevated Obsidian Stat Wells */}
+                  <div className="grid grid-cols-3 gap-2 tabular-nums">
+                    <div className="bg-black/35 border border-white/[0.05] rounded-xl py-3 px-2 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+                      <div className="text-[20px] font-semibold text-white/95 leading-tight tabular-nums">
                         {activeWrapped.titlesCompleted.toLocaleString()}
                       </div>
-                      <div className="text-[11px] font-medium text-slate-400 mt-0.5">
+                      <div className="text-[11px] text-white/45 tracking-wide mt-0.5">
                         Completed
                       </div>
                     </div>
-                    <div className="text-center">
-                      <div className="font-mono text-xl sm:text-[22px] font-bold text-white leading-tight">
+                    <div className="bg-black/35 border border-white/[0.05] rounded-xl py-3 px-2 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+                      <div className="text-[20px] font-semibold text-white/95 leading-tight tabular-nums">
                         {activeWrapped.episodesLogged.toLocaleString()}
                       </div>
-                      <div className="text-[11px] font-medium text-slate-400 mt-0.5">
+                      <div className="text-[11px] text-white/45 tracking-wide mt-0.5">
                         Episodes
                       </div>
                     </div>
-                    <div className="text-center">
-                      <div className="font-mono text-xl sm:text-[22px] font-bold text-white leading-tight">
+                    <div className="bg-black/35 border border-white/[0.05] rounded-xl py-3 px-2 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+                      <div className="text-[20px] font-semibold text-white/95 leading-tight tabular-nums">
                         {activeWrapped.chaptersLogged.toLocaleString()}
                       </div>
-                      <div className="text-[11px] font-medium text-slate-400 mt-0.5">
+                      <div className="text-[11px] text-white/45 tracking-wide mt-0.5">
                         Chapters
                       </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Subtle Bottom Divider Row: Analytics & Details */}
+                {/* Hairline Footer Row: Analytics & Details */}
                 <button
                   type="button"
                   data-testid="open-taste-analytics-btn"
                   onClick={() => setAnalyticsPageOpen(true)}
-                  className="rx-ob-divider w-full border-t px-4 py-3 flex items-center justify-between gap-2 text-xs font-semibold text-slate-200 hover:bg-white/[0.03] transition-colors cursor-pointer"
+                  className="relative z-10 w-full border-t border-white/[0.06] bg-white/[0.015] hover:bg-white/[0.035] active:bg-white/[0.04] px-4 py-3 flex items-center justify-between gap-2 text-xs font-medium text-white/70 hover:text-white/90 transition-colors cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-2">
-                    <BarChart3 className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    <BarChart3 className="w-3.5 h-3.5 text-white/55 shrink-0" />
                     <span>Analytics &amp; Details</span>
                   </span>
-                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                  <ChevronRight className="w-4 h-4 text-white/40 shrink-0" />
                 </button>
+                </div>
               </section>
             );
           })()}

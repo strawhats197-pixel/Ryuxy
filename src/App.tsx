@@ -29,7 +29,7 @@ import {
 } from './components/NavEnergyWave';
 import {NavTabIcon, NavTabKey} from './components/NavTabIcon';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
-import {RaphaelHeaderSigil} from './components/RaphaelHeaderSigil';
+import {RaphaelMark} from './components/RaphaelMark';
 import {RyuCompanionOverlay} from './components/RyuCompanionOverlay';
 import {RyuxyLaunchSplash} from './components/RyuxyLaunchSplash';
 import {RyuxyLoader} from './components/RyuxyLoader';
@@ -1777,12 +1777,12 @@ const AppShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setRaphaelOpen(true)}
-              className={`rx-raphael-pill min-h-[38px] px-3 rounded-full text-xs font-semibold tracking-wide text-[#f2dfb0] hover:brightness-110 active:scale-[0.98] flex items-center justify-center gap-1.5 shrink-0 transition-all backdrop-blur-md ${
+              className={`rx-raphael-flagship-pill h-[36px] pl-3 pr-3.5 rounded-full text-[13px] font-semibold tracking-[0.02em] text-[#F7EFE0] active:scale-[0.96] flex items-center justify-center gap-2 shrink-0 whitespace-nowrap cursor-pointer ${
                 ['explore', 'manga', 'lists'].includes(activeTab) ? 'flex-1' : ''
               }`}
               title="Open Raphael"
             >
-              <RaphaelHeaderSigil size={24} />
+              <RaphaelMark size={16} className="shrink-0" />
               <span>Raphael</span>
             </button>
           </div>
@@ -1928,10 +1928,10 @@ const AppShell: React.FC = () => {
                 }
                 setRaphaelOpen(true);
               }}
-              className="rx-raphael-pill min-h-[32px] px-2.5 rounded-full text-[11.5px] font-semibold tracking-wide text-[#f2dfb0] hover:brightness-110 active:scale-[0.97] inline-flex items-center gap-1.5 shrink-0 transition-all backdrop-blur-md"
+              className="rx-raphael-flagship-pill h-[36px] pl-3 pr-3.5 rounded-full text-[13px] font-semibold tracking-[0.02em] text-[#F7EFE0] active:scale-[0.96] inline-flex items-center gap-2 shrink-0 whitespace-nowrap cursor-pointer"
               aria-label="Open Raphael"
             >
-              <RaphaelHeaderSigil size={22} />
+              <RaphaelMark size={16} className="shrink-0" />
               <span>Raphael</span>
             </button>
             <button

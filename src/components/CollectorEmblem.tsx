@@ -8,6 +8,12 @@ import {
 } from '../services/collectorEmblems';
 import {HAPTIC_INCREMENT_MS, triggerHaptic} from '../services/haptics';
 
+import {
+  buildRegularPolygonPoints,
+  getBreakoutFrameSpec,
+  PERIMETER_PARTICLE_SEEDS,
+} from '../utils/sequenceBreakout';
+
 export interface CollectorEmblemProps {
   emblemKey: CollectorEmblemKey;
   sizePx?: number;
@@ -21,21 +27,58 @@ export interface CollectorEmblemProps {
   raw?: boolean;
 }
 
-/**
- * Tier-escalating architectural bezel & silhouette breakout frame rendered
- * cleanly over/around the frosted-obsidian medallion PNG with overflow-visible.
- * Escalates authentically from restrained Lv.1 Titanium coin -> riveted Knight ->
- * octagonal diamond-cornered Elite -> solar-spiked Emperor -> celestial-breakout Transcended,
- * plus hexagonal Sentinel & sovereign layered 24k Monarch.
- */
-const TierBezelArchitecture: React.FC<{
+export interface TierBezelArchitectureProps {
   emblemKey: CollectorEmblemKey;
   compact: boolean;
-}> = ({emblemKey, compact}) => {
+  /** Render either full breakout frame or split into outer frame vs cardinal spires/pips for 4-stage assembly */
+  layer?: 'all' | 'frame' | 'spires';
+}
+
+/**
+ * Tier-escalating architectural breakout outer frame rendered strictly OUTSIDE
+ * the circular watch-medallion PNG with overflow-visible.
+ * Covers ALL 10 Sequences (Initiate -> Transcended) plus preserved Sentinel & Monarch roles.
+ */
+export const TierBezelArchitecture: React.FC<TierBezelArchitectureProps> = ({
+  emblemKey,
+  compact,
+  layer = 'all',
+}) => {
   const uid = useId().replace(/:/g, '');
   const meta = COLLECTOR_EMBLEMS[emblemKey] ?? COLLECTOR_EMBLEMS.newbie;
+  const spec = getBreakoutFrameSpec(emblemKey);
+  const showFrame = layer === 'all' || layer === 'frame';
+  const showSpires = (layer === 'all' || layer === 'spires') && !compact;
 
-  // Compact micro rendering (<=26px on small header avatars) keeps role silhouettes clean & legible
+  const octOuter = useMemo(() => buildRegularPolygonPoints(8, 67.4, 60, 60, -22.5), []);
+  const octInner = useMemo(() => buildRegularPolygonPoints(8, 64.2, 60, 60, -22.5), []);
+  const aegisHexOuter = useMemo(() => buildRegularPolygonPoints(6, 65.2, 60, 60, -90), []);
+  const aegisHexMid = useMemo(() => buildRegularPolygonPoints(6, 63.3, 60, 60, -90), []);
+  const aegisHexInner = useMemo(() => buildRegularPolygonPoints(6, 61.4, 60, 60, -90), []);
+  const aegisHexVertices = useMemo(() => {
+    const out: Array<{x: number; y: number; ox: number; oy: number; ix: number; iy: number; deg: number}> = [];
+    for (let i = 0; i < 6; i += 1) {
+      const deg = -90 + i * 60;
+      const rad = (deg * Math.PI) / 180;
+      out.push({
+        x: 60 + 63.3 * Math.cos(rad),
+        y: 60 + 63.3 * Math.sin(rad),
+        ox: 60 + 65.2 * Math.cos(rad),
+        oy: 60 + 65.2 * Math.sin(rad),
+        ix: 60 + 61.4 * Math.cos(rad),
+        iy: 60 + 61.4 * Math.sin(rad),
+        deg,
+      });
+    }
+    return out;
+  }, []);
+  const aegisHexPlatePath = useMemo(() => {
+    const toD = (pts: string) => {
+      const coords = pts.split(' ');
+      return `M ${coords[0]} L ${coords.slice(1).join(' L ')} Z`;
+    };
+    return `${toD(aegisHexOuter)} ${toD(aegisHexInner)}`;
+  }, [aegisHexOuter, aegisHexInner]);
 
   return (
     <svg
@@ -50,51 +93,76 @@ const TierBezelArchitecture: React.FC<{
           <stop offset="48%" stopColor={meta.midHex} />
           <stop offset="100%" stopColor={meta.deepHex} />
         </linearGradient>
-        <linearGradient id={`rx-bz-hi-${uid}`} x1="18" y1="10" x2="96" y2="104" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.88" />
-          <stop offset="42%" stopColor={meta.lightHex} stopOpacity="0.92" />
-          <stop offset="100%" stopColor={meta.midHex} stopOpacity="0.65" />
+        <linearGradient id={`rx-bz-ti-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F1F5F9" />
+          <stop offset="42%" stopColor="#94A3B8" />
+          <stop offset="78%" stopColor="#475569" />
+          <stop offset="100%" stopColor="#CBD5E1" />
         </linearGradient>
-        <linearGradient id={`rx-bz-emp-${uid}`} x1="12" y1="10" x2="108" y2="110" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FEF08A" />
-          <stop offset="40%" stopColor="#FBBF24" />
-          <stop offset="76%" stopColor="#F59E0B" />
-          <stop offset="100%" stopColor="#B45309" />
+        <linearGradient id={`rx-bz-ice-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E0F2FE" />
+          <stop offset="35%" stopColor="#7DD3FC" />
+          <stop offset="72%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#0369A1" />
         </linearGradient>
-        <linearGradient id={`rx-bz-phoenix-${uid}`} x1="12" y1="10" x2="108" y2="110" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FEF08A" />
-          <stop offset="45%" stopColor="#FBBF24" />
-          <stop offset="78%" stopColor="#FB923C" />
-          <stop offset="100%" stopColor="#C2410C" />
-        </linearGradient>
-        <linearGradient id={`rx-bz-opal-${uid}`} x1="8" y1="8" x2="112" y2="112" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#A5F3FC" />
-          <stop offset="48%" stopColor="#F5D0FE" />
-          <stop offset="100%" stopColor="#FEF3C7" />
-        </linearGradient>
-        <linearGradient id={`rx-bz-velvetruby-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFE4E6" />
-          <stop offset="38%" stopColor="#F43F5E" />
-          <stop offset="76%" stopColor="#BE123C" />
-          <stop offset="100%" stopColor="#881337" />
-        </linearGradient>
-        <linearGradient id={`rx-bz-conqueror-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
+        <linearGradient id={`rx-bz-gunmetal-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#E2E8F0" />
-          <stop offset="38%" stopColor="#94A3B8" />
+          <stop offset="30%" stopColor="#64748B" />
+          <stop offset="68%" stopColor="#334155" />
+          <stop offset="100%" stopColor="#991B1B" />
+        </linearGradient>
+        <linearGradient id={`rx-bz-oxblood-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#CBD5E1" />
+          <stop offset="34%" stopColor="#818CF8" />
           <stop offset="72%" stopColor="#6366F1" />
           <stop offset="100%" stopColor="#312E81" />
         </linearGradient>
-        <linearGradient id={`rx-bz-smokedplat-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#E5E7EB" />
-          <stop offset="34%" stopColor="#9CA3AF" />
-          <stop offset="70%" stopColor="#52525B" />
-          <stop offset="100%" stopColor="#9F1239" />
+        <linearGradient id={`rx-bz-amethyst-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F3E8FF" />
+          <stop offset="38%" stopColor="#C084FC" />
+          <stop offset="72%" stopColor="#9333EA" />
+          <stop offset="100%" stopColor="#581C87" />
         </linearGradient>
-        <linearGradient id={`rx-bz-primordial-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FEF3C7" />
-          <stop offset="30%" stopColor="#D4AF37" />
-          <stop offset="68%" stopColor="#78612C" />
-          <stop offset="100%" stopColor="#2A2418" />
+        <linearGradient id={`rx-bz-plat-sapph-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#94A3B8" />
+          <stop offset="32%" stopColor="#10B981" />
+          <stop offset="68%" stopColor="#059669" />
+          <stop offset="100%" stopColor="#064E3B" />
+        </linearGradient>
+        <linearGradient id={`rx-bz-solar-${uid}`} x1="12" y1="10" x2="108" y2="110" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="38%" stopColor="#FBBF24" />
+          <stop offset="74%" stopColor="#F97316" />
+          <stop offset="100%" stopColor="#B45309" />
+        </linearGradient>
+        <linearGradient id={`rx-bz-opal-${uid}`} x1="8" y1="8" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#BAE6FD" />
+          <stop offset="48%" stopColor="#F5D0FE" />
+          <stop offset="100%" stopColor="#FEF3C7" />
+        </linearGradient>
+        <linearGradient id={`rx-bz-ti-plate-${uid}`} x1="12" y1="0" x2="108" y2="120" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#94A3B8" />
+          <stop offset="28%" stopColor="#475569" />
+          <stop offset="64%" stopColor="#1E293B" />
+          <stop offset="100%" stopColor="#334155" />
+        </linearGradient>
+        <linearGradient id={`rx-bz-ti-chamfer-${uid}`} x1="0" y1="12" x2="120" y2="108" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E2E8F0" />
+          <stop offset="32%" stopColor="#64748B" />
+          <stop offset="72%" stopColor="#1E293B" />
+          <stop offset="100%" stopColor="#475569" />
+        </linearGradient>
+        <linearGradient id={`rx-bz-imperial-gold-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#C084FC" />
+          <stop offset="34%" stopColor="#9333EA" />
+          <stop offset="70%" stopColor="#7C3AED" />
+          <stop offset="100%" stopColor="#2E1065" />
+        </linearGradient>
+        <linearGradient id={`rx-bz-white-diamond-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E9D5FF" />
+          <stop offset="38%" stopColor="#C084FC" />
+          <stop offset="74%" stopColor="#7C3AED" />
+          <stop offset="100%" stopColor="#3B0764" />
         </linearGradient>
         <linearGradient id={`rx-bz-monarch-rg-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#fff7f5" />
@@ -111,140 +179,840 @@ const TierBezelArchitecture: React.FC<{
         </linearGradient>
       </defs>
 
-      {/* Pure PNG rendering for all 10 Sequence ranks: zero hand-coded SVG bezel overrides */}
+      {/* Seq 9 · Initiate: minimal brushed-titanium hairline ring */}
+      {spec.frameStyle === 'minimal_ring' && showFrame && (
+        <g>
+          <circle
+            cx="60"
+            cy="60"
+            r="62"
+            stroke={`url(#rx-bz-ti-${uid})`}
+            strokeWidth={compact ? 1.5 : 1.15}
+            strokeOpacity="0.58"
+          />
+          {!compact && (
+            <>
+              <path d="M 32 5 A 62 62 0 0 1 88 5" stroke="#F8FAFC" strokeWidth="1" strokeOpacity="0.45" strokeLinecap="round" />
+              <path d="M 32 115 A 62 62 0 0 0 88 115" stroke="#94A3B8" strokeWidth="0.9" strokeOpacity="0.35" strokeLinecap="round" />
+            </>
+          )}
+        </g>
+      )}
+
+      {/* Seq 8 · Wanderer: glacial-jade orbital arc ring */}
+      {spec.frameStyle === 'orbital_arc' && (
+        <g>
+          {showFrame && (
+            <>
+              <circle
+                cx="60"
+                cy="60"
+                r="62"
+                stroke={`url(#rx-bz-m-${uid})`}
+                strokeWidth={compact ? 1.8 : 1.35}
+                strokeOpacity="0.72"
+              />
+              {!compact && (
+                <>
+                  <path d="M 10 22 A 65.4 65.4 0 0 1 110 22" stroke="#99F6E4" strokeWidth="0.95" strokeOpacity="0.55" strokeLinecap="round" />
+                  <path d="M 10 98 A 65.4 65.4 0 0 0 110 98" stroke="#2DD4BF" strokeWidth="0.95" strokeOpacity="0.48" strokeLinecap="round" />
+                </>
+              )}
+            </>
+          )}
+          {showSpires &&
+            [0, 180].map((deg) => (
+              <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                <path
+                  d="M60 -7.2 L63.2 -2.4 L60 1.4 L56.8 -2.4 Z"
+                  fill="#99F6E4"
+                  stroke="#0F766E"
+                  strokeWidth="0.55"
+                  strokeLinejoin="round"
+                />
+              </g>
+            ))}
+        </g>
+      )}
+
+      {/* Seq 7 · Awakened: sleek dark brushed gunmetal-titanium hexagonal Aegis frame + 6 ice-sapphire clasps */}
+      {spec.frameStyle === 'halo_frost' && (
+        <g>
+          {showFrame && (
+            <>
+              {/* Grounded outer depth rim behind slim gunmetal-titanium plate */}
+              <polygon
+                points={aegisHexOuter}
+                fill="none"
+                stroke="#0B1120"
+                strokeWidth={compact ? 2.2 : 1.65}
+                strokeOpacity="0.88"
+                strokeLinejoin="round"
+              />
+              {/* 1) Solid slimmer chamfered dark brushed gunmetal-titanium flange plate */}
+              <path
+                d={aegisHexPlatePath}
+                fill={`url(#rx-bz-ti-plate-${uid})`}
+                fillRule="evenodd"
+                stroke={`url(#rx-bz-ti-chamfer-${uid})`}
+                strokeWidth={compact ? 0.65 : 0.55}
+                strokeLinejoin="round"
+              />
+              {/* Crisp raised razor-thin #E2E8F0 specular bevel crest */}
+              <polygon
+                points={aegisHexMid}
+                fill="none"
+                stroke="#E2E8F0"
+                strokeWidth={compact ? 0.42 : 0.36}
+                strokeOpacity="0.38"
+                strokeLinejoin="round"
+              />
+              {!compact &&
+                aegisHexVertices.map((v, idx) => {
+                  const next = aegisHexVertices[(idx + 1) % 6];
+                  const isLitEdge = idx === 0 || idx === 4 || idx === 5;
+                  return (
+                    <g key={`hex-edge-${idx}`}>
+                      <line
+                        x1={v.ox}
+                        y1={v.oy}
+                        x2={next.ox}
+                        y2={next.oy}
+                        stroke={isLitEdge ? '#E2E8F0' : '#0F172A'}
+                        strokeWidth="0.6"
+                        strokeOpacity={isLitEdge ? 0.62 : 0.78}
+                        strokeLinecap="round"
+                      />
+                      <line
+                        x1={v.ox}
+                        y1={v.oy}
+                        x2={v.ix}
+                        y2={v.iy}
+                        stroke={idx === 0 || idx === 5 ? '#E2E8F0' : '#0F172A'}
+                        strokeWidth="0.48"
+                        strokeOpacity="0.54"
+                      />
+                    </g>
+                  );
+                })}
+              {/* 2) Recessed dark inner bevel groove */}
+              <polygon
+                points={aegisHexInner}
+                fill="none"
+                stroke="#0B1120"
+                strokeWidth={compact ? 1.45 : 1.25}
+                strokeLinejoin="round"
+              />
+              {/* 3) Crisp #38BDF8 inner arctic-sapphire hairline */}
+              <polygon
+                points={aegisHexInner}
+                fill="none"
+                stroke="#38BDF8"
+                strokeWidth={compact ? 0.85 : 0.7}
+                strokeOpacity="0.92"
+                strokeLinejoin="round"
+              />
+            </>
+          )}
+          {showSpires && (
+            <>
+              {aegisHexVertices.map((v, idx) => {
+                const isNorthSouth = idx === 0 || idx === 3;
+                const scale = isNorthSouth ? 0.92 : 0.74;
+                return (
+                  <g
+                    key={`clasp-${idx}`}
+                    transform={`translate(${v.x.toFixed(2)} ${v.y.toFixed(2)}) rotate(${v.deg + 90}) scale(${scale})`}
+                  >
+                    {/* Machined titanium diamond prong setting */}
+                    <path
+                      d="M0 -6.4 L4.8 0 L0 6.4 L-4.8 0 Z"
+                      fill={`url(#rx-bz-ti-plate-${uid})`}
+                      stroke="#1E293B"
+                      strokeWidth="0.6"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d="M0 -5.6 L4.0 0 L0 5.6 L-4.0 0 Z"
+                      fill="#0369A1"
+                      stroke="#7DD3FC"
+                      strokeWidth="0.38"
+                      strokeLinejoin="round"
+                    />
+                    {/* 4-facet 3D ice-sapphire crystal cut */}
+                    <path d="M0 -5.2 L0 0 L-3.6 0 Z" fill="#FFFFFF" fillOpacity="0.88" />
+                    <path d="M0 -5.2 L3.6 0 L0 0 Z" fill="#7DD3FC" fillOpacity="0.95" />
+                    <path d="M0 0 L-3.6 0 L0 5.2 Z" fill="#38BDF8" fillOpacity="0.92" />
+                    <path d="M0 0 L3.6 0 L0 5.2 Z" fill="#0369A1" fillOpacity="0.96" />
+                    <path d="M0 -2.4 L1.5 0 L0 2.4 L-1.5 0 Z" fill="#E0F2FE" fillOpacity="0.72" />
+                  </g>
+                );
+              })}
+            </>
+          )}
+        </g>
+      )}
+
+      {/* Seq 6 · Conqueror: brushed-silver & midnight-cobalt thin halo + 4 cardinal diamond points + 4 tiny diagonal pips */}
+      {spec.frameStyle === 'halo_garnet' && (
+        <g>
+          {showFrame && (
+            <>
+              <circle
+                cx="60"
+                cy="60"
+                r="60.4"
+                stroke={`url(#rx-bz-oxblood-${uid})`}
+                strokeWidth={compact ? 1.9 : 1.25}
+                strokeOpacity="0.92"
+              />
+              {!compact && (
+                <>
+                  <path d="M 12.74 17.44 A 63.6 63.6 0 0 1 107.26 17.44" stroke="#CBD5E1" strokeOpacity="0.46" strokeWidth="0.85" strokeLinecap="round" />
+                  <path d="M 12.74 102.56 A 63.6 63.6 0 0 0 107.26 102.56" stroke="#6366F1" strokeOpacity="0.52" strokeWidth="0.85" strokeLinecap="round" />
+                </>
+              )}
+            </>
+          )}
+          {showSpires && (
+            <>
+              {[0, 90, 180, 270].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -9.8 L63.4 -1.8 L60 1.2 L56.6 -1.8 Z"
+                    fill={`url(#rx-bz-ti-${uid})`}
+                    stroke="#CBD5E1"
+                    strokeWidth="0.5"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M60 -9.4 L60 0.6 L57.0 -1.8 Z" fill="#FFFFFF" fillOpacity="0.48" />
+                  <path
+                    d="M60 -4.2 L61.4 -1.9 L60 0.1 L58.6 -1.9 Z"
+                    fill="#6366F1"
+                    stroke="#E0E7FF"
+                    strokeWidth="0.32"
+                  />
+                </g>
+              ))}
+              {[45, 135, 225, 315].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -6.7 L62.0 -3.2 L60 -0.6 L58.0 -3.2 Z"
+                    fill={`url(#rx-bz-oxblood-${uid})`}
+                    stroke="#E0E7FF"
+                    strokeWidth="0.4"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              ))}
+            </>
+          )}
+        </g>
+      )}
+
+      {/* Seq 5 · Saint: beveled OCTAGONAL royal-amethyst double outer frame + diamond glints */}
+      {spec.frameStyle === 'octagon_amethyst' && (
+        <g>
+          {showFrame && (
+            <>
+              <polygon
+                points={octOuter}
+                fill="none"
+                stroke={`url(#rx-bz-amethyst-${uid})`}
+                strokeWidth={compact ? 2.4 : 1.95}
+                strokeLinejoin="round"
+              />
+              <polygon
+                points={octInner}
+                fill="none"
+                stroke="#E9D5FF"
+                strokeWidth={compact ? 1.0 : 0.9}
+                strokeOpacity="0.58"
+                strokeLinejoin="round"
+              />
+            </>
+          )}
+          {showSpires && (
+            <>
+              {[0, 90, 180, 270].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -12.0 L64.0 -3.2 L60 0.2 L56.0 -3.2 Z"
+                    fill={`url(#rx-bz-amethyst-${uid})`}
+                    stroke="#F3E8FF"
+                    strokeWidth="0.6"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M60 -11.4 L60 -0.4 L56.4 -3.2 Z" fill="#ffffff" fillOpacity="0.45" />
+                </g>
+              ))}
+              {[45, 135, 225, 315].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -9.6 L62.8 -5.0 L60 -1.6 L57.2 -5.0 Z"
+                    fill="#D8B4FE"
+                    stroke="#F3E8FF"
+                    strokeWidth="0.5"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              ))}
+            </>
+          )}
+        </g>
+      )}
+
+      {/* Seq 4 · Ascendant: obsidian-silver & imperial forest-emerald thin halo + 4 cardinal emerald-set spires + 4 tiny diagonal pips */}
+      {spec.frameStyle === 'halo_sapphire' && (
+        <g>
+          {showFrame && (
+            <>
+              <circle
+                cx="60"
+                cy="60"
+                r="60.4"
+                stroke={`url(#rx-bz-plat-sapph-${uid})`}
+                strokeWidth={compact ? 1.9 : 1.25}
+                strokeOpacity="0.92"
+              />
+              {!compact && (
+                <>
+                  <path d="M 12.74 17.44 A 63.6 63.6 0 0 1 107.26 17.44" stroke="#94A3B8" strokeOpacity="0.52" strokeWidth="0.9" strokeLinecap="round" />
+                  <path d="M 12.74 102.56 A 63.6 63.6 0 0 0 107.26 102.56" stroke="#059669" strokeOpacity="0.58" strokeWidth="0.9" strokeLinecap="round" />
+                </>
+              )}
+            </>
+          )}
+          {showSpires && (
+            <>
+              {[0, 90, 180, 270].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -10.2 L63.5 -1.8 L60 1.2 L56.5 -1.8 Z"
+                    fill={`url(#rx-bz-ti-${uid})`}
+                    stroke="#CBD5E1"
+                    strokeWidth="0.5"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M60 -9.8 L60 0.6 L56.9 -1.8 Z" fill="#FFFFFF" fillOpacity="0.48" />
+                  <path
+                    d="M60 -4.2 L61.4 -1.8 L60 0.2 L58.6 -1.8 Z"
+                    fill="#059669"
+                    stroke="#A7F3D0"
+                    strokeWidth="0.32"
+                  />
+                </g>
+              ))}
+              {[45, 135, 225, 315].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -6.9 L62.0 -3.3 L60 -0.6 L58.0 -3.3 Z"
+                    fill="#10B981"
+                    stroke="#A7F3D0"
+                    strokeWidth="0.4"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              ))}
+            </>
+          )}
+        </g>
+      )}
+
+      {/* Seq 3 · Beyonder: golden solar compass double ring + cardinal solar spires */}
+      {spec.frameStyle === 'compass_solar' && (
+        <g>
+          {showFrame && (
+            <>
+              <circle
+                cx="60"
+                cy="60"
+                r="61.9"
+                stroke={`url(#rx-bz-solar-${uid})`}
+                strokeWidth={compact ? 2.4 : 1.95}
+              />
+              {!compact && (
+                <>
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="65.6"
+                    stroke="#FEF08A"
+                    strokeOpacity="0.5"
+                    strokeWidth="0.95"
+                    strokeDasharray="16 6"
+                  />
+                </>
+              )}
+            </>
+          )}
+          {showSpires && (
+            <>
+              {[0, 90, 180, 270].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -14.2 L64.8 -2.2 L60 1.4 L55.2 -2.2 Z"
+                    fill={`url(#rx-bz-solar-${uid})`}
+                    stroke="#FEF08A"
+                    strokeWidth="0.6"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M60 -13.8 L60 0.6 L55.6 -2.2 Z" fill="#FFFBEB" fillOpacity="0.52" />
+                </g>
+              ))}
+              {[45, 135, 225, 315].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -10.2 L62.6 -5.0 L60 -1.6 L57.4 -5.0 Z"
+                    fill="#FB923C"
+                    stroke="#FEF08A"
+                    strokeWidth="0.5"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              ))}
+            </>
+          )}
+        </g>
+      )}
+
+      {/* Seq 2 · Eternal: iridescent opal-diamond halo with elliptical orbital arcs */}
+      {spec.frameStyle === 'opal_halo' && (
+        <g>
+          {showFrame && (
+            <>
+              <circle
+                cx="60"
+                cy="60"
+                r="61.9"
+                stroke={`url(#rx-bz-opal-${uid})`}
+                strokeWidth={compact ? 2.2 : 1.75}
+              />
+              {!compact && (
+                <>
+                  <ellipse
+                    cx="60"
+                    cy="60"
+                    rx="67.5"
+                    ry="62.2"
+                    transform="rotate(-24 60 60)"
+                    stroke="#BAE6FD"
+                    strokeOpacity="0.5"
+                    strokeWidth="0.85"
+                  />
+                  <ellipse
+                    cx="60"
+                    cy="60"
+                    rx="67.5"
+                    ry="62.2"
+                    transform="rotate(24 60 60)"
+                    stroke="#F5D0FE"
+                    strokeOpacity="0.5"
+                    strokeWidth="0.85"
+                  />
+                </>
+              )}
+            </>
+          )}
+          {showSpires && (
+            <>
+              {[0, 90, 180, 270].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -12.6 L64.0 -3.0 L60 0.6 L56.0 -3.0 Z"
+                    fill={`url(#rx-bz-opal-${uid})`}
+                    stroke="#FFFFFF"
+                    strokeWidth="0.55"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              ))}
+              {[45, 135, 225, 315].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -10.0 L62.3 -5.6 L60 -2.2 L57.7 -5.6 Z"
+                    fill="#FEF3C7"
+                    stroke="#E0F2FE"
+                    strokeWidth="0.45"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              ))}
+            </>
+          )}
+        </g>
+      )}
+
+      {/* Seq 1 · Primordial: Shadow Monarch Violet & Void Obsidian thin halo + 4 cardinal diamond points + 4 tiny diagonal pips */}
+      {spec.frameStyle === 'halo_sovereign_gold' && (
+        <g>
+          {showFrame && (
+            <>
+              <circle
+                cx="60"
+                cy="60"
+                r="60.4"
+                stroke={`url(#rx-bz-imperial-gold-${uid})`}
+                strokeWidth={compact ? 1.95 : 1.3}
+                strokeOpacity="0.95"
+              />
+              {!compact && (
+                <>
+                  <path
+                    d="M 12.74 17.44 A 63.6 63.6 0 0 1 107.26 17.44"
+                    stroke={`url(#rx-bz-imperial-gold-${uid})`}
+                    strokeWidth="1.05"
+                    strokeOpacity="0.82"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M 12.74 102.56 A 63.6 63.6 0 0 0 107.26 102.56"
+                    stroke={`url(#rx-bz-white-diamond-${uid})`}
+                    strokeWidth="1.05"
+                    strokeOpacity="0.78"
+                    strokeLinecap="round"
+                  />
+                </>
+              )}
+            </>
+          )}
+          {showSpires && (
+            <>
+              {[0, 90, 180, 270].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -11.4 L64.0 -1.6 L60 1.4 L56.0 -1.6 Z"
+                    fill={`url(#rx-bz-imperial-gold-${uid})`}
+                    stroke="#C084FC"
+                    strokeWidth="0.55"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M60 -11.0 L60 0.8 L56.4 -1.6 Z" fill="#F3E8FF" fillOpacity="0.46" />
+                  <path
+                    d="M60 -4.2 L61.5 -1.6 L60 0.5 L58.5 -1.6 Z"
+                    fill={`url(#rx-bz-white-diamond-${uid})`}
+                    stroke="#E9D5FF"
+                    strokeWidth="0.34"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              ))}
+              {[45, 135, 225, 315].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -7.4 L62.1 -3.4 L60 -0.5 L57.9 -3.4 Z"
+                    fill={`url(#rx-bz-imperial-gold-${uid})`}
+                    stroke="#C084FC"
+                    strokeWidth="0.42"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M60 -5.1 L60.9 -3.4 L60 -2.0 L59.1 -3.4 Z"
+                    fill="#C084FC"
+                    stroke="#F3E8FF"
+                    strokeWidth="0.24"
+                  />
+                </g>
+              ))}
+            </>
+          )}
+        </g>
+      )}
+
+      {/* Seq 0 · Transcended: rose-gold bladed ring + floating sovereign arcs + ruby-tipped spires */}
+      {spec.frameStyle === 'sovereign_rose' && (
+        <g>
+          {showFrame && (
+            <>
+              <circle
+                cx="60"
+                cy="60"
+                r="61.7"
+                stroke={`url(#rx-bz-monarch-rg-${uid})`}
+                strokeWidth={compact ? 2.5 : 2.0}
+              />
+              <circle
+                cx="60"
+                cy="60"
+                r="60.4"
+                stroke="#e11d48"
+                strokeOpacity="0.62"
+                strokeWidth="0.85"
+              />
+              {!compact && (
+                <>
+                  <path
+                    d="M 9.6 17.7 A 65.8 65.8 0 0 1 110.4 17.7"
+                    stroke={`url(#rx-bz-monarch-arc-${uid})`}
+                    strokeWidth="1.2"
+                    strokeOpacity="0.78"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M 9.6 102.3 A 65.8 65.8 0 0 0 110.4 102.3"
+                    stroke={`url(#rx-bz-monarch-arc-${uid})`}
+                    strokeWidth="1.2"
+                    strokeOpacity="0.78"
+                    strokeLinecap="round"
+                  />
+                </>
+              )}
+            </>
+          )}
+          {showSpires && (
+            <>
+              {[0, 90, 180, 270].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -13.4 L64.5 -1.6 L60 1.8 L55.5 -1.6 Z"
+                    fill={`url(#rx-bz-monarch-rg-${uid})`}
+                    stroke="#f2c9bc"
+                    strokeWidth="0.65"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M60 -13.0 L60 0.2 L55.8 -1.6 Z" fill="#fff7f5" fillOpacity="0.58" />
+                  <path
+                    d="M60 -2.6 L61.6 -0.6 L60 1.2 L58.4 -0.6 Z"
+                    fill="#e11d48"
+                    stroke="#ffe4e6"
+                    strokeWidth="0.35"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              ))}
+              {[45, 135, 225, 315].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -9.6 L62.2 -1.2 L60 1.0 L57.8 -1.2 Z"
+                    fill={`url(#rx-bz-monarch-rg-${uid})`}
+                    stroke="#f2c9bc"
+                    strokeWidth="0.5"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M60 -9.4 L61.1 -5.2 L60 -4.0 L58.9 -5.2 Z" fill="#fb7185" fillOpacity="0.92" />
+                </g>
+              ))}
+            </>
+          )}
+        </g>
+      )}
 
       {/* Role — Sentinel ONLY: Preserved hexagonal guardian bezel with electric-sapphire edge light */}
       {emblemKey === 'sentinel' && (
         <g>
-          <polygon
-            points="60,-6.5 117.6,26.8 117.6,93.2 60,126.5 2.4,93.2 2.4,26.8"
-            fill="none"
-            stroke={`url(#rx-bz-m-${uid})`}
-            strokeWidth={compact ? 2.8 : 2.25}
-            strokeLinejoin="round"
-          />
-          <polygon
-            points="60,-2.2 113.8,28.9 113.8,91.1 60,122.2 6.2,91.1 6.2,28.9"
-            fill="none"
-            stroke="#e0f2fe"
-            strokeOpacity="0.52"
-            strokeWidth="0.95"
-            strokeLinejoin="round"
-          />
-          {[0, 180].map((deg) => (
-            <g key={deg} transform={`rotate(${deg} 60 60)`}>
-              <path
-                d="M52 -2.5 L60 -9.5 L68 -2.5 L60 2 Z"
-                fill={`url(#rx-bz-m-${uid})`}
-                stroke="#e0f2fe"
-                strokeWidth="0.85"
+          {showFrame && (
+            <>
+              <polygon
+                points="60,-6.5 117.6,26.8 117.6,93.2 60,126.5 2.4,93.2 2.4,26.8"
+                fill="none"
+                stroke={`url(#rx-bz-m-${uid})`}
+                strokeWidth={compact ? 2.8 : 2.25}
                 strokeLinejoin="round"
               />
-            </g>
-          ))}
+              <polygon
+                points="60,-2.2 113.8,28.9 113.8,91.1 60,122.2 6.2,91.1 6.2,28.9"
+                fill="none"
+                stroke="#e0f2fe"
+                strokeOpacity="0.52"
+                strokeWidth="0.95"
+                strokeLinejoin="round"
+              />
+            </>
+          )}
+          {(layer === 'all' || layer === 'spires') &&
+            [0, 180].map((deg) => (
+              <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                <path
+                  d="M52 -2.5 L60 -9.5 L68 -2.5 L60 2 Z"
+                  fill={`url(#rx-bz-m-${uid})`}
+                  stroke="#e0f2fe"
+                  strokeWidth="0.85"
+                  strokeLinejoin="round"
+                />
+              </g>
+            ))}
         </g>
       )}
 
       {/* Role — Monarch ONLY: Preserved Rose-Gold & Blood Ruby Layered Sovereign Crown-Ring bezel */}
       {emblemKey === 'monarch' && (
         <g>
-          {/* Outer sculpted rose-gold sovereign ring */}
-          <circle
-            cx="60"
-            cy="60"
-            r="61.4"
-            stroke={`url(#rx-bz-monarch-rg-${uid})`}
-            strokeWidth={compact ? 2.6 : 2.1}
-          />
-          {/* Recessed inner luminous blood-ruby hairline ring */}
-          <circle
-            cx="60"
-            cy="60"
-            r="58.2"
-            stroke="#e11d48"
-            strokeOpacity="0.62"
-            strokeWidth="0.95"
-          />
-
-          {/* Subtle static floating outer sovereign halo arcs at top & bottom */}
-          {!compact && (
+          {showFrame && (
             <>
-              <path
-                d="M 9.6 17.7 A 65.8 65.8 0 0 1 110.4 17.7"
-                stroke={`url(#rx-bz-monarch-arc-${uid})`}
-                strokeWidth="1.2"
-                strokeOpacity="0.76"
-                strokeLinecap="round"
+              <circle
+                cx="60"
+                cy="60"
+                r="61.4"
+                stroke={`url(#rx-bz-monarch-rg-${uid})`}
+                strokeWidth={compact ? 2.6 : 2.1}
               />
-              <path
-                d="M 9.6 102.3 A 65.8 65.8 0 0 0 110.4 102.3"
-                stroke={`url(#rx-bz-monarch-arc-${uid})`}
-                strokeWidth="1.2"
-                strokeOpacity="0.76"
-                strokeLinecap="round"
+              <circle
+                cx="60"
+                cy="60"
+                r="58.2"
+                stroke="#e11d48"
+                strokeOpacity="0.62"
+                strokeWidth="0.95"
               />
+              {!compact && (
+                <>
+                  <path
+                    d="M 9.6 17.7 A 65.8 65.8 0 0 1 110.4 17.7"
+                    stroke={`url(#rx-bz-monarch-arc-${uid})`}
+                    strokeWidth="1.2"
+                    strokeOpacity="0.76"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M 9.6 102.3 A 65.8 65.8 0 0 0 110.4 102.3"
+                    stroke={`url(#rx-bz-monarch-arc-${uid})`}
+                    strokeWidth="1.2"
+                    strokeOpacity="0.76"
+                    strokeLinecap="round"
+                  />
+                </>
+              )}
             </>
           )}
 
-          {/* 4 Cardinal Faceted Diamond-Spires */}
-          {[0, 90, 180, 270].map((deg) => (
-            <g key={deg} transform={`rotate(${deg} 60 60)`}>
-              <path
-                d="M60 -12.6 L64.5 -1.4 L60 2.0 L55.5 -1.4 Z"
-                fill={`url(#rx-bz-monarch-rg-${uid})`}
-                stroke="#f2c9bc"
-                strokeWidth="0.7"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M60 -12.4 L60 0.2 L55.8 -1.4 Z"
-                fill="#fff7f5"
-                fillOpacity="0.62"
-              />
-              <path
-                d="M60 -12.2 L60 0.4"
-                stroke="#fff7f5"
-                strokeWidth="0.55"
-                strokeLinecap="round"
-              />
-              <path
-                d="M60 -2.2 L61.5 -0.4 L60 1.4 L58.5 -0.4 Z"
-                fill="#e11d48"
-                stroke="#ffe4e6"
-                strokeWidth="0.35"
-                strokeLinejoin="round"
-              />
-            </g>
-          ))}
-
-          {/* 4 Diagonal Sleek Micro-Spikes */}
-          {!compact &&
-            [45, 135, 225, 315].map((deg) => (
-              <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                <path
-                  d="M60 -9.0 L62.1 -1.1 L60 1.2 L57.9 -1.1 Z"
-                  fill={`url(#rx-bz-monarch-rg-${uid})`}
-                  stroke="#f2c9bc"
-                  strokeWidth="0.55"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M60 -9.0 L61.0 -5.2 L60 -4.2 L59.0 -5.2 Z"
-                  fill="#fb7185"
-                  fillOpacity="0.92"
-                />
-              </g>
-            ))}
+          {(layer === 'all' || layer === 'spires') && (
+            <>
+              {[0, 90, 180, 270].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                  <path
+                    d="M60 -12.6 L64.5 -1.4 L60 2.0 L55.5 -1.4 Z"
+                    fill={`url(#rx-bz-monarch-rg-${uid})`}
+                    stroke="#f2c9bc"
+                    strokeWidth="0.7"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M60 -12.4 L60 0.2 L55.8 -1.4 Z" fill="#fff7f5" fillOpacity="0.62" />
+                  <path d="M60 -12.2 L60 0.4" stroke="#fff7f5" strokeWidth="0.55" strokeLinecap="round" />
+                  <path
+                    d="M60 -2.2 L61.5 -0.4 L60 1.4 L58.5 -0.4 Z"
+                    fill="#e11d48"
+                    stroke="#ffe4e6"
+                    strokeWidth="0.35"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              ))}
+              {!compact &&
+                [45, 135, 225, 315].map((deg) => (
+                  <g key={deg} transform={`rotate(${deg} 60 60)`}>
+                    <path
+                      d="M60 -9.0 L62.1 -1.1 L60 1.2 L57.9 -1.1 Z"
+                      fill={`url(#rx-bz-monarch-rg-${uid})`}
+                      stroke="#f2c9bc"
+                      strokeWidth="0.55"
+                      strokeLinejoin="round"
+                    />
+                    <path d="M60 -9.0 L61.0 -5.2 L60 -4.2 L59.0 -5.2 Z" fill="#fb7185" fillOpacity="0.92" />
+                  </g>
+                ))}
+            </>
+          )}
         </g>
       )}
     </svg>
   );
 };
 
+export interface EmblemAmbientParticlesProps {
+  emblemKey: CollectorEmblemKey;
+  /** Cap count (defaults to spec count) */
+  maxCount?: number;
+  /** Delay offset in ms so ceremony particles ignite at Stage 4 (500ms+) */
+  baseDelayMs?: number;
+  scale?: number;
+  className?: string;
+}
+
+/**
+ * Floating perimeter 4-point star glints, ember sparks, and rose-gold orbs.
+ * Strictly GPU-composited (transform + opacity).
+ */
+export const EmblemAmbientParticles: React.FC<EmblemAmbientParticlesProps> = ({
+  emblemKey,
+  maxCount,
+  baseDelayMs = 500,
+  scale = 1,
+  className = '',
+}) => {
+  const spec = getBreakoutFrameSpec(emblemKey);
+  const count = Math.min(spec.particleCount, maxCount ?? spec.particleCount, PERIMETER_PARTICLE_SEEDS.length);
+  if (count <= 0 || spec.particleMode === 'none') return null;
+
+  const isOrbMode = spec.particleMode === 'ruby_orbs';
+  const isEmberMode = spec.particleMode === 'crimson_embers' || spec.particleMode === 'solar_embers';
+  const isMixedOrbsAndStars =
+    spec.particleMode === 'imperial_sparks' ||
+    spec.particleMode === 'frost_stars' ||
+    spec.particleMode === 'astral_stars' ||
+    spec.particleMode === 'crimson_embers';
+
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-0 overflow-visible ${className}`}
+    >
+      {PERIMETER_PARTICLE_SEEDS.slice(0, count).map((seed, idx) => {
+        const color = spec.particleColors[idx % spec.particleColors.length];
+        const renderStar = isMixedOrbsAndStars ? idx % 2 === 0 : !isOrbMode && !isEmberMode;
+        const size = Math.max(4, Math.round((renderStar ? seed.sizePx + 3.5 : seed.sizePx) * scale));
+        const animClass =
+          isEmberMode && !renderStar
+            ? 'rx-cer-particle-ember'
+            : isOrbMode || (isMixedOrbsAndStars && !renderStar)
+            ? 'rx-cer-particle-orb'
+            : 'rx-cer-particle-star';
+
+        return (
+          <span
+            key={idx}
+            className={`absolute ${animClass}`}
+            style={
+              {
+                left: `${seed.leftPct}%`,
+                top: `${seed.topPct}%`,
+                width: size,
+                height: size,
+                marginLeft: -size / 2,
+                marginTop: -size / 2,
+                animationDelay: `${baseDelayMs + idx * 140}ms`,
+                animationDuration: `${seed.durationSec}s`,
+                '--rx-p-dx': `${Math.round(seed.dxPx * scale)}px`,
+                '--rx-p-dy': `${Math.round(seed.dyPx * scale)}px`,
+              } as React.CSSProperties
+            }
+          >
+            {renderStar ? (
+              <svg viewBox="0 0 16 16" fill="none" className="w-full h-full">
+                <path
+                  d="M8 0.5 L9.5 6.5 L15.5 8 L9.5 9.5 L8 15.5 L6.5 9.5 L0.5 8 L6.5 6.5 Z"
+                  fill={color}
+                />
+              </svg>
+            ) : (
+              <span
+                className="block w-full h-full rounded-full"
+                style={{
+                  backgroundColor: color,
+                  boxShadow: `0 0 ${Math.round(6 * scale)}px ${color}`,
+                }}
+              />
+            )}
+          </span>
+        );
+      })}
+    </div>
+  );
+};
+
 /**
  * Luxury Frosted-Obsidian & Jewel-Metal Collector Emblem.
  * Combines the high-resolution studio-lit medallion PNG (`public/crests/*.png`)
- * with tier-escalating architectural bezels and breakout silhouettes (`overflow-visible`).
+ * with tier-escalating architectural breakout outer frames (`overflow-visible`).
  */
 export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
   emblemKey,
@@ -272,32 +1040,31 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
       : null;
   const imgTintFilter = assetEntry?.imgFilter ?? '';
 
-  // Tight ~115% diameter radial bloom blending cleanly into #0B0D12 at controlled 0.18-0.28 opacity
+  // Smooth luminous radial bloom fading gracefully from ~0.32 at center to 0 at edges
   const ambientGradient = isMonarchRole
-    ? 'radial-gradient(circle, rgba(225,29,72,0.28) 0%, rgba(190,18,60,0.12) 48%, rgba(11,13,18,0) 74%)'
+    ? 'radial-gradient(circle, rgba(225,29,72,0.32) 0%, rgba(190,18,60,0.15) 46%, rgba(11,13,18,0) 74%)'
     : isSentinelRole
-    ? 'radial-gradient(circle, rgba(56,189,248,0.28) 0%, rgba(30,64,175,0.12) 48%, rgba(11,13,18,0) 74%)'
+    ? 'radial-gradient(circle, rgba(56,189,248,0.32) 0%, rgba(30,64,175,0.15) 46%, rgba(11,13,18,0) 74%)'
     : emblemKey === 'otaku'
-    ? 'radial-gradient(circle, rgba(234,179,8,0.26) 0%, rgba(202,138,4,0.10) 50%, rgba(11,13,18,0) 74%)'
+    ? 'radial-gradient(circle, rgba(56,189,248,0.32) 0%, rgba(3,105,161,0.14) 48%, rgba(11,13,18,0) 74%)'
     : emblemKey === 'conqueror' || emblemKey === 'knight'
-    ? 'radial-gradient(circle, rgba(220,38,38,0.26) 0%, rgba(153,27,27,0.11) 50%, rgba(11,13,18,0) 74%)'
+    ? 'radial-gradient(circle, rgba(99,102,241,0.34) 0%, rgba(49,46,129,0.16) 48%, rgba(11,13,18,0) 74%)'
     : emblemKey === 'transcended'
-    ? 'radial-gradient(circle, rgba(37,99,235,0.28) 0%, rgba(29,78,216,0.12) 50%, rgba(11,13,18,0) 74%)'
+    ? 'radial-gradient(circle, rgba(5,150,105,0.36) 0%, rgba(6,78,59,0.20) 48%, rgba(11,13,18,0) 74%)'
     : emblemKey === 'emperor'
-    ? 'radial-gradient(circle, rgba(212,175,55,0.26) 0%, rgba(190,18,60,0.12) 50%, rgba(11,13,18,0) 74%)'
+    ? 'radial-gradient(circle, rgba(124,58,237,0.40) 0%, rgba(147,51,234,0.20) 44%, rgba(46,16,101,0.26) 62%, rgba(11,13,18,0) 74%)'
     : emblemKey === 'transcended_apex'
-    ? 'radial-gradient(circle, rgba(225,29,72,0.26) 0%, rgba(242,201,188,0.10) 50%, rgba(11,13,18,0) 74%)'
-    : `radial-gradient(circle, ${meta.midHex}40 0%, ${meta.deepHex}18 50%, rgba(11,13,18,0) 74%)`;
+    ? 'radial-gradient(circle, rgba(225,29,72,0.32) 0%, rgba(242,201,188,0.14) 48%, rgba(11,13,18,0) 74%)'
+    : `radial-gradient(circle, ${meta.midHex}52 0%, ${meta.deepHex}24 48%, rgba(11,13,18,0) 74%)`;
 
   const computedImgFilter = (() => {
     const parts: string[] = [];
     if (imgTintFilter && !raw) parts.push(imgTintFilter);
     if (!raw && !crisp && !hideBezel) {
-      if (showAmbientGlow) {
-        const dropBlur = sizePx >= 96 ? 14 : sizePx >= 56 ? 10 : 6;
-        parts.push(`drop-shadow(0 0 ${dropBlur}px ${meta.midHex}88)`);
+      if (sizePx >= 56) {
+        parts.push(`drop-shadow(0 0 12px ${meta.midHex}59) drop-shadow(0 4px 16px rgba(0,0,0,0.65))`);
       } else {
-        parts.push(`drop-shadow(0 0 ${sizePx >= 56 ? 8 : 5}px ${meta.midHex}52)`);
+        parts.push(`drop-shadow(0 0 6px ${meta.midHex}59) drop-shadow(0 2px 6px rgba(0,0,0,0.55))`);
       }
     }
     return parts.length > 0 ? parts.join(' ') : undefined;
@@ -322,16 +1089,73 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
       )}
 
       {!imgFailed ? (
-        <img
-          src={meta.imageSrc}
-          alt={`${meta.title} — ${meta.materialName} Collector Emblem`}
-          draggable={false}
-          referrerPolicy="no-referrer"
-          decoding="async"
-          onError={() => setImgFailed(true)}
-          className="relative z-10 w-full h-full object-contain overflow-visible"
-          style={computedImgFilter ? {filter: computedImgFilter} : undefined}
-        />
+        isRoleBadge ? (
+          <img
+            src={meta.imageSrc}
+            alt={`${meta.title} — ${meta.materialName} Collector Emblem`}
+            draggable={false}
+            referrerPolicy="no-referrer"
+            decoding="async"
+            onError={() => setImgFailed(true)}
+            className="relative z-10 w-full h-full object-contain overflow-visible"
+            style={computedImgFilter ? {filter: computedImgFilter} : undefined}
+          />
+        ) : emblemKey === 'otaku' && !raw ? (
+          <span
+            className="relative z-10 w-full h-full inline-flex items-center justify-center overflow-visible"
+            style={computedImgFilter ? {filter: computedImgFilter} : undefined}
+          >
+            {/* Unified dark obsidian-sapphire interior clipped strictly to inner hexagon polygon (aegisHexInner R=61.4 -> 102.33% square) */}
+            <span
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center overflow-hidden"
+              style={{
+                width: '102.34%',
+                height: '102.34%',
+                clipPath:
+                  'polygon(50% 0%, 93.3% 25%, 93.3% 75%, 50% 100%, 6.7% 75%, 6.7% 25%)',
+                WebkitClipPath:
+                  'polygon(50% 0%, 93.3% 25%, 93.3% 75%, 50% 100%, 6.7% 75%, 6.7% 25%)',
+                background:
+                  'radial-gradient(circle at 50% 48%, #0B1220 0%, #070C17 62%, #04070D 100%)',
+              }}
+            >
+              <img
+                src={meta.imageSrc}
+                alt={`${meta.title} — ${meta.materialName} Collector Emblem`}
+                draggable={false}
+                referrerPolicy="no-referrer"
+                decoding="async"
+                onError={() => setImgFailed(true)}
+                className="w-full h-full object-contain"
+                style={{
+                  transform: 'scale(1.10)',
+                  mixBlendMode: 'lighten',
+                  maskImage:
+                    'radial-gradient(circle closest-side at 50% 50%, #000 80%, rgba(0,0,0,0.6) 92%, transparent 99%)',
+                  WebkitMaskImage:
+                    'radial-gradient(circle closest-side at 50% 50%, #000 80%, rgba(0,0,0,0.6) 92%, transparent 99%)',
+                }}
+              />
+            </span>
+          </span>
+        ) : (
+          <span
+            className="relative z-10 w-full h-full inline-flex items-center justify-center"
+            style={computedImgFilter ? {filter: computedImgFilter} : undefined}
+          >
+            <span className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
+              <img
+                src={meta.imageSrc}
+                alt={`${meta.title} — ${meta.materialName} Collector Emblem`}
+                draggable={false}
+                referrerPolicy="no-referrer"
+                decoding="async"
+                onError={() => setImgFailed(true)}
+                className="w-full h-full object-contain"
+              />
+            </span>
+          </span>
+        )
       ) : (
         <span
           aria-hidden="true"
@@ -376,7 +1200,7 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
         </span>
       )}
 
-      {/* Steady electric-sapphire crystal sheen centered on Sentinel ROLE badge ONLY (never on Radiant Citrine Awakened) */}
+      {/* Steady electric-sapphire crystal sheen centered on Sentinel ROLE badge ONLY */}
       {!raw && isSentinelRole && !imgFailed && (
         <span
           aria-hidden="true"
@@ -404,8 +1228,8 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
         </span>
       )}
 
-      {/* Sculptural bezel strictly for Sentinel & Monarch staff role badges */}
-      {!hideBezel && !raw && isRoleBadge && (
+      {/* Tier-escalating breakout outer frame for ALL 10 Sequences + Sentinel & Monarch roles */}
+      {!hideBezel && !raw && (
         <TierBezelArchitecture emblemKey={emblemKey} compact={compact} />
       )}
     </span>
@@ -451,7 +1275,7 @@ function getLivingAmbientMode(key: CollectorEmblemKey): LivingAmbientMode {
       return 'sapphire_glints';
     case 'conqueror':
     case 'knight':
-      return 'amethyst_glints';
+      return 'sapphire_glints';
     case 'elite':
       return 'amethyst_glints';
     case 'mythic':
@@ -599,7 +1423,11 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
 
   // Tier blueprint silhouette polygon paths matching actual restored crest silhouettes
   const isHexTier = emblemKey === 'sentinel' || emblemKey === 'otaku';
-  const isOctTier = false;
+  const isOctTier =
+    emblemKey === 'conqueror' ||
+    emblemKey === 'knight' ||
+    emblemKey === 'elite' ||
+    emblemKey === 'emperor';
 
   return (
     <div className={`relative flex flex-col items-center gap-2.5 overflow-visible ${className}`}>
@@ -887,30 +1715,30 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
                   const color =
                     emblemKey === 'emperor'
                       ? idx % 3 === 0
-                        ? '#F5D061'
+                        ? '#C084FC'
                         : idx % 3 === 1
-                        ? '#E11D48'
-                        : '#D4AF37'
+                        ? '#9333EA'
+                        : '#7C3AED'
                       : emblemKey === 'mythic'
                       ? idx % 2 === 0
                         ? '#FEF08A'
                         : '#F59E0B'
                       : emblemKey === 'otaku'
                       ? idx % 2 === 0
-                        ? '#FDE047'
-                        : '#EAB308'
+                        ? '#7DD3FC'
+                        : '#38BDF8'
                       : emblemKey === 'sentinel'
                       ? idx % 2 === 0
                         ? '#E0F2FE'
                         : '#38BDF8'
                       : emblemKey === 'conqueror' || emblemKey === 'knight'
                       ? idx % 2 === 0
-                        ? '#EF4444'
-                        : '#DC2626'
+                        ? '#818CF8'
+                        : '#6366F1'
                       : emblemKey === 'transcended'
                       ? idx % 2 === 0
-                        ? '#60A5FA'
-                        : '#2563EB'
+                        ? '#10B981'
+                        : '#059669'
                       : emblemKey === 'monarch' || emblemKey === 'transcended_apex'
                       ? idx % 3 === 0
                         ? '#f2c9bc'

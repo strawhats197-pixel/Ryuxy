@@ -51,8 +51,7 @@ export const RaphaelHeaderSigil: React.FC<RaphaelHeaderSigilProps> = ({
           decoding="async"
           className="w-full h-full object-contain select-none pointer-events-none"
           style={{
-            filter:
-              'drop-shadow(0 0 5px rgba(243, 223, 162, 0.62)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55))',
+            filter: 'drop-shadow(0 0 6px rgba(212, 175, 55, 0.45))',
           }}
         />
       ) : (

@@ -2399,7 +2399,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     )}
                   </div>
                   <p className="text-[11px] text-slate-400 leading-snug">
-                    Synced obsidian &amp; {previewMeta.materialName.toLowerCase()} electric aura around avatar &amp; navigation bar.
+                    {previewMeta.materialName.toLowerCase().includes('obsidian')
+                      ? `Synced ${previewMeta.materialName.toLowerCase()} electric aura around avatar & navigation bar.`
+                      : `Synced obsidian & ${previewMeta.materialName.toLowerCase()} electric aura around avatar & navigation bar.`}
                   </p>
                 </div>
               </div>

@@ -35,7 +35,7 @@ import {
   XP_SERIES_COMPLETION,
 } from '../services/xpConstants';
 import {XpStats} from '../types/anime';
-import {CollectorEmblem} from './CollectorEmblem';
+import {CollectorEmblem, EmblemAmbientParticles} from './CollectorEmblem';
 import {SequenceAscensionCeremony} from './SequenceAscensionCeremony';
 
 interface RanksXpGuideModalProps {
@@ -311,14 +311,14 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
               const emb = COLLECTOR_EMBLEMS[seq.emblemKey] ?? COLLECTOR_EMBLEMS.newbie;
               const isCurrent = seq.sequenceNumber === currentSeqNum;
               const isUnlocked = totalXp >= seq.minXp;
-              const emblemPx = Math.round(72 * asset.opticalScale);
+              const emblemPx = Math.round(62 * asset.opticalScale);
 
               return (
                 <article
                   key={seq.sequenceNumber}
                   data-testid={`sequence-card-${seq.sequenceNumber}`}
                   data-current={isCurrent ? 'true' : 'false'}
-                  className="relative rounded-2xl bg-gradient-to-b from-[#0C101B] to-[#080A11] p-4 flex items-center gap-4 overflow-visible transition-colors"
+                  className="relative rounded-2xl bg-gradient-to-b from-[#0C101B] to-[#080A11] p-4 sm:px-5 flex items-center gap-4 sm:gap-5 overflow-visible transition-colors"
                   style={
                     isCurrent
                       ? {
@@ -330,28 +330,45 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                         }
                   }
                 >
-                  {/* Left Column: 72px unclipped emblem vertically centered + tight ~115% 2-layer luxury aura */}
-                  <div className="relative shrink-0 w-[72px] h-[72px] flex items-center justify-center overflow-visible">
+                  {/* Left Column: unclipped medallion + custom breakout outer frame + restrained halo + perimeter particles */}
+                  <div className="relative shrink-0 w-[80px] h-[80px] flex items-center justify-center overflow-visible">
                     <span
                       aria-hidden="true"
                       className={`pointer-events-none absolute rounded-full ${
                         isCurrent && !reducedMotion ? 'rx-cer-aura-breathe' : ''
                       }`}
                       style={{
-                        inset: '-7.5%',
-                        opacity: isCurrent ? 0.28 : 0.18,
-                        background: `radial-gradient(circle, ${emb.midHex}cc 0%, ${emb.deepHex}55 48%, rgba(11,13,18,0) 74%)`,
+                        inset: '-8%',
+                        opacity: isCurrent ? 0.34 : 0.30,
+                        background: `radial-gradient(circle, ${emb.midHex} 0%, ${emb.deepHex}70 42%, rgba(11,13,18,0) 72%)`,
                       }}
                     />
-                    <div className={isCurrent && !reducedMotion ? 'rx-cer-idle-float' : ''}>
+                    <div
+                      className={`relative flex items-center justify-center overflow-visible ${
+                        isCurrent && !reducedMotion ? 'rx-cer-idle-float' : ''
+                      }`}
+                      style={{
+                        filter: `drop-shadow(0 0 10px ${emb.midHex}52) drop-shadow(0 4px 14px rgba(0,0,0,0.62))`,
+                      }}
+                    >
                       <CollectorEmblem
                         emblemKey={seq.emblemKey}
                         sizePx={emblemPx}
                         showAmbientGlow={false}
                         hideBezel={false}
+                        crisp
                         raw={false}
                       />
                     </div>
+                    {!reducedMotion && (
+                      <EmblemAmbientParticles
+                        emblemKey={seq.emblemKey}
+                        maxCount={isCurrent ? 6 : 4}
+                        baseDelayMs={isCurrent ? 120 : 280}
+                        scale={0.72}
+                        className="z-30"
+                      />
+                    )}
                   </div>
 
                   {/* Right Column: Tight hierarchy + minimal top-right status + bottom row lore & Preview › on exact same line */}

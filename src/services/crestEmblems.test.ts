@@ -66,9 +66,9 @@ test('Pure 10-Sequence compat rankIndex 1..10 maps cleanly from Initiate to Tran
       [2, 'Wanderer'],
       [3, 'Awakened'],
       [4, 'Conqueror'],
-      [5, 'Beyonder'],
+      [5, 'Saint'],
       [6, 'Ascendant'],
-      [7, 'Supreme'],
+      [7, 'Beyonder'],
       [8, 'Eternal'],
       [9, 'Primordial'],
       [10, 'Transcended'],
@@ -79,9 +79,9 @@ test('Pure 10-Sequence compat rankIndex 1..10 maps cleanly from Initiate to Tran
   assert.equal(getLevelTitle(2).title, 'Wanderer');
   assert.equal(getLevelTitle(3).title, 'Awakened');
   assert.equal(getLevelTitle(4).title, 'Conqueror');
-  assert.equal(getLevelTitle(5).title, 'Beyonder');
+  assert.equal(getLevelTitle(5).title, 'Saint');
   assert.equal(getLevelTitle(6).title, 'Ascendant');
-  assert.equal(getLevelTitle(7).title, 'Supreme');
+  assert.equal(getLevelTitle(7).title, 'Beyonder');
   assert.equal(getLevelTitle(8).title, 'Eternal');
   assert.equal(getLevelTitle(9).title, 'Primordial');
   assert.equal(getLevelTitle(10).title, 'Transcended');

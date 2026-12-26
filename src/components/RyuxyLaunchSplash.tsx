@@ -9,16 +9,16 @@ export interface RyuxyLaunchSplashProps {
   ready?: boolean;
   /** Minimum display duration to avoid harsh flash (retained for compatibility). */
   minDurationMs?: number;
-  /** Hard fallback timeout so slow networks never trap the user (default 1300ms). */
+  /** Hard fallback timeout so slow networks never trap the user (default 1360ms). */
   maxWaitMs?: number;
   /** Called once the exit dissolve finishes and the splash unmounts. */
   onFinished?: () => void;
 }
 
 export const DEFAULT_SPLASH_MIN_MS = 1050;
-export const DEFAULT_SPLASH_MAX_MS = 1300;
-const REDUCED_MOTION_TOTAL_MS = 220;
-const COLD_START_SESSION_KEY = 'ryuxy_cold_start_played_v4';
+export const DEFAULT_SPLASH_MAX_MS = 1360;
+const REDUCED_MOTION_TOTAL_MS = 250;
+const COLD_START_SESSION_KEY = 'ryuxy_cold_start_played_v5';
 
 /**
  * Pure decision helper for when the launch splash can begin fading out.
@@ -62,11 +62,12 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * Flagship ~1.3s OLED Cold-Start App Opening Animation.
- * - 0ms -> 250ms: Pure #050507 OLED canvas with a razor-thin center light seam igniting in active theme accent.
- * - 250ms -> 850ms: Ryuxy dragon emblem materializes on spring curve (scale 0.86 -> 1.0) with diagonal metallic sheen + single expanding halo ring.
- * - 850ms -> 1300ms: "RYUXY" wordmark glides upward as letter-spacing locks tight (0.28em -> 0.14em), then dissolves into Home screen.
- * Strictly GPU-composited (transform/opacity), guarded by sessionStorage, tap-anywhere dismiss.
+ * Flagship 60fps 4-Beat Quiet-Luxury App Opening Animation (~1.36s total) on #05060A:
+ *   Beat 1 (0ms -> 300ms): Whisper-thin 1px champagne-gold horizon filament ignites + soft radial bloom.
+ *   Beat 2 (160ms -> 680ms): Ryuxy emblem locks in (scale 0.82 -> 1.0) inside a rotating 1px orbital ring (-40deg -> 0deg) with diagonal sheen.
+ *   Beat 3 (480ms -> 920ms): Masked "RYUXY" wordmark glides upward tightening letter-spacing (0.38em -> 0.26em) + "ARCHIVE SANCTUARY" kicker.
+ *   Beat 4 (1020ms -> 1360ms): Curtain lifts smoothly (scale 1.0 -> 1.04, opacity 1 -> 0) as Home settles (scale 0.985 -> 1.0).
+ * Strictly GPU-composited (transform, opacity, filter), sessionStorage-guarded, tap-anywhere dismiss.
  */
 export const RyuxyLaunchSplash: React.FC<RyuxyLaunchSplashProps> = ({
   maxWaitMs = DEFAULT_SPLASH_MAX_MS,
@@ -107,14 +108,14 @@ export const RyuxyLaunchSplash: React.FC<RyuxyLaunchSplashProps> = ({
     markPlayedInSession();
     const totalMs = reducedMotion
       ? REDUCED_MOTION_TOTAL_MS
-      : Math.min(1350, Math.max(1050, maxWaitMs));
+      : Math.min(1380, Math.max(1050, maxWaitMs));
 
-    // Trigger subtle Home feed settle-in right as the dissolve begins (~920ms)
+    // Beat 4: trigger Home settle-in (scale 0.985 -> 1.0) right as curtain lift starts (1020ms)
     const settleTimer = window.setTimeout(() => {
       if (typeof document !== 'undefined') {
         document.documentElement.classList.add('rx-home-settled');
       }
-    }, Math.max(0, totalMs - 380));
+    }, Math.max(0, totalMs - 340));
 
     const endTimer = window.setTimeout(() => {
       finishImmediately();
@@ -158,35 +159,35 @@ export const RyuxyLaunchSplash: React.FC<RyuxyLaunchSplashProps> = ({
         aria-label="Opening Ryuxy"
         role="status"
         onClick={handleTapDismiss}
-        className="fixed inset-0 z-[9999] bg-[#050507] flex flex-col items-center justify-center gap-3 select-none cursor-pointer"
+        className="fixed inset-0 z-[9999] bg-[#05060A] flex flex-col items-center justify-center gap-3 select-none cursor-pointer"
         style={{
-          animation: `rx-cs-reduced ${REDUCED_MOTION_TOTAL_MS}ms ease-out forwards`,
+          animation: `rx-lux-reduced ${REDUCED_MOTION_TOTAL_MS}ms cubic-bezier(0.4, 0, 0.2, 1) forwards`,
         }}
       >
         <style>{`
-          @keyframes rx-cs-reduced {
+          @keyframes rx-lux-reduced {
             0% { opacity: 1; }
-            60% { opacity: 1; }
+            55% { opacity: 1; }
             100% { opacity: 0; }
           }
         `}</style>
-        <div className="relative w-[96px] h-[84px]">
+        <div className="relative w-[92px] h-[80px]">
           <div
             className="absolute inset-0"
             style={{
               ...dragonMaskStyle,
-              background: 'linear-gradient(145deg, #FFFFFF 0%, #E2E8F0 100%)',
+              background: 'linear-gradient(150deg, #FAF3E0 0%, #E6C77A 68%, #B8912E 100%)',
             }}
           />
           <div
             className="absolute inset-0"
             style={{
               ...eyeMaskStyle,
-              backgroundColor: 'var(--rx-accent, #e11d48)',
+              backgroundColor: '#F6E7C6',
             }}
           />
         </div>
-        <span className="font-display text-[20px] font-black tracking-[0.14em] text-white uppercase">
+        <span className="font-display text-[20px] font-semibold tracking-[0.26em] pl-[0.26em] bg-gradient-to-b from-[#FAF3E0] to-[#D4AF37] bg-clip-text text-transparent uppercase">
           RYUXY
         </span>
       </div>
@@ -200,135 +201,187 @@ export const RyuxyLaunchSplash: React.FC<RyuxyLaunchSplashProps> = ({
       aria-label="Opening Ryuxy"
       role="status"
       onClick={handleTapDismiss}
-      className={`fixed inset-0 z-[9999] bg-[#050507] flex items-center justify-center select-none overflow-hidden cursor-pointer transition-opacity duration-150 ${
-        dismissing ? 'opacity-0' : 'rx-cs-overlay'
+      className={`fixed inset-0 z-[9999] bg-[#05060A] flex items-center justify-center select-none overflow-hidden cursor-pointer transition-opacity duration-150 ${
+        dismissing ? 'opacity-0' : 'rx-lux-overlay'
       }`}
     >
       <style>{`
-        /* 0ms -> 250ms: Razor-thin center light seam igniting in active theme accent */
-        @keyframes rx-cs-seam {
+        /* Beat 1 (0ms -> 300ms): Whisper-thin 1px champagne-gold horizon filament + soft ambient bloom */
+        @keyframes rx-lux-filament {
           0% { opacity: 0; transform: scaleX(0); }
-          32% { opacity: 1; transform: scaleX(1); }
-          78% { opacity: 0.9; transform: scaleX(1); }
-          100% { opacity: 0; transform: scaleX(1.18); }
+          48% { opacity: 0.55; transform: scaleX(1); }
+          100% { opacity: 0; transform: scaleX(1.08); }
+        }
+        @keyframes rx-lux-bloom {
+          0% { opacity: 0; transform: scale(0.72); }
+          40% { opacity: 1; transform: scale(1); }
+          100% { opacity: 0.85; transform: scale(1.08); }
         }
 
-        /* 250ms -> 850ms: Dragon spring materialize + single fine expanding halo ring */
-        @keyframes rx-cs-emblem {
-          0% { opacity: 0; transform: scale(0.86); }
+        /* Beat 2 (160ms -> 680ms): Emblem lock-in (scale 0.82 -> 1.0) + orbital ring (-40deg -> 0deg) + sheen */
+        @keyframes rx-lux-emblem {
+          0% { opacity: 0; transform: scale(0.82); }
           100% { opacity: 1; transform: scale(1); }
         }
-        @keyframes rx-cs-sheen {
-          0% { opacity: 0; transform: translate3d(-150%, 0, 0) skewX(-22deg); }
-          20% { opacity: 0.9; }
-          80% { opacity: 0.85; }
-          100% { opacity: 0; transform: translate3d(150%, 0, 0) skewX(-22deg); }
+        @keyframes rx-lux-orbit {
+          0% { opacity: 0; transform: scale(0.9) rotate(-40deg); }
+          100% { opacity: 1; transform: scale(1) rotate(0deg); }
         }
-        @keyframes rx-cs-halo {
-          0% { opacity: 0; transform: scale(0.76); }
-          22% { opacity: 0.72; }
-          100% { opacity: 0; transform: scale(1.68); }
+        @keyframes rx-lux-sheen {
+          0% { opacity: 0; transform: translate3d(-155%, 0, 0) skewX(-22deg); }
+          22% { opacity: 0.92; }
+          78% { opacity: 0.82; }
+          100% { opacity: 0; transform: translate3d(175%, 0, 0) skewX(-22deg); }
         }
 
-        /* 850ms -> 1300ms: Wordmark glides up locking letter-spacing + smooth dissolve */
-        @keyframes rx-cs-wordmark {
-          0% { opacity: 0; transform: translate3d(0, 12px, 0); letter-spacing: 0.28em; padding-left: 0.28em; }
-          100% { opacity: 1; transform: translate3d(0, 0, 0); letter-spacing: 0.14em; padding-left: 0.14em; }
+        /* Beat 3 (480ms -> 920ms): Masked tracked wordmark reveal (0.38em -> 0.26em) + kicker */
+        @keyframes rx-lux-wordmark {
+          0% { opacity: 0; transform: translate3d(0, 12px, 0); letter-spacing: 0.38em; padding-left: 0.38em; }
+          100% { opacity: 1; transform: translate3d(0, 0, 0); letter-spacing: 0.26em; padding-left: 0.26em; }
         }
-        @keyframes rx-cs-stage-exit {
+        @keyframes rx-lux-kicker {
+          0% { opacity: 0; transform: translate3d(0, 6px, 0); }
+          100% { opacity: 1; transform: translate3d(0, 0, 0); }
+        }
+
+        /* Beat 4 (1020ms -> 1360ms): Seamless curtain lift (scale 1.0 -> 1.04, opacity 1 -> 0) */
+        @keyframes rx-lux-curtain {
           0% { opacity: 1; transform: scale(1); }
-          100% { opacity: 0; transform: scale(1.045); }
-        }
-        @keyframes rx-cs-overlay-fade {
-          0%, 72% { opacity: 1; }
-          100% { opacity: 0; pointer-events: none; }
+          100% { opacity: 0; transform: scale(1.04); pointer-events: none; }
         }
 
-        .rx-cs-overlay {
-          animation: rx-cs-overlay-fade 1300ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        .rx-lux-overlay {
+          animation: rx-lux-curtain 340ms cubic-bezier(0.4, 0, 0.2, 1) 1020ms forwards;
+          will-change: transform, opacity;
         }
-        .rx-cs-stage {
-          animation: rx-cs-stage-exit 340ms cubic-bezier(0.22, 1, 0.36, 1) 960ms forwards;
+        .rx-lux-bloom {
+          animation: rx-lux-bloom 680ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both;
+          will-change: transform, opacity;
         }
-        .rx-cs-seam {
-          animation: rx-cs-seam 460ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both;
+        .rx-lux-filament {
+          animation: rx-lux-filament 300ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both;
+          will-change: transform, opacity;
         }
-        .rx-cs-emblem {
-          animation: rx-cs-emblem 560ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
+        .rx-lux-orbit {
+          animation: rx-lux-orbit 520ms cubic-bezier(0.22, 1, 0.36, 1) 160ms both;
+          will-change: transform, opacity;
         }
-        .rx-cs-sheen {
-          animation: rx-cs-sheen 420ms cubic-bezier(0.22, 1, 0.36, 1) 420ms both;
+        .rx-lux-emblem {
+          animation: rx-lux-emblem 520ms cubic-bezier(0.22, 1, 0.36, 1) 160ms both;
+          will-change: transform, opacity;
         }
-        .rx-cs-halo {
-          animation: rx-cs-halo 620ms cubic-bezier(0.22, 1, 0.36, 1) 280ms both;
+        .rx-lux-sheen {
+          animation: rx-lux-sheen 440ms cubic-bezier(0.22, 1, 0.36, 1) 300ms both;
+          will-change: transform, opacity;
         }
-        .rx-cs-wordmark {
-          animation: rx-cs-wordmark 320ms cubic-bezier(0.22, 1, 0.36, 1) 760ms both;
+        .rx-lux-wordmark {
+          animation: rx-lux-wordmark 440ms cubic-bezier(0.22, 1, 0.36, 1) 480ms both;
+          will-change: transform, opacity;
+        }
+        .rx-lux-kicker {
+          animation: rx-lux-kicker 340ms cubic-bezier(0.22, 1, 0.36, 1) 620ms both;
+          will-change: transform, opacity;
         }
       `}</style>
 
-      {/* Center Stage (zero boxed card, zero spinner, zero progress bar) */}
-      <div className="rx-cs-stage relative flex flex-col items-center justify-center will-change-[transform,opacity]">
-        {/* Razor-thin center light seam (0ms -> 250ms) */}
-        <div
-          aria-hidden="true"
-          className="rx-cs-seam absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[1.5px] w-[220px] rounded-full pointer-events-none"
-          style={{
-            background:
-              'linear-gradient(90deg, transparent 0%, var(--rx-accent, #e11d48) 28%, #ffffff 50%, var(--rx-accent, #e11d48) 72%, transparent 100%)',
-            boxShadow: '0 0 18px var(--rx-accent, #e11d48)',
-          }}
-        />
+      {/* Soft restrained ambient champagne radial glow blooming behind center */}
+      <div
+        aria-hidden="true"
+        className="rx-lux-bloom pointer-events-none absolute w-[420px] h-[420px] rounded-full"
+        style={{
+          background:
+            'radial-gradient(circle, rgba(212, 175, 55, 0.14) 0%, rgba(212, 175, 55, 0.04) 42%, transparent 72%)',
+        }}
+      />
 
-        {/* Single fine expanding halo ring */}
-        <div
-          aria-hidden="true"
-          className="rx-cs-halo absolute w-[144px] h-[144px] rounded-full pointer-events-none"
-          style={{
-            border: '1px solid var(--rx-accent-bright, rgba(255,255,255,0.65))',
-            opacity: 0,
-          }}
-        />
+      {/* Beat 1: Whisper-thin 1px horizontal champagne-gold light filament */}
+      <div
+        aria-hidden="true"
+        className="rx-lux-filament pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-px w-[280px] sm:w-[340px]"
+        style={{
+          background:
+            'linear-gradient(90deg, transparent 0%, rgba(212, 175, 55, 0.65) 28%, rgba(250, 243, 224, 0.95) 50%, rgba(212, 175, 55, 0.65) 72%, transparent 100%)',
+        }}
+      />
 
-        {/* Dragon Emblem (250ms -> 850ms) */}
-        <div className="rx-cs-emblem relative w-[112px] h-[97px] will-change-[transform,opacity]">
-          <div
-            className="absolute inset-0"
-            style={{
-              ...dragonMaskStyle,
-              background: 'linear-gradient(150deg, #FFFFFF 0%, #ECECF4 64%, #CBD5E1 100%)',
-              filter:
-                'drop-shadow(0 8px 24px color-mix(in srgb, var(--rx-accent, #e11d48) 28%, transparent))',
-            }}
-          />
+      {/* Center Stage */}
+      <div className="relative flex flex-col items-center justify-center">
+        {/* Beat 2: Emblem + single razor-thin 1px champagne-gold orbital hairline ring */}
+        <div className="relative flex items-center justify-center w-[144px] h-[144px]">
+          <svg
+            viewBox="0 0 144 144"
+            aria-hidden="true"
+            className="rx-lux-orbit pointer-events-none absolute inset-0 w-full h-full overflow-visible"
+          >
+            <circle
+              cx="72"
+              cy="72"
+              r="67"
+              fill="none"
+              stroke="rgba(212, 175, 55, 0.36)"
+              strokeWidth="1"
+              strokeDasharray="116 18 68 18"
+            />
+            {[0, 90, 180, 270].map((deg) => (
+              <line
+                key={deg}
+                x1="72"
+                y1="1.5"
+                x2="72"
+                y2="8.5"
+                stroke="rgba(246, 231, 198, 0.68)"
+                strokeWidth="0.9"
+                strokeLinecap="round"
+                transform={`rotate(${deg} 72 72)`}
+              />
+            ))}
+          </svg>
 
-          {/* Diagonal metallic sheen sweep masked strictly to the dragon silhouette */}
-          <div className="absolute inset-0 overflow-hidden" style={dragonMaskStyle}>
+          <div className="rx-lux-emblem relative w-[94px] h-[82px]">
+            <div
+              className="absolute inset-0"
+              style={{
+                ...dragonMaskStyle,
+                background: 'linear-gradient(150deg, #FAF3E0 0%, #EFE2C0 58%, #C9A34E 100%)',
+                filter: 'drop-shadow(0 8px 24px rgba(212, 175, 55, 0.22))',
+              }}
+            />
+
+            {/* Single crisp diagonal metallic sheen sweep masked strictly to the emblem */}
+            <div className="absolute inset-0 overflow-hidden" style={dragonMaskStyle}>
+              <div
+                aria-hidden="true"
+                className="rx-lux-sheen absolute inset-y-[-14%] left-0 w-[42%]"
+                style={{
+                  background:
+                    'linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255, 248, 224, 0.94) 50%, rgba(255,255,255,0) 100%)',
+                }}
+              />
+            </div>
+
+            {/* Warm champagne-gold eye glint */}
             <div
               aria-hidden="true"
-              className="rx-cs-sheen absolute inset-y-[-10%] left-0 w-[42%]"
+              className="absolute inset-0"
               style={{
-                background:
-                  'linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.92) 50%, rgba(255,255,255,0) 100%)',
+                ...eyeMaskStyle,
+                backgroundColor: '#F6E7C6',
+                filter: 'drop-shadow(0 0 8px rgba(212, 175, 55, 0.65))',
               }}
             />
           </div>
-
-          {/* Theme-accent eye glow */}
-          <div
-            aria-hidden="true"
-            className="absolute inset-0"
-            style={{
-              ...eyeMaskStyle,
-              backgroundColor: 'var(--rx-accent, #e11d48)',
-              filter: 'drop-shadow(0 0 10px var(--rx-accent, #e11d48))',
-            }}
-          />
         </div>
 
-        {/* RYUXY Wordmark gliding upward as tracking locks tight (0.28em -> 0.14em) */}
-        <div className="rx-cs-wordmark mt-5 font-display text-[22px] font-black text-white uppercase leading-none will-change-[transform,opacity]">
-          RYUXY
+        {/* Beat 3: Masked tracked wordmark + muted Archive Sanctuary kicker */}
+        <div className="mt-4 flex flex-col items-center gap-1.5">
+          <div className="overflow-hidden">
+            <div className="rx-lux-wordmark font-display text-[22px] font-semibold uppercase leading-none bg-gradient-to-b from-[#FAF3E0] via-[#F2DFB4] to-[#C8A145] bg-clip-text text-transparent">
+              RYUXY
+            </div>
+          </div>
+          <div className="rx-lux-kicker text-[9.5px] font-medium uppercase tracking-[0.28em] pl-[0.28em] text-white/40 leading-none">
+            ARCHIVE SANCTUARY
+          </div>
         </div>
       </div>
     </div>

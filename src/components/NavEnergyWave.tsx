@@ -49,13 +49,13 @@ const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
   mythic: buildWavePaletteFromEmblem('mythic'),
   emperor: {
     ...buildWavePaletteFromEmblem('emperor'),
-    c0: '#F5D061',
-    c1: '#D4AF37',
-    c2: '#78350F',
-    c3: '#E11D48',
-    c4: '#BE123C',
-    glow: 'rgba(212, 175, 55, 0.48)',
-    ringBorder: 'rgba(245, 208, 97, 0.46)',
+    c0: '#FAF5FF',
+    c1: '#E9D5FF',
+    c2: '#A855F7',
+    c3: '#6366F1',
+    c4: '#3B0764',
+    glow: 'rgba(168, 85, 247, 0.56)',
+    ringBorder: 'rgba(233, 213, 255, 0.58)',
   },
   transcended: buildWavePaletteFromEmblem('transcended'),
   transcended_apex: {
@@ -88,7 +88,7 @@ export function resolveNavWavePalette(coatKey: LuxuryFrameKey | null): NavWavePa
 }
 
 const PRISMATIC_AURORA_STRANDS = ['#A5F3FC', '#F5D0FE', '#FEF3C7', '#BAE6FD', '#E9D5FF'] as const;
-const PRIMORDIAL_SOVEREIGN_STRANDS = ['#F5D061', '#D4AF37', '#E11D48', '#BE123C', '#FB7185'] as const;
+const PRIMORDIAL_SOVEREIGN_STRANDS = ['#FAF5FF', '#E9D5FF', '#A855F7', '#6366F1', '#3B0764'] as const;
 const SOVEREIGN_MONARCH_STRANDS = ['#fff7f5', '#f2c9bc', '#e11d48', '#dda698', '#fb7185'] as const;
 
 function resolveStrandColors(
@@ -143,9 +143,9 @@ const SENTINEL_STRAND_GRADIENTS: readonly (readonly string[])[] = [
 ];
 
 const PRIMORDIAL_SOVEREIGN_GRADIENTS: readonly (readonly string[])[] = [
-  ['#F5D061', '#D4AF37', '#78350F', '#BE123C'],
-  ['#D4AF37', '#E11D48', '#F5D061', '#FB7185'],
-  ['#F5D061', '#BE123C', '#78350F', '#D4AF37'],
+  ['#FAF5FF', '#E9D5FF', '#D8B4FE', '#E9D5FF', '#FAF5FF'],
+  ['#A855F7', '#7C3AED', '#6366F1', '#7C3AED', '#A855F7'],
+  ['#6B21A8', '#3B0764', '#6B21A8', '#3B0764', '#6B21A8'],
 ];
 
 function toEvenGradientStops(colors: readonly string[]): StrandGradientStop[] {
@@ -834,7 +834,10 @@ export const PentagonActiveMedallion: React.FC<{
         style={
           isUltra && enabled
             ? {
-                filter: `drop-shadow(0 0 8px ${palette.glow}) drop-shadow(0 6px 12px rgba(0,0,0,0.88))`,
+                filter:
+                  coatKey === 'emperor'
+                    ? `drop-shadow(0 0 9px ${palette.glow}) drop-shadow(0 0 3px rgba(233,213,255,0.48)) drop-shadow(0 6px 12px rgba(0,0,0,0.88))`
+                    : `drop-shadow(0 0 8px ${palette.glow}) drop-shadow(0 6px 12px rgba(0,0,0,0.88))`,
               }
             : undefined
         }
@@ -1045,10 +1048,10 @@ export const PentagonActiveMedallion: React.FC<{
                 fill={
                   coatKey === 'emperor'
                     ? idx % 3 === 0
-                      ? '#F5D061'
+                      ? '#FAF5FF'
                       : idx % 3 === 1
-                      ? '#E11D48'
-                      : '#D4AF37'
+                      ? '#E9D5FF'
+                      : '#A855F7'
                     : evolution.accentMotif === 'crown_crest' && idx % 2 === 1
                     ? '#f43f5e'
                     : idx % 2 === 0
@@ -1288,7 +1291,10 @@ export const NavPerimeterEnergyWave: React.FC<{
           height: `${svgH}px`,
           ...(isUltra && enabled
             ? {
-                filter: `drop-shadow(0 0 9px ${palette.glow})`,
+                filter:
+                  coatKey === 'emperor'
+                    ? `drop-shadow(0 0 11px ${palette.glow}) drop-shadow(0 0 4px rgba(233,213,255,0.48))`
+                    : `drop-shadow(0 0 9px ${palette.glow})`,
               }
             : {}),
         }}
@@ -1483,10 +1489,10 @@ export const NavPerimeterEnergyWave: React.FC<{
                 fill={
                   coatKey === 'emperor'
                     ? idx % 3 === 0
-                      ? '#F5D061'
+                      ? '#FAF5FF'
                       : idx % 3 === 1
-                      ? '#E11D48'
-                      : '#D4AF37'
+                      ? '#E9D5FF'
+                      : '#A855F7'
                     : evolution.accentMotif === 'crown_crest' && idx % 2 === 1
                     ? '#f43f5e'
                     : idx % 2 === 0
@@ -1762,7 +1768,10 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
           style={
             enabled
               ? {
-                  filter: `drop-shadow(0 0 5px ${palette.glow})`,
+                  filter:
+                    coatKey === 'emperor'
+                      ? `drop-shadow(0 0 8px ${palette.glow}) drop-shadow(0 0 3px rgba(250,245,255,0.48))`
+                      : `drop-shadow(0 0 5px ${palette.glow})`,
                 }
               : undefined
           }
@@ -1957,10 +1966,10 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                   fill={
                     coatKey === 'emperor'
                       ? idx % 3 === 0
-                        ? '#F5D061'
+                        ? '#FAF5FF'
                         : idx % 3 === 1
-                        ? '#E11D48'
-                        : '#D4AF37'
+                        ? '#E9D5FF'
+                        : '#A855F7'
                       : evolution.accentMotif === 'crown_crest' && idx % 2 === 1
                       ? '#f43f5e'
                       : idx % 2 === 0

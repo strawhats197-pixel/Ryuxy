@@ -6020,50 +6020,127 @@ html[data-display-scale="large"] {
 }
 
 @keyframes rx-raphael-sheen {
-  0% {
-    background-position: 0% 50%;
+  0%,
+  72% {
+    opacity: 0;
+    transform: translate3d(-150%, 0, 0) skewX(-22deg);
   }
-  50% {
-    background-position: 100% 50%;
+  78% {
+    opacity: 0.9;
+  }
+  92% {
+    opacity: 0.85;
   }
   100% {
-    background-position: 0% 50%;
+    opacity: 0;
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
   }
 }
 
 .rx-raphael-pill {
   position: relative;
-  background: linear-gradient(135deg, rgba(14, 18, 24, 0.96), rgba(9, 14, 16, 0.98));
-  border: 1px solid transparent;
-  box-shadow: 0 6px 20px -10px rgba(229, 200, 128, 0.45), inset 0 1px 0 rgba(248, 232, 182, 0.14);
+  overflow: hidden;
+  background: rgba(12, 13, 18, 0.88);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(212, 175, 55, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.14);
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.rx-raphael-pill:hover {
+  background: rgba(16, 17, 24, 0.92);
+  border-color: rgba(212, 175, 55, 0.5);
 }
 
 .rx-raphael-pill::before {
   content: '';
   position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  padding: 1px;
+  inset: -20% auto -20% 0;
+  width: 42%;
   background: linear-gradient(
-    115deg,
-    rgba(229, 200, 128, 0.65),
-    rgba(52, 211, 153, 0.55),
-    rgba(243, 223, 162, 0.42),
-    rgba(16, 185, 129, 0.6)
+    90deg,
+    rgba(212, 175, 55, 0) 0%,
+    rgba(246, 231, 198, 0.24) 48%,
+    rgba(212, 175, 55, 0.14) 68%,
+    rgba(212, 175, 55, 0) 100%
   );
-  background-size: 240% 240%;
+  transform: translate3d(-150%, 0, 0) skewX(-22deg);
+  will-change: transform, opacity;
   animation: rx-raphael-sheen 7s ease-in-out infinite;
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask-composite: exclude;
   pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .rx-raphael-pill::before {
     animation: none;
+    display: none;
   }
+}
+
+[data-data-saver="true"] .rx-raphael-pill::before {
+  animation: none;
+  display: none;
+}
+
+/* Raphael Wisdom King Hero Medallion — calm GPU-only counter-rotation & levitation */
+@keyframes rx-raphael-astrolabe-cw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rx-raphael-astrolabe-ccw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes rx-raphael-hero-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+.rx-raphael-astrolabe-cw {
+  animation: rx-raphael-astrolabe-cw 38s linear infinite;
+  will-change: transform;
+}
+
+.rx-raphael-astrolabe-ccw {
+  animation: rx-raphael-astrolabe-ccw 56s linear infinite;
+  will-change: transform;
+}
+
+.rx-raphael-hero-float {
+  animation: rx-raphael-hero-float 4.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-raphael-astrolabe-cw,
+  .rx-raphael-astrolabe-ccw,
+  .rx-raphael-hero-float {
+    animation: none !important;
+  }
+}
+
+[data-data-saver="true"] .rx-raphael-astrolabe-cw,
+[data-data-saver="true"] .rx-raphael-astrolabe-ccw,
+[data-data-saver="true"] .rx-raphael-hero-float {
+  animation: none !important;
 }
 
 /* ============================================================
@@ -6358,25 +6435,190 @@ html[data-display-scale="large"] {
     0 6px 18px -4px rgba(245, 158, 11, 0.55);
 }
 
-.rx-wrapped-gold-btn {
-  background: linear-gradient(180deg, #1f1a10 0%, #120f09 100%);
-  border: 1px solid rgba(251, 191, 36, 0.55);
-  color: #fcd34d;
+.rx-wrapped-obsidian-card {
+  background: linear-gradient(
+    155deg,
+    rgba(22, 24, 34, 0.94) 0%,
+    rgba(10, 11, 17, 0.97) 58%,
+    rgba(17, 15, 22, 0.95) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow:
-    inset 0 1px 0 rgba(253, 230, 138, 0.22),
-    0 0 18px -3px rgba(251, 191, 36, 0.32);
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.rx-wrapped-gold-btn {
+  background: linear-gradient(
+    180deg,
+    rgba(212, 175, 55, 0.16) 0%,
+    rgba(212, 175, 55, 0.06) 100%
+  );
+  border: 1px solid rgba(212, 175, 55, 0.34);
+  color: #f3d37a;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 195, 0.18);
 }
 .rx-wrapped-gold-btn:hover {
-  background: linear-gradient(180deg, #272013 0%, #16120b 100%);
-  border-color: rgba(252, 211, 77, 0.75);
-  color: #fde68a;
-  box-shadow:
-    inset 0 1px 0 rgba(254, 243, 199, 0.3),
-    0 0 22px -2px rgba(251, 191, 36, 0.44);
-  transform: translateY(-0.5px);
+  background: linear-gradient(
+    180deg,
+    rgba(212, 175, 55, 0.22) 0%,
+    rgba(212, 175, 55, 0.1) 100%
+  );
+  border-color: rgba(212, 175, 55, 0.48);
+  color: #f9e39e;
+  box-shadow: inset 0 1px 0 rgba(255, 245, 210, 0.24);
 }
 .rx-wrapped-gold-btn:active {
-  transform: scale(0.98);
+  transform: scale(0.95);
+}
+
+/* Bold Sculpted 3D Double-Bevel Obsidian Border (Profile Wrapped Card) */
+.rx-wrapped-bezel-shell {
+  padding: 1.5px;
+  border-radius: 18px;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(148, 163, 184, 0.14) 24%,
+    rgba(30, 34, 46, 0.65) 55%,
+    rgba(212, 175, 55, 0.22) 100%
+  );
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.rx-wrapped-bezel-inner {
+  border-radius: 16.5px;
+  background: #0b0c11;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.75),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+/* Flagship Layered Obsidian-Glass Raphael Surfaces */
+.rx-raphael-flagship-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(28, 30, 42, 0.88) 0%,
+    rgba(12, 13, 19, 0.94) 100%
+  );
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 214, 0.16),
+    0 3px 12px rgba(0, 0, 0, 0.42);
+  transition:
+    border-color 200ms ease,
+    background 200ms ease,
+    box-shadow 200ms ease,
+    transform 150ms ease;
+}
+.rx-raphael-flagship-pill:hover {
+  border-color: rgba(212, 175, 55, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 214, 0.22),
+    0 4px 14px rgba(0, 0, 0, 0.48);
+}
+
+.rx-raphael-dot-texture {
+  background-image: radial-gradient(rgba(255, 244, 214, 0.032) 1px, transparent 1px);
+  background-size: 22px 22px;
+  -webkit-mask-image: radial-gradient(ellipse 72% 58% at 50% 34%, #000 10%, transparent 78%);
+  mask-image: radial-gradient(ellipse 72% 58% at 50% 34%, #000 10%, transparent 78%);
+}
+
+.rx-raphael-ambient-glow {
+  background: radial-gradient(
+    ellipse 70% 42% at 50% 18%,
+    rgba(212, 175, 55, 0.065),
+    transparent 70%
+  );
+}
+
+.rx-raphael-hero-tile {
+  background: linear-gradient(
+    160deg,
+    rgba(30, 32, 44, 0.85) 0%,
+    rgba(12, 13, 19, 0.96) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 214, 0.18),
+    0 10px 28px rgba(0, 0, 0, 0.5);
+}
+
+.rx-raphael-headline-grad {
+  background: linear-gradient(180deg, #ffffff 0%, #e8d5a8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.rx-raphael-prompt-card {
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.045) 0%,
+    rgba(255, 255, 255, 0.014) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 6px 20px rgba(0, 0, 0, 0.28);
+}
+.rx-raphael-prompt-card:hover,
+.rx-raphael-prompt-card:active {
+  border-color: rgba(212, 175, 55, 0.34);
+  background: linear-gradient(
+    160deg,
+    rgba(212, 175, 55, 0.07) 0%,
+    rgba(255, 255, 255, 0.02) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 214, 0.12),
+    0 8px 24px rgba(0, 0, 0, 0.36);
+}
+
+.rx-raphael-composer-dock {
+  background: linear-gradient(
+    180deg,
+    rgba(20, 22, 30, 0.95) 0%,
+    rgba(12, 13, 19, 0.98) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 10px 30px rgba(0, 0, 0, 0.55);
+}
+.rx-raphael-composer-dock:focus-within {
+  border-color: rgba(212, 175, 55, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 214, 0.12),
+    0 0 0 3px rgba(212, 175, 55, 0.08),
+    0 10px 30px rgba(0, 0, 0, 0.6);
+}
+
+.rx-raphael-send-btn {
+  background: linear-gradient(180deg, #f2d88e 0%, #c29934 100%);
+  color: #090a0e;
+  box-shadow:
+    0 6px 16px -6px rgba(212, 175, 55, 0.45),
+    inset 0 1px 0 rgba(255, 248, 220, 0.55);
+}
+.rx-raphael-send-btn:hover {
+  filter: brightness(1.06);
+}
+
+.rx-raphael-avatar-chip {
+  background: linear-gradient(
+    160deg,
+    rgba(30, 32, 44, 0.85) 0%,
+    rgba(12, 13, 19, 0.96) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.14);
 }
 
 .rx-detail-hero-fade {
@@ -6883,20 +7125,24 @@ html[data-display-scale="large"] {
 }
 
 [data-bg-mode="light"] .rx-wrapped-gold-btn {
-  background: linear-gradient(180deg, #1f1a10 0%, #120f09 100%);
-  border: 1px solid rgba(217, 119, 6, 0.65);
-  color: #fcd34d;
-  box-shadow:
-    inset 0 1px 0 rgba(253, 230, 138, 0.24),
-    0 4px 16px -4px rgba(180, 83, 9, 0.42);
+  background: linear-gradient(
+    180deg,
+    rgba(212, 175, 55, 0.16) 0%,
+    rgba(212, 175, 55, 0.06) 100%
+  );
+  border: 1px solid rgba(212, 175, 55, 0.38);
+  color: #f3d37a;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 195, 0.18);
 }
 [data-bg-mode="light"] .rx-wrapped-gold-btn:hover {
-  background: linear-gradient(180deg, #272013 0%, #16120b 100%);
-  border-color: rgba(245, 158, 11, 0.85);
-  color: #fde68a;
-  box-shadow:
-    inset 0 1px 0 rgba(254, 243, 199, 0.32),
-    0 6px 20px -3px rgba(217, 119, 6, 0.5);
+  background: linear-gradient(
+    180deg,
+    rgba(212, 175, 55, 0.22) 0%,
+    rgba(212, 175, 55, 0.1) 100%
+  );
+  border-color: rgba(212, 175, 55, 0.52);
+  color: #f9e39e;
+  box-shadow: inset 0 1px 0 rgba(255, 245, 210, 0.24);
 }
 
 [data-bg-mode="light"] .rx-detail-hero-fade {
@@ -7476,33 +7722,62 @@ html[data-display-scale="large"] {
 }
 
 /* ============================================================================
- * Luxury Forge-Reveal & Dignified Idle Motion (GPU transform + opacity)
+ * Luxury 4-Stage Replay Assembly & Restrained Idle Motion (60fps GPU-only)
  * ============================================================================ */
+
+@keyframes rx-cer-frame-lock-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(1.24) rotate(-28deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes rx-cer-spires-snap-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(1.38);
+  }
+  76% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
 
 @keyframes rx-cer-shockwave-kf {
   0% {
-    opacity: 0.6;
-    transform: scale(0.82);
+    opacity: 0.65;
+    transform: scale(0.94);
   }
   100% {
     opacity: 0;
-    transform: scale(1.32);
+    transform: scale(1.42);
   }
 }
 
 @keyframes rx-cer-emblem-reveal-kf {
   0% {
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.86);
-    filter: brightness(1.35);
-  }
-  58% {
-    opacity: 1;
-    filter: brightness(1.12);
+    transform: translate3d(0, 0, 0) scale(0.76);
   }
   100% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes rx-cer-ignition-kf {
+  0% {
+    filter: brightness(1.38);
+  }
+  100% {
     filter: brightness(1);
   }
 }
@@ -7520,11 +7795,11 @@ html[data-display-scale="large"] {
 @keyframes rx-cer-aura-breathe-kf {
   0%,
   100% {
-    opacity: 0.2;
+    opacity: 0.26;
     transform: scale(0.98);
   }
   50% {
-    opacity: 0.32;
+    opacity: 0.34;
     transform: scale(1.03);
   }
 }
@@ -7532,43 +7807,81 @@ html[data-display-scale="large"] {
 @keyframes rx-cer-sheen-sweep-kf {
   0% {
     opacity: 0;
-    transform: translate3d(-130%, 0, 0) skewX(-22deg);
+    transform: translate3d(-165%, 0, 0) skewX(-24deg);
   }
   18% {
-    opacity: 0.85;
+    opacity: 0.72;
   }
-  82% {
-    opacity: 0.65;
+  84% {
+    opacity: 0.50;
   }
   100% {
     opacity: 0;
-    transform: translate3d(140%, 0, 0) skewX(-22deg);
+    transform: translate3d(175%, 0, 0) skewX(-24deg);
+  }
+}
+
+@keyframes rx-cer-particle-star-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.55) rotate(0deg);
+  }
+  26% {
+    opacity: 0.92;
+    transform: translate3d(calc(var(--rx-p-dx, 0px) * 0.35), calc(var(--rx-p-dy, -12px) * 0.35), 0) scale(1.08) rotate(35deg);
+  }
+  65% {
+    opacity: 0.58;
+    transform: translate3d(calc(var(--rx-p-dx, 0px) * 0.75), calc(var(--rx-p-dy, -12px) * 0.75), 0) scale(0.88) rotate(72deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--rx-p-dx, 0px), var(--rx-p-dy, -12px), 0) scale(0.45) rotate(110deg);
+  }
+}
+
+@keyframes rx-cer-particle-ember-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.6);
+  }
+  22% {
+    opacity: 0.95;
+    transform: translate3d(calc(var(--rx-p-dx, 0px) * 0.25), -2px, 0) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--rx-p-dx, 0px), var(--rx-p-dy, -18px), 0) scale(0.35);
+  }
+}
+
+@keyframes rx-cer-particle-orb-kf {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.6);
+  }
+  30% {
+    opacity: 0.88;
+    transform: translate3d(calc(var(--rx-p-dx, 0px) * 0.45), calc(var(--rx-p-dy, -10px) * 0.45), 0) scale(1.12);
+  }
+  70% {
+    opacity: 0.72;
+    transform: translate3d(calc(var(--rx-p-dx, 0px) * 0.85), calc(var(--rx-p-dy, -10px) * 0.85), 0) scale(0.95);
   }
 }
 
 @keyframes rx-cer-idle-glint-kf {
   0%,
-  80% {
-    opacity: 0;
-    transform: translate3d(-130%, 0, 0) skewX(-22deg);
-  }
-  84% {
-    opacity: 0.55;
-  }
-  96% {
-    opacity: 0;
-    transform: translate3d(140%, 0, 0) skewX(-22deg);
-  }
   100% {
     opacity: 0;
-    transform: translate3d(140%, 0, 0) skewX(-22deg);
   }
 }
 
 @keyframes rx-cer-text-rise-kf {
   0% {
     opacity: 0;
-    transform: translate3d(0, 10px, 0);
+    transform: translate3d(0, 8px, 0);
   }
   100% {
     opacity: 1;
@@ -7589,27 +7902,52 @@ html[data-display-scale="large"] {
 
 @keyframes rx-home-settle-kf {
   0% {
-    opacity: 0.85;
-    transform: translate3d(0, 12px, 0);
+    opacity: 0.92;
+    transform: scale(0.985);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: scale(1);
   }
 }
 
-.rx-cer-shockwave {
-  animation: rx-cer-shockwave-kf 750ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+/* Stage 1: Outer Frame Lock-In (0ms -> 380ms) */
+.rx-cer-frame-lock {
+  transform-origin: center;
+  animation: rx-cer-frame-lock-kf 380ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both;
   will-change: transform, opacity;
 }
 
+/* Stage 2: Cardinal Spires & Pips Snap (140ms -> 480ms) */
+.rx-cer-spires-snap {
+  transform-origin: center;
+  animation: rx-cer-spires-snap-kf 340ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+  will-change: transform, opacity;
+}
+
+/* Stage 3: Core Medallion Lock-In (220ms -> 580ms) + Ignition Flash + Shockwave + Sheen */
 .rx-cer-emblem-materialize {
-  animation: rx-cer-emblem-reveal-kf 850ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation:
+    rx-cer-emblem-reveal-kf 360ms cubic-bezier(0.22, 1, 0.36, 1) 220ms both,
+    rx-cer-ignition-kf 320ms ease-out 460ms both;
+  will-change: transform, opacity, filter;
+}
+
+.rx-cer-shockwave {
+  opacity: 0;
+  animation: rx-cer-shockwave-kf 540ms ease-out 460ms both;
   will-change: transform, opacity;
 }
 
+.rx-cer-sheen-sweep {
+  opacity: 0;
+  animation: rx-cer-sheen-sweep-kf 580ms cubic-bezier(0.22, 1, 0.36, 1) 480ms both;
+  will-change: transform, opacity;
+}
+
+/* Stage 4: Ambient Sparkle Ignition & Calm Micro-Levitation (500ms+) */
 .rx-cer-idle-float {
-  animation: rx-cer-idle-float-kf 4.5s ease-in-out 850ms infinite;
+  animation: rx-cer-idle-float-kf 4.5s ease-in-out 600ms infinite;
   will-change: transform;
 }
 
@@ -7618,20 +7956,30 @@ html[data-display-scale="large"] {
   will-change: transform, opacity;
 }
 
-.rx-cer-sheen-sweep {
+.rx-cer-particle-star {
   opacity: 0;
-  animation: rx-cer-sheen-sweep-kf 850ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+  animation: rx-cer-particle-star-kf 3.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.rx-cer-particle-ember {
+  opacity: 0;
+  animation: rx-cer-particle-ember-kf 3.4s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+.rx-cer-particle-orb {
+  opacity: 0;
+  animation: rx-cer-particle-orb-kf 4.0s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
 .rx-cer-idle-glint {
-  opacity: 0;
-  animation: rx-cer-idle-glint-kf 6s ease-in-out 1.4s infinite;
-  will-change: transform, opacity;
+  display: none;
 }
 
 .rx-cer-text-rise {
-  animation: rx-cer-text-rise-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+  animation: rx-cer-text-rise-kf 460ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
   will-change: transform, opacity;
 }
 
@@ -7645,12 +7993,17 @@ html[data-display-scale="large"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .rx-cer-frame-lock,
+  .rx-cer-spires-snap,
   .rx-cer-shockwave,
   .rx-cer-emblem-materialize,
   .rx-cer-idle-float,
   .rx-cer-aura-breathe,
   .rx-cer-sheen-sweep,
   .rx-cer-idle-glint,
+  .rx-cer-particle-star,
+  .rx-cer-particle-ember,
+  .rx-cer-particle-orb,
   .rx-cer-text-rise,
   .rx-altar-crest-swap,
   .rx-home-settled main {
@@ -7658,17 +8011,25 @@ html[data-display-scale="large"] {
   }
   .rx-cer-shockwave,
   .rx-cer-sheen-sweep,
-  .rx-cer-idle-glint {
+  .rx-cer-idle-glint,
+  .rx-cer-particle-star,
+  .rx-cer-particle-ember,
+  .rx-cer-particle-orb {
     display: none !important;
   }
 }
 
+[data-data-saver="true"] .rx-cer-frame-lock,
+[data-data-saver="true"] .rx-cer-spires-snap,
 [data-data-saver="true"] .rx-cer-shockwave,
 [data-data-saver="true"] .rx-cer-emblem-materialize,
 [data-data-saver="true"] .rx-cer-idle-float,
 [data-data-saver="true"] .rx-cer-aura-breathe,
 [data-data-saver="true"] .rx-cer-sheen-sweep,
 [data-data-saver="true"] .rx-cer-idle-glint,
+[data-data-saver="true"] .rx-cer-particle-star,
+[data-data-saver="true"] .rx-cer-particle-ember,
+[data-data-saver="true"] .rx-cer-particle-orb,
 [data-data-saver="true"] .rx-cer-text-rise,
 [data-data-saver="true"] .rx-altar-crest-swap,
 [data-data-saver="true"] .rx-home-settled main {
@@ -7677,7 +8038,10 @@ html[data-display-scale="large"] {
 
 [data-data-saver="true"] .rx-cer-shockwave,
 [data-data-saver="true"] .rx-cer-sheen-sweep,
-[data-data-saver="true"] .rx-cer-idle-glint {
+[data-data-saver="true"] .rx-cer-idle-glint,
+[data-data-saver="true"] .rx-cer-particle-star,
+[data-data-saver="true"] .rx-cer-particle-ember,
+[data-data-saver="true"] .rx-cer-particle-orb {
   display: none !important;
 }
 

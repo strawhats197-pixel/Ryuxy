@@ -2,6 +2,8 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   ArrowLeft,
+  ArrowUp,
+  ArrowUpRight,
   Camera,
   Check,
   Compass,
@@ -15,10 +17,8 @@ import {
   Pause,
   Play,
   Plus,
-  Send,
   SkipBack,
   SkipForward,
-  Sparkles,
   Square,
   Trash2,
   Volume2,
@@ -26,10 +26,8 @@ import {
   Wand2,
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
-import {RaphaelSigilIcon} from './RaphaelSigilIcon';
+import {RaphaelMark} from './RaphaelMark';
 import {
-  getCachedRaphaelLogoUrl,
-  getProcessedRaphaelLogoUrl,
   resolveRaphaelVisualState,
   type RaphaelVisualState,
 } from '../services/raphaelLogoEngine';
@@ -191,110 +189,22 @@ const CelestialSigilStage: React.FC<{
   state: RaphaelVisualState;
   compact?: boolean;
   children?: React.ReactNode;
-}> = ({state, compact = false, children}) => {
-  const [logoUrl, setLogoUrl] = useState<string>(() => getCachedRaphaelLogoUrl() || '');
-
-  useEffect(() => {
-    let cancelled = false;
-    const cached = getCachedRaphaelLogoUrl();
-    if (cached) {
-      setLogoUrl(cached);
-      return;
-    }
-    void getProcessedRaphaelLogoUrl().then((url) => {
-      if (!cancelled && url) {
-        setLogoUrl(url);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return (
-    <div
-      data-raphael-stage-state={state}
-      className={`relative w-full max-w-full min-w-0 box-border flex flex-col items-center justify-center text-center ${
-        compact ? 'px-2 py-4' : 'px-2 py-5 sm:py-7'
-      }`}
-    >
-      <div className="relative z-10 w-full max-w-full min-w-0 box-border flex flex-col items-center text-center gap-6">
-        {/* Ultra-calm Obsidian & Brushed Champagne-Gold Focal Medallion */}
-        <div className="relative inline-flex items-center justify-center w-[118px] h-[118px] shrink-0">
-          {/* Restrained warm-gold ambient glow — zero green/grey wash */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -inset-8 rounded-full"
-            style={{
-              background:
-                state === 'thinking'
-                  ? 'radial-gradient(circle, rgba(229,200,138,0.18) 0%, rgba(200,162,90,0.06) 44%, transparent 72%)'
-                  : 'radial-gradient(circle, rgba(229,200,138,0.12) 0%, rgba(200,162,90,0.03) 44%, transparent 72%)',
-            }}
-          />
-
-          {/* Single slow hairline golden orbital light-ring shimmer (~12s pure linear rotation) */}
-          <svg
-            viewBox="0 0 120 120"
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 w-full h-full overflow-visible animate-[spin_12s_linear_infinite]"
-          >
-            <defs>
-              <linearGradient id="rx-raphael-orbit-gold" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#F5DFA8" stopOpacity="0.88" />
-                <stop offset="32%" stopColor="#C8A25A" stopOpacity="0.28" />
-                <stop offset="68%" stopColor="#F5DFA8" stopOpacity="0.04" />
-                <stop offset="100%" stopColor="#E5C88A" stopOpacity="0.0" />
-              </linearGradient>
-            </defs>
-            <circle
-              cx="60"
-              cy="60"
-              r="55"
-              fill="none"
-              stroke="rgba(229,200,138,0.1)"
-              strokeWidth="0.75"
-            />
-            <circle
-              cx="60"
-              cy="60"
-              r="55"
-              fill="none"
-              stroke="url(#rx-raphael-orbit-gold)"
-              strokeWidth="1.15"
-              strokeLinecap="round"
-              strokeDasharray="118 228"
-            />
-          </svg>
-
-          {/* Dark-obsidian & brushed champagne-gold focal medallion */}
-          <div className="relative z-10 w-[88px] h-[88px] rounded-full bg-gradient-to-b from-[#141724] via-[#0D1019] to-[#080A11] border border-[#E5C88A]/25 shadow-[0_18px_42px_-16px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(245,223,168,0.18)] flex items-center justify-center">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-[5px] rounded-full border border-white/[0.05]"
-            />
-            {logoUrl ? (
-              <img
-                src={logoUrl}
-                alt="Raphael Wisdom King Crest"
-                draggable={false}
-                decoding="async"
-                className="relative z-10 w-[62%] h-[62%] object-contain select-none pointer-events-none"
-                style={{
-                  filter: 'drop-shadow(0 0 8px rgba(245, 223, 168, 0.28))',
-                }}
-              />
-            ) : (
-              <Sparkles className="relative z-10 w-7 h-7 text-[#E5C88A]/85" />
-            )}
-          </div>
-        </div>
-
-        {children}
+}> = ({state, compact = false, children}) => (
+  <div
+    data-raphael-stage-state={state}
+    className={`relative w-full max-w-full min-w-0 box-border flex flex-col items-center justify-center text-center ${
+      compact ? 'py-4' : 'py-6 sm:py-8'
+    }`}
+  >
+    <div className="relative z-10 w-full max-w-full min-w-0 box-border flex flex-col items-center text-center gap-5">
+      <div className="rx-raphael-hero-tile w-[60px] h-[60px] rounded-[20px] flex items-center justify-center shrink-0">
+        <RaphaelMark size={28} className="shrink-0" />
       </div>
+
+      {children}
     </div>
-  );
-};
+  </div>
+);
 
 export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   open,
@@ -977,7 +887,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         : 0;
 
     return (
-      <div className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl p-3.5 space-y-3 border border-[var(--rx-accent)]/35">
+      <div className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl p-3.5 space-y-3 border border-white/[0.08] border-l-[rgba(212,175,55,0.3)] bg-[#0C0E15]/90">
         <div className="flex items-center gap-3 w-full max-w-full min-w-0">
           <div className="w-12 h-12 rounded-xl overflow-hidden bg-[var(--rx-accent-soft)] border border-white/10 shrink-0 flex items-center justify-center">
             {displayedTrack.artworkUrl ? (
@@ -1193,31 +1103,36 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Raphael Page"
-      className="fixed inset-0 z-[100] w-full max-w-full min-w-0 box-border overflow-x-hidden bg-[#050507] text-white flex flex-col"
+      className="fixed inset-0 z-[100] w-full max-w-full min-w-0 box-border overflow-x-hidden bg-[#07080D] text-white flex flex-col"
     >
-      {/* Top App Bar — clean icon-only controls */}
-      <header className="relative z-10 shrink-0 w-full max-w-full min-w-0 box-border border-b border-white/[0.06] bg-[#050507]/92 backdrop-blur-xl pt-[calc(env(safe-area-inset-top)+0.65rem)] px-3 sm:px-4 pb-2.5">
+      {/* Whisper-soft top-center warm ambient light + ultra-faint radial dot-matrix texture */}
+      <div
+        aria-hidden="true"
+        className="rx-raphael-ambient-glow pointer-events-none absolute inset-0 z-0"
+      />
+      <div
+        aria-hidden="true"
+        className="rx-raphael-dot-texture pointer-events-none absolute inset-0 z-0"
+      />
+
+      {/* Top App Bar — frosted obsidian glass */}
+      <header className="relative z-10 shrink-0 w-full max-w-full min-w-0 box-border border-b border-white/[0.06] bg-[rgba(9,10,15,0.88)] backdrop-blur-xl pt-[calc(env(safe-area-inset-top)+0.65rem)] px-3 sm:px-4 pb-2.5">
         <div className="max-w-3xl mx-auto w-full max-w-full min-w-0 box-border flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
               onClick={onClose}
               aria-label="Back from Raphael"
-              className="h-9 w-9 rounded-full hover:bg-white/[0.08] text-zinc-200 hover:text-white inline-flex items-center justify-center shrink-0 transition"
+              className="h-9 w-9 rounded-full hover:bg-white/[0.06] text-white/75 hover:text-[#F7EFE0] inline-flex items-center justify-center shrink-0 transition cursor-pointer"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
 
             <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-              <RaphaelSigilIcon size={24} mode="compact" state={raphaelState} className="shrink-0" />
-              <div className="flex items-center gap-1.5 min-w-0">
-                <h2 className="text-[15px] font-semibold text-white truncate">
-                  Raphael
-                </h2>
-                <span className="text-[9px] font-semibold uppercase tracking-[0.14em] px-1.5 py-0.5 rounded-md bg-amber-300/[0.08] text-amber-200/80 whitespace-nowrap shrink-0">
-                  WISDOM KING
-                </span>
-              </div>
+              <RaphaelMark size={16} className="shrink-0" />
+              <h2 className="text-[15px] font-semibold tracking-[0.01em] text-[#F7EFE0] truncate">
+                Raphael
+              </h2>
             </div>
           </div>
 
@@ -1227,7 +1142,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             disabled={!hasConversationContent && !loading}
             aria-label="Clear chat"
             title="Clear chat history"
-            className="h-9 w-9 rounded-full hover:bg-white/[0.08] text-zinc-400 hover:text-white inline-flex items-center justify-center shrink-0 disabled:opacity-30 transition"
+            className="h-9 w-9 rounded-full hover:bg-white/[0.06] text-white/45 hover:text-[#F6E7C6] inline-flex items-center justify-center shrink-0 disabled:opacity-30 transition cursor-pointer"
           >
             <Trash2 className="w-4 h-4" />
           </button>
@@ -1235,51 +1150,51 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       </header>
 
       {/* Scrollable Conversation Thread */}
-      <main className="relative z-10 flex-1 min-h-0 w-full max-w-full min-w-0 box-border overflow-y-auto overflow-x-hidden px-3 sm:px-4 py-4 flex flex-col">
+      <main className="relative z-10 flex-1 min-h-0 w-full max-w-full min-w-0 box-border overflow-y-auto overflow-x-hidden px-0 sm:px-4 py-4 flex flex-col">
         <div
           className={`max-w-3xl mx-auto w-full max-w-full min-w-0 box-border space-y-4 ${
             chatMessages.length === 0 && !streamingReply
-              ? 'my-auto py-4 sm:py-6 flex flex-col justify-center'
-              : ''
+              ? 'flex-1 flex flex-col justify-center py-4 sm:py-8'
+              : 'px-3 sm:px-0'
           }`}
         >
           {chatMessages.length === 0 && !streamingReply && (
             <CelestialSigilStage state={raphaelState}>
-              <div className="w-full max-w-md min-w-0 box-border space-y-2">
-                <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-[#E5C88A]/85">
-                  WISDOM KING
-                </div>
-                <p className="text-[13px] sm:text-sm text-zinc-200/95 leading-snug font-medium">
-                  Notice. Ready for discovery, screenshot ID, list updates &amp; themes.
+              <div className="w-full max-w-md min-w-0 box-border px-4 space-y-2.5 flex flex-col items-center">
+                <h1 className="rx-raphael-headline-grad text-[25px] font-semibold tracking-[-0.02em] leading-[1.18] text-balance">
+                  Notice. How may I assist?
+                </h1>
+                <p className="text-[13.5px] text-white/45 max-w-[300px] text-center leading-relaxed">
+                  Discovery, screenshot ID, list sync &amp; soundtrack control
                 </p>
               </div>
 
-              <div className="w-full max-w-lg min-w-0 box-border pt-1">
-                <div className="grid grid-cols-2 gap-2.5 w-full">
+              <div className="w-full max-w-md min-w-0 box-border px-4 pt-2">
+                <div className="grid grid-cols-2 gap-3 w-full">
                   {[
                     {
                       label: 'Discover',
+                      subtitle: 'Dark psychological thriller picks',
                       prompt: 'Dark psychological thriller like Death Note',
                       icon: Compass,
-                      accent: 'text-[#E5C88A]',
                     },
                     {
                       label: 'Action',
+                      subtitle: 'Elite-animation battle shonen',
                       prompt: 'Hype battle shonen with god-tier animation',
                       icon: Flame,
-                      accent: 'text-amber-300/90',
                     },
                     {
-                      label: 'Music',
+                      label: 'Soundtracks',
+                      subtitle: 'Play Attack on Titan openings',
                       prompt: 'Play Attack on Titan openings and endings',
                       icon: Music2,
-                      accent: 'text-sky-300/90',
                     },
                     {
                       label: 'Screenshot ID',
+                      subtitle: 'Identify any anime from a frame',
                       prompt: '',
                       icon: Camera,
-                      accent: 'text-zinc-300',
                       upload: true,
                     },
                   ].map((card) => {
@@ -1295,14 +1210,24 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                             void handleAsk(card.prompt);
                           }
                         }}
-                        className="group flex flex-col items-start gap-1.5 rounded-2xl bg-gradient-to-b from-[#0E111A] to-[#090B12] hover:from-[#131724] hover:to-[#0C0F19] border border-white/[0.08] hover:border-[#E5C88A]/35 p-3.5 text-left transition-all duration-150 active:scale-[0.985] min-w-0 shadow-[0_10px_28px_-18px_rgba(0,0,0,0.9)] cursor-pointer"
+                        className="rx-raphael-prompt-card group flex flex-col items-start gap-2.5 rounded-2xl p-4 text-left transition-all duration-200 active:scale-[0.98] min-w-0 cursor-pointer"
                       >
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.04em] text-zinc-100">
-                          <Icon className={`w-3.5 h-3.5 shrink-0 ${card.accent}`} />
-                          <span>{card.label}</span>
+                        <span className="w-full flex items-start justify-between gap-2">
+                          <span className="w-[28px] h-[28px] rounded-[9px] bg-[rgba(212,175,55,0.09)] border border-[rgba(212,175,55,0.22)] shadow-[inset_0_1px_0_rgba(255,244,214,0.12)] flex items-center justify-center shrink-0 transition-colors group-hover:bg-[rgba(212,175,55,0.15)] group-hover:border-[rgba(212,175,55,0.38)]">
+                            <Icon className="w-3.5 h-3.5 text-[#EAD28B]" strokeWidth={1.75} />
+                          </span>
+                          <ArrowUpRight
+                            className="w-3.5 h-3.5 text-white/20 group-hover:text-[#E5C76B] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0 mt-0.5"
+                            strokeWidth={1.75}
+                          />
                         </span>
-                        <span className="w-full text-[11.5px] text-zinc-400 group-hover:text-zinc-200 leading-snug truncate transition-colors">
-                          {card.upload ? 'Upload a frame to identify the anime' : card.prompt}
+                        <span className="space-y-1 w-full min-w-0">
+                          <span className="block text-[13.5px] font-semibold text-white/92 leading-snug">
+                            {card.label}
+                          </span>
+                          <span className="block text-[12px] text-white/50 group-hover:text-white/70 leading-snug transition-colors line-clamp-2">
+                            {card.subtitle}
+                          </span>
                         </span>
                       </button>
                     );
@@ -1316,9 +1241,9 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           {chatMessages.map((msg) =>
             msg.role === 'user' ? (
               <div key={msg.id} className="flex justify-end w-full max-w-full min-w-0 box-border">
-                <div className="max-w-[85%] min-w-0 box-border rounded-2xl rounded-br-sm px-3.5 py-2.5 bg-[var(--rx-accent)]/25 border border-[var(--rx-accent)]/40 text-sm text-white space-y-1">
+                <div className="max-w-[85%] min-w-0 box-border rounded-2xl rounded-br-sm px-3.5 py-2.5 bg-[rgba(212,175,55,0.11)] border border-[rgba(212,175,55,0.22)] text-sm text-white/95 space-y-1">
                   {msg.hasScreenshot && (
-                    <div className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--rx-accent-text)]">
+                    <div className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#E6C77A]">
                       <ImageIcon className="w-3 h-3" />
                       <span>Screenshot scan</span>
                     </div>
@@ -1330,17 +1255,17 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
               <div key={msg.id} className="w-full max-w-full min-w-0 box-border space-y-3">
                 {(msg.text || msg.detectedTitle) && (
                   <div className="flex items-start gap-2.5 w-full max-w-full min-w-0 box-border">
-                    <div className="shrink-0 pt-1">
-                      <RaphaelSigilIcon size={28} mode="compact" state="idle" />
+                    <div className="rx-raphael-avatar-chip w-[26px] h-[26px] mt-0.5 rounded-lg flex items-center justify-center shrink-0">
+                      <RaphaelMark size={14} className="shrink-0" />
                     </div>
-                    <div className="rx-glass-card flex-1 min-w-0 box-border rounded-2xl rounded-tl-sm p-3.5 sm:p-4 space-y-2 border border-white/10">
+                    <div className="flex-1 min-w-0 box-border rounded-2xl rounded-tl-sm px-3.5 py-3 sm:p-4 space-y-2 bg-white/[0.025] border border-white/[0.07] border-l-[rgba(212,175,55,0.3)]">
                       {msg.detectedTitle && (
-                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] max-w-full break-words">
+                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg bg-[rgba(212,175,55,0.10)] border border-[rgba(212,175,55,0.22)] text-[#E6C77A] max-w-full break-words">
                           <Wand2 className="w-3.5 h-3.5 shrink-0" />
                           <span className="break-words">Detected: {msg.detectedTitle}</span>
                         </div>
                       )}
-                      <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line break-words">
+                      <p className="text-[13.5px] sm:text-sm text-[#F5EFE0]/92 leading-[1.6] whitespace-pre-line break-words">
                         {msg.text}
                       </p>
                     </div>
@@ -1348,7 +1273,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                 )}
 
                 {msg.listUpdateResults && msg.listUpdateResults.length > 0 && (
-                  <div className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl p-3.5 sm:p-4 space-y-3 border border-emerald-400/35 bg-emerald-500/[0.06]">
+                  <div className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl p-3.5 sm:p-4 space-y-3 border border-white/[0.08] border-l-[rgba(212,175,55,0.3)] bg-[#0C0E15]/88">
                     <div className="flex items-center justify-between gap-2 min-w-0">
                       <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300 min-w-0">
                         <Check className="w-4 h-4 shrink-0" />
@@ -1509,11 +1434,14 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             )
           )}
 
-          {/* Live Streaming Draft — minimal clean message */}
+          {/* Live Streaming Draft — clean editorial block */}
           {streamingReply && (
-            <div className="w-full max-w-full min-w-0 box-border">
-              <div className="rounded-2xl rounded-tl-sm p-3.5 sm:p-4 bg-white/[0.04]">
-                <p className="text-sm text-zinc-100 leading-relaxed whitespace-pre-line break-words">
+            <div className="flex items-start gap-2.5 w-full max-w-full min-w-0 box-border">
+              <div className="rx-raphael-avatar-chip w-[26px] h-[26px] mt-0.5 rounded-lg flex items-center justify-center shrink-0">
+                <RaphaelMark size={14} className="shrink-0" />
+              </div>
+              <div className="flex-1 min-w-0 box-border rounded-2xl rounded-tl-sm px-3.5 py-3 sm:p-4 bg-white/[0.025] border border-white/[0.07] border-l-[rgba(212,175,55,0.3)]">
+                <p className="text-[13.5px] sm:text-sm text-[#F5EFE0]/92 leading-[1.6] whitespace-pre-line break-words">
                   {streamingReply}
                 </p>
               </div>
@@ -1523,7 +1451,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           {/* Minimal Shimmer Thinking Indicator (no oversized AI emblem) */}
           {loading && !streamingReply && (
             <div className="flex items-center gap-2 py-2 px-1 w-full max-w-full min-w-0">
-              <span className="text-xs font-medium text-zinc-400 animate-pulse">
+              <span className="text-xs font-medium text-[#E6C77A]/70 animate-pulse">
                 {statusMsg && !/streaming/i.test(statusMsg) ? statusMsg : 'Thinking...'}
               </span>
             </div>
@@ -1553,31 +1481,31 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         </div>
       </main>
 
-      {/* Modern Floating Obsidian Composer Bar */}
-      <footer className="relative z-10 shrink-0 w-full max-w-full min-w-0 box-border bg-[#050507] px-3 sm:px-4 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+      {/* Floating Luxury Obsidian Composer Dock */}
+      <footer className="relative z-10 shrink-0 w-full max-w-full min-w-0 box-border bg-gradient-to-t from-[#07080D] via-[#07080D]/92 to-transparent px-3.5 pt-2 pb-[max(14px,env(safe-area-inset-bottom))]">
         <div className="relative z-10 max-w-3xl mx-auto w-full max-w-full min-w-0 box-border space-y-2">
           {imageDataUrl && (
-            <div className="relative inline-flex max-w-full min-w-0 box-border items-center gap-3 p-2 rounded-xl bg-white/[0.05]">
+            <div className="relative inline-flex max-w-full min-w-0 box-border items-center gap-3 p-2 rounded-xl bg-white/[0.05] border border-white/[0.08]">
               <img
                 src={imageDataUrl}
                 alt="Screenshot preview"
                 className="h-14 w-20 object-cover rounded-lg shrink-0"
               />
-              <div className="text-xs text-slate-300 pr-7 min-w-0 break-words">
+              <div className="text-xs text-white/75 pr-7 min-w-0 break-words">
                 Screenshot attached for Vision scan
               </div>
               <button
                 type="button"
                 onClick={() => setImageDataUrl('')}
                 aria-label="Remove screenshot"
-                className="absolute top-1.5 right-1.5 h-6 w-6 rounded-full bg-black/70 text-slate-300 hover:text-white flex items-center justify-center"
+                className="absolute top-1.5 right-1.5 h-6 w-6 rounded-full bg-black/70 text-white/65 hover:text-white flex items-center justify-center cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
 
-          <div className="relative w-full max-w-full min-w-0 box-border rounded-full bg-[#0B0E17]/95 backdrop-blur-xl px-2.5 py-1.5 flex items-center gap-1 border border-white/[0.1] focus-within:border-[#E5C88A]/45 shadow-[0_18px_42px_-16px_rgba(0,0,0,0.92)] transition-colors">
+          <div className="rx-raphael-composer-dock relative w-full max-w-full min-w-0 box-border rounded-[24px] backdrop-blur-xl px-2 py-1.5 flex items-center gap-1.5 transition-all duration-200">
             <input
               ref={fileRef}
               type="file"
@@ -1590,9 +1518,9 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
               onClick={() => fileRef.current?.click()}
               aria-label="Identify screenshot"
               title="Identify screenshot"
-              className="h-9 w-9 rounded-full hover:bg-white/[0.08] text-zinc-400 hover:text-white inline-flex items-center justify-center shrink-0 transition"
+              className="h-9 w-9 rounded-full hover:bg-white/[0.06] text-white/50 hover:text-[#F6E7C6] inline-flex items-center justify-center shrink-0 transition cursor-pointer"
             >
-              <Camera className="w-[18px] h-[18px]" />
+              <Camera className="w-[18px] h-[18px]" strokeWidth={1.75} />
             </button>
 
             <textarea
@@ -1606,7 +1534,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
               }}
               rows={1}
               placeholder="Ask Raphael anything..."
-              className="relative z-10 flex-1 min-w-0 max-h-28 py-2 bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none resize-none leading-snug"
+              className="relative z-10 flex-1 min-w-0 max-h-28 py-2 px-1 bg-transparent text-sm text-[#F5EFE0] placeholder-white/35 focus:outline-none resize-none leading-snug"
             />
 
             <button
@@ -1676,13 +1604,13 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
               }}
               aria-label={listeningVoice ? 'Stop voice input' : 'Speak prompt'}
               title="Voice command (e.g. Play chill music)"
-              className={`h-9 w-9 rounded-full inline-flex items-center justify-center shrink-0 transition-colors ${
+              className={`h-9 w-9 rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                 listeningVoice
                   ? 'bg-rose-500/20 text-rose-300 animate-pulse'
-                  : 'hover:bg-white/[0.08] text-zinc-400 hover:text-white'
+                  : 'hover:bg-white/[0.06] text-white/50 hover:text-[#F6E7C6]'
               }`}
             >
-              {listeningVoice ? <MicOff className="w-[18px] h-[18px]" /> : <Mic className="w-[18px] h-[18px]" />}
+              {listeningVoice ? <MicOff className="w-[18px] h-[18px]" strokeWidth={1.75} /> : <Mic className="w-[18px] h-[18px]" strokeWidth={1.75} />}
             </button>
 
             {loading ? (
@@ -1690,7 +1618,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                 type="button"
                 onClick={handleStop}
                 aria-label="Stop response"
-                className="h-9 px-3.5 rounded-full bg-gradient-to-b from-[#F0D69A] to-[#C8A25A] text-[#080A10] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 hover:brightness-105 shadow-[0_6px_18px_-6px_rgba(229,200,138,0.45)] transition cursor-pointer"
+                className="rx-raphael-send-btn h-9 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition active:scale-95 cursor-pointer"
               >
                 <Square className="w-3 h-3 fill-current" />
                 <span>Stop</span>
@@ -1700,9 +1628,9 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                 type="button"
                 onClick={() => void handleAsk()}
                 aria-label="Send message to Raphael"
-                className="h-9 w-9 rounded-full bg-gradient-to-b from-[#F0D69A] to-[#C8A25A] text-[#080A10] inline-flex items-center justify-center shrink-0 hover:brightness-105 shadow-[0_6px_18px_-6px_rgba(229,200,138,0.45)] transition disabled:opacity-40 cursor-pointer"
+                className="rx-raphael-send-btn h-9 w-9 rounded-full inline-flex items-center justify-center shrink-0 transition active:scale-95 disabled:opacity-40 cursor-pointer"
               >
-                <Send className="w-4 h-4" />
+                <ArrowUp className="w-4 h-4" strokeWidth={2.25} />
               </button>
             )}
           </div>

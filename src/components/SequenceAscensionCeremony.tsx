@@ -6,7 +6,6 @@ import {
   RotateCcw,
   Share2,
   User,
-  X,
 } from 'lucide-react';
 import {SEQUENCE_EMBLEM_ASSETS} from '../assets/sequenceEmblems';
 import {useVault} from '../context/VaultContext';
@@ -15,7 +14,11 @@ import {COLLECTOR_EMBLEMS} from '../services/collectorEmblems';
 import {triggerHaptic} from '../services/haptics';
 import {getWaveEvolutionProfile} from '../services/part2Logic';
 import {getSequenceByNumber, SequenceNumber} from '../services/xpConstants';
-import {CollectorEmblem} from './CollectorEmblem';
+import {
+  CollectorEmblem,
+  EmblemAmbientParticles,
+  TierBezelArchitecture,
+} from './CollectorEmblem';
 import {
   AvatarEnergyWaveFrame,
   NavPerimeterEnergyWave,
@@ -108,11 +111,28 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
     [previewCoatKey]
   );
 
+  const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 640 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 640px)');
+    const sync = () => setIsDesktopViewport(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
+
   const strandReadout = `${waveProfile.strands} strand${waveProfile.strands === 1 ? '' : 's'} · ${waveProfile.tabStrands} tab${waveProfile.effectLabel ? ` · ${waveProfile.effectLabel}` : ''}`;
-  const crestDisplayPx = Math.round(156 * asset.opticalScale);
-  const avatarRingCopy = emb.materialName.includes('&')
-    ? `Synced obsidian, ${emb.materialName.toLowerCase()} electric ring around your profile avatar and active nav bar.`
-    : `Synced obsidian & ${emb.materialName.toLowerCase()} electric ring around your profile avatar and active nav bar.`;
+  const baseHeroPx = isDesktopViewport ? 228 : 208;
+  const crestDisplayPx = Math.round(baseHeroPx * asset.opticalScale);
+  const lowerMaterial = emb.materialName.toLowerCase();
+  const avatarRingCopy = lowerMaterial.includes('obsidian')
+    ? `Synced ${lowerMaterial} electric ring around your profile avatar and active nav bar.`
+    : emb.materialName.includes('&')
+      ? `Synced obsidian, ${lowerMaterial} electric ring around your profile avatar and active nav bar.`
+      : `Synced obsidian & ${lowerMaterial} electric ring around your profile avatar and active nav bar.`;
 
   return createPortal(
     <div
@@ -121,7 +141,7 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
       role="dialog"
       aria-modal="true"
       aria-label={`Preview ${meta.fullLabel}`}
-      className="fixed inset-0 z-[220] w-full bg-[#050507]/95 backdrop-blur-xl text-white overflow-y-auto overflow-x-hidden flex items-center justify-center min-h-full p-2.5 sm:p-4"
+      className="fixed inset-0 z-[220] w-full bg-[#050507]/95 backdrop-blur-xl text-white overflow-y-auto overflow-x-hidden flex items-center justify-center min-h-full px-0 py-2.5 sm:p-4"
       style={{
         paddingTop: 'max(env(safe-area-inset-top, 0px), 10px)',
         paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 10px)',
@@ -136,13 +156,13 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
         }}
       />
 
-      {/* Wider, Truly Centered Dark-Obsidian Preview Card */}
+      {/* Proportional Content-Sized Dark-Obsidian Preview Card */}
       <div
         data-testid="milestone-sanctuary-card"
-        className="relative z-10 w-full max-w-[440px] my-auto rounded-3xl bg-[#080A10]/96 p-4 sm:p-5 flex flex-col gap-3.5 sm:gap-4 overflow-visible"
+        className="relative z-10 w-[calc(100%-16px)] max-w-lg h-auto max-h-[92dvh] overflow-y-auto overflow-x-hidden my-auto rounded-3xl bg-[#080A10]/96 py-3.5 px-4 sm:py-4 sm:px-5 flex flex-col gap-2.5"
         style={{
-          border: `1px solid ${emb.midHex}48`,
-          boxShadow: `0 0 0 1px rgba(255,255,255,0.05), 0 0 48px -12px ${emb.midHex}5c, 0 24px 64px -16px rgba(0,0,0,0.95)`,
+          border: `1px solid ${emb.midHex}42`,
+          boxShadow: `0 0 0 1px rgba(255,255,255,0.05), 0 0 28px -12px ${emb.midHex}38, 0 24px 64px -16px rgba(0,0,0,0.95)`,
         }}
       >
         {/* Subtle L-shaped Architectural Corner Brackets in all 4 corners */}
@@ -167,44 +187,33 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
           style={{borderColor: `${emb.lightHex}78`}}
         />
 
-        {/* Top Bar inside card: "← Back to Sequences" pill left + "×" close circle right */}
+        {/* Top Bar inside card: Single clean "← Back to Sequences" pill (no redundant × close button) */}
         <div className="flex items-center justify-between gap-2 min-w-0">
           <button
             type="button"
             data-testid="ascension-back-btn"
             onClick={onNext}
-            className="min-h-[34px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-[11.5px] font-semibold text-white/90 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-transform active:scale-95 cursor-pointer"
+            className="min-h-[36px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-sm font-semibold text-white/90 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-transform active:scale-95 cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-4 h-4 shrink-0" />
             <span>{isReplay ? 'Back to Sequences' : 'Done'}</span>
           </button>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {hasMoreQueued && (
-              <button
-                type="button"
-                data-testid="ascension-skip-all"
-                onClick={onSkipAll}
-                className="min-h-[34px] px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-[10.5px] font-semibold text-white/90 inline-flex items-center gap-1 transition-colors cursor-pointer"
-              >
-                <span>Skip All ({queueRemaining})</span>
-                <FastForward className="w-3 h-3" />
-              </button>
-            )}
+          {hasMoreQueued && (
             <button
               type="button"
-              data-testid="ascension-close-x"
-              onClick={hasMoreQueued ? onSkipAll : onNext}
-              aria-label="Close preview"
-              className="w-[34px] h-[34px] rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-white/85 inline-flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
+              data-testid="ascension-skip-all"
+              onClick={onSkipAll}
+              className="min-h-[38px] px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-semibold text-white/90 inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <span>Skip All ({queueRemaining})</span>
+              <FastForward className="w-3.5 h-3.5" />
             </button>
-          </div>
+          )}
         </div>
 
         {/* Left-Aligned Header Block (Line 1: Eyebrow, Line 2: TITLE + Material Pill inline) */}
-        <div className="text-left space-y-1.5 px-0.5 min-w-0">
+        <div className="text-left space-y-1 px-0.5 min-w-0">
           <div
             data-testid="ceremony-xp-label"
             className="text-[10px] font-mono font-semibold uppercase tracking-[0.16em] text-slate-400 tabular-nums"
@@ -238,25 +247,25 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
         <section
           key={`${sequenceNumber}-${replayKey}`}
           data-testid="ceremony-center-stage"
-          className="relative rounded-2xl bg-[#0B0E16]/85 border border-white/[0.08] px-4 py-4 sm:py-5 flex flex-col items-center text-center overflow-visible"
+          className="relative rounded-2xl bg-[#0B0E16]/85 border border-white/[0.08] px-3.5 pt-5 pb-3 sm:pt-5 sm:pb-3.5 flex flex-col items-center justify-center text-center overflow-visible"
         >
           <div
-            className="relative z-10 flex items-center justify-center overflow-visible my-0.5"
+            className="relative z-10 flex items-center justify-center overflow-visible mt-1 mb-5 sm:mt-1 sm:mb-4"
             style={{width: crestDisplayPx, height: crestDisplayPx}}
           >
-            {/* Tight ~115% diameter breathing ambient radial bloom blending into #0B0D12 */}
+            {/* Soft luminous radial aura fading smoothly from ~0.32 at center to 0 at edges */}
             <div
               aria-hidden="true"
               className={`pointer-events-none absolute rounded-full ${
-                reducedMotion ? 'opacity-25' : 'rx-cer-aura-breathe'
+                reducedMotion ? 'opacity-[0.32]' : 'rx-cer-aura-breathe'
               }`}
               style={{
-                inset: '-7.5%',
-                background: `radial-gradient(circle, ${emb.midHex}cc 0%, ${emb.deepHex}55 48%, rgba(11,13,18,0) 74%)`,
+                inset: '-16%',
+                background: `radial-gradient(circle, ${emb.midHex} 0%, ${emb.deepHex}72 44%, rgba(11,13,18,0) 74%)`,
               }}
             />
 
-            {/* Single razor-thin 1px expanding shockwave ring on reveal / Replay Assembly */}
+            {/* Single razor-thin 1px expanding shockwave ring triggered on core lock-in */}
             {!reducedMotion && (
               <div
                 aria-hidden="true"
@@ -267,80 +276,112 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
               />
             )}
 
-            {/* Idle micro-levitation wrapper wrapping the 850ms Forge-Reveal */}
+            {/* Stage 4: Idle micro-levitation wrapper carrying all assembled layers */}
             <div
               className={`relative z-10 flex items-center justify-center overflow-visible ${
                 reducedMotion ? '' : 'rx-cer-idle-float'
               }`}
+              style={{width: crestDisplayPx, height: crestDisplayPx}}
             >
+              {/* Stage 3: Core watch-medallion PNG lock-in + ignition flash + diagonal glass sheen */}
               <div
-                className={`relative flex items-center justify-center overflow-visible ${
+                className={`relative z-10 flex items-center justify-center overflow-visible ${
                   reducedMotion ? '' : 'rx-cer-emblem-materialize'
                 }`}
+                style={{width: crestDisplayPx, height: crestDisplayPx}}
               >
-                <CollectorEmblem
-                  emblemKey={meta.emblemKey}
-                  sizePx={crestDisplayPx}
-                  showAmbientGlow
-                  hideBezel={false}
-                  raw={false}
-                />
+                <div
+                  className="relative flex items-center justify-center rounded-full"
+                  style={{
+                    filter: `drop-shadow(0 0 12px ${emb.midHex}59) drop-shadow(0 4px 16px rgba(0,0,0,0.65))`,
+                  }}
+                >
+                  <CollectorEmblem
+                    emblemKey={meta.emblemKey}
+                    sizePx={crestDisplayPx}
+                    showAmbientGlow={false}
+                    hideBezel
+                    crisp
+                    raw={false}
+                  />
+                </div>
 
-                {/* Diagonal metallic specular light-sweep sheen masked cleanly to emblem bounds */}
+                {/* Single diagonal metallic sheen sweep masked inside circular crystal dial */}
                 {!reducedMotion && (
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 overflow-hidden z-20"
-                    style={{
-                      maskImage: `url(${emb.imageSrc})`,
-                      WebkitMaskImage: `url(${emb.imageSrc})`,
-                      maskSize: 'contain',
-                      WebkitMaskSize: 'contain',
-                      maskPosition: 'center',
-                      WebkitMaskPosition: 'center',
-                      maskRepeat: 'no-repeat',
-                      WebkitMaskRepeat: 'no-repeat',
-                    }}
+                    className="pointer-events-none absolute inset-0 rounded-full overflow-hidden z-20"
                   >
                     <div
-                      className="rx-cer-sheen-sweep absolute -inset-y-4 w-[52%]"
+                      className="rx-cer-sheen-sweep absolute -inset-y-6 w-[48%]"
                       style={{
-                        left: '24%',
-                        background: `linear-gradient(90deg, transparent 0%, ${emb.lightHex}33 28%, rgba(255,255,255,0.72) 50%, ${emb.lightHex}28 72%, transparent 100%)`,
-                      }}
-                    />
-                    <div
-                      className="rx-cer-idle-glint absolute -inset-y-4 w-[44%]"
-                      style={{
-                        left: '28%',
-                        background: `linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.44) 50%, transparent 100%)`,
+                        left: '26%',
+                        background: `linear-gradient(90deg, transparent 0%, ${emb.lightHex}2e 26%, rgba(255,255,255,0.68) 50%, ${emb.lightHex}24 74%, transparent 100%)`,
                       }}
                     />
                   </div>
                 )}
               </div>
+
+              {/* Stage 1: Outer breakout frame lock-in (0ms -> 380ms) */}
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 z-20 overflow-visible ${
+                  reducedMotion ? '' : 'rx-cer-frame-lock'
+                }`}
+              >
+                <TierBezelArchitecture
+                  emblemKey={meta.emblemKey}
+                  compact={false}
+                  layer="frame"
+                />
+              </div>
+
+              {/* Stage 2: Cardinal spires & vertex pips snap inward (140ms -> 480ms) */}
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 z-20 overflow-visible ${
+                  reducedMotion ? '' : 'rx-cer-spires-snap'
+                }`}
+              >
+                <TierBezelArchitecture
+                  emblemKey={meta.emblemKey}
+                  compact={false}
+                  layer="spires"
+                />
+              </div>
+
+              {/* Stage 4: Ambient perimeter star glints, ember sparks & orbs (500ms+) */}
+              {!reducedMotion && (
+                <EmblemAmbientParticles
+                  emblemKey={meta.emblemKey}
+                  baseDelayMs={500}
+                  scale={1.12}
+                  className="z-30"
+                />
+              )}
             </div>
           </div>
 
           <div
-            className={`relative z-10 mt-2 space-y-1 max-w-[340px] ${
+            className={`relative z-10 mt-1 space-y-0.5 max-w-[330px] sm:max-w-[400px] ${
               reducedMotion ? '' : 'rx-cer-text-rise'
             }`}
           >
-            <div className="font-display text-[14px] font-bold text-[#F1F5F9] leading-snug">
+            <div className="font-display text-[13.5px] font-bold text-[#F1F5F9] leading-snug text-balance">
               {emb.insigniaLabel}
             </div>
-            <p className="text-[12px] text-slate-400 leading-relaxed text-balance">
+            <p className="text-[11.5px] text-slate-400 leading-snug text-balance">
               {emb.description}
             </p>
           </div>
 
-          <div className="relative z-10 pt-3.5">
+          <div className="relative z-10 pt-2">
             <button
               type="button"
               data-testid="ascension-replay-btn"
               onClick={() => setReplayKey((k) => k + 1)}
-              className="min-h-[34px] px-4 rounded-full bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.14] text-[11.5px] font-semibold text-white/90 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95"
+              className="min-h-[32px] px-4 rounded-full bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.14] text-[11.5px] font-semibold text-white/90 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95"
             >
               <RotateCcw className="w-3 h-3" />
               <span>Replay Assembly</span>
@@ -352,7 +393,7 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
         <section
           aria-label={`Live PFP aura and navigation wave for ${meta.fullLabel}`}
           data-testid="ceremony-wave-preview"
-          className="relative rounded-2xl bg-[#0B0E16]/85 border border-white/[0.08] p-4 flex flex-col gap-3.5 overflow-visible"
+          className="relative rounded-2xl bg-[#0B0E16]/85 border border-white/[0.08] p-3 sm:p-3.5 flex flex-col gap-2 overflow-visible"
         >
           {/* Split header row: wraps cleanly on narrow mobile instead of squeezing right text vertically */}
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 min-w-0">
