@@ -185,16 +185,16 @@ export const LevelTitlePill: React.FC<LevelTitlePillProps> = ({
 
   return (
     <span
-      className={`inline-flex items-center rounded-full font-mono font-bold uppercase tracking-[0.1em] border shrink-0 tabular-nums whitespace-nowrap ${textCls} ${className}`}
+      className={`rx-level-pill-light inline-flex items-center rounded-full font-mono font-bold uppercase tracking-[0.1em] border shrink-0 tabular-nums whitespace-nowrap ${textCls} ${className}`}
       style={{
         backgroundColor: emblemMeta.surfaceTintRgba,
         borderColor: emblemMeta.rimRgba,
         color: resolvedColor,
       }}
     >
-      {showPrefix && <span className="text-white/95">{meta.shortSequenceLabel}</span>}
+      {showPrefix && <span className="rx-level-pill-prefix text-white/95">{meta.shortSequenceLabel}</span>}
       {showPrefix && <span className="opacity-45">·</span>}
-      <span className={`bg-gradient-to-r ${emblemMeta.titleGradientClass} bg-clip-text text-transparent`}>
+      <span className={`rx-level-pill-title bg-gradient-to-r ${emblemMeta.titleGradientClass} bg-clip-text text-transparent`}>
         {resolvedTitle}
       </span>
     </span>
@@ -231,7 +231,7 @@ export const Top5GlobalBadgePill: React.FC<Top5GlobalBadgePillProps> = ({
 
   return (
     <span
-      className={`inline-flex items-center rounded-full border font-mono font-semibold uppercase tracking-wider shrink-0 tabular-nums ${tone} ${textCls} ${className}`}
+      className={`rx-top5-pill-light inline-flex items-center rounded-full border font-mono font-semibold uppercase tracking-wider shrink-0 tabular-nums ${tone} ${textCls} ${className}`}
     >
       <Trophy
         className={`${iconCls} shrink-0 ${

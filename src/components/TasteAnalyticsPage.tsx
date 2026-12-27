@@ -123,10 +123,10 @@ export const TasteAnalyticsPage: React.FC<TasteAnalyticsPageProps> = ({
       data-ryu-hide="true"
       role="region"
       aria-label="Taste Analytics and Stats"
-      className="fixed inset-0 z-[95] w-full max-w-full min-w-0 box-border bg-[#050507] text-white flex flex-col overflow-hidden"
+      className="fixed inset-0 z-[95] w-full max-w-full min-w-0 box-border rx-opaque-page flex flex-col overflow-hidden"
     >
       {/* Dedicated Sticky Page Header */}
-      <header className="sticky top-0 z-30 shrink-0 w-full max-w-full min-w-0 box-border bg-[#050507]/95 backdrop-blur-md border-b border-white/[0.08] px-3 sm:px-6 pb-3 pt-[max(env(safe-area-inset-top,0px),1.25rem)] lg:pt-[max(env(safe-area-inset-top,0px),0.9rem)]">
+      <header className="sticky top-0 z-30 shrink-0 w-full max-w-full min-w-0 box-border bg-[var(--bg-base)] border-b border-white/[0.08] px-3 sm:px-6 pb-3 pt-[max(env(safe-area-inset-top,0px),1.25rem)] lg:pt-[max(env(safe-area-inset-top,0px),0.9rem)]">
         <div className="max-w-2xl mx-auto flex items-center gap-2.5 w-full min-w-0">
           <button
             type="button"
@@ -314,9 +314,9 @@ export const TasteAnalyticsPage: React.FC<TasteAnalyticsPageProps> = ({
                 onClose();
                 onOpenWrapped();
               }}
-              className="w-full min-h-[46px] rounded-2xl bg-gradient-to-r from-rose-500/20 via-amber-500/15 to-rose-500/20 hover:from-rose-500/30 hover:to-amber-500/25 border border-amber-400/30 px-4 text-xs font-semibold text-amber-100 inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full min-h-[46px] rounded-2xl bg-gradient-to-r from-rose-500/20 via-amber-500/15 to-rose-500/20 hover:from-rose-500/30 hover:to-amber-500/25 border border-amber-400/35 px-4 text-xs font-semibold text-amber-200 inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
-              <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+              <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
               <span>Open Full Wrapped Story</span>
             </button>
           )}

@@ -135,27 +135,43 @@ test('groupConsecutiveChatMessages groups consecutive same-sender messages clean
   assert.equal(grouped[3].showDateDivider, true);
 });
 
-test('Primordial Noir theme replaces legacy sakura id cleanly and all 8 themes expose distinct 5-token palettes', () => {
-  assert.equal(normalizeThemeId('sakura'), 'obsidian-noir');
-  assert.equal(normalizeThemeId('obsidian-noir'), 'obsidian-noir');
-  assert.ok(THEME_OPTIONS.some((t) => t.id === 'obsidian-noir' && t.name === 'Primordial Noir'));
-  assert.equal(THEME_OPTIONS.length, 8);
-  for (const theme of THEME_OPTIONS) {
-    assert.ok(theme.modePalettes?.slate?.borderHex, `${theme.id} missing slate borderHex`);
-    assert.ok(theme.modePalettes?.slate?.headerGlow, `${theme.id} missing slate headerGlow`);
-    assert.ok(theme.modePalettes?.amoled?.bgHex === '#000000', `${theme.id} amoled bg must be #000000`);
-    assert.ok(theme.modePalettes?.light?.headerGlow, `${theme.id} missing light headerGlow`);
+test('3 dedicated sets of 7 luxury color themes (21 total) replace legacy anime names cleanly', () => {
+  assert.equal(THEME_OPTIONS.length, 21);
+  const darkThemes = THEME_OPTIONS.filter((t) => t.mode === 'slate');
+  const amoledThemes = THEME_OPTIONS.filter((t) => t.mode === 'amoled');
+  const lightThemes = THEME_OPTIONS.filter((t) => t.mode === 'light');
+  assert.equal(darkThemes.length, 7);
+  assert.equal(amoledThemes.length, 7);
+  assert.equal(lightThemes.length, 7);
+
+  assert.equal(new Set(darkThemes.map((t) => t.accentHex)).size, 7);
+  assert.equal(new Set(amoledThemes.map((t) => t.accentHex)).size, 7);
+  assert.equal(new Set(lightThemes.map((t) => t.accentHex)).size, 7);
+
+  for (const theme of amoledThemes) {
+    assert.equal(theme.bgHex, '#000000', `${theme.id} amoled bg must be #000000`);
   }
+  for (const theme of lightThemes) {
+    assert.equal(theme.bgHex, '#FFFFFF', `${theme.id} light bg must be pure neutral #FFFFFF`);
+    assert.equal(theme.surfaceHex, '#F6F7F9', `${theme.id} light surface must be #F6F7F9`);
+  }
+
   const byId = Object.fromEntries(THEME_OPTIONS.map((t) => [t.id, t]));
-  assert.equal(byId.shadow_monarch.accentHex, '#3B82F6');
-  assert.equal(byId.sun_breathing.bgHex, '#0D0805');
-  assert.equal(byId.gear_5_dawn.accentHex, '#60A5FA');
-  assert.equal(byId.gear_5_dawn.secondaryHex, '#C4B5FD');
-  assert.equal(byId.sukuna_shrine.accentHex, '#EA580C');
-  assert.equal(byId.sukuna_shrine.secondaryHex, '#D6B89C');
-  assert.equal(byId['obsidian-noir'].bgHex, '#000000');
-  assert.equal(byId['obsidian-noir'].accentHex, '#F1F5F9');
-  assert.equal(new Set(THEME_OPTIONS.map((t) => t.accentHex)).size, 8);
+  assert.equal(byId.obsidian_ruby.accentHex, '#E11D48');
+  assert.equal(byId.midnight_sapphire.accentHex, '#3B82F6');
+  assert.equal(byId.platinum_noir.accentHex, '#E2E8F0');
+  assert.equal(byId.platinum_noir.accentInkHex, '#0A0C12');
+  assert.equal(byId.architectural_ink.accentHex, '#111827');
+  assert.equal(byId.architectural_ink.accentInkHex, '#FFFFFF');
+
+  // Legacy migration maps cleanly into each mode
+  assert.equal(normalizeThemeId('crimson', 'slate'), 'obsidian_ruby');
+  assert.equal(normalizeThemeId('crimson', 'amoled'), 'blood_crimson');
+  assert.equal(normalizeThemeId('crimson', 'light'), 'porcelain_rose');
+  assert.equal(normalizeThemeId('sakura', 'amoled'), 'platinum_noir');
+  assert.equal(normalizeThemeId('obsidian-noir', 'light'), 'architectural_ink');
+  assert.equal(normalizeThemeId('gear_5_dawn', 'slate'), 'celestial_indigo');
+  assert.equal(normalizeThemeId('sun_breathing', 'amoled'), 'molten_gold');
 });
 
 test('filterStudioGalleryItems filters by communityOnly, unified filter strip, and search query', () => {

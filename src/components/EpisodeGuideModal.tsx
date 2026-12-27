@@ -435,10 +435,10 @@ export const EpisodeGuideModal: React.FC<EpisodeGuideModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`${title} Episode Guide`}
-      className="fixed inset-0 z-[140] bg-[#0A0A0F] flex flex-col overflow-hidden"
+      className="fixed inset-0 z-[140] rx-opaque-page flex flex-col overflow-hidden"
     >
       {/* Top sticky IMDb-style header */}
-      <header className="shrink-0 bg-[#0A0A0F]/95 backdrop-blur-md pt-[max(0.75rem,env(safe-area-inset-top))]">
+      <header className="shrink-0 bg-[var(--bg-base)] pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="max-w-4xl mx-auto px-4 pb-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -502,7 +502,7 @@ export const EpisodeGuideModal: React.FC<EpisodeGuideModalProps> = ({
         </div>
 
         {/* Single compact horizontally scrollable control row: Filters · Canon Left · Mark Arc */}
-        <div className="border-b border-white/10 bg-[#0A0A0F]">
+        <div className="border-b border-white/10 bg-[var(--bg-base)]">
           <div className="max-w-4xl mx-auto px-4 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {(
               [

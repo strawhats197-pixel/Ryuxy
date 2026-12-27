@@ -33,14 +33,30 @@ export type FontPreset =
   | 'poppins';
 
 export type ThemeId =
-  | 'crimson'
-  | 'obsidian-noir'
-  | 'shadow_monarch'
-  | 'hollow_purple'
-  | 'sun_breathing'
-  | 'gear_5_dawn'
-  | 'zoro_enma'
-  | 'sukuna_shrine'
+  // Default Dark (7)
+  | 'obsidian_ruby'
+  | 'midnight_sapphire'
+  | 'royal_amethyst'
+  | 'solar_amber'
+  | 'imperial_emerald'
+  | 'celestial_indigo'
+  | 'scorched_vermilion'
+  // AMOLED Black (7)
+  | 'platinum_noir'
+  | 'monarch_violet'
+  | 'arctic_ice'
+  | 'blood_crimson'
+  | 'electric_cyan'
+  | 'molten_gold'
+  | 'neon_jade'
+  // Light / White (7)
+  | 'porcelain_rose'
+  | 'glacial_sapphire'
+  | 'wisteria_violet'
+  | 'forest_emerald'
+  | 'burnished_amber'
+  | 'scarlet_coral'
+  | 'architectural_ink'
   | 'custom';
 
 export interface CustomThemeHex {

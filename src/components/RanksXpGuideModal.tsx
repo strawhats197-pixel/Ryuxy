@@ -160,7 +160,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
   return createPortal(
     <div
       data-testid="sequence-xp-sanctuary"
-      className="fixed inset-0 z-50 w-full max-w-full min-w-0 box-border bg-[#050507] text-white overflow-y-auto overflow-x-hidden"
+      className="fixed inset-0 z-[110] w-full max-w-full min-w-0 box-border bg-[#000000] text-white overflow-y-auto overflow-x-hidden force-dark-surface rx-amoled-lock"
       role="dialog"
       aria-modal="true"
       aria-label="Sequence & XP Guide"
@@ -176,7 +176,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
 
       {/* Top Navigation Bar */}
       <header
-        className="sticky top-0 z-30 w-full bg-[#050507]/92 backdrop-blur-md border-b border-white/[0.08] px-3 sm:px-6 pb-3"
+        className="sticky top-0 z-30 w-full bg-[#000000]/94 backdrop-blur-md border-b border-white/[0.08] px-3 sm:px-6 pb-3"
         style={{paddingTop: 'max(env(safe-area-inset-top, 0px), 0.75rem)'}}
       >
         <div className="max-w-4xl mx-auto w-full flex items-center justify-between gap-2.5">
@@ -428,7 +428,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                         type="button"
                         data-testid={`preview-seq-btn-${seq.sequenceNumber}`}
                         onClick={() => setReplaySeq(seq.sequenceNumber)}
-                        className="px-3 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-[11.5px] font-medium text-slate-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer active:scale-95"
+                        className="rx-seq-preview-link px-3 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-[11.5px] font-medium text-slate-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer active:scale-95"
                       >
                         <span>Preview</span>
                         <ChevronRight className="w-3.5 h-3.5 text-slate-300" />

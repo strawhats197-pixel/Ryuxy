@@ -2151,6 +2151,7 @@ const AppShell: React.FC = () => {
           sequenceTitle={dockEmblemMeta.title}
           sequenceEmblemSrc={dockEmblemMeta.imageSrc}
           pendingFriendsCount={Array.isArray(incomingFriendRequests) ? incomingFriendRequests.length : 0}
+          canAccessAdmin={isMonarchAccount || isSentinelAccount}
           profileAvatarSlot={
             <CollectorAvatarMedallion
               avatarUrl={user ? activeAvatarUrl : null}

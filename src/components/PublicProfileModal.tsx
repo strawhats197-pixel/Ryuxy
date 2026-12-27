@@ -82,7 +82,7 @@ import {
   ContentMixDonut,
   DonutSourceEntry,
 } from './ContentMixDonut';
-import {NavPerimeterEnergyWave, resolveUserWaveCoatKey} from './NavEnergyWave';
+import {resolveUserWaveCoatKey} from './NavEnergyWave';
 
 const PUBLIC_USER_CACHE_TTL_MS = 5 * 60 * 1000;
 const publicUserDocCache = new Map<string, {data: PublicUserDoc | null; fetchedAt: number}>();
@@ -1060,7 +1060,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
       aria-modal="true"
       aria-label={`${displayName} profile`}
       data-testid="public-profile-page"
-      className="fixed inset-0 z-[96] rx-pp-canvas overflow-y-auto overflow-x-clip"
+      className="fixed inset-0 z-[96] rx-pp-canvas rx-opaque-page overflow-y-auto overflow-x-clip"
     >
       {/* Sticky Full-Screen Top Navigation Bar */}
       <header className="sticky top-0 z-30 rx-pp-topbar">
@@ -1352,7 +1352,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                 setPreviewEmblemKey(levelEmblemKey);
                 setPreviewReplayKey((k) => k + 1);
               }}
-              className="w-full text-left relative rounded-2xl p-3.5 space-y-2.5 overflow-visible transition-transform duration-150 hover:scale-[1.01] active:scale-[0.99] cursor-pointer group"
+              className="force-dark-surface w-full text-left relative rounded-2xl p-3.5 space-y-2.5 overflow-visible transition-transform duration-150 hover:scale-[1.01] active:scale-[0.99] cursor-pointer group"
               style={{
                 background: `radial-gradient(ellipse 85% 120% at 14% 20%, ${levelEmblemMeta.surfaceTintRgba} 0%, rgba(11, 15, 26, 0.92) 72%)`,
                 border: `1px solid ${levelEmblemMeta.rimRgba}`,
@@ -2238,11 +2238,11 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
           aria-modal="true"
           aria-label={`${previewMeta.title} Emblem Preview`}
           data-testid="public-profile-emblem-preview"
-          className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          className="force-dark-surface fixed inset-0 z-[120] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
         >
           <section
             onClick={(e) => e.stopPropagation()}
-            className="relative overflow-y-auto overflow-x-hidden rounded-2xl bg-[#080B14] p-4 sm:p-5 w-full max-w-lg min-w-0 box-border shadow-2xl max-h-full"
+            className="force-dark-surface relative overflow-y-auto overflow-x-hidden rounded-2xl bg-[#080B14] p-4 sm:p-5 w-full max-w-lg min-w-0 box-border shadow-2xl max-h-full"
             style={{
               border: `1px solid ${previewMeta.rimRgba}`,
               boxShadow: `0 24px 60px -16px ${previewMeta.glowRgba}, inset 0 1px 0 rgba(255,255,255,0.08)`,
@@ -2391,13 +2391,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       ? `Synced ${previewMeta.materialName.toLowerCase()} electric aura around avatar & navigation bar.`
                       : `Synced obsidian & ${previewMeta.materialName.toLowerCase()} electric aura around avatar & navigation bar.`}
                   </p>
-                </div>
-              </div>
-
-              <div className="relative mt-2 h-11 rounded-full overflow-visible bg-[#060911]/95 border border-white/[0.06]">
-                <NavPerimeterEnergyWave coatKey={previewEmblemKey} enabled />
-                <div className="relative z-20 h-full flex items-center justify-center text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-white/95 px-3 text-center">
-                  {previewMeta.title} Navigation Energy Wave
                 </div>
               </div>
             </div>

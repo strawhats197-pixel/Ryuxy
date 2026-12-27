@@ -160,9 +160,11 @@ import {
   DISPLAY_SCALE_OPTIONS,
   fetchAdminServerHealth,
   FONT_OPTIONS,
+  getContrastInkForHex,
   getLevelTitle,
   getNextLevelMilestoneTitle,
   getThemeMeta,
+  getThemesForMode,
   GITHUB_RELEASE_REPO,
   isNativeAndroidUpdaterAvailable,
   LOCAL_DEVICE_MODE_MESSAGE,
@@ -184,10 +186,6 @@ import {
   resolveDisplayedTop5Badges,
 } from '../services/part2Logic';
 import {getSequenceByXp, getSequenceProgress} from '../services/xpConstants';
-import {
-  isSwipeTargetBlocked,
-  shouldHandleHorizontalSwipe,
-} from '../services/part4Logic';
 import {
   MUSIC_APP_OPTIONS,
   normalizePreferredMusicApp,
@@ -2097,52 +2095,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     analyticsPageOpen ||
     appLockSetupOpen;
 
-  useEffect(() => {
-    const el = sectionContainerRef.current;
-    if (!el) return;
-    const onTouchStart = (e: TouchEvent) => {
-      if (anyOverlayOpen) {
-        sectionSwipeStartRef.current = null;
-        return;
-      }
-      const blocked = isSwipeTargetBlocked(e.target, el);
-      if (blocked.blockedInput || blocked.blockedScroller) {
-        sectionSwipeStartRef.current = null;
-        return;
-      }
-      const touch = e.touches[0];
-      if (!touch) return;
-      sectionSwipeStartRef.current = {x: touch.clientX, y: touch.clientY};
-    };
-    const onTouchEnd = (e: TouchEvent) => {
-      const start = sectionSwipeStartRef.current;
-      sectionSwipeStartRef.current = null;
-      if (!start) return;
-      const touch = e.changedTouches[0];
-      if (!touch) return;
-      const dx = touch.clientX - start.x;
-      const dy = touch.clientY - start.y;
-      const direction = shouldHandleHorizontalSwipe({
-        dx,
-        dy,
-        modalOpen: anyOverlayOpen,
-      });
-      if (!direction) return;
-      const keys = sectionTabKeysRef.current;
-      const idx = keys.indexOf(activeSectionRef.current);
-      if (idx === -1) return;
-      const nextIdx = direction === 'next' ? idx + 1 : idx - 1;
-      if (nextIdx >= 0 && nextIdx < keys.length) {
-        setSection(keys[nextIdx]);
-      }
-    };
-    el.addEventListener('touchstart', onTouchStart, {passive: true});
-    el.addEventListener('touchend', onTouchEnd, {passive: true});
-    return () => {
-      el.removeEventListener('touchstart', onTouchStart);
-      el.removeEventListener('touchend', onTouchEnd);
-    };
-  }, [anyOverlayOpen]);
+  // Horizontal swipe-to-change-tab in Profile / Settings is intentionally disabled
+  // so scrolling carousels, sliders, and forms never jump unexpectedly between tabs.
 
   useEffect(() => {
     if (!helpModalOpen) return;
@@ -2501,7 +2455,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 {/* Luxury Obsidian Sequence / Level Card (neutral top-lit depth, emblem-anchored glow, neutral pills) */}
                 <div
                   data-testid="profile-rank-card"
-                  className="relative w-full max-w-full min-w-0 box-border rounded-2xl bg-[#0C0D12] border border-white/[0.09] px-4 py-3.5 space-y-3 overflow-visible"
+                  className="force-dark-surface relative w-full max-w-full min-w-0 box-border rounded-2xl bg-[#0C0D12] border border-white/[0.09] px-4 py-3.5 space-y-3 overflow-visible"
                   style={{
                     boxShadow:
                       'inset 0 1px 0 rgba(255,255,255,0.08), 0 14px 32px -20px rgba(0,0,0,0.85)',
@@ -2665,7 +2619,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             const wrappedTabIdx =
               wrappedPeriod === 'monthly' ? 0 : wrappedPeriod === 'yearly' ? 1 : 2;
             return (
-              <section className="rx-wrapped-bezel-shell relative w-full max-w-full min-w-0 box-border">
+              <section className="rx-wrapped-bezel-shell force-dark-surface relative w-full max-w-full min-w-0 box-border">
                 <div className="rx-wrapped-bezel-inner relative w-full overflow-hidden">
                 <div className="relative z-10 p-4 space-y-3.5">
                   {/* Top Header: Dynamic Month Wrapped + Top Genre | Sculpted Champagne-Obsidian Wrapped pill */}
@@ -3633,8 +3587,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         const toggleRow = (key: 'font' | 'scale' | 'icon' | 'wave') =>
           setOpenPrefRow((prev) => (prev === key ? null : key));
 
+        const modeThemes = getThemesForMode(preferences.bgMode);
+        const isLightCanvas = preferences.bgMode === 'light';
         const activeThemeObj =
-          THEME_OPTIONS.find((t) => t.id === preferences.theme) ?? THEME_OPTIONS[0];
+          modeThemes.find((t) => t.id === preferences.theme) ??
+          THEME_OPTIONS.find((t) => t.id === preferences.theme) ??
+          modeThemes[0];
 
         const activeFontObj =
           FONT_OPTIONS.find((f) => f.id === (preferences.fontFamily || 'montserrat')) ??
@@ -3656,9 +3614,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         const cadenceOptions: readonly IconRotationsPerDay[] = [3, 4];
 
         const isLightThemeAccent =
-          preferences.theme === 'obsidian-noir' ||
-          preferences.theme === 'gear_5_dawn' ||
-          preferences.theme === 'sun_breathing';
+          (activeThemeObj.accentInkHex ?? getContrastInkForHex(activeThemeObj.accentHex)) ===
+          '#0A0C12';
 
         const switchTrackStyle = (on: boolean): React.CSSProperties => ({
           backgroundColor: on ? activeThemeObj.accentHex : 'var(--glass-border)',
@@ -3722,15 +3679,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 })}
               </div>
 
-              {/* All 8 single-column ambient-wash theme cards directly open */}
+              {/* 7 curated luxury color themes tailored for the active mode */}
               <div className="pt-0.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {THEME_OPTIONS.map((t) => {
+                {modeThemes.map((t) => {
                         const active = preferences.theme === t.id;
-                        const isObsidian = t.id === 'obsidian-noir';
-                        const hasLightFillAccent =
-                          t.id === 'obsidian-noir' ||
-                          t.id === 'gear_5_dawn' ||
-                          t.id === 'sun_breathing';
+                        const isPlatinum = t.id === 'platinum_noir';
+                        const checkInk =
+                          t.accentInkHex ?? getContrastInkForHex(t.accentHex);
                         const tileVars = {
                           '--tile-bg': t.bgHex,
                           '--tile-surface': t.surfaceHex,
@@ -3745,16 +3700,24 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             aria-pressed={active}
                             onClick={() => updatePreferences({theme: t.id})}
                             style={tileVars}
-                            className={`rx-theme-tile rx-keep-white rounded-2xl px-3.5 py-3 text-left flex items-center justify-between gap-3 cursor-pointer ${
+                            className={`${
+                              isLightCanvas
+                                ? 'rx-theme-tile-light'
+                                : 'rx-theme-tile rx-keep-white force-dark-surface'
+                            } rounded-2xl px-3.5 py-3 text-left flex items-center justify-between gap-3 cursor-pointer ${
                               active ? 'rx-theme-tile-active' : ''
                             }`}
                           >
                             <div className="min-w-0 flex-1 space-y-0.5">
                               <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="font-display text-[13px] sm:text-sm font-bold text-white whitespace-nowrap">
+                                <span
+                                  className={`font-display text-[13px] sm:text-sm font-bold whitespace-nowrap ${
+                                    isLightCanvas ? 'text-[#0F172A]' : 'text-white'
+                                  }`}
+                                >
                                   {t.name}
                                 </span>
-                                {isObsidian && (
+                                {isPlatinum && (
                                   <>
                                     <span aria-hidden="true" className="text-[11px] text-[#94a3b8]">
                                       ·
@@ -3765,7 +3728,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                   </>
                                 )}
                               </div>
-                              <div className="text-[11px] leading-snug text-[#cbd5e1]/80 whitespace-nowrap overflow-hidden text-ellipsis">
+                              <div
+                                className={`text-[11px] leading-snug whitespace-nowrap overflow-hidden text-ellipsis ${
+                                  isLightCanvas ? 'text-[#475569]' : 'text-[#cbd5e1]/80'
+                                }`}
+                              >
                                 {t.subtitle}
                               </div>
                             </div>
@@ -3777,7 +3744,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                 className="w-12 h-8 rounded-lg p-1.5 flex flex-col justify-between border"
                                 style={{
                                   backgroundColor: t.surfaceHex,
-                                  borderColor: `${t.accentHex}38`,
+                                  borderColor: isLightCanvas
+                                    ? `${t.accentHex}45`
+                                    : `${t.accentHex}38`,
                                 }}
                               >
                                 <div className="flex items-center justify-between gap-1">
@@ -3793,7 +3762,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                   />
                                 </div>
                                 <div className="flex items-center gap-1">
-                                  <span className="h-1 flex-1 rounded-full bg-white/15" />
+                                  <span
+                                    className={`h-1 flex-1 rounded-full ${
+                                      isLightCanvas ? 'bg-slate-900/15' : 'bg-white/15'
+                                    }`}
+                                  />
                                   <span
                                     className="h-1 w-2.5 rounded-full"
                                     style={{backgroundColor: t.accentHex}}
@@ -3806,18 +3779,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                 className={`w-5 h-5 rounded-full flex items-center justify-center transition-all shrink-0 ${
                                   active
                                     ? 'scale-100 opacity-100'
+                                    : isLightCanvas
+                                    ? 'scale-90 opacity-60 border border-slate-900/20 bg-slate-900/[0.03]'
                                     : 'scale-90 opacity-40 border border-white/20 bg-white/[0.03]'
                                 }`}
                                 style={
                                   active
                                     ? {
                                         backgroundColor: t.accentHex,
-                                        color:
-                                          t.id === 'gear_5_dawn'
-                                            ? '#0f172a'
-                                            : hasLightFillAccent
-                                            ? '#090a0f'
-                                            : '#ffffff',
+                                        color: checkInk,
                                       }
                                     : undefined
                                 }
@@ -4992,7 +4962,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
             {/* Telemetry Card (Fixed Labels, Zero Truncation) */}
             <div
-              className={`rounded-2xl bg-[#0B0F1A]/90 border p-4 space-y-3.5 ${
+              className={`force-dark-surface rounded-2xl bg-[#0B0F1A]/90 border p-4 space-y-3.5 ${
                 isOwner ? 'border-amber-400/25' : 'border-cyan-400/25'
               }`}
             >
@@ -7607,7 +7577,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               const ArticleIcon = activeArticle.icon;
               return (
                 <div
-                  className="fixed inset-0 z-[110] bg-[#08080C] flex flex-col overflow-hidden"
+                  className="fixed inset-0 z-[110] rx-opaque-page flex flex-col overflow-hidden"
                   role="dialog"
                   aria-modal="true"
                   aria-label={activeArticle.title}
@@ -7715,7 +7685,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
             return (
               <div
-                className="fixed inset-0 z-[105] bg-[#08080C] flex flex-col overflow-hidden"
+                className="fixed inset-0 z-[105] rx-opaque-page flex flex-col overflow-hidden"
                 role="dialog"
                 aria-modal="true"
                 aria-label="Ryuxy Guides"

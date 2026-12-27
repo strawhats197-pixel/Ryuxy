@@ -6,6 +6,7 @@ import {
   DOCK_HEIGHT_PX,
   PROFILE_MENU_ITEMS,
   RYU_DOCK_CLEARANCE_PX,
+  SYSTEM_CONSOLE_MENU_ITEM,
   getProfileSectionLabel,
   mapProfileMenuToSection,
   resolveActiveDockGroup,
@@ -105,6 +106,10 @@ describe('liquidGlassDock helpers', () => {
     assert.equal(getProfileSectionLabel('extensions'), 'Extensions');
     assert.equal(getProfileSectionLabel('ai'), 'AI & Key');
     assert.equal(getProfileSectionLabel('updates'), 'Backup');
+    assert.equal(getProfileSectionLabel('admin'), 'System Console');
+    assert.equal(SYSTEM_CONSOLE_MENU_ITEM.key, 'admin');
+    assert.equal(SYSTEM_CONSOLE_MENU_ITEM.label, 'System Console');
+    assert.equal(SYSTEM_CONSOLE_MENU_ITEM.subtitle, 'Moderation, telemetry & releases');
     assert.equal(getProfileSectionLabel(undefined), 'Profile');
   });
 

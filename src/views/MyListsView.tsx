@@ -2088,9 +2088,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md sm:max-w-lg max-h-[82dvh] overflow-y-auto rounded-t-[20px] sm:rounded-2xl bg-[#0E0E13] px-5 pt-2.5 pb-[max(env(safe-area-inset-bottom),1.5rem)] space-y-4 shadow-2xl"
+              className="w-full max-w-md sm:max-w-lg max-h-[82dvh] overflow-y-auto rounded-t-[20px] sm:rounded-2xl bg-[var(--bg-base)] border border-[var(--rx-border)] px-5 pt-2.5 pb-[max(env(safe-area-inset-bottom),1.5rem)] space-y-4 shadow-2xl"
             >
-              <div className="mx-auto h-1 w-9 rounded-full bg-white/20 sm:hidden" />
+              <div className="mx-auto h-1 w-9 rounded-full bg-[var(--rx-border)] sm:hidden" />
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <h3 className="font-display text-base font-semibold text-white truncate">

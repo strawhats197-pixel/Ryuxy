@@ -7,7 +7,8 @@ export type ProfileMenuKey =
   | 'wallpapers'
   | 'extensions'
   | 'ai'
-  | 'updates';
+  | 'updates'
+  | 'admin';
 
 export interface ProfileMenuItem {
   key: ProfileMenuKey;
@@ -23,6 +24,12 @@ export const PROFILE_MENU_ITEMS: readonly ProfileMenuItem[] = [
   { key: 'ai', label: 'AI & Key', subtitle: 'Raphael & Gemini API key' },
   { key: 'updates', label: 'Backup', subtitle: 'Export & restore library' },
 ] as const;
+
+export const SYSTEM_CONSOLE_MENU_ITEM: ProfileMenuItem = {
+  key: 'admin',
+  label: 'System Console',
+  subtitle: 'Moderation, telemetry & releases',
+};
 
 export const CORE_GROUP_TABS = ['anime', 'lists', 'friends'] as const;
 export type CoreGroupTab = (typeof CORE_GROUP_TABS)[number];
@@ -98,6 +105,7 @@ export function shouldFadeRyuForPopover(menuOpen: boolean): boolean {
 }
 
 export function getProfileSectionLabel(section?: string): string {
+  if (section === 'admin') return SYSTEM_CONSOLE_MENU_ITEM.label;
   const match = PROFILE_MENU_ITEMS.find((item) => item.key === section);
   return match ? match.label : 'Profile';
 }

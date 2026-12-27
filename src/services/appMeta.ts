@@ -544,6 +544,7 @@ export interface ThemeModePalette {
 
 export interface ThemeOption {
   id: ThemeId;
+  mode: BgMode;
   name: string;
   subtitle: string;
   bgHex: string;
@@ -556,15 +557,109 @@ export interface ThemeOption {
   glowHex: string;
   headerGlow?: string;
   textHex: string;
+  accentInkHex: string;
   swatchHexes?: [string, string, string];
   modePalettes?: Partial<Record<BgMode, ThemeModePalette>>;
 }
 
+function buildThemeOption(params: {
+  id: ThemeId;
+  mode: BgMode;
+  name: string;
+  subtitle: string;
+  accentHex: string;
+  accentHoverHex: string;
+  secondaryHex: string;
+  glowHex?: string;
+  bgHex: string;
+  sidebarHex: string;
+  surfaceHex: string;
+  surfaceHoverHex: string;
+  borderHex?: string;
+  textHex?: string;
+  mutedTextHex?: string;
+  dockBg?: string;
+  headerGlow?: string;
+  accentInkHex?: string;
+}): ThemeOption {
+  const isLight = params.mode === 'light';
+  const isAmoled = params.mode === 'amoled';
+  const glowHex = params.glowHex ?? params.secondaryHex;
+  const textHex = params.textHex ?? (isLight ? '#0F172A' : '#F8FAFC');
+  const mutedTextHex = params.mutedTextHex ?? (isLight ? '#475569' : '#94A3B8');
+  const borderHex =
+    params.borderHex ??
+    (isLight ? 'rgba(15, 23, 42, 0.08)' : isAmoled ? 'rgba(255, 255, 255, 0.09)' : 'rgba(255, 255, 255, 0.08)');
+  const dockBg =
+    params.dockBg ??
+    (isLight
+      ? 'rgba(255, 255, 255, 0.90)'
+      : isAmoled
+      ? 'rgba(6, 7, 10, 0.95)'
+      : 'rgba(11, 12, 21, 0.90)');
+  const headerGlow = isLight
+    ? 'transparent'
+    : params.headerGlow ?? hexToRgba(params.accentHex, isAmoled ? 0.12 : 0.16);
+  const accentInkHex = params.accentInkHex ?? getContrastInkForHex(params.accentHex);
+
+  const palette: ThemeModePalette = {
+    bgHex: isLight ? '#FFFFFF' : params.bgHex,
+    sidebarHex: isLight ? '#FFFFFF' : params.sidebarHex,
+    surfaceHex: isLight ? '#F6F7F9' : params.surfaceHex,
+    surfaceHoverHex: isLight ? '#EEF1F5' : params.surfaceHoverHex,
+    borderHex,
+    accentHex: params.accentHex,
+    accentHoverHex: params.accentHoverHex,
+    secondaryHex: params.secondaryHex,
+    glowHex,
+    headerGlow,
+    textHex,
+    mutedTextHex,
+    dockBg,
+    softBgHex: hexToRgba(params.accentHex, isLight ? 0.1 : 0.16),
+  };
+
+  return {
+    id: params.id,
+    mode: params.mode,
+    name: params.name,
+    subtitle: params.subtitle,
+    bgHex: palette.bgHex,
+    sidebarHex: palette.sidebarHex,
+    surfaceHex: palette.surfaceHex,
+    surfaceHoverHex: palette.surfaceHoverHex,
+    accentHex: params.accentHex,
+    accentHoverHex: params.accentHoverHex,
+    secondaryHex: params.secondaryHex,
+    glowHex,
+    headerGlow,
+    textHex,
+    accentInkHex,
+    swatchHexes: [palette.bgHex, params.accentHex, params.secondaryHex],
+    modePalettes: {
+      [params.mode]: palette,
+    },
+  };
+}
+
+export function getContrastInkForHex(hex: string): '#0A0C12' | '#FFFFFF' {
+  const {r, g, b} = parseHexChannels(hex);
+  // Relative luminance per WCAG 2.1
+  const toLinear = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const lum = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+  return lum > 0.42 ? '#0A0C12' : '#FFFFFF';
+}
+
 export const THEME_OPTIONS: ThemeOption[] = [
-  {
-    id: 'crimson',
-    name: 'Ryuxy Crimson',
-    subtitle: 'Velvet obsidian, ruby & rose-gold',
+  // ===== DEFAULT DARK (7) =====
+  buildThemeOption({
+    id: 'obsidian_ruby',
+    mode: 'slate',
+    name: 'Obsidian Ruby',
+    subtitle: 'Velvet obsidian, ruby & rose',
     bgHex: '#07080F',
     sidebarHex: '#0B0C15',
     surfaceHex: '#10121E',
@@ -572,538 +667,400 @@ export const THEME_OPTIONS: ThemeOption[] = [
     accentHex: '#E11D48',
     accentHoverHex: '#BE123C',
     secondaryHex: '#FB7185',
-    glowHex: '#FB7185',
-    headerGlow: 'rgba(225, 29, 72, 0.16)',
-    textHex: '#F8FAFC',
-    swatchHexes: ['#07080F', '#E11D48', '#FB7185'],
-    modePalettes: {
-      slate: {
-        bgHex: '#07080F',
-        sidebarHex: '#0B0C15',
-        surfaceHex: '#10121E',
-        surfaceHoverHex: '#191C2E',
-        borderHex: 'rgba(255, 255, 255, 0.08)',
-        accentHex: '#E11D48',
-        accentHoverHex: '#BE123C',
-        secondaryHex: '#FB7185',
-        glowHex: '#FB7185',
-        headerGlow: 'rgba(225, 29, 72, 0.16)',
-        textHex: '#F8FAFC',
-        mutedTextHex: '#94A3B8',
-        dockBg: 'rgba(11, 12, 21, 0.90)',
-      },
-      amoled: {
-        bgHex: '#000000',
-        sidebarHex: '#060408',
-        surfaceHex: '#0B080D',
-        surfaceHoverHex: '#16101B',
-        borderHex: 'rgba(255, 255, 255, 0.08)',
-        accentHex: '#E11D48',
-        accentHoverHex: '#BE123C',
-        secondaryHex: '#FB7185',
-        glowHex: '#FB7185',
-        headerGlow: 'rgba(225, 29, 72, 0.12)',
-        textHex: '#F8FAFC',
-        mutedTextHex: '#94A3B8',
-        dockBg: 'rgba(6, 4, 8, 0.94)',
-      },
-      light: {
-        bgHex: '#FFF8F9',
-        sidebarHex: '#FFFFFF',
-        surfaceHex: '#FFFFFF',
-        surfaceHoverHex: '#FFE4E9',
-        borderHex: '#FECDD6',
-        accentHex: '#BE123C',
-        accentHoverHex: '#9F1239',
-        secondaryHex: '#E11D48',
-        glowHex: '#FB7185',
-        headerGlow: 'rgba(225, 29, 72, 0.08)',
-        textHex: '#1E0B12',
-        mutedTextHex: '#6E4653',
-        dockBg: 'rgba(255, 255, 255, 0.92)',
-        softBgHex: '#FFE4E9',
-      },
-    },
-  },
-  {
-    id: 'shadow_monarch',
-    name: 'Shadow Monarch',
-    subtitle: 'Abyssal midnight, electric sapphire & cyan',
-    bgHex: '#040816',
-    sidebarHex: '#070D21',
-    surfaceHex: '#0B1430',
-    surfaceHoverHex: '#132048',
+    accentInkHex: '#FFFFFF',
+  }),
+  buildThemeOption({
+    id: 'midnight_sapphire',
+    mode: 'slate',
+    name: 'Midnight Sapphire',
+    subtitle: 'Deep navy, sapphire & sky',
+    bgHex: '#050914',
+    sidebarHex: '#080E1E',
+    surfaceHex: '#0D152B',
+    surfaceHoverHex: '#142042',
     accentHex: '#3B82F6',
     accentHoverHex: '#2563EB',
     secondaryHex: '#38BDF8',
-    glowHex: '#60A5FA',
-    headerGlow: 'rgba(59, 130, 246, 0.19)',
-    textHex: '#F1F5F9',
-    swatchHexes: ['#040816', '#3B82F6', '#38BDF8'],
-    modePalettes: {
-      slate: {
-        bgHex: '#040816',
-        sidebarHex: '#070D21',
-        surfaceHex: '#0B1430',
-        surfaceHoverHex: '#132048',
-        borderHex: 'rgba(255, 255, 255, 0.08)',
-        accentHex: '#3B82F6',
-        accentHoverHex: '#2563EB',
-        secondaryHex: '#38BDF8',
-        glowHex: '#60A5FA',
-        headerGlow: 'rgba(59, 130, 246, 0.19)',
-        textHex: '#F1F5F9',
-        mutedTextHex: '#94A3B8',
-        dockBg: 'rgba(7, 13, 33, 0.92)',
-      },
-      amoled: {
-        bgHex: '#000000',
-        sidebarHex: '#030714',
-        surfaceHex: '#070E22',
-        surfaceHoverHex: '#0E1A3D',
-        borderHex: 'rgba(255, 255, 255, 0.08)',
-        accentHex: '#3B82F6',
-        accentHoverHex: '#2563EB',
-        secondaryHex: '#38BDF8',
-        glowHex: '#60A5FA',
-        headerGlow: 'rgba(59, 130, 246, 0.14)',
-        textHex: '#F1F5F9',
-        mutedTextHex: '#94A3B8',
-        dockBg: 'rgba(3, 7, 20, 0.94)',
-      },
-      light: {
-        bgHex: '#F0F7FF',
-        sidebarHex: '#FFFFFF',
-        surfaceHex: '#FFFFFF',
-        surfaceHoverHex: '#DBEAFE',
-        borderHex: '#BFDBFE',
-        accentHex: '#2563EB',
-        accentHoverHex: '#1D4ED8',
-        secondaryHex: '#0284C7',
-        glowHex: '#3B82F6',
-        headerGlow: 'rgba(37, 99, 235, 0.08)',
-        textHex: '#0C1A3B',
-        mutedTextHex: '#475D85',
-        dockBg: 'rgba(255, 255, 255, 0.92)',
-        softBgHex: '#DBEAFE',
-      },
-    },
-  },
-  {
-    id: 'hollow_purple',
-    name: 'Hollow Purple',
-    subtitle: 'Cursed plum, royal amethyst & orchid',
-    bgHex: '#080512',
-    sidebarHex: '#0D081B',
-    surfaceHex: '#130C26',
-    surfaceHoverHex: '#1D133A',
+    accentInkHex: '#FFFFFF',
+  }),
+  buildThemeOption({
+    id: 'royal_amethyst',
+    mode: 'slate',
+    name: 'Royal Amethyst',
+    subtitle: 'Night plum, amethyst & lilac',
+    bgHex: '#090613',
+    sidebarHex: '#0E091C',
+    surfaceHex: '#140E27',
+    surfaceHoverHex: '#1F153B',
     accentHex: '#9333EA',
     accentHoverHex: '#7E22CE',
-    secondaryHex: '#E879F9',
-    glowHex: '#C084FC',
-    headerGlow: 'rgba(147, 51, 234, 0.19)',
-    textHex: '#F5F3FF',
-    swatchHexes: ['#080512', '#9333EA', '#E879F9'],
-    modePalettes: {
-      slate: {
-        bgHex: '#080512',
-        sidebarHex: '#0D081B',
-        surfaceHex: '#130C26',
-        surfaceHoverHex: '#1D133A',
-        borderHex: 'rgba(255, 255, 255, 0.08)',
-        accentHex: '#9333EA',
-        accentHoverHex: '#7E22CE',
-        secondaryHex: '#E879F9',
-        glowHex: '#C084FC',
-        headerGlow: 'rgba(147, 51, 234, 0.19)',
-        textHex: '#F5F3FF',
-        mutedTextHex: '#B8A8D8',
-        dockBg: 'rgba(13, 8, 27, 0.92)',
-      },
-      amoled: {
-        bgHex: '#000000',
-        sidebarHex: '#07040F',
-        surfaceHex: '#0C0818',
-        surfaceHoverHex: '#170F2D',
-        borderHex: 'rgba(255, 255, 255, 0.08)',
-        accentHex: '#9333EA',
-        accentHoverHex: '#7E22CE',
-        secondaryHex: '#E879F9',
-        glowHex: '#C084FC',
-        headerGlow: 'rgba(147, 51, 234, 0.14)',
-        textHex: '#F5F3FF',
-        mutedTextHex: '#B8A8D8',
-        dockBg: 'rgba(7, 4, 15, 0.94)',
-      },
-      light: {
-        bgHex: '#FAF5FF',
-        sidebarHex: '#FFFFFF',
-        surfaceHex: '#FFFFFF',
-        surfaceHoverHex: '#F3E8FF',
-        borderHex: '#E9D5FF',
-        accentHex: '#7E22CE',
-        accentHoverHex: '#6B21A8',
-        secondaryHex: '#C026D3',
-        glowHex: '#9333EA',
-        headerGlow: 'rgba(147, 51, 234, 0.08)',
-        textHex: '#240B3B',
-        mutedTextHex: '#6B4C8C',
-        dockBg: 'rgba(255, 255, 255, 0.92)',
-        softBgHex: '#F3E8FF',
-      },
-    },
-  },
-  {
-    id: 'sun_breathing',
-    name: 'Sun Breathing',
-    subtitle: 'Volcanic obsidian, 24k gold & solar-amber',
-    bgHex: '#0D0805',
-    sidebarHex: '#120B07',
-    surfaceHex: '#160F0A',
-    surfaceHoverHex: '#21160F',
+    secondaryHex: '#C084FC',
+    accentInkHex: '#FFFFFF',
+  }),
+  buildThemeOption({
+    id: 'solar_amber',
+    mode: 'slate',
+    name: 'Solar Amber',
+    subtitle: 'Espresso dark, amber & gold',
+    bgHex: '#0D0906',
+    sidebarHex: '#130D08',
+    surfaceHex: '#18110B',
+    surfaceHoverHex: '#241910',
     accentHex: '#F59E0B',
     accentHoverHex: '#D97706',
     secondaryHex: '#FBBF24',
-    glowHex: '#FBBF24',
-    headerGlow: 'rgba(245, 158, 11, 0.17)',
-    textHex: '#FEF9EE',
-    swatchHexes: ['#0D0805', '#F59E0B', '#FBBF24'],
-    modePalettes: {
-      slate: {
-        bgHex: '#0D0805',
-        sidebarHex: '#120B07',
-        surfaceHex: '#160F0A',
-        surfaceHoverHex: '#21160F',
-        borderHex: 'rgba(255, 255, 255, 0.08)',
-        accentHex: '#F59E0B',
-        accentHoverHex: '#D97706',
-        secondaryHex: '#FBBF24',
-        glowHex: '#FBBF24',
-        headerGlow: 'rgba(245, 158, 11, 0.17)',
-        textHex: '#FEF9EE',
-        mutedTextHex: '#CBD5E1',
-        dockBg: 'rgba(18, 11, 7, 0.92)',
-      },
-      amoled: {
-        bgHex: '#000000',
-        sidebarHex: '#070403',
-        surfaceHex: '#0D0805',
-        surfaceHoverHex: '#18100A',
-        borderHex: 'rgba(255, 255, 255, 0.08)',
-        accentHex: '#F59E0B',
-        accentHoverHex: '#D97706',
-        secondaryHex: '#FBBF24',
-        glowHex: '#FBBF24',
-        headerGlow: 'rgba(245, 158, 11, 0.13)',
-        textHex: '#FEF9EE',
-        mutedTextHex: '#CBD5E1',
-        dockBg: 'rgba(7, 4, 3, 0.94)',
-      },
-      light: {
-        bgHex: '#FFFBEB',
-        sidebarHex: '#FFFFFF',
-        surfaceHex: '#FFFFFF',
-        surfaceHoverHex: '#FEF3C7',
-        borderHex: '#FDE68A',
-        accentHex: '#B45309',
-        accentHoverHex: '#92400E',
-        secondaryHex: '#D97706',
-        glowHex: '#F59E0B',
-        headerGlow: 'rgba(245, 158, 11, 0.09)',
-        textHex: '#271406',
-        mutedTextHex: '#78350F',
-        dockBg: 'rgba(255, 255, 255, 0.92)',
-        softBgHex: '#FEF3C7',
-      },
-    },
-  },
-  {
-    id: 'zoro_enma',
-    name: 'Zoro Enma',
-    subtitle: 'Cursed-jade obsidian, emerald & mint',
-    bgHex: '#040B08',
-    sidebarHex: '#07110D',
-    surfaceHex: '#0B1812',
-    surfaceHoverHex: '#11251C',
+    accentInkHex: '#0A0C12',
+  }),
+  buildThemeOption({
+    id: 'imperial_emerald',
+    mode: 'slate',
+    name: 'Imperial Emerald',
+    subtitle: 'Forest night, emerald & mint',
+    bgHex: '#050C09',
+    sidebarHex: '#08120E',
+    surfaceHex: '#0D1A14',
+    surfaceHoverHex: '#13271E',
     accentHex: '#10B981',
     accentHoverHex: '#059669',
     secondaryHex: '#34D399',
-    glowHex: '#34D399',
-    headerGlow: 'rgba(16, 185, 129, 0.16)',
-    textHex: '#ECFDF5',
-    swatchHexes: ['#040B08', '#10B981', '#34D399'],
-    modePalettes: {
-      slate: {
-        bgHex: '#040B08',
-        sidebarHex: '#07110D',
-        surfaceHex: '#0B1812',
-        surfaceHoverHex: '#11251C',
-        borderHex: 'rgba(255, 255, 255, 0.08)',
-        accentHex: '#10B981',
-        accentHoverHex: '#059669',
-        secondaryHex: '#34D399',
-        glowHex: '#34D399',
-        headerGlow: 'rgba(16, 185, 129, 0.16)',
-        textHex: '#ECFDF5',
-        mutedTextHex: '#9BD7C1',
-        dockBg: 'rgba(7, 17, 13, 0.92)',
-      },
-      amoled: {
-        bgHex: '#000000',
-        sidebarHex: '#040907',
-        surfaceHex: '#070E0B',
-        surfaceHoverHex: '#0E1C16',
-        borderHex: 'rgba(255, 255, 255, 0.08)',
-        accentHex: '#10B981',
-        accentHoverHex: '#059669',
-        secondaryHex: '#34D399',
-        glowHex: '#34D399',
-        headerGlow: 'rgba(16, 185, 129, 0.12)',
-        textHex: '#ECFDF5',
-        mutedTextHex: '#9BD7C1',
-        dockBg: 'rgba(4, 9, 7, 0.94)',
-      },
-      light: {
-        bgHex: '#ECFDF5',
-        sidebarHex: '#FFFFFF',
-        surfaceHex: '#FFFFFF',
-        surfaceHoverHex: '#D1FAE5',
-        borderHex: '#A7F3D0',
-        accentHex: '#059669',
-        accentHoverHex: '#047857',
-        secondaryHex: '#10B981',
-        glowHex: '#10B981',
-        headerGlow: 'rgba(16, 185, 129, 0.08)',
-        textHex: '#064E3B',
-        mutedTextHex: '#047857',
-        dockBg: 'rgba(255, 255, 255, 0.92)',
-        softBgHex: '#D1FAE5',
-      },
-    },
-  },
-  {
-    id: 'gear_5_dawn',
-    name: 'Gear 5 Dawn',
-    subtitle: 'Storm-indigo, celestial sky & dawn lavender',
-    bgHex: '#060A1A',
-    sidebarHex: '#090F26',
-    surfaceHex: '#0D1530',
-    surfaceHoverHex: '#152048',
-    accentHex: '#60A5FA',
-    accentHoverHex: '#3B82F6',
-    secondaryHex: '#C4B5FD',
-    glowHex: '#818CF8',
-    headerGlow: 'rgba(129, 140, 248, 0.18)',
-    textHex: '#F8FAFC',
-    swatchHexes: ['#060A1A', '#60A5FA', '#C4B5FD'],
-    modePalettes: {
-      slate: {
-        bgHex: '#060A1A',
-        sidebarHex: '#090F26',
-        surfaceHex: '#0D1530',
-        surfaceHoverHex: '#152048',
-        borderHex: 'rgba(255, 255, 255, 0.08)',
-        accentHex: '#60A5FA',
-        accentHoverHex: '#3B82F6',
-        secondaryHex: '#C4B5FD',
-        glowHex: '#818CF8',
-        headerGlow: 'rgba(129, 140, 248, 0.18)',
-        textHex: '#F8FAFC',
-        mutedTextHex: '#CBD5E1',
-        dockBg: 'rgba(9, 15, 38, 0.92)',
-      },
-      amoled: {
-        bgHex: '#000000',
-        sidebarHex: '#040714',
-        surfaceHex: '#080D1F',
-        surfaceHoverHex: '#111A38',
-        borderHex: 'rgba(255, 255, 255, 0.08)',
-        accentHex: '#60A5FA',
-        accentHoverHex: '#3B82F6',
-        secondaryHex: '#C4B5FD',
-        glowHex: '#818CF8',
-        headerGlow: 'rgba(129, 140, 248, 0.13)',
-        textHex: '#F8FAFC',
-        mutedTextHex: '#CBD5E1',
-        dockBg: 'rgba(4, 7, 20, 0.94)',
-      },
-      light: {
-        bgHex: '#F3F6FF',
-        sidebarHex: '#FFFFFF',
-        surfaceHex: '#FFFFFF',
-        surfaceHoverHex: '#E0E7FF',
-        borderHex: '#CBD5E1',
-        accentHex: '#2563EB',
-        accentHoverHex: '#1D4ED8',
-        secondaryHex: '#7C3AED',
-        glowHex: '#60A5FA',
-        headerGlow: 'rgba(96, 165, 250, 0.12)',
-        textHex: '#070B18',
-        mutedTextHex: '#475569',
-        dockBg: 'rgba(255, 255, 255, 0.92)',
-        softBgHex: '#E0E7FF',
-      },
-    },
-  },
-  {
-    id: 'sukuna_shrine',
-    name: 'Sukuna Shrine',
-    subtitle: 'Scorched basalt, vermilion & bone',
-    bgHex: '#0B0504',
-    sidebarHex: '#110806',
-    surfaceHex: '#170B08',
-    surfaceHoverHex: '#24120D',
-    accentHex: '#EA580C',
-    accentHoverHex: '#C2410C',
-    secondaryHex: '#D6B89C',
-    glowHex: '#FB923C',
-    headerGlow: 'rgba(234, 88, 12, 0.18)',
-    textHex: '#FFF7ED',
-    swatchHexes: ['#0B0504', '#EA580C', '#D6B89C'],
-    modePalettes: {
-      slate: {
-        bgHex: '#0B0504',
-        sidebarHex: '#110806',
-        surfaceHex: '#170B08',
-        surfaceHoverHex: '#24120D',
-        borderHex: 'rgba(255, 255, 255, 0.08)',
-        accentHex: '#EA580C',
-        accentHoverHex: '#C2410C',
-        secondaryHex: '#D6B89C',
-        glowHex: '#FB923C',
-        headerGlow: 'rgba(234, 88, 12, 0.18)',
-        textHex: '#FFF7ED',
-        mutedTextHex: '#C9B8A8',
-        dockBg: 'rgba(17, 8, 6, 0.92)',
-      },
-      amoled: {
-        bgHex: '#000000',
-        sidebarHex: '#070302',
-        surfaceHex: '#0D0604',
-        surfaceHoverHex: '#190C08',
-        borderHex: 'rgba(255, 255, 255, 0.08)',
-        accentHex: '#EA580C',
-        accentHoverHex: '#C2410C',
-        secondaryHex: '#D6B89C',
-        glowHex: '#FB923C',
-        headerGlow: 'rgba(234, 88, 12, 0.13)',
-        textHex: '#FFF7ED',
-        mutedTextHex: '#C9B8A8',
-        dockBg: 'rgba(7, 3, 2, 0.94)',
-      },
-      light: {
-        bgHex: '#FAF6F2',
-        sidebarHex: '#FFFFFF',
-        surfaceHex: '#FFFFFF',
-        surfaceHoverHex: '#FFEDD5',
-        borderHex: '#E7D5C5',
-        accentHex: '#C2410C',
-        accentHoverHex: '#9A3412',
-        secondaryHex: '#785A44',
-        glowHex: '#EA580C',
-        headerGlow: 'rgba(234, 88, 12, 0.08)',
-        textHex: '#2A1206',
-        mutedTextHex: '#6E4E3A',
-        dockBg: 'rgba(255, 255, 255, 0.92)',
-        softBgHex: '#FFEDD5',
-      },
-    },
-  },
-  {
-    id: 'obsidian-noir',
-    name: 'Primordial Noir',
-    subtitle: 'Pure OLED black & cold platinum-silver',
+    accentInkHex: '#FFFFFF',
+  }),
+  buildThemeOption({
+    id: 'celestial_indigo',
+    mode: 'slate',
+    name: 'Celestial Indigo',
+    subtitle: 'Twilight slate, indigo & periwinkle',
+    bgHex: '#070917',
+    sidebarHex: '#0B0E22',
+    surfaceHex: '#111530',
+    surfaceHoverHex: '#192046',
+    accentHex: '#6366F1',
+    accentHoverHex: '#4F46E5',
+    secondaryHex: '#818CF8',
+    accentInkHex: '#FFFFFF',
+  }),
+  buildThemeOption({
+    id: 'scorched_vermilion',
+    mode: 'slate',
+    name: 'Scorched Vermilion',
+    subtitle: 'Basalt dark, vermilion & ember',
+    bgHex: '#0C0605',
+    sidebarHex: '#120907',
+    surfaceHex: '#190D0A',
+    surfaceHoverHex: '#26140F',
+    accentHex: '#EF4444',
+    accentHoverHex: '#DC2626',
+    secondaryHex: '#F97316',
+    accentInkHex: '#FFFFFF',
+  }),
+
+  // ===== AMOLED BLACK (7) =====
+  buildThemeOption({
+    id: 'platinum_noir',
+    mode: 'amoled',
+    name: 'Platinum Noir',
+    subtitle: 'True black & brushed platinum',
     bgHex: '#000000',
-    sidebarHex: '#040406',
+    sidebarHex: '#030305',
     surfaceHex: '#08090C',
-    surfaceHoverHex: '#111319',
-    accentHex: '#F1F5F9',
+    surfaceHoverHex: '#12141A',
+    accentHex: '#E2E8F0',
     accentHoverHex: '#CBD5E1',
-    secondaryHex: '#CBD5E1',
-    glowHex: '#FFFFFF',
-    headerGlow: 'rgba(241, 245, 249, 0.10)',
-    textHex: '#F8FAFC',
-    swatchHexes: ['#000000', '#F1F5F9', '#CBD5E1'],
-    modePalettes: {
-      slate: {
-        bgHex: '#000000',
-        sidebarHex: '#040406',
-        surfaceHex: '#08090C',
-        surfaceHoverHex: '#111319',
-        borderHex: 'rgba(255, 255, 255, 0.09)',
-        accentHex: '#F1F5F9',
-        accentHoverHex: '#CBD5E1',
-        secondaryHex: '#94A3B8',
-        glowHex: '#FFFFFF',
-        headerGlow: 'rgba(241, 245, 249, 0.10)',
-        textHex: '#F8FAFC',
-        mutedTextHex: '#94A3B8',
-        dockBg: 'rgba(6, 7, 10, 0.95)',
-        softBgHex: 'rgba(241, 245, 249, 0.12)',
-      },
-      amoled: {
-        bgHex: '#000000',
-        sidebarHex: '#020203',
-        surfaceHex: '#06070A',
-        surfaceHoverHex: '#0E1016',
-        borderHex: 'rgba(255, 255, 255, 0.09)',
-        accentHex: '#F1F5F9',
-        accentHoverHex: '#CBD5E1',
-        secondaryHex: '#CBD5E1',
-        glowHex: '#FFFFFF',
-        headerGlow: 'rgba(241, 245, 249, 0.08)',
-        textHex: '#FFFFFF',
-        mutedTextHex: '#94A3B8',
-        dockBg: 'rgba(4, 5, 8, 0.96)',
-        softBgHex: 'rgba(241, 245, 249, 0.12)',
-      },
-      light: {
-        bgHex: '#F8FAFC',
-        sidebarHex: '#FFFFFF',
-        surfaceHex: '#FFFFFF',
-        surfaceHoverHex: '#F1F5F9',
-        borderHex: '#E2E8F0',
-        accentHex: '#0F172A',
-        accentHoverHex: '#1E293B',
-        secondaryHex: '#475569',
-        glowHex: '#334155',
-        headerGlow: 'rgba(15, 23, 42, 0.06)',
-        textHex: '#0F172A',
-        mutedTextHex: '#475569',
-        dockBg: 'rgba(255, 255, 255, 0.94)',
-        softBgHex: 'rgba(15, 23, 42, 0.08)',
-      },
-    },
-  },
+    secondaryHex: '#94A3B8',
+    glowHex: '#F8FAFC',
+    accentInkHex: '#0A0C12',
+  }),
+  buildThemeOption({
+    id: 'monarch_violet',
+    mode: 'amoled',
+    name: 'Monarch Violet',
+    subtitle: 'True black & electric violet',
+    bgHex: '#000000',
+    sidebarHex: '#040208',
+    surfaceHex: '#090611',
+    surfaceHoverHex: '#130D22',
+    accentHex: '#8B5CF6',
+    accentHoverHex: '#7C3AED',
+    secondaryHex: '#A78BFA',
+    accentInkHex: '#FFFFFF',
+  }),
+  buildThemeOption({
+    id: 'arctic_ice',
+    mode: 'amoled',
+    name: 'Arctic Ice',
+    subtitle: 'True black & glacial sky',
+    bgHex: '#000000',
+    sidebarHex: '#020508',
+    surfaceHex: '#060C12',
+    surfaceHoverHex: '#0E1924',
+    accentHex: '#38BDF8',
+    accentHoverHex: '#0EA5E9',
+    secondaryHex: '#BAE6FD',
+    accentInkHex: '#0A0C12',
+  }),
+  buildThemeOption({
+    id: 'blood_crimson',
+    mode: 'amoled',
+    name: 'Blood Crimson',
+    subtitle: 'True black & razor crimson',
+    bgHex: '#000000',
+    sidebarHex: '#060204',
+    surfaceHex: '#0E0609',
+    surfaceHoverHex: '#1B0C12',
+    accentHex: '#F43F5E',
+    accentHoverHex: '#E11D48',
+    secondaryHex: '#FB7185',
+    accentInkHex: '#FFFFFF',
+  }),
+  buildThemeOption({
+    id: 'electric_cyan',
+    mode: 'amoled',
+    name: 'Electric Cyan',
+    subtitle: 'True black & prism cyan',
+    bgHex: '#000000',
+    sidebarHex: '#010607',
+    surfaceHex: '#050E11',
+    surfaceHoverHex: '#0B1D22',
+    accentHex: '#06B6D4',
+    accentHoverHex: '#0891B2',
+    secondaryHex: '#22D3EE',
+    accentInkHex: '#0A0C12',
+  }),
+  buildThemeOption({
+    id: 'molten_gold',
+    mode: 'amoled',
+    name: 'Molten Gold',
+    subtitle: 'True black & liquid 24k gold',
+    bgHex: '#000000',
+    sidebarHex: '#060401',
+    surfaceHex: '#0E0A03',
+    surfaceHoverHex: '#1A1306',
+    accentHex: '#FBBF24',
+    accentHoverHex: '#F59E0B',
+    secondaryHex: '#FDE68A',
+    accentInkHex: '#0A0C12',
+  }),
+  buildThemeOption({
+    id: 'neon_jade',
+    mode: 'amoled',
+    name: 'Neon Jade',
+    subtitle: 'True black & luminous jade',
+    bgHex: '#000000',
+    sidebarHex: '#010604',
+    surfaceHex: '#050F0B',
+    surfaceHoverHex: '#0B1E16',
+    accentHex: '#10B981',
+    accentHoverHex: '#059669',
+    secondaryHex: '#6EE7B7',
+    accentInkHex: '#0A0C12',
+  }),
+
+  // ===== LIGHT / WHITE (7) — PURE NEUTRAL #FFFFFF CANVAS =====
+  buildThemeOption({
+    id: 'porcelain_rose',
+    mode: 'light',
+    name: 'Porcelain Rose',
+    subtitle: 'Pure white & gallery rose',
+    bgHex: '#FFFFFF',
+    sidebarHex: '#FFFFFF',
+    surfaceHex: '#F6F7F9',
+    surfaceHoverHex: '#EEF1F5',
+    accentHex: '#BE123C',
+    accentHoverHex: '#9F1239',
+    secondaryHex: '#E11D48',
+    accentInkHex: '#FFFFFF',
+  }),
+  buildThemeOption({
+    id: 'glacial_sapphire',
+    mode: 'light',
+    name: 'Glacial Sapphire',
+    subtitle: 'Pure white & crisp sapphire',
+    bgHex: '#FFFFFF',
+    sidebarHex: '#FFFFFF',
+    surfaceHex: '#F6F7F9',
+    surfaceHoverHex: '#EEF1F5',
+    accentHex: '#0284C7',
+    accentHoverHex: '#0369A1',
+    secondaryHex: '#2563EB',
+    accentInkHex: '#FFFFFF',
+  }),
+  buildThemeOption({
+    id: 'wisteria_violet',
+    mode: 'light',
+    name: 'Wisteria Violet',
+    subtitle: 'Pure white & wisteria iris',
+    bgHex: '#FFFFFF',
+    sidebarHex: '#FFFFFF',
+    surfaceHex: '#F6F7F9',
+    surfaceHoverHex: '#EEF1F5',
+    accentHex: '#6D28D9',
+    accentHoverHex: '#5B21B6',
+    secondaryHex: '#7C3AED',
+    accentInkHex: '#FFFFFF',
+  }),
+  buildThemeOption({
+    id: 'forest_emerald',
+    mode: 'light',
+    name: 'Forest Emerald',
+    subtitle: 'Pure white & botanical emerald',
+    bgHex: '#FFFFFF',
+    sidebarHex: '#FFFFFF',
+    surfaceHex: '#F6F7F9',
+    surfaceHoverHex: '#EEF1F5',
+    accentHex: '#047857',
+    accentHoverHex: '#065F46',
+    secondaryHex: '#059669',
+    accentInkHex: '#FFFFFF',
+  }),
+  buildThemeOption({
+    id: 'burnished_amber',
+    mode: 'light',
+    name: 'Burnished Amber',
+    subtitle: 'Pure white & warm amber',
+    bgHex: '#FFFFFF',
+    sidebarHex: '#FFFFFF',
+    surfaceHex: '#F6F7F9',
+    surfaceHoverHex: '#EEF1F5',
+    accentHex: '#B45309',
+    accentHoverHex: '#92400E',
+    secondaryHex: '#D97706',
+    accentInkHex: '#FFFFFF',
+  }),
+  buildThemeOption({
+    id: 'scarlet_coral',
+    mode: 'light',
+    name: 'Scarlet Coral',
+    subtitle: 'Pure white & studio scarlet',
+    bgHex: '#FFFFFF',
+    sidebarHex: '#FFFFFF',
+    surfaceHex: '#F6F7F9',
+    surfaceHoverHex: '#EEF1F5',
+    accentHex: '#DC2626',
+    accentHoverHex: '#B91C1C',
+    secondaryHex: '#EA580C',
+    accentInkHex: '#FFFFFF',
+  }),
+  buildThemeOption({
+    id: 'architectural_ink',
+    mode: 'light',
+    name: 'Architectural Ink',
+    subtitle: 'Pure white & matte obsidian ink',
+    bgHex: '#FFFFFF',
+    sidebarHex: '#FFFFFF',
+    surfaceHex: '#F6F7F9',
+    surfaceHoverHex: '#EEF1F5',
+    accentHex: '#111827',
+    accentHoverHex: '#030712',
+    secondaryHex: '#374151',
+    accentInkHex: '#FFFFFF',
+  }),
 ];
 
-const LEGACY_THEME_MAP: Record<string, ThemeId> = {
-  neon_blue: 'shadow_monarch',
-  violet: 'hollow_purple',
-  cursed_sukuna: 'sun_breathing',
-  midnight_fern: 'gear_5_dawn',
-  emerald: 'zoro_enma',
-  jade_pulse: 'zoro_enma',
-  arctic_harbor: 'zoro_enma',
-  aizen_eclipse: 'sukuna_shrine',
-  astral_lavender: 'sukuna_shrine',
-  lavender_fog: 'sukuna_shrine',
-  gear_5: 'gear_5_dawn',
-  gold: 'sun_breathing',
-  sakura: 'obsidian-noir',
-  obsidian_noir: 'obsidian-noir',
+export const DEFAULT_THEME_BY_MODE: Record<BgMode, ThemeId> = {
+  slate: 'obsidian_ruby',
+  amoled: 'platinum_noir',
+  light: 'porcelain_rose',
 };
 
-export function normalizeThemeId(id: string | undefined): ThemeId {
-  if (!id) return 'crimson';
-  if (id === 'custom') return 'custom';
-  if (THEME_OPTIONS.some((t) => t.id === id)) return id as ThemeId;
-  return LEGACY_THEME_MAP[id] || 'crimson';
+export const THEME_BY_MODE_STORAGE_KEY = 'ryuxy_theme_by_mode_v1';
+
+const LEGACY_THEME_MAP: Record<string, Record<BgMode, ThemeId>> = {
+  crimson: {slate: 'obsidian_ruby', amoled: 'blood_crimson', light: 'porcelain_rose'},
+  shadow_monarch: {slate: 'midnight_sapphire', amoled: 'arctic_ice', light: 'glacial_sapphire'},
+  neon_blue: {slate: 'midnight_sapphire', amoled: 'arctic_ice', light: 'glacial_sapphire'},
+  hollow_purple: {slate: 'royal_amethyst', amoled: 'monarch_violet', light: 'wisteria_violet'},
+  violet: {slate: 'royal_amethyst', amoled: 'monarch_violet', light: 'wisteria_violet'},
+  sun_breathing: {slate: 'solar_amber', amoled: 'molten_gold', light: 'burnished_amber'},
+  cursed_sukuna: {slate: 'solar_amber', amoled: 'molten_gold', light: 'burnished_amber'},
+  gold: {slate: 'solar_amber', amoled: 'molten_gold', light: 'burnished_amber'},
+  zoro_enma: {slate: 'imperial_emerald', amoled: 'neon_jade', light: 'forest_emerald'},
+  emerald: {slate: 'imperial_emerald', amoled: 'neon_jade', light: 'forest_emerald'},
+  jade_pulse: {slate: 'imperial_emerald', amoled: 'neon_jade', light: 'forest_emerald'},
+  arctic_harbor: {slate: 'imperial_emerald', amoled: 'electric_cyan', light: 'glacial_sapphire'},
+  gear_5_dawn: {slate: 'celestial_indigo', amoled: 'arctic_ice', light: 'glacial_sapphire'},
+  midnight_fern: {slate: 'celestial_indigo', amoled: 'monarch_violet', light: 'wisteria_violet'},
+  gear_5: {slate: 'celestial_indigo', amoled: 'arctic_ice', light: 'glacial_sapphire'},
+  sukuna_shrine: {slate: 'scorched_vermilion', amoled: 'blood_crimson', light: 'scarlet_coral'},
+  aizen_eclipse: {slate: 'scorched_vermilion', amoled: 'monarch_violet', light: 'wisteria_violet'},
+  astral_lavender: {slate: 'royal_amethyst', amoled: 'monarch_violet', light: 'wisteria_violet'},
+  lavender_fog: {slate: 'royal_amethyst', amoled: 'monarch_violet', light: 'wisteria_violet'},
+  'obsidian-noir': {slate: 'obsidian_ruby', amoled: 'platinum_noir', light: 'architectural_ink'},
+  obsidian_noir: {slate: 'obsidian_ruby', amoled: 'platinum_noir', light: 'architectural_ink'},
+  sakura: {slate: 'obsidian_ruby', amoled: 'platinum_noir', light: 'architectural_ink'},
+};
+
+export function getThemesForMode(bgMode: BgMode): ThemeOption[] {
+  return THEME_OPTIONS.filter((t) => t.mode === bgMode);
 }
 
-export function getThemeMeta(id: ThemeId): ThemeOption {
-  const normalized = normalizeThemeId(id);
-  return THEME_OPTIONS.find((t) => t.id === normalized) ?? THEME_OPTIONS[0];
+export function getDefaultThemeForMode(bgMode: BgMode): ThemeId {
+  return DEFAULT_THEME_BY_MODE[bgMode] ?? 'obsidian_ruby';
+}
+
+export function normalizeThemeId(id: string | undefined, bgMode: BgMode = 'slate'): ThemeId {
+  if (!id) return getDefaultThemeForMode(bgMode);
+  if (id === 'custom') return 'custom';
+  const exact = THEME_OPTIONS.find((t) => t.id === id);
+  if (exact) return exact.id;
+  const legacy = LEGACY_THEME_MAP[id];
+  if (legacy) return legacy[bgMode] ?? legacy.slate;
+  return getDefaultThemeForMode(bgMode);
+}
+
+export function readRememberedThemeMap(): Partial<Record<BgMode, ThemeId>> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(THEME_BY_MODE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<Record<BgMode, string>>;
+    const out: Partial<Record<BgMode, ThemeId>> = {};
+    for (const mode of ['slate', 'amoled', 'light'] as BgMode[]) {
+      const val = parsed?.[mode];
+      if (!val) continue;
+      const norm = normalizeThemeId(val, mode);
+      if (norm === 'custom' || THEME_OPTIONS.some((t) => t.id === norm && t.mode === mode)) {
+        out[mode] = norm;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function getRememberedThemeForMode(bgMode: BgMode): ThemeId {
+  const map = readRememberedThemeMap();
+  const saved = map[bgMode];
+  if (saved && (saved === 'custom' || THEME_OPTIONS.some((t) => t.id === saved && t.mode === bgMode))) {
+    return saved;
+  }
+  return getDefaultThemeForMode(bgMode);
+}
+
+export function rememberThemeForMode(bgMode: BgMode, themeId: ThemeId): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const norm = normalizeThemeId(themeId, bgMode);
+    if (norm !== 'custom' && !THEME_OPTIONS.some((t) => t.id === norm && t.mode === bgMode)) {
+      return;
+    }
+    const next = {...readRememberedThemeMap(), [bgMode]: norm};
+    localStorage.setItem(THEME_BY_MODE_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export function getThemeMeta(id: ThemeId, bgMode?: BgMode): ThemeOption {
+  const exact = THEME_OPTIONS.find((t) => t.id === id);
+  if (exact) return exact;
+  const resolvedMode: BgMode = bgMode ?? 'slate';
+  const normalized = normalizeThemeId(id, resolvedMode);
+  return (
+    THEME_OPTIONS.find((t) => t.id === normalized) ??
+    THEME_OPTIONS.find((t) => t.mode === resolvedMode) ??
+    THEME_OPTIONS[0]
+  );
 }
 
 function parseHexChannels(hex: string): {r: number; g: number; b: number} {
@@ -1142,7 +1099,13 @@ export function applyThemeToDocument(
   fontFamily: FontPreset = 'montserrat'
 ): void {
   const root = document.documentElement;
-  const normalized = normalizeThemeId(themeId);
+  const normalizedRaw = normalizeThemeId(themeId, bgMode);
+  // Ensure the active theme always matches the selected mode (unless custom)
+  const matchesMode =
+    normalizedRaw === 'custom' ||
+    THEME_OPTIONS.some((t) => t.id === normalizedRaw && t.mode === bgMode);
+  const normalized = matchesMode ? normalizedRaw : getRememberedThemeForMode(bgMode);
+
   root.dataset.theme = normalized;
   root.dataset.bgMode = bgMode;
 
@@ -1156,7 +1119,7 @@ export function applyThemeToDocument(
   root.style.setProperty('--font-sans', fontMeta.stack);
   root.style.setProperty('--font-display', fontMeta.stack);
 
-  const preset = getThemeMeta(normalized);
+  const preset = getThemeMeta(normalized, bgMode);
   const modePalette = normalized !== 'custom' ? preset.modePalettes?.[bgMode] : undefined;
 
   const isLight = bgMode === 'light';
@@ -1175,34 +1138,35 @@ export function applyThemeToDocument(
       ? customHex.accentGlow
       : modePalette?.glowHex ?? preset.glowHex;
   const secondary = modePalette?.secondaryHex ?? preset.secondaryHex;
+  const accentInk =
+    normalized === 'custom' ? getContrastInkForHex(accent) : preset.accentInkHex;
 
+  // Pure neutral #FFFFFF canvas in Light Mode (zero per-theme tinting)
   const baseBg = isLight
     ? '#FFFFFF'
+    : isAmoled
+    ? '#000000'
     : modePalette?.bgHex ??
-      (isAmoled
-        ? '#000000'
-        : normalized === 'custom' && customHex?.bgPrimary
-        ? customHex.bgPrimary
-        : '#07080E');
+      (normalized === 'custom' && customHex?.bgPrimary ? customHex.bgPrimary : '#07080E');
   const sidebar = isLight
     ? '#FFFFFF'
-    : modePalette?.sidebarHex ?? (isAmoled ? '#050507' : '#0B0C14');
+    : modePalette?.sidebarHex ?? (isAmoled ? '#030305' : '#0B0C14');
   const surface = isLight
     ? '#F6F7F9'
-    : modePalette?.surfaceHex ?? (isAmoled ? '#0A0A0C' : '#0F111C');
+    : modePalette?.surfaceHex ?? (isAmoled ? '#08090C' : '#0F111C');
   const surfaceHover = isLight
     ? '#EEF1F5'
-    : modePalette?.surfaceHoverHex ?? (isAmoled ? '#14151B' : '#181B2C');
+    : modePalette?.surfaceHoverHex ?? (isAmoled ? '#12141A' : '#181B2C');
   const borderCol = isLight
-    ? '#E2E8F0'
-    : modePalette?.borderHex ?? 'rgba(255, 255, 255, 0.1)';
+    ? 'rgba(15, 23, 42, 0.08)'
+    : modePalette?.borderHex ?? 'rgba(255, 255, 255, 0.09)';
   const textCol = isLight ? '#0F172A' : modePalette?.textHex ?? preset.textHex;
   const mutedTextCol = isLight ? '#475569' : modePalette?.mutedTextHex ?? '#94A3B8';
   const dockBg = isLight
-    ? 'rgba(255, 255, 255, 0.88)'
+    ? 'rgba(255, 255, 255, 0.90)'
     : modePalette?.dockBg ??
-      (isAmoled ? 'rgba(8, 9, 12, 0.92)' : 'rgba(11, 12, 20, 0.90)');
-  const accentSoft = modePalette?.softBgHex ?? hexToRgba(accent, isLight ? 0.12 : 0.18);
+      (isAmoled ? 'rgba(6, 7, 10, 0.95)' : 'rgba(11, 12, 20, 0.90)');
+  const accentSoft = modePalette?.softBgHex ?? hexToRgba(accent, isLight ? 0.1 : 0.16);
   const headerGlow = isLight
     ? 'transparent'
     : modePalette?.headerGlow ??
@@ -1225,6 +1189,7 @@ export function applyThemeToDocument(
   root.style.setProperty('--accent-rgb', hexToRgbTriplet(accent));
   root.style.setProperty('--rx-accent', accent);
   root.style.setProperty('--rx-accent-hover', accentHover);
+  root.style.setProperty('--rx-accent-ink', accentInk);
   root.style.setProperty('--accent-glow', glow);
   root.style.setProperty('--rx-accent-bright', isLight ? accent : glow);
   root.style.setProperty('--rx-accent-text', isLight ? accent : glow);
@@ -1232,7 +1197,7 @@ export function applyThemeToDocument(
   root.style.setProperty('--rx-accent-glow', hexToRgba(accent, 0.4));
   root.style.setProperty('--rx-glow', hexToRgba(accent, 0.36));
   root.style.setProperty('--rx-secondary', secondary);
-  root.style.setProperty('--rx-secondary-soft', hexToRgba(secondary, isLight ? 0.12 : 0.18));
+  root.style.setProperty('--rx-secondary-soft', hexToRgba(secondary, isLight ? 0.1 : 0.16));
   root.style.setProperty('--rx-secondary-text', isLight ? secondary : textCol);
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');

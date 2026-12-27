@@ -681,9 +681,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 }}
               />
             )}
-            <div className="absolute inset-0 bg-gradient-to-b from-[#06070B]/60 via-transparent to-transparent h-28 pointer-events-none" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#06070B] via-[#06070B]/65 to-transparent" />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#06070B]/92 via-[#06070B]/50 to-transparent" />
+            <div className="rx-hero-top-vignette absolute inset-0 bg-gradient-to-b from-[#06070B]/60 via-transparent to-transparent h-28 pointer-events-none" />
+            <div className="rx-hero-bottom-scrim absolute inset-0 bg-gradient-to-t from-[#06070B] via-[#06070B]/65 to-transparent" />
+            <div className="rx-hero-side-vignette absolute inset-0 bg-gradient-to-r from-[#06070B]/92 via-[#06070B]/50 to-transparent" />
 
             <div className="relative z-10 w-full max-w-2xl min-w-0 box-border px-5 sm:px-8 pt-20 pb-9 sm:pb-11 flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium tracking-[0.1em] uppercase text-zinc-300/90">

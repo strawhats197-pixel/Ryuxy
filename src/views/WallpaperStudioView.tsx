@@ -1895,12 +1895,12 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   return (
     <div
       data-ryu-hide="true"
-      className="fixed inset-0 z-[55] w-full max-w-[100vw] min-w-0 box-border bg-[#050507] text-white flex flex-col overflow-hidden"
+      className="fixed inset-0 z-[55] w-full max-w-[100vw] min-w-0 box-border rx-opaque-page flex flex-col overflow-hidden"
       role="region"
       aria-label="Wallpapers and PFPs Studio"
     >
       {/* Clean Borderless Top Header */}
-      <header className="shrink-0 bg-[#050507]/95 backdrop-blur-md border-b border-white/[0.06] pt-[max(env(safe-area-inset-top,0px),0.75rem)] lg:pt-0">
+      <header className="shrink-0 bg-[var(--bg-base)] border-b border-white/[0.06] pt-[max(env(safe-area-inset-top,0px),0.75rem)] lg:pt-0">
         <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 h-12 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <button
@@ -2071,7 +2071,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
 
               {/* Staff Pending Moderation Strip (Monarch & Sentinel only) */}
               {isStaff && pendingUploads.length > 0 && (
-                <div className="rounded-2xl bg-[#0B101D] border border-amber-400/35 p-3.5 space-y-2.5 rx-keep-white">
+                <div className="force-dark-surface rounded-2xl bg-[#0B101D] border border-amber-400/35 p-3.5 space-y-2.5 rx-keep-white">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />

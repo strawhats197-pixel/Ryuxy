@@ -3327,7 +3327,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       }}
       className={`${
         isClosingBloom ? 'rx-detail-card-bloom-out' : 'rx-detail-card-bloom'
-      } rx-detail-sheet-shell fixed inset-0 z-[120] w-full max-w-full overflow-x-hidden overflow-y-auto`}
+      } rx-detail-sheet-shell rx-opaque-page fixed inset-0 z-[120] w-full max-w-full overflow-x-hidden overflow-y-auto`}
       role="dialog"
       aria-modal="true"
       aria-label={title}

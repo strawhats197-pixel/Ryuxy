@@ -2525,7 +2525,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   {key: 'all', label: 'All'},
                   {key: 'anime', label: 'Anime'},
                   {key: 'manga', label: 'Manga'},
-                  {key: 'books', label: 'Books'},
                   {key: 'cinema', label: 'Cinema'},
                   {key: 'arena', label: 'Arena'},
                 ] as {key: LeaderboardCategory; label: string}[]
@@ -2586,10 +2585,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                       const isCurrentUser = entry.uid === user.uid;
 
                       const podiumCardClass = isFirst
-                        ? 'rx-keep-white relative rounded-2xl border border-[#FBBF24]/85 bg-gradient-to-b from-[#2f180b]/96 via-[#1c0c15]/98 to-[#070a12] px-2.5 py-3.5 sm:px-4 sm:py-4 flex flex-col items-center text-center shadow-[0_14px_34px_rgba(251,191,36,0.24),0_0_24px_rgba(225,29,72,0.16)] hover:brightness-110 transition overflow-hidden min-h-[200px] sm:min-h-[220px]'
+                        ? 'rx-keep-white force-dark-surface relative rounded-2xl border border-[#FBBF24]/85 bg-gradient-to-b from-[#2f180b]/96 via-[#1c0c15]/98 to-[#070a12] px-2.5 py-3.5 sm:px-4 sm:py-4 flex flex-col items-center text-center shadow-[0_14px_34px_rgba(251,191,36,0.24),0_0_24px_rgba(225,29,72,0.16)] hover:brightness-110 transition overflow-hidden min-h-[200px] sm:min-h-[220px]'
                         : isSecond
-                        ? 'rx-keep-white relative rounded-2xl border border-cyan-300/60 bg-gradient-to-b from-[#0d2233]/96 via-[#0e1627]/98 to-[#070a12] px-2 py-3 sm:px-3.5 sm:py-3.5 flex flex-col items-center text-center shadow-[0_10px_26px_rgba(56,189,248,0.18)] hover:brightness-110 transition overflow-hidden min-h-[178px] sm:min-h-[196px]'
-                        : 'rx-keep-white relative rounded-2xl border border-amber-500/60 bg-gradient-to-b from-[#2b150b]/96 via-[#171014]/98 to-[#070a12] px-2 py-3 sm:px-3.5 sm:py-3.5 flex flex-col items-center text-center shadow-[0_10px_26px_rgba(217,119,6,0.18)] hover:brightness-110 transition overflow-hidden min-h-[168px] sm:min-h-[184px]';
+                        ? 'rx-keep-white force-dark-surface relative rounded-2xl border border-cyan-300/60 bg-gradient-to-b from-[#0d2233]/96 via-[#0e1627]/98 to-[#070a12] px-2 py-3 sm:px-3.5 sm:py-3.5 flex flex-col items-center text-center shadow-[0_10px_26px_rgba(56,189,248,0.18)] hover:brightness-110 transition overflow-hidden min-h-[178px] sm:min-h-[196px]'
+                        : 'rx-keep-white force-dark-surface relative rounded-2xl border border-amber-500/60 bg-gradient-to-b from-[#2b150b]/96 via-[#171014]/98 to-[#070a12] px-2 py-3 sm:px-3.5 sm:py-3.5 flex flex-col items-center text-center shadow-[0_10px_26px_rgba(217,119,6,0.18)] hover:brightness-110 transition overflow-hidden min-h-[168px] sm:min-h-[184px]';
 
                       const rankBadgeClass = isFirst
                         ? 'bg-gradient-to-r from-amber-300/25 via-amber-500/25 to-rose-500/25 border-amber-300/75 text-[#FEF08A]'

@@ -219,7 +219,7 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
       role="dialog"
       aria-modal="true"
       aria-label={`Preview ${meta.fullLabel}`}
-      className="fixed inset-0 z-[220] w-full bg-[#040508]/96 backdrop-blur-xl text-white overflow-y-auto overflow-x-hidden flex items-center justify-center min-h-full px-0 py-2 sm:p-4"
+      className="fixed inset-0 z-[220] w-full bg-[#000000] text-white overflow-y-auto overflow-x-hidden flex items-center justify-center min-h-full px-0 py-2 sm:p-4 force-dark-surface rx-amoled-lock"
       style={{
         paddingTop: 'max(env(safe-area-inset-top, 0px), 10px)',
         paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 10px)',

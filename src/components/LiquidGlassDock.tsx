@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, ChevronUp, Image as ImageIcon } from 'lucide-react';
+import { ChevronRight, ChevronUp, Image as ImageIcon, Shield } from 'lucide-react';
 import {
   RxAiKeyIcon,
   RxAnimeIcon,
@@ -19,6 +19,7 @@ import {
   ExploreMode,
   PROFILE_MENU_ITEMS,
   ProfileMenuKey,
+  SYSTEM_CONSOLE_MENU_ITEM,
   resolveActiveDockGroup,
   resolveCoreTabIndex,
   resolveExploreTabIndex,
@@ -46,6 +47,7 @@ export interface LiquidGlassDockProps {
   sequenceTitle?: string;
   sequenceEmblemSrc?: string;
   pendingFriendsCount?: number;
+  canAccessAdmin?: boolean;
   profileAvatarSlot?: React.ReactNode;
 }
 
@@ -59,6 +61,7 @@ const MENU_ICONS: Record<
   extensions: RxExtensionsIcon,
   ai: RxAiKeyIcon,
   updates: RxBackupIcon,
+  admin: Shield,
 };
 
 export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
@@ -76,6 +79,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   sequenceTitle = 'Initiate',
   sequenceEmblemSrc,
   pendingFriendsCount = 0,
+  canAccessAdmin = false,
   profileAvatarSlot,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -529,7 +533,10 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                   <div className="px-2 pt-2.5 pb-2 border-b border-[var(--glass-border)]">
                     {/* 6 Plush Menu Rows with Staggered Entrance & Follow-Through Chevrons */}
                     <div className="flex flex-col gap-1" role="menu">
-                      {PROFILE_MENU_ITEMS.map((item, idx) => {
+                      {(canAccessAdmin
+                        ? [...PROFILE_MENU_ITEMS, SYSTEM_CONSOLE_MENU_ITEM]
+                        : PROFILE_MENU_ITEMS
+                      ).map((item, idx) => {
                         const Icon = MENU_ICONS[item.key];
                         const isActive =
                           activeTab === 'profile' && activeProfileSection === item.key;

@@ -102,11 +102,13 @@ import {
   computeStreakMilestoneXp,
   getCumulativeXpForLevel,
   getLevelTitle,
+  getRememberedThemeForMode,
   getStoredCinemaKeys,
   getStoredDisplayScale,
   getThemeMeta,
   normalizeDisplayScale,
   normalizeThemeId,
+  rememberThemeForMode,
   saveStoredCinemaKeys,
 } from '../services/appMeta';
 import {
@@ -952,7 +954,7 @@ function computeContentMix(entries: WatchlistEntry[]): ContentMix {
 }
 
 const DEFAULT_PREFERENCES: UserPreferences = {
-  theme: 'crimson',
+  theme: 'obsidian_ruby',
   bgMode: 'slate',
   fontFamily: 'montserrat',
   displayScale: getStoredDisplayScale(),
@@ -1437,14 +1439,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const raw = localStorage.getItem(PREFERENCES_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+        const resolvedBgMode =
+          parsed.bgMode === 'amoled' || parsed.bgMode === 'light'
+            ? parsed.bgMode
+            : 'slate';
         return {
           ...DEFAULT_PREFERENCES,
           ...parsed,
-          theme: normalizeThemeId(parsed.theme),
-          bgMode:
-            parsed.bgMode === 'amoled' || parsed.bgMode === 'light'
-              ? parsed.bgMode
-              : 'slate',
+          theme: normalizeThemeId(parsed.theme, resolvedBgMode),
+          bgMode: resolvedBgMode,
           fontFamily: normalizeFontPreset(parsed.fontFamily),
           displayScale: parsed.displayScale
             ? normalizeDisplayScale(parsed.displayScale)
@@ -2263,13 +2266,26 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const normalizedMusicApp = patch.preferredMusicApp
         ? normalizePreferredMusicApp(patch.preferredMusicApp)
         : undefined;
-      setPreferences((prev) => ({
-        ...prev,
-        ...patch,
-        ...(patch.theme ? {theme: normalizeThemeId(patch.theme)} : {}),
-        ...(patch.displayScale ? {displayScale: normalizeDisplayScale(patch.displayScale)} : {}),
-        ...(normalizedMusicApp ? {preferredMusicApp: normalizedMusicApp} : {}),
-      }));
+      setPreferences((prev) => {
+        const nextBgMode = patch.bgMode ?? prev.bgMode;
+        let nextTheme = prev.theme;
+        if (patch.theme) {
+          nextTheme = normalizeThemeId(patch.theme, nextBgMode);
+          rememberThemeForMode(nextBgMode, nextTheme);
+        } else if (patch.bgMode && patch.bgMode !== prev.bgMode) {
+          // Remember outgoing mode's theme and restore incoming mode's last chosen theme
+          rememberThemeForMode(prev.bgMode, prev.theme);
+          nextTheme = getRememberedThemeForMode(patch.bgMode);
+        }
+        return {
+          ...prev,
+          ...patch,
+          bgMode: nextBgMode,
+          theme: nextTheme,
+          ...(patch.displayScale ? {displayScale: normalizeDisplayScale(patch.displayScale)} : {}),
+          ...(normalizedMusicApp ? {preferredMusicApp: normalizedMusicApp} : {}),
+        };
+      });
       if (normalizedMusicApp) {
         saveStoredPreferredMusicApp(normalizedMusicApp);
         void persistUserSettings((prev) => ({
@@ -13567,12 +13583,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         typeof validation.data & {hiddenStreamSites?: string[]};
 
       if (parsed.preferences && typeof parsed.preferences === 'object') {
+        const nextMode =
+          parsed.preferences.bgMode === 'amoled' || parsed.preferences.bgMode === 'light'
+            ? parsed.preferences.bgMode
+            : preferences.bgMode;
         updatePreferences({
-          theme: normalizeThemeId(parsed.preferences.theme ?? preferences.theme),
-          bgMode:
-            parsed.preferences.bgMode === 'amoled' || parsed.preferences.bgMode === 'light'
-              ? parsed.preferences.bgMode
-              : preferences.bgMode,
+          theme: normalizeThemeId(parsed.preferences.theme ?? preferences.theme, nextMode),
+          bgMode: nextMode,
           fontFamily: normalizeFontPreset(parsed.preferences.fontFamily ?? preferences.fontFamily),
           ...(parsed.preferences.displayScale
             ? {displayScale: normalizeDisplayScale(parsed.preferences.displayScale)}
