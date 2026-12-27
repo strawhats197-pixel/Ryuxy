@@ -222,18 +222,23 @@ export const Top5GlobalBadgePill: React.FC<Top5GlobalBadgePillProps> = ({
 
   const tone =
     rank === 1
-      ? 'border-amber-300/60 bg-amber-400/15 text-amber-200'
+      ? 'border-white/[0.16] bg-white/[0.06] text-[#F5E6B8]'
       : rank === 2
-      ? 'border-slate-200/50 bg-slate-300/15 text-slate-100'
+      ? 'border-white/[0.14] bg-white/[0.05] text-slate-200'
       : rank === 3
-      ? 'border-orange-300/50 bg-orange-400/15 text-orange-200'
-      : 'border-sky-300/45 bg-sky-400/12 text-sky-200';
+      ? 'border-white/[0.12] bg-white/[0.045] text-amber-200/80'
+      : 'border-white/[0.10] bg-white/[0.04] text-zinc-300';
 
   return (
     <span
-      className={`inline-flex items-center rounded-full border font-mono font-bold uppercase tracking-wider shrink-0 tabular-nums ${tone} ${textCls} ${className}`}
+      className={`inline-flex items-center rounded-full border font-mono font-semibold uppercase tracking-wider shrink-0 tabular-nums ${tone} ${textCls} ${className}`}
     >
-      <Trophy className={`${iconCls} shrink-0`} aria-hidden="true" />
+      <Trophy
+        className={`${iconCls} shrink-0 ${
+          rank === 1 ? 'text-[#E5C97B]' : rank === 2 ? 'text-slate-300' : rank === 3 ? 'text-amber-300/75' : 'text-zinc-400'
+        }`}
+        aria-hidden="true"
+      />
       <span>
         #{rank} {label}
       </span>

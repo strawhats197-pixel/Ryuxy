@@ -1176,38 +1176,39 @@ export function applyThemeToDocument(
       : modePalette?.glowHex ?? preset.glowHex;
   const secondary = modePalette?.secondaryHex ?? preset.secondaryHex;
 
-  const baseBg =
-    modePalette?.bgHex ??
-    (isLight
-      ? '#F8FAFC'
-      : isAmoled
-      ? '#000000'
-      : normalized === 'custom' && customHex?.bgPrimary
-      ? customHex.bgPrimary
-      : '#07080E');
-  const sidebar =
-    modePalette?.sidebarHex ?? (isLight ? '#FFFFFF' : isAmoled ? '#050507' : '#0B0C14');
-  const surface =
-    modePalette?.surfaceHex ?? (isLight ? '#FFFFFF' : isAmoled ? '#0A0A0C' : '#0F111C');
-  const surfaceHover =
-    modePalette?.surfaceHoverHex ?? (isLight ? '#F1F5F9' : isAmoled ? '#14151B' : '#181B2C');
-  const borderCol =
-    modePalette?.borderHex ?? (isLight ? '#E2E8F0' : 'rgba(255, 255, 255, 0.1)');
-  const textCol = modePalette?.textHex ?? (isLight ? '#0F172A' : preset.textHex);
-  const mutedTextCol = modePalette?.mutedTextHex ?? (isLight ? '#475569' : '#94A3B8');
-  const dockBg =
-    modePalette?.dockBg ??
-    (isLight
-      ? 'rgba(255, 255, 255, 0.90)'
-      : isAmoled
-      ? 'rgba(8, 9, 12, 0.92)'
-      : 'rgba(11, 12, 20, 0.90)');
+  const baseBg = isLight
+    ? '#FFFFFF'
+    : modePalette?.bgHex ??
+      (isAmoled
+        ? '#000000'
+        : normalized === 'custom' && customHex?.bgPrimary
+        ? customHex.bgPrimary
+        : '#07080E');
+  const sidebar = isLight
+    ? '#FFFFFF'
+    : modePalette?.sidebarHex ?? (isAmoled ? '#050507' : '#0B0C14');
+  const surface = isLight
+    ? '#F6F7F9'
+    : modePalette?.surfaceHex ?? (isAmoled ? '#0A0A0C' : '#0F111C');
+  const surfaceHover = isLight
+    ? '#EEF1F5'
+    : modePalette?.surfaceHoverHex ?? (isAmoled ? '#14151B' : '#181B2C');
+  const borderCol = isLight
+    ? '#E2E8F0'
+    : modePalette?.borderHex ?? 'rgba(255, 255, 255, 0.1)';
+  const textCol = isLight ? '#0F172A' : modePalette?.textHex ?? preset.textHex;
+  const mutedTextCol = isLight ? '#475569' : modePalette?.mutedTextHex ?? '#94A3B8';
+  const dockBg = isLight
+    ? 'rgba(255, 255, 255, 0.88)'
+    : modePalette?.dockBg ??
+      (isAmoled ? 'rgba(8, 9, 12, 0.92)' : 'rgba(11, 12, 20, 0.90)');
   const accentSoft = modePalette?.softBgHex ?? hexToRgba(accent, isLight ? 0.12 : 0.18);
-  const headerGlow =
-    modePalette?.headerGlow ??
-    (normalized === 'custom'
-      ? hexToRgba(accent, isLight ? 0.08 : isAmoled ? 0.12 : 0.16)
-      : preset.headerGlow ?? hexToRgba(accent, isLight ? 0.08 : isAmoled ? 0.12 : 0.16));
+  const headerGlow = isLight
+    ? 'transparent'
+    : modePalette?.headerGlow ??
+      (normalized === 'custom'
+        ? hexToRgba(accent, isAmoled ? 0.12 : 0.16)
+        : preset.headerGlow ?? hexToRgba(accent, isAmoled ? 0.12 : 0.16));
 
   root.style.setProperty('--bg-primary', baseBg);
   root.style.setProperty('--bg-base', baseBg);

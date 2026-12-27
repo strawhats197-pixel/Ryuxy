@@ -916,6 +916,10 @@ export interface UserPreferences {
   ryuPreferredStage?: 1 | 2 | 3 | null;
   hapticsEnabled?: boolean;
   soundEffectsEnabled?: boolean;
+  premiumAnimations?: boolean;
+  socialActivityVisible?: boolean;
+  socialWatchingStatusVisible?: boolean;
+  socialRequestPrivacy?: 'handle_and_code' | 'code_only';
 }
 
 export interface HeroSpotlightOverride {

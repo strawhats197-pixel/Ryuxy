@@ -649,7 +649,7 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
                   <span
                     data-testid="unified-audio-pill"
                     title={unified.title}
-                    className="inline-flex items-center gap-[3.5px] px-1.5 py-[2.5px] rounded-md text-[9px] leading-none font-bold bg-[#0b0f18]/88 backdrop-blur-sm border border-white/[0.12] whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-[3.5px] px-1.5 py-[2.5px] rounded-md text-[9px] leading-none font-bold bg-[#0b0f18]/92 border border-white/[0.12] whitespace-nowrap shrink-0"
                   >
                     {unified.segments.map((group, segIdx) => (
                       <span

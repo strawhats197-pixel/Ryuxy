@@ -1,7 +1,13 @@
 export type DockTabId = 'anime' | 'lists' | 'friends' | 'explore' | 'manga' | 'profile';
 export type ExploreMode = 'anime' | 'cinema';
 export type DockGroup = 'core' | 'explore' | 'profile';
-export type ProfileMenuKey = 'account' | 'appearance' | 'extensions' | 'ai' | 'updates';
+export type ProfileMenuKey =
+  | 'account'
+  | 'appearance'
+  | 'wallpapers'
+  | 'extensions'
+  | 'ai'
+  | 'updates';
 
 export interface ProfileMenuItem {
   key: ProfileMenuKey;
@@ -12,6 +18,7 @@ export interface ProfileMenuItem {
 export const PROFILE_MENU_ITEMS: readonly ProfileMenuItem[] = [
   { key: 'account', label: 'Profile', subtitle: 'Stats, Sequence & Wrapped' },
   { key: 'appearance', label: 'Themes', subtitle: 'Colors, Aura & Playback' },
+  { key: 'wallpapers', label: 'Wallpapers & PFPs', subtitle: '4K art & character avatars' },
   { key: 'extensions', label: 'Extensions', subtitle: 'Stream sources & add-ons' },
   { key: 'ai', label: 'AI & Key', subtitle: 'Raphael & Gemini API key' },
   { key: 'updates', label: 'Backup', subtitle: 'Export & restore library' },
@@ -26,9 +33,9 @@ export const EXPLORE_GROUP_ITEMS = [
   { id: 'cinema', label: 'Cinema', tab: 'explore' as const, mode: 'cinema' as const },
 ] as const;
 
-export const DOCK_HEIGHT_PX = 56;
+export const DOCK_HEIGHT_PX = 60;
 export const DOCK_COMPACT_HEIGHT_PX = 46;
-export const COLLAPSED_ORB_SIZE_PX = 56;
+export const COLLAPSED_ORB_SIZE_PX = 60;
 export const COLLAPSED_ORB_COMPACT_PX = 46;
 export const RYU_DOCK_CLEARANCE_PX = 78;
 export const SCROLL_SHRINK_THRESHOLD_PX = 24;
@@ -95,18 +102,18 @@ export function getProfileSectionLabel(section?: string): string {
   return match ? match.label : 'Profile';
 }
 
+/**
+ * Scroll-shrink has been removed so the active theme orb and side label
+ * remain cleanly visible while scrolling. Retained as a pure false-returning
+ * helper for backwards compatibility.
+ */
 export function resolveScrollShrink(
-  scrollY: number,
-  prevScrollY: number,
-  currentShrunk: boolean,
-  menuOpen: boolean
+  _scrollY: number,
+  _prevScrollY: number,
+  _currentShrunk: boolean,
+  _menuOpen: boolean
 ): boolean {
-  if (menuOpen) return false;
-  if (scrollY <= SCROLL_SHRINK_THRESHOLD_PX) return false;
-  const delta = scrollY - prevScrollY;
-  if (delta > SCROLL_DIRECTION_DEADZONE_PX) return true;
-  if (delta < -SCROLL_DIRECTION_DEADZONE_PX) return false;
-  return currentShrunk;
+  return false;
 }
 
 export function resolveProfileIdentityDisplay(params: {

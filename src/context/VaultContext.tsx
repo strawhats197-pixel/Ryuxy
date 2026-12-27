@@ -982,6 +982,10 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   ryuPreferredStage: null,
   hapticsEnabled: true,
   soundEffectsEnabled: true,
+  premiumAnimations: true,
+  socialActivityVisible: true,
+  socialWatchingStatusVisible: true,
+  socialRequestPrivacy: 'handle_and_code',
 };
 
 const DEFAULT_XP_STATS = (): XpStats => ({
@@ -1985,18 +1989,25 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     applyThemeToDocument(preferences.theme, preferences.bgMode, preferences.customHex, activeFont);
     document.documentElement.dataset.waveQuality =
       preferences.navWaveQuality === 'ultra' ? 'ultra' : 'balanced';
+    if (preferences.premiumAnimations === false) {
+      document.documentElement.dataset.reducedMotion = 'true';
+    } else {
+      delete document.documentElement.dataset.reducedMotion;
+    }
     const meta = getThemeMeta(preferences.theme);
     const modeBgHex =
-      preferences.theme !== 'custom' ? meta.modePalettes?.[preferences.bgMode]?.bgHex : undefined;
+      preferences.theme !== 'custom' && preferences.bgMode !== 'light'
+        ? meta.modePalettes?.[preferences.bgMode]?.bgHex
+        : undefined;
     const statusHex =
-      modeBgHex ??
-      (preferences.bgMode === 'light'
-        ? '#F8FAFC'
-        : preferences.bgMode === 'amoled'
-        ? '#000000'
-        : preferences.theme === 'custom' && preferences.customHex?.bgPrimary
-        ? preferences.customHex.bgPrimary
-        : meta.bgHex || '#0B0F19');
+      preferences.bgMode === 'light'
+        ? '#FFFFFF'
+        : modeBgHex ??
+          (preferences.bgMode === 'amoled'
+            ? '#000000'
+            : preferences.theme === 'custom' && preferences.customHex?.bgPrimary
+            ? preferences.customHex.bgPrimary
+            : meta.bgHex || '#0B0F19');
     const themeMetaEl = document.querySelector('meta[name="theme-color"]');
     if (themeMetaEl) {
       themeMetaEl.setAttribute('content', statusHex || meta.bgHex);

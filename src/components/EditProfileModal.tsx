@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import type {FeaturedTop5Category} from '../context/VaultContext';
 import {getPreferredTitle, searchAnime} from '../services/anilist';
+import {LiquidGlassLoader, LiquidGlassSkeleton} from './LiquidGlassLoader';
 import {
   GlobalPrestigeBadge,
   resolveDisplayedTop5Badges,
@@ -1463,19 +1464,17 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                         {isSearching ? 'Widescreen Anime Results' : 'Featured Anime Banners'}
                       </span>
                       {loadingAnimeBanners && (
-                        <span className="inline-flex items-center gap-1.5 text-slate-400">
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                          <span>Loading...</span>
-                        </span>
+                        <LiquidGlassLoader label="Loading…" size="sm" variant="orbs" />
                       )}
                     </div>
 
                     {loadingAnimeBanners && items.length === 0 ? (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {Array.from({length: 6}).map((_, i) => (
-                          <div
+                          <LiquidGlassSkeleton
                             key={i}
-                            className="aspect-[16/6] rounded-xl bg-white/[0.05] border border-white/[0.06] animate-pulse"
+                            className="aspect-[16/6]"
+                            rounded="rounded-xl"
                           />
                         ))}
                       </div>
@@ -1550,19 +1549,17 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                         {isSearching ? 'Widescreen Cinema Results' : 'Featured Cinema Backdrops'}
                       </span>
                       {loadingCinemaBanners && (
-                        <span className="inline-flex items-center gap-1.5 text-slate-400">
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                          <span>Loading...</span>
-                        </span>
+                        <LiquidGlassLoader label="Loading…" size="sm" variant="orbs" />
                       )}
                     </div>
 
                     {loadingCinemaBanners && items.length === 0 ? (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {Array.from({length: 6}).map((_, i) => (
-                          <div
+                          <LiquidGlassSkeleton
                             key={i}
-                            className="aspect-[16/6] rounded-xl bg-white/[0.05] border border-white/[0.06] animate-pulse"
+                            className="aspect-[16/6]"
+                            rounded="rounded-xl"
                           />
                         ))}
                       </div>

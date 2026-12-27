@@ -263,9 +263,10 @@ const AppShell: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabKey>('anime');
   const [exploreMode, setExploreMode] = useState<ExploreMode>('anime');
   const [profileTargetSection, setProfileTargetSection] = useState<{
-    section: ProfileMenuKey;
+    section: Exclude<ProfileMenuKey, 'wallpapers'>;
     seq: number;
   } | null>(null);
+  const [wallpaperBloomFromDock, setWallpaperBloomFromDock] = useState(false);
   const [visitedTabs, setVisitedTabs] = useState<Set<TabKey>>(() => new Set(['anime']));
   const [tabSlideDir, setTabSlideDir] = useState<'left' | 'right' | null>(null);
   const [exploreStatusFilter, setExploreStatusFilter] = useState<MediaStatus | ''>('');
@@ -274,7 +275,36 @@ const AppShell: React.FC = () => {
   const [detailId, setDetailId] = useState<number | null>(null);
   const [detailInitial, setDetailInitial] = useState<AnimeMedia | null>(null);
   const [detailScrollTarget, setDetailScrollTarget] = useState<'launcher' | null>(null);
+  const [detailOrigin, setDetailOrigin] = useState<{x: number; y: number} | null>(null);
+  const [exploreFromTopSearch, setExploreFromTopSearch] = useState(false);
+  const lastPointerOriginRef = useRef<{x: number; y: number; at: number} | null>(null);
   const [raphaelOpen, setRaphaelOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const captureOrigin = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest('article, button, a, [role="button"]') as HTMLElement | null;
+      if (anchor) {
+        const rect = anchor.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          lastPointerOriginRef.current = {
+            x: Math.round(rect.left + rect.width / 2),
+            y: Math.round(rect.top + rect.height / 2),
+            at: Date.now(),
+          };
+          return;
+        }
+      }
+      lastPointerOriginRef.current = {
+        x: Math.round(e.clientX),
+        y: Math.round(e.clientY),
+        at: Date.now(),
+      };
+    };
+    window.addEventListener('pointerdown', captureOrigin, {capture: true, passive: true});
+    return () => window.removeEventListener('pointerdown', captureOrigin, {capture: true});
+  }, []);
   const [ryuSanctuaryOpen, setRyuSanctuaryOpen] = useState(false);
   const [splashFinished, setSplashFinished] = useState(false);
   const handleSplashFinished = React.useCallback(() => {
@@ -1559,7 +1589,16 @@ const AppShell: React.FC = () => {
     }
   }, [isMusicPlaying]);
 
+  const consumeCardOrigin = () => {
+    const last = lastPointerOriginRef.current;
+    if (last && Date.now() - last.at < 1200) {
+      return {x: last.x, y: last.y};
+    }
+    return null;
+  };
+
   const openMedia = (media: AnimeMedia) => {
+    setDetailOrigin(consumeCardOrigin());
     setDetailScrollTarget(null);
     setDetailInitial(media);
     setDetailId(media.id);
@@ -1626,6 +1665,7 @@ const AppShell: React.FC = () => {
     } else {
       setDetailInitial(null);
     }
+    setDetailOrigin(consumeCardOrigin());
     setDetailId(resolvedId);
   };
   openMediaByIdRef.current = openMediaById;
@@ -1698,6 +1738,7 @@ const AppShell: React.FC = () => {
     (tab: TabKey) => {
       switchToTab(tab, () => {
         if (tab !== 'explore') {
+          setExploreFromTopSearch(false);
           setExploreStatusFilter('');
           setExploreAiPanel(null);
         }
@@ -1708,6 +1749,11 @@ const AppShell: React.FC = () => {
 
   const handleSelectProfileSection = useCallback(
     (section: ProfileMenuKey) => {
+      if (section === 'wallpapers') {
+        setWallpaperBloomFromDock(true);
+        setWallpaperStudioOpen(true);
+        return;
+      }
       setProfileTargetSection((prev) => ({section, seq: (prev?.seq ?? 0) + 1}));
       try {
         window.dispatchEvent(new CustomEvent('ryuxy:profile-section', {detail: section}));
@@ -1891,7 +1937,7 @@ const AppShell: React.FC = () => {
       <header
         className={`lg:hidden rx-header-glass ${
           headerScrolled ? 'is-scrolled' : ''
-        } fixed top-0 left-0 right-0 z-40 w-full px-3.5 pb-2 flex items-center justify-between gap-3`}
+        } ${activeTab === 'anime' ? 'is-over-hero' : ''} fixed top-0 left-0 right-0 z-40 w-full px-3.5 pb-2 flex items-center justify-between gap-3`}
         style={{paddingTop: 'calc(10px + env(safe-area-inset-top, 0px))'}}
       >
         <div className="min-w-0 flex items-center">
@@ -1913,7 +1959,10 @@ const AppShell: React.FC = () => {
               </svg>
             </span>
           ) : (
-            <h1 className="font-display text-[20px] font-bold tracking-[-0.02em] text-white leading-none truncate">
+            <h1
+              key={`hdr-${activeTab}-${activeTab === 'profile' ? profileTargetSection?.section || 'account' : ''}`}
+              className="rx-editorial-title-glide font-display text-[20px] font-bold tracking-[-0.02em] text-[var(--glass-text)] leading-none truncate"
+            >
               {activeTab === 'explore'
                 ? 'Explore'
                 : activeTab === 'manga'
@@ -1932,13 +1981,16 @@ const AppShell: React.FC = () => {
         <div className="rx-lg-capsule shrink-0 inline-flex items-center h-[42px] px-1.5">
           <button
             type="button"
-            onClick={() => handleSelectTab('explore')}
+            onClick={() => {
+              setExploreFromTopSearch(true);
+              handleSelectTab('explore');
+            }}
             aria-label="Search directory"
-            className="rx-press-spring w-[36px] h-[36px] rounded-full flex items-center justify-center text-white/88 hover:text-white cursor-pointer"
+            className="rx-press-spring w-[36px] h-[36px] rounded-full flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 cursor-pointer"
           >
             <RxSearchIcon className="w-[17px] h-[17px]" strokeWidth={2} />
           </button>
-          <div aria-hidden="true" className="w-px h-[18px] bg-white/[0.10] mx-0.5" />
+          <div aria-hidden="true" className="w-px h-[18px] bg-[var(--glass-border)] mx-0.5" />
           <button
             type="button"
             onClick={() => {
@@ -1950,7 +2002,7 @@ const AppShell: React.FC = () => {
               setRaphaelOpen(true);
             }}
             aria-label="Open Raphael"
-            className="rx-press-spring w-[36px] h-[36px] rounded-full flex items-center justify-center text-[#E0F2FE] hover:text-white cursor-pointer"
+            className="rx-press-spring w-[36px] h-[36px] rounded-full flex items-center justify-center text-[var(--rx-accent-text,#E0F2FE)] hover:text-[var(--glass-text)] cursor-pointer"
           >
             <RaphaelMark size={18} className="shrink-0" />
           </button>
@@ -2010,7 +2062,9 @@ const AppShell: React.FC = () => {
             <div
               className={
                 activeTab === 'explore'
-                  ? tabSlideDir === 'left'
+                  ? exploreFromTopSearch
+                    ? 'rx-origin-top-right-overlay'
+                    : tabSlideDir === 'left'
                     ? 'rx-tab-panel-in-left'
                     : 'rx-tab-panel-in-right'
                   : 'hidden'
@@ -2064,7 +2118,10 @@ const AppShell: React.FC = () => {
             </div>
           )}
           {activeTab === 'profile' && (
-            <div className="rx-tab-panel-in-right">
+            <div
+              key={`profile-bloom-${profileTargetSection?.seq ?? 0}`}
+              className="rx-origin-bottom-right-bloom"
+            >
               <ErrorBoundary compact label="Profile" resetKey="profile">
                 <ProfileAdminView
                   onSelectMedia={openMedia}
@@ -2388,9 +2445,11 @@ const AppShell: React.FC = () => {
               animeId={detailId}
               initialMedia={detailInitial}
               initialScrollTarget={detailScrollTarget}
+              originPoint={detailOrigin}
               onClose={() => {
                 setDetailId(null);
                 setDetailScrollTarget(null);
+                setDetailOrigin(null);
               }}
               onNavigateAnime={openMediaById}
               onRegisterReaderClose={registerReaderClose}
@@ -2447,12 +2506,17 @@ const AppShell: React.FC = () => {
           }
         >
           <ErrorBoundary compact label="Wallpapers" resetKey={deepLinkMediaId ?? 'studio'}>
-            <WallpaperStudioView
-              onBack={closeWallpaperStudio}
-              initialMediaId={deepLinkMediaId}
-              incomingShare={incomingWallpaperShare}
-              onConsumeIncomingShare={() => setIncomingWallpaperShare(null)}
-            />
+            <div className={wallpaperBloomFromDock ? 'rx-origin-bottom-right-bloom fixed inset-0 z-[85]' : undefined}>
+              <WallpaperStudioView
+                onBack={() => {
+                  setWallpaperBloomFromDock(false);
+                  closeWallpaperStudio();
+                }}
+                initialMediaId={deepLinkMediaId}
+                incomingShare={incomingWallpaperShare}
+                onConsumeIncomingShare={() => setIncomingWallpaperShare(null)}
+              />
+            </div>
           </ErrorBoundary>
         </Suspense>
       )}

@@ -38,9 +38,9 @@ export const RaphaelMark: React.FC<RaphaelMarkProps> = ({size = 16, className = 
           y2="22"
           gradientUnits="userSpaceOnUse"
         >
-          <stop offset="0%" stopColor="#F8FAFC" />
-          <stop offset="52%" stopColor="#BAE6FD" />
-          <stop offset="100%" stopColor="#7DD3FC" />
+          <stop offset="0%" className="rx-raphael-stop-1" stopColor="#F8FAFC" />
+          <stop offset="52%" className="rx-raphael-stop-2" stopColor="#BAE6FD" />
+          <stop offset="100%" className="rx-raphael-stop-3" stopColor="#7DD3FC" />
         </linearGradient>
       </defs>
 

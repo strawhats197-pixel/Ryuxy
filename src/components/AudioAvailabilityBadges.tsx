@@ -27,17 +27,17 @@ export const AudioAvailabilityBadges: React.FC<AudioAvailabilityBadgesProps> = (
   return (
     <div className={`inline-flex items-center gap-1 min-w-0 flex-wrap ${className}`}>
       {hasSub && (
-        <span className="inline-flex items-center px-1.5 py-[2.5px] rounded-md bg-[#0E111A] border border-white/[0.09] text-[9px] font-semibold tracking-[0.04em] leading-none text-emerald-300 whitespace-nowrap tabular-nums">
+        <span className="inline-flex items-center px-1.5 py-[2.5px] rounded-md bg-white/[0.06] border border-white/[0.08] text-[9px] font-semibold tracking-[0.04em] leading-none text-white/75 whitespace-nowrap tabular-nums">
           {showCounts && subCount > 0 ? `SUB ${subCount}` : 'SUB'}
         </span>
       )}
       {hasEng && (
-        <span className="inline-flex items-center px-1.5 py-[2.5px] rounded-md bg-[#0E111A] border border-white/[0.09] text-[9px] font-semibold tracking-[0.04em] leading-none text-sky-300 whitespace-nowrap tabular-nums">
+        <span className="inline-flex items-center px-1.5 py-[2.5px] rounded-md bg-white/[0.06] border border-white/[0.08] text-[9px] font-semibold tracking-[0.04em] leading-none text-white/75 whitespace-nowrap tabular-nums">
           {showCounts && engCount > 0 ? `EN DUB ${engCount}` : 'EN DUB'}
         </span>
       )}
       {hasHindi && (
-        <span className="inline-flex items-center px-1.5 py-[2.5px] rounded-md bg-[#0E111A] border border-white/[0.09] text-[9px] font-semibold tracking-[0.04em] leading-none text-amber-300 whitespace-nowrap tabular-nums">
+        <span className="inline-flex items-center px-1.5 py-[2.5px] rounded-md bg-white/[0.06] border border-white/[0.08] text-[9px] font-semibold tracking-[0.04em] leading-none text-white/75 whitespace-nowrap tabular-nums">
           {showCounts && hindiCount > 0 ? `HI DUB ${hindiCount}` : 'HI DUB'}
         </span>
       )}

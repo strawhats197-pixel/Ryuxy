@@ -27,6 +27,7 @@ import {
 } from '../components/icons/RyuxyIcons';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
 import {MiniSkeletonLoader} from '../components/MiniSkeletonLoader';
+import {LiquidGlassLoader} from '../components/LiquidGlassLoader';
 import {ObsidianBottomSheet, ObsidianSortSelect} from '../components/ObsidianPopovers';
 import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
 import {RyuxyLoader} from '../components/RyuxyLoader';
@@ -293,20 +294,21 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = React.memo(({
     : Math.min(100, chaptersRead * 4);
 
   const originLabel = getOriginLabel(media.countryOfOrigin, media.format);
-  const formatBadge = `${originLabel}${media.countryOfOrigin ? ` • ${media.countryOfOrigin}` : ''}`;
+  const formatBadge = `${originLabel}${media.countryOfOrigin ? ` · ${media.countryOfOrigin}` : ''}`;
   const scoreText = media.averageScore ? (media.averageScore / 10).toFixed(1) : null;
   const activeStatusLabel = tracked ? MANGA_STATUS_LABELS[tracked.status] : 'Status';
   const nextChapter = chaptersRead + 1;
 
   const isCompletedCta = isMangaCtaReRead(chaptersRead, totalChapters, tracked?.status);
+  const sourceSummary = tracked?.lastUsedSiteName || activeExtensionLabel;
 
   return (
-    <article className="w-full max-w-full min-w-0 box-border py-3.5 px-1 flex flex-col justify-between gap-2.5 transition-colors hover:bg-white/[0.02] relative">
+    <article className="w-full max-w-full min-w-0 box-border py-2.5 px-1 flex flex-col justify-between gap-2 transition-colors hover:bg-white/[0.02] relative">
       <div className="flex gap-3 w-full max-w-full min-w-0 overflow-x-hidden">
         <button
           type="button"
           onClick={() => onSelect(media)}
-          className="relative w-20 sm:w-22 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] border border-[var(--rx-border)] shrink-0 group focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)]"
+          className="relative w-18 sm:w-20 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] border border-white/[0.09] shrink-0 group focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)]"
         >
           {!imgError && coverUrl ? (
             <img
@@ -320,21 +322,21 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = React.memo(({
             />
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center">
-              <BookOpen className="w-6 h-6 text-[var(--rx-accent)] mb-1" />
+              <BookOpen className="w-5 h-5 text-[var(--rx-accent)] mb-1" />
               <span className="text-[10px] text-[var(--rx-text-muted)] line-clamp-2">{title}</span>
             </div>
           )}
         </button>
 
         <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5">
-          <div className="space-y-0.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-semibold text-[var(--rx-accent-text)] bg-[var(--rx-accent-soft)] px-2 py-0.5 rounded-md truncate">
-                {formatBadge}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <span className="text-[11px] font-medium text-zinc-400 truncate">
+                {formatBadge} · {sourceSummary}
               </span>
               {scoreText && (
-                <span className="inline-flex items-center gap-0.5 text-[11px] font-mono text-amber-400 shrink-0">
-                  <Star className="w-3 h-3 fill-current" />
+                <span className="inline-flex items-center gap-0.5 text-[11px] font-mono text-zinc-300 shrink-0 tabular-nums">
+                  <Star className="w-3 h-3 fill-amber-300/90 text-amber-300/90" />
                   {scoreText}
                 </span>
               )}
@@ -345,40 +347,37 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = React.memo(({
               onClick={() => onSelect(media)}
               className="text-left block w-full focus:outline-none"
             >
-              <h3 className="font-display text-sm sm:text-base font-semibold text-[var(--rx-text)] leading-snug line-clamp-2 hover:text-[var(--rx-accent-text)] transition-colors">
+              <h3 className="font-display text-sm sm:text-[15px] font-semibold text-white leading-snug line-clamp-2 hover:text-[var(--rx-accent-text)] transition-colors">
                 {title}
               </h3>
             </button>
-
-            <div className="text-[10px] text-[var(--rx-text-muted)] truncate flex items-center gap-1">
-              <Puzzle className="w-3 h-3 text-[var(--rx-secondary)] shrink-0" />
-              <span>{tracked?.lastUsedSiteName || activeExtensionLabel}</span>
-            </div>
           </div>
 
-          <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
-              <span className="text-[var(--rx-text-muted)]">Chapters</span>
-              <span className="text-[var(--rx-text)] font-semibold flex items-center gap-1">
-                {isAtMax && <Check className="w-3 h-3 text-emerald-400" />}
-                <span>
-                  {totalChapters
-                    ? `${chaptersRead} / ${totalChapters}${media.status === 'RELEASING' ? '+' : ''} Ch`
-                    : `${chaptersRead} Ch · Ongoing`}
+          {chaptersRead > 0 && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+                <span className="text-zinc-400">Progress</span>
+                <span className="text-zinc-100 font-semibold flex items-center gap-1">
+                  {isAtMax && <Check className="w-3 h-3 text-emerald-400" />}
+                  <span>
+                    {totalChapters
+                      ? `${chaptersRead} / ${totalChapters}${media.status === 'RELEASING' ? '+' : ''} Ch`
+                      : `${chaptersRead} Ch · Ongoing`}
+                  </span>
                 </span>
-              </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-200"
+                  style={{
+                    width: `${pct}%`,
+                    background:
+                      'linear-gradient(90deg, var(--rx-accent) 0%, var(--rx-secondary) 100%)',
+                  }}
+                />
+              </div>
             </div>
-            <div className="h-1.5 w-full rounded-full bg-[var(--rx-bg)] overflow-hidden">
-              <div
-                className="h-full rounded-full transition-all duration-200"
-                style={{
-                  width: `${pct}%`,
-                  background:
-                    'linear-gradient(90deg, var(--rx-accent) 0%, var(--rx-secondary) 100%)',
-                }}
-              />
-            </div>
-          </div>
+          )}
         </div>
       </div>
 
@@ -387,9 +386,9 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = React.memo(({
         <button
           type="button"
           onClick={() => onOpenReaderSheet(media)}
-          className="liquid-glass-cta flex-1 min-h-[38px] px-3 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
+          className="bg-white/[0.07] hover:bg-white/[0.11] border border-white/[0.12] text-white font-medium flex-1 min-h-[38px] px-3 rounded-full text-xs flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
         >
-          <BookOpen className="w-3.5 h-3.5 shrink-0" />
+          <BookOpen className="w-3.5 h-3.5 shrink-0 text-[var(--rx-accent-bright)]" />
           <span>
             {isCompletedCta
               ? 'Re-read Ch. 1'
@@ -1682,7 +1681,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   };
 
   return (
-    <div className="w-full max-w-full min-w-0 box-border space-y-2.5 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8">
+    <div className="w-full max-w-full min-w-0 box-border space-y-2 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8">
       {/* Hidden inputs for Books import & per-card attach */}
       <input
         ref={bookImportInputRef}
@@ -1770,84 +1769,120 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         </div>
       )}
 
-      {/* Row 2: Search Bar */}
-      <div className="relative w-full max-w-full min-w-0 box-border">
-        <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          type="text"
-          value={query}
-          onFocus={() => setSearchFocused(true)}
-          onBlur={() => setSearchFocused(false)}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && query.trim().length >= 2) {
-              addRecentSearch(query);
-              setDebouncedQuery(query.trim());
-              setSearchFocused(false);
+      {/* Row 1: Compact Search Bar + Downloads & Extensions 38px Smoked-Glass Orbs */}
+      <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5">
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={query}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && query.trim().length >= 2) {
+                addRecentSearch(query);
+                setDebouncedQuery(query.trim());
+                setSearchFocused(false);
+              }
+            }}
+            placeholder={
+              isExploreMode
+                ? 'Search manga, manhwa, manhua…'
+                : mainSection === 'downloads'
+                ? 'Filter offline downloads…'
+                : 'Filter your manga library…'
             }
-          }}
-          placeholder={
-            isExploreMode
-              ? 'Search manga, manhwa, manhua (3+ chars)...'
-              : mainSection === 'downloads'
-              ? 'Filter offline downloads...'
-              : 'Filter your manga library...'
-          }
-          className="liquid-glass-input w-full min-h-[42px] rounded-full pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none"
-        />
-        <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
-          {loading && query.trim().length >= 2 && (
-            <Loader2
-              aria-label="Searching manga"
-              className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)] mr-1"
-            />
-          )}
-          {query && (
-            <button
-              type="button"
-              onClick={() => {
-                setQuery('');
-                setDebouncedQuery('');
-              }}
-              aria-label="Clear manga search"
-              className="min-h-[32px] min-w-[32px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+            className="liquid-glass-input w-full min-h-[38px] rounded-full pl-9 pr-9 text-[13px] text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none"
+          />
+          <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+            {loading && query.trim().length >= 2 && (
+              <Loader2
+                aria-label="Searching manga"
+                className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)] mr-1"
+              />
+            )}
+            {query && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setDebouncedQuery('');
+                }}
+                aria-label="Clear manga search"
+                className="min-h-[30px] min-w-[30px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          <RecentSearchesDropdown
+            query={query}
+            focused={searchFocused}
+            onSelect={(term) => {
+              setQuery(term);
+              setDebouncedQuery(term);
+              setPage(1);
+              addRecentSearch(term);
+              setSearchFocused(false);
+            }}
+          />
         </div>
-        <RecentSearchesDropdown
-          query={query}
-          focused={searchFocused}
-          onSelect={(term) => {
-            setQuery(term);
-            setDebouncedQuery(term);
-            setPage(1);
-            addRecentSearch(term);
-            setSearchFocused(false);
-          }}
-        />
+
+        <button
+          type="button"
+          onClick={() => setMainSection((prev) => (prev === 'downloads' ? 'explore' : 'downloads'))}
+          aria-label="Offline Downloads"
+          aria-pressed={mainSection === 'downloads'}
+          title={totalOfflineCount > 0 ? `Offline Downloads (${totalOfflineCount})` : 'Offline Downloads'}
+          className={`liquid-glass-pill relative h-[38px] w-[38px] flex items-center justify-center shrink-0 cursor-pointer ${
+            mainSection === 'downloads' ? 'is-active rx-toggle-squash' : ''
+          }`}
+        >
+          <Download className={`w-4 h-4 ${mainSection === 'downloads' ? 'text-[var(--rx-accent-bright)]' : ''}`} />
+          {totalOfflineCount > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#0B0D12]/95 border border-white/[0.2] text-[9px] font-mono font-bold text-[var(--rx-accent-bright)] flex items-center justify-center tabular-nums shadow">
+              {totalOfflineCount > 99 ? '99+' : totalOfflineCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowExtensions((v) => !v)}
+          aria-label="Manga Extensions & Repositories"
+          aria-pressed={showExtensions}
+          title={`Extensions (${enabledExtensions.length} active)`}
+          className={`liquid-glass-pill relative h-[38px] w-[38px] flex items-center justify-center shrink-0 cursor-pointer ${
+            showExtensions ? 'is-active rx-toggle-squash' : ''
+          }`}
+        >
+          <Puzzle className={`w-4 h-4 ${showExtensions ? 'text-[var(--rx-accent-bright)]' : ''}`} />
+          {enabledExtensions.length > 0 && (
+            <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)]" />
+          )}
+        </button>
       </div>
 
-      {/* Compact Liquid-Glass Action Bar: My Manga Toggle Pill + Downloads & Extensions Icon Buttons */}
-      <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Row 2: Merged Single Horizontal Filter Chips Strip with Soft Right-Edge Fade Mask */}
+      {mainSection !== 'downloads' ? (
+        <div className="rx-momentum-x rx-edge-fade-r w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-nowrap">
           <button
             type="button"
             aria-pressed={mainSection === 'library'}
             onClick={() => setMainSection((prev) => (prev === 'library' ? 'explore' : 'library'))}
-            className={`liquid-glass-pill min-h-[36px] px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`liquid-glass-pill min-h-[34px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               mainSection === 'library' ? 'is-active rx-toggle-squash' : ''
             }`}
           >
             <span key={mainSection === 'library' ? 'lib-on' : 'lib-off'} className="rx-icon-pop">
-              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <BookOpen className={`w-3.5 h-3.5 shrink-0 ${mainSection === 'library' ? 'text-[var(--rx-accent-bright)]' : ''}`} />
             </span>
             <span>My Manga</span>
             {mangaEntries.length > 0 && (
               <span
                 className={`text-[10.5px] font-mono tabular-nums ${
-                  mainSection === 'library' ? 'opacity-85' : 'text-zinc-400'
+                  mainSection === 'library' ? 'text-white/80' : 'text-zinc-400'
                 }`}
               >
                 {mangaEntries.length}
@@ -1855,58 +1890,6 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             )}
           </button>
 
-          {mainSection === 'downloads' && (
-            <button
-              type="button"
-              onClick={() => setMainSection('explore')}
-              className="liquid-glass-pill min-h-[36px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-              <span>Catalog</span>
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setMainSection((prev) => (prev === 'downloads' ? 'explore' : 'downloads'))}
-            aria-label="Offline Downloads"
-            aria-pressed={mainSection === 'downloads'}
-            title={totalOfflineCount > 0 ? `Offline Downloads (${totalOfflineCount})` : 'Offline Downloads'}
-            className={`liquid-glass-pill relative h-[36px] w-[36px] flex items-center justify-center shrink-0 cursor-pointer ${
-              mainSection === 'downloads' ? 'is-active rx-toggle-squash' : ''
-            }`}
-          >
-            <Download className="w-4 h-4" />
-            {totalOfflineCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-[9px] font-mono font-bold text-slate-950 flex items-center justify-center tabular-nums shadow">
-                {totalOfflineCount > 99 ? '99+' : totalOfflineCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowExtensions((v) => !v)}
-            aria-label="Manga Extensions & Repositories"
-            aria-pressed={showExtensions}
-            title={`Extensions (${enabledExtensions.length} active)`}
-            className={`liquid-glass-pill relative h-[36px] w-[36px] flex items-center justify-center shrink-0 cursor-pointer ${
-              showExtensions ? 'is-active rx-toggle-squash' : ''
-            }`}
-          >
-            <Puzzle className="w-4 h-4" />
-            {enabledExtensions.length > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)]" />
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Row 3: Merged Single Horizontal Scrollable Sort + Filters + Reset + Category Strip */}
-      {mainSection !== 'downloads' && (
-        <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-nowrap">
           {isExploreMode ? (
             <ObsidianSortSelect
               value={sort}
@@ -1966,19 +1949,36 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             </button>
           )}
 
-          {MANGA_CATEGORY_TABS.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              aria-pressed={categoryKey === tab.key}
-              onClick={() => setCategoryKey(tab.key)}
-              className={`liquid-glass-pill min-h-[34px] px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                categoryKey === tab.key ? 'is-active rx-toggle-squash' : ''
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+          {MANGA_CATEGORY_TABS.map((tab) => {
+            const active = categoryKey === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setCategoryKey(tab.key)}
+                className={`liquid-glass-pill min-h-[34px] px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                  active ? 'is-active rx-toggle-squash' : ''
+                }`}
+              >
+                {active && (
+                  <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] shrink-0" />
+                )}
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="flex items-center">
+          <button
+            type="button"
+            onClick={() => setMainSection('explore')}
+            className="liquid-glass-pill min-h-[32px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+            <span>Back to Catalog</span>
+          </button>
         </div>
       )}
 
@@ -2632,9 +2632,8 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
 
             {/* Flat hairline chapter list */}
             {pickerLoading ? (
-              <div className="py-12 flex flex-col items-center justify-center gap-2">
-                <Loader2 className="w-6 h-6 animate-spin text-zinc-400" />
-                <span className="text-xs text-zinc-400">Indexing chapters…</span>
+              <div className="py-12 flex items-center justify-center">
+                <LiquidGlassLoader label="Indexing chapters…" variant="bar" />
               </div>
             ) : pickerChapters.length === 0 ? (
               <div className="py-8 text-center space-y-3">

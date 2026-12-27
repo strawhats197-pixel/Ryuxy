@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, ChevronUp } from 'lucide-react';
+import { ChevronRight, ChevronUp, Image as ImageIcon } from 'lucide-react';
 import {
   RxAiKeyIcon,
   RxAnimeIcon,
@@ -24,7 +24,6 @@ import {
   resolveExploreTabIndex,
   resolveProfileFooterState,
   resolveProfileIdentityDisplay,
-  resolveScrollShrink,
   shouldShowProfileAura,
 } from '../utils/liquidGlassDock';
 import {
@@ -56,6 +55,7 @@ const MENU_ICONS: Record<
 > = {
   account: RxUserBadgeIcon,
   appearance: RxThemesIcon,
+  wallpapers: ImageIcon,
   extensions: RxExtensionsIcon,
   ai: RxAiKeyIcon,
   updates: RxBackupIcon,
@@ -81,13 +81,11 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   const [menuOpen, setMenuOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isClosingMenu, setIsClosingMenu] = useState(false);
-  const [isShrunk, setIsShrunk] = useState(false);
   const [sheenPulse, setSheenPulse] = useState(false);
 
   const dockRef = useRef<HTMLDivElement>(null);
   const closeTimerRef = useRef<number | null>(null);
   const openRafRef = useRef<number | null>(null);
-  const prevScrollYRef = useRef(0);
   const prevActiveGroupRef = useRef(resolveActiveDockGroup(activeTab, false));
 
   const menuEngaged = menuOpen || isClosingMenu;
@@ -117,7 +115,6 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
   const openMenu = () => {
     cancelPendingMenuTimers();
-    setIsShrunk(false);
     setIsClosingMenu(false);
     setMenuOpen(true);
     openRafRef.current = window.requestAnimationFrame(() => {
@@ -152,9 +149,6 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     } catch {
       // ignore
     }
-    if (menuOpen) {
-      setIsShrunk(false);
-    }
   }, [menuOpen]);
 
   useEffect(() => {
@@ -169,35 +163,6 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       }
     };
   }, []);
-
-  // Shrink-on-scroll listener (60fps rAF-throttled, disabled while menu is grown)
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    prevScrollYRef.current = window.scrollY || 0;
-    let rafId = 0;
-
-    const handleScroll = () => {
-      if (rafId) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = 0;
-        const y = Math.max(0, window.scrollY || 0);
-        setIsShrunk((prev) => resolveScrollShrink(y, prevScrollYRef.current, prev, menuOpen));
-        prevScrollYRef.current = y;
-      });
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      window.removeEventListener('scroll', handleScroll);
-    };
-  }, [menuOpen]);
-
-  // Expand active label smoothly whenever switching primary tabs
-  useEffect(() => {
-    setIsShrunk(false);
-    prevScrollYRef.current = typeof window !== 'undefined' ? window.scrollY || 0 : 0;
-  }, [activeTab, exploreMode]);
 
   // Trigger subtle specular rim-light sweep when morphing between groups
   useEffect(() => {
@@ -227,18 +192,12 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     };
   }, [menuOpen]);
 
-  const handleDockExpandTap = () => {
-    if (isShrunk) setIsShrunk(false);
-  };
-
   const handleCoreTap = (tab: 'anime' | 'lists' | 'friends') => {
-    setIsShrunk(false);
     closeMenu(true);
     onSelectTab(tab);
   };
 
   const handleExploreOpen = () => {
-    setIsShrunk(false);
     closeMenu(true);
     if (activeTab === 'manga') {
       onSelectTab('manga');
@@ -249,7 +208,6 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   };
 
   const handleExploreSubTap = (itemId: 'anime' | 'manga' | 'cinema') => {
-    setIsShrunk(false);
     closeMenu(true);
     if (itemId === 'manga') {
       onSelectTab('manga');
@@ -260,7 +218,6 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   };
 
   const handleProfileToggle = () => {
-    setIsShrunk(false);
     if (menuOpen) {
       closeMenu();
     } else {
@@ -269,7 +226,6 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   };
 
   const handleMenuRowTap = (key: ProfileMenuKey) => {
-    setIsShrunk(false);
     closeMenu(true);
     onSelectProfileSection(key);
   };
@@ -279,9 +235,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   const isExploreExpanded = activeGroup === 'explore';
   const isProfileExpanded = activeGroup === 'profile';
 
-  const compact = isShrunk && !menuEngaged;
-  const barHeightClass = 'h-[56px]';
-  const orbSizeClass = 'w-[56px] h-[56px]';
+  const barHeightClass = 'h-[54px]';
+  const orbSizeClass = 'w-[54px] h-[54px]';
+  const innerOrbSizeClass = 'w-[clamp(38px,10.5vw,44px)] h-[clamp(38px,10.5vw,44px)]';
 
   const renderCalmAvatar = (sizeClass: string, showMonogram = false) => (
     <div
@@ -320,12 +276,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       {/* Smooth Bottom Gradient Scrim fading bright posters behind the floating dock */}
       <div
         aria-hidden="true"
-        className={`fixed inset-x-0 bottom-0 z-40 pointer-events-none transition-all duration-300 ${
-          compact ? 'h-[86px] opacity-75' : 'h-[118px] opacity-100'
-        }`}
+        className="fixed inset-x-0 bottom-0 z-40 pointer-events-none h-[118px] opacity-100"
         style={{
-          background:
-            'linear-gradient(to top, rgba(6,6,8,0.90) 15%, rgba(6,6,8,0.40) 60%, transparent 100%)',
+          background: 'var(--glass-dock-scrim)',
         }}
       />
 
@@ -338,21 +291,22 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         }`}
       />
 
-      {/* Floating 3-Pill Obsidian Liquid-Glass Bottom Dock (snug horizontal active-orb + side-label capsules) */}
+      {/* Floating Obsidian Liquid-Glass Bottom Dock (fluid edge-to-edge, low bottom anchor) */}
       <nav
         aria-label="Mobile Navigation"
-        onClick={handleDockExpandTap}
-        className="fixed left-3 right-3 z-50 flex items-end justify-between gap-2 pointer-events-none"
+        className="fixed left-2.5 right-2.5 z-50 flex items-end gap-1.5 pointer-events-none"
         style={{
-          bottom: 'calc(8px + env(safe-area-inset-bottom, 0px))',
+          bottom: 'calc(6px + env(safe-area-inset-bottom, 0px))',
           transitionTimingFunction: 'cubic-bezier(0.32, 1.18, 0.36, 1)',
         }}
       >
-        {/* PILL 1 (LEFT — CORE GROUP: Home · My Lists · Friends / 56px Home Orb) */}
+        {/* PILL 1 (LEFT — CORE GROUP: Home · My Lists · Friends / 54px Home Orb / Merged [Home | Explore] Companion Pill) */}
         <div
           className={`rx-lg-pill relative overflow-hidden flex items-center pointer-events-auto ${
             isCoreExpanded
-              ? `w-fit max-w-full ${barHeightClass} p-[6px]`
+              ? `flex-1 min-w-0 ${barHeightClass} p-[5px]`
+              : isProfileExpanded
+              ? `${barHeightClass} w-fit px-[5px] gap-1 shrink-0`
               : `${orbSizeClass} justify-center shrink-0`
           }`}
         >
@@ -361,16 +315,16 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
             className={`rx-lg-sheen-layer ${sheenPulse && isCoreExpanded ? 'is-sweeping' : ''}`}
           />
 
-          {/* Expanded horizontal active-orb + side-label capsule row */}
-          {isCoreExpanded ? (
-            <div className="relative z-10 flex items-center gap-[6px]">
+          {/* MODE A: Core expanded -> horizontal active-orb + side-label capsule row */}
+          {isCoreExpanded && (
+            <div className="relative z-10 w-full min-w-0 flex items-center justify-between gap-1 px-0.5">
               {[
                 { id: 'anime' as const, label: 'Home', Icon: RxHomeIcon },
                 { id: 'lists' as const, label: 'My Lists', Icon: RxListsIcon },
                 { id: 'friends' as const, label: 'Friends', Icon: RxFriendsIcon },
               ].map(({ id, label, Icon }) => {
                 const selected = activeTab === id;
-                const showLabel = selected && !compact;
+                const showLabel = selected;
                 return (
                   <button
                     key={id}
@@ -381,14 +335,14 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                     tabIndex={!menuOpen ? 0 : -1}
                     className={`rx-lg-tab-capsule cursor-pointer ${
                       selected
-                        ? `is-active ${showLabel ? 'is-expanded' : 'is-compact'}`
-                        : 'w-[42px] justify-center'
+                        ? `is-active ${showLabel ? `is-expanded w-fit shrink-0 ${innerOrbSizeClass.split(' ')[1]} pr-3.5` : 'is-compact'}`
+                        : `${innerOrbSizeClass} shrink-0 justify-center`
                     }`}
                   >
                     <span className="rx-lg-orb-slot">
                       <Icon
                         filled={selected}
-                        className="w-[19px] h-[19px]"
+                        className="w-[20px] h-[20px]"
                         strokeWidth={1.85}
                       />
                       {id === 'friends' && pendingFriendsCount > 0 && (
@@ -402,7 +356,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                       aria-hidden={!showLabel}
                       className={`rx-lg-tab-label-wrap ${showLabel ? 'is-open' : ''}`}
                     >
-                      <span className="rx-lg-tab-label-inner text-[13.5px] font-semibold tracking-[-0.01em] text-white leading-none">
+                      <span className="rx-lg-tab-label-inner text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--glass-text)] leading-none whitespace-nowrap">
                         {label}
                       </span>
                     </span>
@@ -410,120 +364,136 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                 );
               })}
             </div>
-          ) : (
-            /* Collapsed Core Icon Orb (stays visible bottom-left when Explore or Profile menu is open) */
+          )}
+
+          {/* MODE B: Explore expanded -> Collapsed Core Icon Orb */}
+          {isExploreExpanded && (
             <button
               type="button"
               onClick={() =>
                 handleCoreTap(coreIdx === 1 ? 'lists' : coreIdx === 2 ? 'friends' : 'anime')
               }
-              aria-label={menuOpen ? 'Close menu and go to Home' : 'Core navigation'}
-              className="w-full h-full flex items-center justify-center text-white/88 hover:text-white transition-transform duration-200 active:scale-[0.92] cursor-pointer"
+              aria-label="Core navigation"
+              className="w-full h-full flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 transition-transform duration-200 active:scale-[0.92] cursor-pointer"
             >
-              <CoreActiveIcon className="w-[20px] h-[20px]" strokeWidth={1.9} />
+              <span className={`${innerOrbSizeClass} rounded-full flex items-center justify-center`}>
+                <CoreActiveIcon className="w-[20px] h-[20px]" strokeWidth={1.9} />
+              </span>
             </button>
           )}
-        </div>
 
-        {/* PILL 2 (MIDDLE — EXPLORE GROUP: Anime · Manga · Cinema / Companion Pill / 56px Explore Orb) */}
-        <div
-          className={`rx-lg-pill relative overflow-hidden flex items-center pointer-events-auto ${
-            isCoreExpanded
-              ? `w-[104px] ${barHeightClass} justify-between px-[6px] gap-1 shrink-0`
-              : isExploreExpanded
-              ? `w-fit max-w-full ${barHeightClass} p-[6px]`
-              : `${orbSizeClass} justify-center shrink-0`
-          }`}
-        >
-          <div
-            aria-hidden="true"
-            className={`rx-lg-sheen-layer ${sheenPulse && isExploreExpanded ? 'is-sweeping' : ''}`}
-          />
-
-          {/* MODE A: Core expanded -> Companion Pill (Compass + full-bleed PFP) */}
-          {isCoreExpanded && (
-            <div className="relative z-10 w-full flex items-center justify-between gap-1">
+          {/* MODE C: Profile active / menu open -> Symmetrical merged [Home | Explore] Companion Pill */}
+          {isProfileExpanded && (
+            <div className="relative z-10 flex items-center justify-between gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  handleCoreTap(coreIdx === 1 ? 'lists' : coreIdx === 2 ? 'friends' : 'anime')
+                }
+                aria-label={menuOpen ? 'Close menu and go to Home' : 'Core navigation'}
+                className={`${innerOrbSizeClass} rounded-full bg-[var(--glass-pill-bg)] hover:bg-[var(--glass-border)] flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 transition-all duration-200 active:scale-[0.92] cursor-pointer shrink-0`}
+              >
+                <CoreActiveIcon className="w-[20px] h-[20px]" strokeWidth={1.9} />
+              </button>
               <button
                 type="button"
                 onClick={handleExploreOpen}
-                aria-label="Open Explore"
-                tabIndex={!menuOpen ? 0 : -1}
-                className="w-[42px] h-[42px] rounded-full bg-white/[0.06] hover:bg-white/[0.11] flex items-center justify-center text-white/82 hover:text-white transition-all duration-200 active:scale-[0.92] cursor-pointer shrink-0"
+                aria-label={menuOpen ? 'Close menu and open Explore' : 'Open Explore'}
+                className={`${innerOrbSizeClass} rounded-full bg-[var(--glass-pill-bg)] hover:bg-[var(--glass-border)] flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 transition-all duration-200 active:scale-[0.92] cursor-pointer shrink-0`}
               >
-                <RxExploreIcon className="w-[19px] h-[19px]" strokeWidth={1.9} />
-              </button>
-              <button
-                type="button"
-                onClick={handleProfileToggle}
-                aria-label="Open Profile menu"
-                aria-expanded={menuOpen}
-                tabIndex={!menuOpen ? 0 : -1}
-                className="w-[42px] h-[42px] rounded-full shrink-0 flex items-center justify-center transition-transform duration-200 active:scale-[0.92] cursor-pointer"
-              >
-                {renderCalmAvatar('w-[42px] h-[42px]')}
+                <RxExploreIcon className="w-[20px] h-[20px]" strokeWidth={1.9} />
               </button>
             </div>
-          )}
-
-          {/* MODE B: Explore expanded -> Snug horizontal active-orb + side-label pill (Anime · Manga · Cinema) */}
-          {isExploreExpanded && (
-            <div className="relative z-10 flex items-center gap-[6px]">
-              {[
-                { id: 'anime' as const, label: 'Anime', Icon: RxAnimeIcon },
-                { id: 'manga' as const, label: 'Manga', Icon: RxMangaIcon },
-                { id: 'cinema' as const, label: 'Cinema', Icon: RxCinemaIcon },
-              ].map(({ id, label, Icon }) => {
-                const selected =
-                  (id === 'manga' && activeTab === 'manga') ||
-                  (id !== 'manga' && activeTab === 'explore' && exploreMode === id);
-                const showLabel = selected && !compact;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => handleExploreSubTap(id)}
-                    aria-current={selected ? 'page' : undefined}
-                    aria-label={label}
-                    tabIndex={!menuOpen ? 0 : -1}
-                    className={`rx-lg-tab-capsule cursor-pointer ${
-                      selected
-                        ? `is-active ${showLabel ? 'is-expanded' : 'is-compact'}`
-                        : 'w-[42px] justify-center'
-                    }`}
-                  >
-                    <span className="rx-lg-orb-slot">
-                      <Icon
-                        filled={selected}
-                        className="w-[19px] h-[19px]"
-                        strokeWidth={1.85}
-                      />
-                    </span>
-                    <span
-                      aria-hidden={!showLabel}
-                      className={`rx-lg-tab-label-wrap ${showLabel ? 'is-open' : ''}`}
-                    >
-                      <span className="rx-lg-tab-label-inner text-[13.5px] font-semibold tracking-[-0.01em] text-white leading-none">
-                        {label}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* MODE C: Profile active / menu open -> Identical 56px Compass icon orb on bottom-left */}
-          {isProfileExpanded && (
-            <button
-              type="button"
-              onClick={handleExploreOpen}
-              aria-label={menuOpen ? 'Close menu and open Explore' : 'Open Explore'}
-              className="w-full h-full flex items-center justify-center text-white/88 hover:text-white transition-transform duration-200 active:scale-[0.92] cursor-pointer"
-            >
-              <RxExploreIcon className="w-[20px] h-[20px]" strokeWidth={1.9} />
-            </button>
           )}
         </div>
+
+        {/* PILL 2 (MIDDLE — EXPLORE GROUP: Anime · Manga · Cinema / [Explore | Profile] Companion Pill) */}
+        {!isProfileExpanded && (
+          <div
+            className={`rx-lg-pill relative overflow-hidden flex items-center pointer-events-auto ${
+              isCoreExpanded
+                ? `${barHeightClass} w-fit px-[5px] gap-1 shrink-0`
+                : `flex-1 min-w-0 ${barHeightClass} p-[5px]`
+            }`}
+          >
+            <div
+              aria-hidden="true"
+              className={`rx-lg-sheen-layer ${sheenPulse && isExploreExpanded ? 'is-sweeping' : ''}`}
+            />
+
+            {/* MODE A: Core expanded -> Companion Pill (Compass + monochrome Profile icon) */}
+            {isCoreExpanded && (
+              <div className="relative z-10 flex items-center justify-between gap-1">
+                <button
+                  type="button"
+                  onClick={handleExploreOpen}
+                  aria-label="Open Explore"
+                  tabIndex={!menuOpen ? 0 : -1}
+                  className={`${innerOrbSizeClass} rounded-full bg-[var(--glass-pill-bg)] hover:bg-[var(--glass-border)] flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 transition-all duration-200 active:scale-[0.92] cursor-pointer shrink-0`}
+                >
+                  <RxExploreIcon className="w-[20px] h-[20px]" strokeWidth={1.9} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleProfileToggle}
+                  aria-label="Open Profile menu"
+                  aria-expanded={menuOpen}
+                  tabIndex={!menuOpen ? 0 : -1}
+                  className={`${innerOrbSizeClass} rounded-full bg-[var(--glass-pill-bg)] hover:bg-[var(--glass-border)] flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 transition-all duration-200 active:scale-[0.92] cursor-pointer shrink-0`}
+                >
+                  <RxUserBadgeIcon className="w-[20px] h-[20px]" strokeWidth={1.9} />
+                </button>
+              </div>
+            )}
+
+            {/* MODE B: Explore expanded -> Full-width balanced horizontal active-orb + side-label pill (Anime · Manga · Cinema) */}
+            {isExploreExpanded && (
+              <div className="relative z-10 w-full min-w-0 flex items-center justify-between gap-1 px-0.5">
+                {[
+                  { id: 'anime' as const, label: 'Anime', Icon: RxAnimeIcon },
+                  { id: 'manga' as const, label: 'Manga', Icon: RxMangaIcon },
+                  { id: 'cinema' as const, label: 'Cinema', Icon: RxCinemaIcon },
+                ].map(({ id, label, Icon }) => {
+                  const selected =
+                    (id === 'manga' && activeTab === 'manga') ||
+                    (id !== 'manga' && activeTab === 'explore' && exploreMode === id);
+                  const showLabel = selected;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => handleExploreSubTap(id)}
+                      aria-current={selected ? 'page' : undefined}
+                      aria-label={label}
+                      tabIndex={!menuOpen ? 0 : -1}
+                      className={`rx-lg-tab-capsule cursor-pointer ${
+                        selected
+                          ? `is-active ${showLabel ? `is-expanded w-fit shrink-0 ${innerOrbSizeClass.split(' ')[1]} pr-3.5` : 'is-compact'}`
+                          : `${innerOrbSizeClass} shrink-0 justify-center`
+                      }`}
+                    >
+                      <span className="rx-lg-orb-slot">
+                        <Icon
+                          filled={selected}
+                          className="w-[20px] h-[20px]"
+                          strokeWidth={1.85}
+                        />
+                      </span>
+                      <span
+                        aria-hidden={!showLabel}
+                        className={`rx-lg-tab-label-wrap ${showLabel ? 'is-open' : ''}`}
+                      >
+                        <span className="rx-lg-tab-label-inner text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--glass-text)] leading-none whitespace-nowrap">
+                          {label}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* PILL 3 (RIGHT — PROFILE ORB / EXPANDED PROFILE PILL THAT GROWS SEAMLESSLY UPWARD AT EXACT SAME WIDTH) */}
         {!isCoreExpanded && (
@@ -547,7 +517,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
               className={`rx-lg-sheen-layer ${menuOpen ? 'is-sweeping' : ''}`}
             />
 
-            {/* UPWARD-GROWING MENU DRAWER — 5 Menu Rows cleanly at top above subtle hairline divider */}
+            {/* UPWARD-GROWING MENU DRAWER — 6 Menu Rows cleanly at top above subtle hairline divider */}
             {isProfileExpanded && (
               <div
                 aria-hidden={!menuOpen}
@@ -556,8 +526,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                 }`}
               >
                 <div className="rx-lg-menu-drawer-inner">
-                  <div className="px-2 pt-2.5 pb-2 border-b border-white/[0.08]">
-                    {/* 5 Plush Menu Rows with Staggered Entrance & Follow-Through Chevrons */}
+                  <div className="px-2 pt-2.5 pb-2 border-b border-[var(--glass-border)]">
+                    {/* 6 Plush Menu Rows with Staggered Entrance & Follow-Through Chevrons */}
                     <div className="flex flex-col gap-1" role="menu">
                       {PROFILE_MENU_ITEMS.map((item, idx) => {
                         const Icon = MENU_ICONS[item.key];
@@ -577,30 +547,30 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                             }}
                             className={`rx-lg-menu-row w-full flex items-center justify-between gap-1.5 py-2.5 px-2 rounded-2xl text-left active:scale-[0.97] cursor-pointer ${
                               isActive
-                                ? 'rx-lg-menu-row-active text-white'
-                                : 'bg-transparent hover:bg-white/[0.06] border border-transparent text-white/92'
+                                ? 'rx-lg-menu-row-active text-[var(--glass-text)]'
+                                : 'bg-transparent hover:bg-[var(--glass-pill-bg)] border border-transparent text-[var(--glass-text)]'
                             }`}
                           >
                             <span className="flex items-center gap-2 min-w-0 flex-1">
                               <span
                                 className={`w-[32px] h-[32px] rounded-xl flex items-center justify-center shrink-0 border transition-colors ${
                                   isActive
-                                    ? 'border-white/20 bg-white/[0.12]'
-                                    : 'bg-white/[0.07] border-white/[0.10]'
+                                    ? 'border-[var(--glass-border)] bg-[var(--glass-pill-bg)]'
+                                    : 'bg-[var(--glass-pill-bg)] border-[var(--glass-border)]'
                                 }`}
                                 style={
                                   isActive
-                                    ? { color: 'var(--rx-accent-bright, #FFFFFF)' }
+                                    ? { color: 'var(--rx-accent-text, var(--glass-text))' }
                                     : undefined
                                 }
                               >
                                 <Icon className="w-[16px] h-[16px]" strokeWidth={1.85} />
                               </span>
                               <span className="min-w-0 flex flex-col leading-tight">
-                                <span className="text-[13.5px] font-semibold text-white tracking-[-0.01em] truncate">
+                                <span className="text-[13.5px] font-semibold text-[var(--glass-text)] tracking-[-0.01em] truncate">
                                   {item.label}
                                 </span>
-                                <span className="text-[10px] tracking-[-0.015em] text-zinc-400 truncate mt-0.5">
+                                <span className="text-[10px] tracking-[-0.015em] text-[var(--glass-text-muted)] truncate mt-0.5">
                                   {item.subtitle}
                                 </span>
                               </span>
@@ -611,8 +581,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                                   ? `${computeFollowThroughDelayMs(idx)}ms`
                                   : '0ms',
                               }}
-                              className={`rx-lg-row-chevron w-3.5 h-3.5 shrink-0 ${
-                                isActive ? 'text-white/75' : 'text-white/30'
+                              className={`rx-lg-row-chevron w-3.5 h-3.5 shrink-0 text-[var(--glass-text-muted)] ${
+                                isActive ? 'opacity-90' : 'opacity-50'
                               }`}
                               strokeWidth={2}
                             />
@@ -625,9 +595,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
               </div>
             )}
 
-            {/* BOTTOM EXTENDED TAB BAR OF PILL 3: [PFP + Name & Sequence] ... [ChevronUp / X] aligned flush with 56px Home & Explore orbs */}
+            {/* BOTTOM EXTENDED TAB BAR OF PILL 3: [PFP + Name & Sequence] ... [ChevronUp / X] aligned flush with 54px companion pill */}
             {isProfileExpanded ? (
-              <div className="relative z-10 w-full shrink-0 h-[56px] flex items-center justify-between gap-2 pl-2 pr-2">
+              <div className="relative z-10 w-full shrink-0 h-[54px] flex items-center justify-between gap-2 pl-2 pr-2">
                 {/* Persistent thumb-level identity button (tapping toggles menu open/closed) */}
                 <button
                   type="button"
@@ -636,9 +606,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                   aria-expanded={menuOpen}
                   className="flex items-center gap-2 min-w-0 flex-1 h-full text-left active:scale-[0.97] transition-transform duration-150 cursor-pointer"
                 >
-                  <div className="relative w-[38px] h-[38px] flex items-center justify-center shrink-0">
+                  <div className="relative w-[36px] h-[36px] flex items-center justify-center shrink-0">
                     {showAura && profileAvatarSlot && isSignedIn ? (
-                      <div className="w-[38px] h-[38px] scale-[0.95] flex items-center justify-center">
+                      <div className="w-[36px] h-[36px] scale-[0.95] flex items-center justify-center">
                         {profileAvatarSlot}
                       </div>
                     ) : (
@@ -654,7 +624,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                     )}
                   </div>
                   <div className="min-w-0 flex flex-col items-start justify-center leading-tight overflow-hidden">
-                    <span className="text-[13px] font-semibold text-white tracking-[-0.015em] truncate max-w-full whitespace-nowrap">
+                    <span className="text-[13px] font-semibold text-[var(--glass-text)] tracking-[-0.015em] truncate max-w-full whitespace-nowrap">
                       {identity.displayName}
                     </span>
                     <span className="flex items-center gap-1 min-w-0 max-w-full mt-0.5">
@@ -684,7 +654,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                     aria-hidden={menuOpen}
                     aria-label="Open Profile menu"
                     tabIndex={!menuOpen ? 0 : -1}
-                    className={`absolute inset-0 rounded-full bg-white/[0.08] border border-white/14 flex items-center justify-center text-white/88 hover:text-white active:scale-[0.90] transition-all duration-200 cursor-pointer ${
+                    className={`absolute inset-0 rounded-full bg-[var(--glass-pill-bg)] border border-[var(--glass-border)] flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 active:scale-[0.90] transition-all duration-200 cursor-pointer ${
                       menuOpen
                         ? 'opacity-0 scale-75 rotate-90 pointer-events-none'
                         : 'opacity-100 scale-100 rotate-0 pointer-events-auto'
@@ -709,16 +679,18 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                 </div>
               </div>
             ) : (
-              /* Explore active -> Compact 56px Profile Orb */
+              /* Explore active -> Compact 54px monochrome Profile icon orb (no PFP when collapsed) */
               <button
                 type="button"
                 onClick={handleProfileToggle}
                 aria-label="Open Profile menu"
                 aria-expanded={menuOpen}
                 tabIndex={!menuOpen ? 0 : -1}
-                className="w-full h-full flex items-center justify-center active:scale-[0.92] transition-transform duration-200 cursor-pointer"
+                className="w-full h-full flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 active:scale-[0.92] transition-transform duration-200 cursor-pointer"
               >
-                {renderCalmAvatar('w-[44px] h-[44px]')}
+                <span className={`${innerOrbSizeClass} rounded-full flex items-center justify-center`}>
+                  <RxUserBadgeIcon className="w-[20px] h-[20px]" strokeWidth={1.9} />
+                </span>
               </button>
             )}
           </div>

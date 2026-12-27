@@ -1289,6 +1289,9 @@ export function parseAndValidateVaultBackup(
     if (typeof rawPrefs.dataSaver === 'boolean') {
       sanitizedPrefs.dataSaver = rawPrefs.dataSaver;
     }
+    if (typeof rawPrefs.premiumAnimations === 'boolean') {
+      sanitizedPrefs.premiumAnimations = rawPrefs.premiumAnimations;
+    }
     if (
       rawPrefs.aiProvider === 'auto' ||
       rawPrefs.aiProvider === 'gemini' ||

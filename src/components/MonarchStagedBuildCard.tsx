@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, Download, Loader2, Rocket } from 'lucide-react';
+import { CheckCircle2, Download, Rocket } from 'lucide-react';
 import { useAppUpdater } from '../context/AppUpdateContext';
 import { useVault } from '../context/VaultContext';
 import { isMonarchUid } from '../utils/releaseGate';
@@ -93,12 +93,14 @@ export const MonarchStagedBuildCard: React.FC<{ compact?: boolean }> = ({ compac
           >
             {approvingRelease ? (
               <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span aria-hidden="true" className="rx-micro-spinner" />
                 <span>Releasing...</span>
               </>
             ) : (
               <>
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="rx-icon-pop">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                </span>
                 <span>Approve &amp; Release to Everyone</span>
               </>
             )}

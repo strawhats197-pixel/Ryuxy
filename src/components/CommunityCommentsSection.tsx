@@ -204,7 +204,7 @@ export const CommunityCommentsSection: React.FC<CommunityCommentsSectionProps> =
       className={
         compact
           ? 'space-y-3'
-          : 'rounded-2xl bg-[#111116]/90 border border-white/[0.07] p-4 space-y-3.5'
+          : 'rx-comments-card rounded-2xl bg-[#111116]/90 border border-white/[0.07] p-4 space-y-3.5'
       }
     >
       <div className="flex items-center justify-between gap-2">
@@ -221,7 +221,7 @@ export const CommunityCommentsSection: React.FC<CommunityCommentsSectionProps> =
 
       {/* Composer */}
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-2">
-        <div className="relative rounded-xl bg-white/[0.04] border border-white/[0.08] focus-within:border-[var(--rx-accent)]/55 transition-colors">
+        <div className="rx-comments-composer relative rounded-xl bg-white/[0.04] border border-white/[0.08] focus-within:border-[var(--rx-accent)]/55 transition-colors">
           <textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value.slice(0, MAX_COMMENT_LENGTH))}
@@ -299,7 +299,7 @@ export const CommunityCommentsSection: React.FC<CommunityCommentsSectionProps> =
             return (
               <article
                 key={comment.id}
-                className="rounded-xl bg-white/[0.03] border border-white/[0.06] p-3 space-y-2"
+                className="rx-comments-item rounded-xl bg-white/[0.03] border border-white/[0.06] p-3 space-y-2"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -371,7 +371,7 @@ export const CommunityCommentsSection: React.FC<CommunityCommentsSectionProps> =
                       onChange={(e) => setEditDraft(e.target.value.slice(0, MAX_COMMENT_LENGTH))}
                       rows={2}
                       maxLength={MAX_COMMENT_LENGTH}
-                      className="w-full rounded-lg bg-black/40 border border-white/15 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]/60"
+                      className="rx-comments-input w-full rounded-lg bg-black/40 border border-white/15 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]/60"
                     />
                     <div className="flex items-center justify-between gap-2">
                       <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">

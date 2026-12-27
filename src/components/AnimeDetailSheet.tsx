@@ -1,6 +1,7 @@
 import React, {Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Capacitor} from '@capacitor/core';
+import {HoldToDeleteButton} from './TactileControls';
 import {
   ArrowLeft,
   Bell,
@@ -58,6 +59,7 @@ import {
 import {MediaPosterImage} from './MediaPosterImage';
 import {DirectLinkModal} from './DirectLinkModal';
 import {MiniSkeletonLoader} from './MiniSkeletonLoader';
+import {LiquidGlassSkeleton} from './LiquidGlassLoader';
 import {RyuxyLoader} from './RyuxyLoader';
 import {ShareCardPreviewModal} from './ShareCardPreviewModal';
 import {SubmitLinkModal} from './SubmitLinkModal';
@@ -231,6 +233,7 @@ interface AnimeDetailSheetProps {
   animeId: number | null;
   initialMedia?: AnimeMedia | null;
   initialScrollTarget?: 'launcher' | null;
+  originPoint?: {x: number; y: number} | null;
   onClose: () => void;
   onNavigateAnime: (id: number) => void;
   onRegisterReaderClose?: (fn: (() => void) | null) => void;
@@ -512,10 +515,35 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   animeId,
   initialMedia,
   initialScrollTarget = null,
+  originPoint = null,
   onClose,
   onNavigateAnime,
   onRegisterReaderClose,
 }) => {
+  const [isClosingBloom, setIsClosingBloom] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
+  const handleAnimatedClose = useCallback(() => {
+    const reduced =
+      typeof document !== 'undefined' &&
+      document.documentElement.getAttribute('data-reduced-motion') === 'true';
+    if (reduced) {
+      onClose();
+      return;
+    }
+    if (isClosingBloom) return;
+    setIsClosingBloom(true);
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      onClose();
+    }, 185);
+  }, [isClosingBloom, onClose]);
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
   const {
     user,
     isAdmin,
@@ -3292,30 +3320,37 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           setHeaderTitleVisible((prev) => (prev === nextVisible ? prev : nextVisible));
         });
       }}
-      className="fixed inset-0 z-[100] w-full max-w-full overflow-x-hidden overflow-y-auto bg-[#050507]"
+      style={{
+        transformOrigin: originPoint
+          ? `${originPoint.x}px ${originPoint.y}px`
+          : '50% 42%',
+      }}
+      className={`${
+        isClosingBloom ? 'rx-detail-card-bloom-out' : 'rx-detail-card-bloom'
+      } rx-detail-sheet-shell fixed inset-0 z-[120] w-full max-w-full overflow-x-hidden overflow-y-auto`}
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
-      {/* Clean Slim Sticky Header — transparent at top, slim blur only after scrolling past hero */}
+      {/* Clean Slim Sticky Header — transparent at top, opaque matching bar after scrolling past hero */}
       <div
-        className={`sticky top-0 z-30 pt-[env(safe-area-inset-top)] transition-colors duration-200 ${
+        className={`rx-detail-sheet-header sticky top-0 z-30 pt-[env(safe-area-inset-top)] transition-colors duration-200 border-b ${
           headerTitleVisible
-            ? 'bg-[#050507]/88 backdrop-blur-md border-b border-white/[0.06]'
-            : 'bg-transparent border-b border-transparent'
+            ? 'is-scrolled'
+            : 'bg-transparent border-transparent'
         }`}
       >
         <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between px-2.5 sm:px-6 h-11 gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleAnimatedClose}
             aria-label="Back"
-            className="min-h-[40px] min-w-[40px] rounded-full hover:bg-white/[0.08] flex items-center justify-center text-white transition-colors shrink-0"
+            className="rx-detail-hdr-btn min-h-[40px] min-w-[40px] rounded-full hover:bg-white/[0.08] flex items-center justify-center text-white transition-colors shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
           <span
-            className={`relative z-10 rx-keep-white font-display text-[13px] sm:text-sm font-semibold text-white flex-1 min-w-0 text-center truncate whitespace-nowrap max-w-[60vw] mx-auto px-1 transition-opacity duration-150 ${
+            className={`relative z-10 font-display text-[13px] sm:text-sm font-semibold text-white flex-1 min-w-0 text-center truncate whitespace-nowrap max-w-[60vw] mx-auto px-1 transition-opacity duration-150 ${
               headerTitleVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
             }`}
           >
@@ -3329,7 +3364,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 onClick={() => void handleRefreshMetadata()}
                 title="Refresh Metadata / Fix Match"
                 aria-label="Refresh metadata"
-                className="min-h-[38px] min-w-[38px] rounded-full hover:bg-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-white transition-colors disabled:opacity-50"
+                className="rx-detail-hdr-btn min-h-[38px] min-w-[38px] rounded-full hover:bg-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
               >
                 <RefreshCw
                   className={`w-4 h-4 ${refreshingMeta ? 'animate-spin' : ''}`}
@@ -3345,7 +3380,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 }}
                 title="Open in WebView"
                 aria-label="Open manga in WebView"
-                className="min-h-[38px] min-w-[38px] rounded-full hover:bg-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-white transition-colors"
+                className="rx-detail-hdr-btn min-h-[38px] min-w-[38px] rounded-full hover:bg-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-white transition-colors cursor-pointer"
               >
                 <Globe className="w-4 h-4" />
               </button>
@@ -3354,10 +3389,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               type="button"
               onClick={() => void handleShareTitle()}
               aria-label="Share title link"
-              className="min-h-[38px] min-w-[38px] rounded-full hover:bg-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-white transition-colors shrink-0"
+              className={`rx-detail-hdr-btn min-h-[38px] min-w-[38px] rounded-full hover:bg-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-white transition-colors shrink-0 cursor-pointer ${
+                shareCopied ? 'rx-liquid-copy-sheen bg-white/[0.08]' : ''
+              }`}
             >
               {shareCopied ? (
-                <Check className="w-4 h-4 text-emerald-400" />
+                <span className="rx-icon-pop">
+                  <Check className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                </span>
               ) : (
                 <Share2 className="w-4 h-4" />
               )}
@@ -3367,9 +3406,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       </div>
 
       <div className="max-w-5xl mx-auto pb-24">
-        {/* Hero Banner fading smoothly into #050507 */}
+        {/* Hero Banner fading smoothly into active sheet background */}
         {!preferences.dataSaver && hasLandscapeBanner && rawBannerSrc ? (
-          <div className="relative h-44 sm:h-60 w-full overflow-hidden bg-[#050507]">
+          <div className="relative h-44 sm:h-60 w-full overflow-hidden">
             <img
               key={rawBannerSrc}
               src={rawBannerSrc}
@@ -3389,12 +3428,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 }
               }}
               onError={() => setBannerRatioLandscape(false)}
-              className="w-full h-full object-cover object-center opacity-75"
+              className="w-full h-full object-cover object-center opacity-85"
             />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#050507] via-[#050507]/45 to-[#050507]/20" />
+            <div className="rx-detail-hero-fade pointer-events-none absolute inset-0" />
           </div>
         ) : !preferences.dataSaver && coverSrc ? (
-          <div className="relative h-40 sm:h-52 w-full overflow-hidden bg-[#050507]">
+          <div className="relative h-40 sm:h-52 w-full overflow-hidden">
             <img
               key={`ambient-${coverSrc}`}
               src={coverSrc}
@@ -3402,9 +3441,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               aria-hidden="true"
               decoding="async"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-center scale-125 blur-2xl opacity-45"
+              className="w-full h-full object-cover object-center scale-125 blur-2xl opacity-50"
             />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#050507] via-[#050507]/55 to-[#050507]/25" />
+            <div className="rx-detail-hero-fade pointer-events-none absolute inset-0" />
           </div>
         ) : (
           <div className="h-3 sm:h-4 w-full" />
@@ -3434,11 +3473,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             </div>
 
             {loadingDetail && !detail ? (
-              <div className="space-y-2 animate-pulse pt-1">
-                <div className="h-6 w-52 sm:w-72 bg-white/10 rounded-lg" />
-                <div className="h-3.5 w-60 bg-white/10 rounded-lg" />
-                <div className="h-3.5 w-44 bg-white/10 rounded-lg" />
-                <div className="h-3.5 w-40 bg-white/10 rounded-lg" />
+              <div className="space-y-2 pt-1">
+                <LiquidGlassSkeleton className="h-6 w-52 sm:w-72" rounded="rounded-lg" />
+                <LiquidGlassSkeleton className="h-3.5 w-60" rounded="rounded-lg" />
+                <LiquidGlassSkeleton className="h-3.5 w-44" rounded="rounded-lg" />
+                <LiquidGlassSkeleton className="h-3.5 w-40" rounded="rounded-lg" />
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -4063,18 +4102,19 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                   {entry && (
                                     <>
                                       <div role="separator" className="my-1 border-t border-white/[0.08]" />
-                                      <button
-                                        type="button"
+                                      <HoldToDeleteButton
                                         role="menuitem"
-                                        onClick={() => {
+                                        title="Press and hold to remove from your list"
+                                        ariaLabel="Hold to remove from list"
+                                        onConfirm={() => {
                                           setStatusMenuOpen(false);
                                           void removeFromWatchlist(trackedEntryId);
                                         }}
-                                        className="w-full min-h-[38px] px-3 py-2 rounded-lg text-left flex items-center gap-2 text-[13px] font-medium text-rose-400 hover:bg-rose-500/12 transition-colors cursor-pointer"
+                                        className="w-full min-h-[38px] px-3 py-2 rounded-lg text-left flex items-center gap-2 text-[13px] font-medium text-rose-300 hover:bg-rose-500/12 transition-colors cursor-pointer"
                                       >
                                         <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                                        <span>Remove from List</span>
-                                      </button>
+                                        <span>Hold to Remove</span>
+                                      </HoldToDeleteButton>
                                     </>
                                   )}
                                 </div>
@@ -4916,9 +4956,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 )}
 
                 {loadingChapters ? (
-                  <div className="py-4 flex items-center gap-2.5 text-xs text-slate-300">
-                    <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)]" />
-                    <span>Searching built-in sources for {title}...</span>
+                  <div className="py-4 flex items-center">
+                    <RyuxyLoader variant="compact" caption={`Searching sources for ${title}…`} />
                   </div>
                 ) : filteredAndSortedChapters.length === 0 ? (
                   <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -5406,7 +5445,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             return (
                               <div
                                 key={site.id}
-                                className="h-9 pl-3.5 pr-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] inline-flex items-center gap-1 shrink-0 transition-colors"
+                                className="rx-stream-site-pill h-9 pl-3.5 pr-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] inline-flex items-center gap-1 shrink-0 transition-colors"
                               >
                                 <button
                                   type="button"
@@ -6256,7 +6295,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               const activeTracks = themeTab === 'OP' ? themes.openings : themes.endings;
               const visibleTracks = showAllThemes ? activeTracks : activeTracks.slice(0, 5);
               return (
-                <section className="border-t border-white/[0.06] pt-5 space-y-3.5">
+                <section className="rx-oped-section border-t border-white/[0.06] pt-5 space-y-3.5">
                   <audio
                     ref={themeAudioRef}
                     preload="none"
@@ -6775,7 +6814,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       {detail && isManga && activeReaderIdx !== null && chapters[activeReaderIdx] && (
         <Suspense
           fallback={
-            <div className="fixed inset-0 z-[110] bg-[#07090f]/90 flex items-center justify-center">
+            <div className="fixed inset-0 z-[128] bg-[#07090f]/90 flex items-center justify-center">
               <RyuxyLoader variant="section" caption="Opening Manga Reader…" />
             </div>
           }
@@ -6821,7 +6860,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       {detail && isBook && bookReaderOpen && (
         <Suspense
           fallback={
-            <div className="fixed inset-0 z-[110] bg-[#07090f]/90 flex items-center justify-center">
+            <div className="fixed inset-0 z-[128] bg-[#07090f]/90 flex items-center justify-center">
               <RyuxyLoader variant="section" caption="Opening Book Reader…" />
             </div>
           }
@@ -6855,12 +6894,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           <div
             data-testid="watch-order-page"
             data-ryu-hide="true"
-            className="fixed inset-0 z-[120] bg-[#050507] flex flex-col overflow-hidden text-white"
+            className="rx-detail-sheet-shell fixed inset-0 z-[130] flex flex-col overflow-hidden text-white"
             role="dialog"
             aria-modal="true"
             aria-label={`${title} Watch Order`}
           >
-            <header className="shrink-0 sticky top-0 z-10 pt-[max(env(safe-area-inset-top),0.75rem)] bg-[#050507]/95 backdrop-blur-md border-b border-white/[0.06] px-2.5 sm:px-6">
+            <header className="rx-detail-sheet-header is-scrolled shrink-0 sticky top-0 z-10 pt-[max(env(safe-area-inset-top),0.75rem)] border-b px-2.5 sm:px-6">
               <div className="max-w-3xl mx-auto h-12 flex items-center gap-2">
                 <button
                   type="button"
@@ -7086,12 +7125,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           <div
             data-testid="person-detail-page"
             data-ryu-hide="true"
-            className="fixed inset-0 z-[125] bg-[#050507] flex flex-col overflow-hidden text-white"
+            className="rx-detail-sheet-shell fixed inset-0 z-[135] flex flex-col overflow-hidden text-white"
             role="dialog"
             aria-modal="true"
             aria-label={`${spotlightCredit.name} Credits`}
           >
-            <header className="shrink-0 sticky top-0 z-10 pt-[max(env(safe-area-inset-top),0.75rem)] bg-[#050507]/95 backdrop-blur-md border-b border-white/[0.06] px-2.5 sm:px-6">
+            <header className="rx-detail-sheet-header is-scrolled shrink-0 sticky top-0 z-10 pt-[max(env(safe-area-inset-top),0.75rem)] border-b px-2.5 sm:px-6">
               <div className="max-w-4xl mx-auto h-12 flex items-center gap-2">
                 <button
                   type="button"
@@ -7213,9 +7252,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   {spotlightLoading ? (
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
                       {Array.from({length: 6}).map((_, i) => (
-                        <div key={i} className="space-y-2 animate-pulse">
-                          <div className="aspect-[2/3] w-full rounded-xl bg-[#0D0E12]" />
-                          <div className="h-3 w-3/4 rounded bg-[#0D0E12]" />
+                        <div key={i} className="space-y-2">
+                          <LiquidGlassSkeleton className="aspect-[2/3] w-full" rounded="rounded-xl" />
+                          <LiquidGlassSkeleton className="h-3 w-3/4" rounded="rounded-md" />
                         </div>
                       ))}
                     </div>

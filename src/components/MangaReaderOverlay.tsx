@@ -28,6 +28,7 @@ import {
 import {getOfflineChapter, saveOfflineChapter} from '../services/offlineManga';
 import {SuwayomiSourceInfo} from '../services/suwayomi';
 import {MorphProgressButton} from './MicroInteractions';
+import {LiquidGlassSkeleton} from './LiquidGlassLoader';
 import {
   CountryCode,
   MangaChapter,
@@ -869,12 +870,11 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         {loading ? (
           <div className="w-full max-w-3xl mx-auto px-3 pt-4 space-y-3">
             {[420, 520].map((h, i) => (
-              <div
+              <LiquidGlassSkeleton
                 key={i}
                 style={{height: h}}
-                className={`w-full rounded-xl animate-pulse ${
-                  isLightBg ? 'bg-black/[0.08]' : 'bg-[#0E0E13]'
-                }`}
+                className="w-full"
+                rounded="rounded-xl"
               />
             ))}
           </div>

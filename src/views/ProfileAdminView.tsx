@@ -102,6 +102,7 @@ import {HAPTIC_INCREMENT_MS, triggerHaptic} from '../services/haptics';
 import {RyuSpiritAvatar} from '../components/RyuSpiritAvatar';
 import {RyuxyLoader} from '../components/RyuxyLoader';
 import {ShareCardPreviewModal} from '../components/ShareCardPreviewModal';
+import {HoldToDeleteButton} from '../components/TactileControls';
 import {
   getCollectorEmblemForLevel,
   getLevelEmblemKeyForLevel,
@@ -525,6 +526,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [confirmUnlinkPhone, setConfirmUnlinkPhone] = useState(false);
   const [linkStatusMsg, setLinkStatusMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [copiedFriendId, setCopiedFriendId] = useState(false);
+  const [aiKeyShakeSeq, setAiKeyShakeSeq] = useState(0);
+  const [aiKeySavedFlash, setAiKeySavedFlash] = useState(false);
+  const [aiTestDoneFlash, setAiTestDoneFlash] = useState(false);
+  const [backupDoneFlash, setBackupDoneFlash] = useState(false);
+  const [syncDoneFlash, setSyncDoneFlash] = useState(false);
 
   // Delete Account modal & re-authentication state
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -986,6 +992,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
   const handleSaveApiKey = () => {
     const trimmedKey = apiKeyDraft.trim();
+    if (!trimmedKey && !preferences.aiApiKey?.trim()) {
+      setAiKeyShakeSeq((n) => n + 1);
+      setAiStatusMsg({ok: false, text: 'Enter an API key first to save.'});
+      return;
+    }
     const resolvedModel =
       effectiveModelDraft || AI_PROVIDER_CONFIGS[resolvedAiProviderDraft].defaultModel;
     updatePreferences({
@@ -994,6 +1005,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       aiModel: effectiveModelDraft,
       aiBaseUrl: aiBaseUrlDraft.trim(),
     });
+    setAiKeySavedFlash(true);
+    window.setTimeout(() => setAiKeySavedFlash(false), 1800);
     setAiStatusMsg({
       ok: true,
       text: trimmedKey
@@ -1019,6 +1032,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
   const handleTestApiKey = async () => {
     setTestingAi(true);
+    setAiTestDoneFlash(false);
     setAiStatusMsg(null);
     try {
       const modelToTest = resolveAiModelName({
@@ -1037,14 +1051,18 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         const label = res.provider
           ? AI_PROVIDER_CONFIGS[res.provider].label
           : AI_PROVIDER_CONFIGS[resolvedAiProviderDraft].label;
+        setAiTestDoneFlash(true);
+        window.setTimeout(() => setAiTestDoneFlash(false), 2000);
         setAiStatusMsg({
           ok: true,
           text: `${label} (${modelToTest}) connected cleanly (${res.reply || 'OK'}).`,
         });
       } else {
+        setAiKeyShakeSeq((n) => n + 1);
         setAiStatusMsg({ok: false, text: res.error || 'Connection test failed.'});
       }
     } catch (err) {
+      setAiKeyShakeSeq((n) => n + 1);
       setAiStatusMsg({
         ok: false,
         text: err instanceof Error ? err.message : 'Unable to reach AI endpoint.',
@@ -1552,6 +1570,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     a.click();
     document.body.removeChild(a);
     scheduleExportUrlRevoke(url);
+    setBackupDoneFlash(true);
+    window.setTimeout(() => setBackupDoneFlash(false), 1800);
     setBackupMsg({ok: true, text: `Exported ${watchlistArray.length} tracked entries.`});
   };
 
@@ -2556,12 +2576,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       type="button"
                       disabled={sharingRankCard}
                       onClick={() => void handleShareRankCard()}
-                      className="min-h-[30px] px-3.5 rounded-full bg-[#F1F5F9] hover:bg-white text-[#08080A] text-[11px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
+                      className="min-h-[32px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.14] text-[11px] font-semibold text-slate-100 inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
                     >
                       {sharingRankCard ? (
-                        <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                        <Loader2 className="w-3 h-3 animate-spin shrink-0 text-white/70" />
                       ) : (
-                        <Share2 className="w-3 h-3 shrink-0" />
+                        <Share2 className="w-3 h-3 shrink-0 text-white/75" />
                       )}
                       <span>{sharingRankCard ? 'Rendering…' : 'Share Card'}</span>
                     </button>
@@ -2664,22 +2684,22 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       onClick={() => setWrappedOpen(true)}
                       className="rx-wrapped-gold-btn px-3.5 py-1.5 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 cursor-pointer"
                     >
-                      <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#F3D37A]" />
+                      <Sparkles className="w-3.5 h-3.5 shrink-0 text-white/75" />
                       <span>
                         <span className="hidden min-[420px]:inline">Ryuxy </span>Wrapped
                       </span>
                     </button>
                   </div>
 
-                  {/* Recessed Obsidian Segmented Track: Monthly | Yearly | All-Time */}
+                  {/* Frosted Smoked-Glass Segmented Pill Track: Monthly | Yearly | All-Time */}
                   <div
                     role="tablist"
                     aria-label="Stats period"
-                    className="relative grid grid-cols-3 bg-black/45 border border-white/[0.06] rounded-xl p-1 shadow-[inset_0_1px_2px_rgba(0,0,0,0.45)]"
+                    className="relative grid grid-cols-3 bg-white/[0.04] border border-white/[0.08] rounded-full p-1 shadow-[inset_0_1px_2px_rgba(0,0,0,0.45)]"
                   >
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-lg bg-white/[0.11] border border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_2px_8px_rgba(0,0,0,0.35)] transition-transform duration-200 ease-out"
+                      className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-full bg-white/[0.14] border border-white/[0.18] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_2px_8px_rgba(0,0,0,0.35)] transition-transform duration-200 ease-out"
                       style={{
                         transform: `translate3d(${wrappedTabIdx * 100}%, 0, 0)`,
                       }}
@@ -2699,10 +2719,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           role="tab"
                           aria-selected={active}
                           onClick={() => setWrappedPeriod(opt.value)}
-                          className={`relative z-10 min-h-[30px] px-2 rounded-lg text-[11.5px] whitespace-nowrap transition-colors cursor-pointer ${
+                          className={`relative z-10 min-h-[30px] px-2 rounded-full text-[11.5px] whitespace-nowrap transition-colors cursor-pointer ${
                             active
                               ? 'text-white font-semibold'
-                              : 'text-white/45 hover:text-white/75 font-medium'
+                              : 'text-white/50 hover:text-white/80 font-medium'
                           }`}
                         >
                           {opt.label}
@@ -2759,49 +2779,48 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           })()}
 
           {/* APP & COMMUNITY */}
-          <div className="pt-2.5 space-y-2.5">
-            <div className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-slate-400 px-1">
+          <div className="pt-2.5 space-y-2">
+            <div className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-zinc-400 px-1.5">
               App &amp; Community
             </div>
 
-            {/* Native App Experience (Web/PWA only; hidden inside native Capacitor APK/IPA) */}
-            {!Capacitor.isNativePlatform() && (
-              <section className="rx-ob-card rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-[var(--rx-accent-soft)] flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
-                    <Smartphone className="w-4 h-4" />
+            <div className="rounded-[24px] border border-white/[0.08] bg-[#0B0C10]/90 divide-y divide-white/[0.06] overflow-hidden">
+              {/* Native App Experience (Web/PWA only; hidden inside native Capacitor APK/IPA) */}
+              {!Capacitor.isNativePlatform() && (
+                <section className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-full bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-zinc-300 shrink-0">
+                      <Smartphone className="w-4 h-4" />
+                    </div>
+                    <div className="space-y-0.5 min-w-0">
+                      <h2 className="font-display text-[13.5px] font-semibold text-white">
+                        Ryuxy Native App Experience
+                      </h2>
+                      <p className="text-[11.5px] text-zinc-400 leading-relaxed">
+                        Install Ryuxy to your home screen for standalone app launch, 3 Android widgets, and offline caching.
+                      </p>
+                    </div>
                   </div>
-                  <div className="space-y-0.5 min-w-0">
-                    <h2 className="font-display text-sm font-semibold text-white">
-                      Ryuxy Native App Experience
-                    </h2>
-                    <p className="text-[11.5px] text-slate-400 leading-relaxed">
-                      Install Ryuxy to your home screen for standalone app launch, 3 Android widgets, and offline caching.
-                    </p>
+                  <div className="shrink-0">
+                    <PWAInstallButton compact />
                   </div>
-                </div>
-                <div className="shrink-0">
-                  <PWAInstallButton compact />
-                </div>
-              </section>
-            )}
+                </section>
+              )}
 
-            {/* Grouped Matte Rows: App Guide + Collapsible Community, Links & Help */}
-            <div className="rx-ob-card rounded-2xl divide-y rx-ob-divider overflow-hidden">
               <button
                 type="button"
                 onClick={() => setFullGuideOpen(true)}
-                className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+                className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <BookOpenCheck className="w-4 h-4 text-slate-200 shrink-0" />
+                  <BookOpenCheck className="w-4 h-4 text-zinc-300 shrink-0" />
                   <span className="font-display text-[13.5px] font-semibold text-white truncate">
                     Ryuxy App Guide · {APP_GUIDE_FEATURES.length} Features
                   </span>
                 </div>
-                <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-slate-300 shrink-0 whitespace-nowrap">
+                <span className="inline-flex items-center gap-0.5 text-xs font-medium text-zinc-400 shrink-0 whitespace-nowrap">
                   <span>Open</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
                 </span>
               </button>
 
@@ -2811,24 +2830,24 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   data-testid="account-community-toggle"
                   aria-expanded={communityLinksExpanded}
                   onClick={() => setCommunityLinksExpanded((v) => !v)}
-                  className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+                  className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <Users className="w-4 h-4 text-zinc-400 shrink-0" />
+                    <Users className="w-4 h-4 text-zinc-300 shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                      <div className="text-[13.5px] font-semibold text-white truncate">
                         Community, Links &amp; Help
                       </div>
-                      <div className="text-[10.5px] font-medium text-slate-400 truncate mt-0.5">
+                      <div className="text-[11px] font-medium text-zinc-500 truncate mt-0.5">
                         Website · Socials · Support
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center shrink-0">
                     {communityLinksExpanded ? (
-                      <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                      <ChevronUp className="w-4 h-4 text-zinc-400 shrink-0" />
                     ) : (
-                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                      <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
                     )}
                   </div>
                 </button>
@@ -2843,13 +2862,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     {
                       key: 'website',
                       label: 'Website',
-                      icon: <Globe className="w-4 h-4 text-emerald-400 shrink-0" />,
+                      icon: <Globe className="w-4 h-4 text-zinc-300 shrink-0" />,
                       onClick: () => void openExternalReaderUrl('https://ryuxyapp.vercel.app/'),
                     },
                     {
                       key: 'github',
                       label: 'GitHub',
-                      icon: <Github className="w-4 h-4 text-slate-200 shrink-0" />,
+                      icon: <Github className="w-4 h-4 text-zinc-300 shrink-0" />,
                       onClick: () =>
                         void openExternalReaderUrl('https://github.com/strawhats197-pixel/Ryuxy-Releases'),
                     },
@@ -2858,7 +2877,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           {
                             key: 'instagram',
                             label: 'Instagram',
-                            icon: <Camera className="w-4 h-4 text-pink-400 shrink-0" />,
+                            icon: <Camera className="w-4 h-4 text-zinc-300 shrink-0" />,
                             onClick: () => void openExternalReaderUrl(communityLinks.instagram),
                           },
                         ]
@@ -2868,7 +2887,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           {
                             key: 'discord',
                             label: 'Discord',
-                            icon: <MessageCircle className="w-4 h-4 text-indigo-400 shrink-0" />,
+                            icon: <MessageCircle className="w-4 h-4 text-zinc-300 shrink-0" />,
                             onClick: () => void openExternalReaderUrl(communityLinks.discord),
                           },
                         ]
@@ -2878,7 +2897,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           {
                             key: 'telegram',
                             label: 'Telegram',
-                            icon: <Send className="w-4 h-4 text-sky-400 shrink-0" />,
+                            icon: <Send className="w-4 h-4 text-zinc-300 shrink-0" />,
                             onClick: () => void openExternalReaderUrl(communityLinks.telegram),
                           },
                         ]
@@ -2886,7 +2905,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     {
                       key: 'help',
                       label: 'Help',
-                      icon: <HelpCircle className="w-4 h-4 text-amber-400 shrink-0" />,
+                      icon: <HelpCircle className="w-4 h-4 text-zinc-300 shrink-0" />,
                       onClick: () => {
                         setHelpFeedbackNotice(null);
                         setHelpModalOpen(true);
@@ -2898,7 +2917,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     <div
                       aria-label="Community and Support"
                       data-testid="account-community-grid"
-                      className="border-t rx-ob-divider grid grid-cols-3"
+                      className="border-t border-white/[0.06] grid grid-cols-3"
                     >
                       {communityGridItems.map((item, idx) => {
                         const col = idx % 3;
@@ -2910,12 +2929,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             key={item.key}
                             type="button"
                             onClick={item.onClick}
-                            className={`py-4 px-2 flex flex-col items-center justify-center gap-1.5 text-center hover:bg-white/[0.04] active:bg-white/[0.07] transition-colors cursor-pointer rx-community-cell-border ${
+                            className={`py-4 px-2 flex flex-col items-center justify-center gap-1.5 text-center hover:bg-white/[0.04] active:bg-white/[0.07] transition-colors cursor-pointer border-white/[0.06] ${
                               hasRightBorder ? 'border-r' : ''
                             } ${hasBottomBorder ? 'border-b' : ''}`}
                           >
                             {item.icon}
-                            <span className="text-[11.5px] font-medium text-slate-200 leading-tight whitespace-nowrap truncate max-w-full">
+                            <span className="text-[11.5px] font-medium text-zinc-200 leading-tight whitespace-nowrap truncate max-w-full">
                               {item.label}
                             </span>
                           </button>
@@ -2929,12 +2948,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           </div>
 
           {/* ACCOUNT & SECURITY */}
-          <div className="pt-2.5 space-y-2.5">
-            <div className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-slate-400 px-1">
+          <div className="pt-2.5 space-y-2">
+            <div className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-zinc-400 px-1.5">
               Account &amp; Security
             </div>
 
-            <div className="rx-ob-card rounded-2xl divide-y rx-ob-divider overflow-hidden">
+            <div className="rounded-[24px] border border-white/[0.08] bg-[#0B0C10]/90 divide-y divide-white/[0.06] overflow-hidden">
           {/* Account Linking — Grouped Matte Row */}
           {user && (() => {
             const linkedSummaryParts: string[] = [];
@@ -2951,20 +2970,20 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   onClick={() => setSignInMethodsExpanded((v) => !v)}
                   className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <Link2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                    <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <Link2 className="w-4 h-4 text-zinc-300 shrink-0" />
+                    <span className="text-[13.5px] font-semibold text-white truncate">
                       Linked Sign-In Methods
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0 max-w-[48%]">
-                    <span className="text-[11px] font-medium text-emerald-400 truncate">
+                    <span className="text-[11px] font-medium text-zinc-400 truncate">
                       {linkedPreview}
                     </span>
                     {signInMethodsExpanded ? (
-                      <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                      <ChevronUp className="w-4 h-4 text-zinc-400 shrink-0" />
                     ) : (
-                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                      <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
                     )}
                   </div>
                 </button>
@@ -3161,22 +3180,22 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   onClick={() => setSecuritySectionExpanded((v) => !v)}
                   className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <Lock className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <Lock className="w-4 h-4 text-zinc-300 shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                      <div className="text-[13.5px] font-semibold text-white truncate">
                         Security, Airing Alerts &amp; Backup
                       </div>
-                      <div className="text-[10.5px] font-medium text-slate-400 truncate mt-0.5">
+                      <div className="text-[11px] font-medium text-zinc-500 truncate mt-0.5">
                         {secParts.join(' · ')}
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center shrink-0">
                     {securitySectionExpanded ? (
-                      <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                      <ChevronUp className="w-4 h-4 text-zinc-400 shrink-0" />
                     ) : (
-                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                      <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
                     )}
                   </div>
                 </button>
@@ -3189,7 +3208,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 <div className="py-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-start gap-3">
-                      <Shield className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                      <Shield className="w-4.5 h-4.5 text-zinc-300 shrink-0 mt-0.5" />
                       <div>
                         <div className="text-sm font-semibold text-white">App Lock on Startup</div>
                         <p className="text-xs text-slate-400">
@@ -3255,9 +3274,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-start gap-3">
                       {preferences.airingAlertsEnabled ? (
-                        <BellRing className="w-5 h-5 text-[var(--rx-secondary)] shrink-0 mt-0.5" />
+                        <BellRing className="w-4.5 h-4.5 text-zinc-200 shrink-0 mt-0.5" />
                       ) : (
-                        <Bell className="w-5 h-5 text-slate-400 shrink-0 mt-0.5" />
+                        <Bell className="w-4.5 h-4.5 text-zinc-400 shrink-0 mt-0.5" />
                       )}
                       <div>
                         <div className="text-sm font-semibold text-white">Airing Episode Alerts</div>
@@ -3303,10 +3322,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-start gap-3">
                       <Smartphone
-                        className={`w-5 h-5 shrink-0 mt-0.5 ${
+                        className={`w-4.5 h-4.5 shrink-0 mt-0.5 ${
                           preferences.hapticsEnabled !== false
-                            ? 'text-[var(--rx-accent-bright)]'
-                            : 'text-slate-400'
+                            ? 'text-zinc-200'
+                            : 'text-zinc-500'
                         }`}
                       />
                       <div>
@@ -3344,10 +3363,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-start gap-3">
                       <Volume2
-                        className={`w-5 h-5 shrink-0 mt-0.5 ${
+                        className={`w-4.5 h-4.5 shrink-0 mt-0.5 ${
                           preferences.soundEffectsEnabled !== false
-                            ? 'text-[var(--rx-accent-bright)]'
-                            : 'text-slate-400'
+                            ? 'text-zinc-200'
+                            : 'text-zinc-500'
                         }`}
                       />
                       <div>
@@ -3419,9 +3438,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setImporterOpen(true)}
-                  className="min-h-[42px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
+                  className="min-h-[42px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.1] text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
-                  <FileCode2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                  <FileCode2 className="w-4 h-4 text-zinc-300 shrink-0" />
                   <span className="truncate">Import Watchlist</span>
                 </button>
                 <button
@@ -3429,9 +3448,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   onClick={handleExportJson}
                   title="Export Watchlist Backup (.json)"
                   aria-label="Export Watchlist Backup (.json)"
-                  className="min-h-[42px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
+                  className="min-h-[42px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.1] text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
-                  <Download className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <Download className="w-4 h-4 text-zinc-300 shrink-0" />
                   <span className="truncate">Export Backup</span>
                 </button>
               </div>
@@ -3580,25 +3599,29 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
             </div>
 
-            {/* Side-by-Side Session Buttons: Matte Ghost Sign Out & Subtle Crimson Delete Account */}
+            {/* Side-by-Side Session Pills: Smoked-Glass Sign Out & Hold-to-Delete Crimson-Glass Delete Account */}
             {user && (
               <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <button
                   type="button"
                   onClick={() => void signOut()}
-                  className="rx-ob-card rx-ob-card-hover min-h-[42px] px-3.5 rounded-2xl text-xs font-semibold text-slate-100 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="min-h-[42px] px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.1] text-xs font-semibold text-slate-100 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  <LogOut className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+                  <LogOut className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
                   <span>Sign Out</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={openDeleteAccountModal}
-                  className="min-h-[42px] px-3.5 rounded-2xl bg-rose-500/[0.08] hover:bg-rose-500/[0.15] border border-rose-500/25 text-xs font-semibold text-rose-400 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                <HoldToDeleteButton
+                  onConfirm={openDeleteAccountModal}
+                  durationMs={650}
+                  title="Hold to delete account"
+                  ariaLabel="Hold to delete account"
+                  className="min-h-[42px] px-4 rounded-full bg-rose-500/[0.08] hover:bg-rose-500/[0.14] border border-rose-500/25 text-xs font-semibold text-rose-300 inline-flex items-center justify-center transition-colors cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                  <span>Delete Account</span>
-                </button>
+                  <span className="inline-flex items-center justify-center gap-1.5 w-full">
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Delete Account</span>
+                  </span>
+                </HoldToDeleteButton>
               </div>
             )}
           </div>
@@ -3638,43 +3661,43 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           preferences.theme === 'sun_breathing';
 
         const switchTrackStyle = (on: boolean): React.CSSProperties => ({
-          backgroundColor: on ? activeThemeObj.accentHex : '#27272A',
+          backgroundColor: on ? activeThemeObj.accentHex : 'var(--glass-border)',
         });
 
         const switchKnobCls = (on: boolean) =>
-          `block w-[18px] h-[18px] rounded-full shadow-sm transition-transform duration-200 ${
+          `rx-switch-knob block w-[18px] h-[18px] rounded-full shadow-sm ${
             on
-              ? `translate-x-[18px] ${isLightThemeAccent ? 'bg-[#09090B]' : 'bg-white'}`
-              : 'translate-x-0 bg-zinc-200'
+              ? `rx-switch-knob-on ${isLightThemeAccent ? 'bg-[#09090B]' : 'bg-white'}`
+              : 'rx-switch-knob-off bg-white'
           }`;
 
         const pillCls = (active: boolean) =>
           `min-h-[34px] px-3.5 rounded-full text-[12px] transition-colors whitespace-nowrap cursor-pointer ${
             active
-              ? 'bg-white text-[#08080A] font-semibold'
-              : 'bg-white/[0.06] text-zinc-300 font-medium hover:bg-white/[0.11] hover:text-white'
+              ? 'rx-theme-active-pill font-semibold'
+              : 'bg-[var(--glass-pill-bg)] text-[var(--glass-text-muted)] font-medium hover:text-[var(--glass-text)]'
           }`;
 
         const segBtnCls = (active: boolean) =>
-          `flex-1 min-w-0 min-h-[34px] px-2 rounded-lg text-[11.5px] sm:text-[12px] transition-colors whitespace-nowrap flex items-center justify-center cursor-pointer ${
+          `flex-1 min-w-0 min-h-[34px] px-2 rounded-lg text-[11.5px] sm:text-[12px] transition-all whitespace-nowrap flex items-center justify-center cursor-pointer ${
             active
-              ? 'bg-[#F1F5F9] text-[#08080A] font-semibold'
-              : 'bg-transparent text-white/55 font-medium hover:text-white/85'
+              ? 'bg-[var(--glass-active-lens-bg)] text-[var(--glass-text)] border border-[var(--glass-active-lens-border)] shadow-sm font-semibold'
+              : 'bg-transparent text-[var(--glass-text-muted)] font-medium hover:text-[var(--glass-text)] border border-transparent'
           }`;
 
         return (
-          <div className="space-y-6 bg-[#050507] -mx-0.5 px-0.5">
+          <div className="space-y-6 -mx-0.5 px-0.5">
             {/* 1. APPEARANCE — OPEN */}
             <section className="space-y-3">
               <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                 Appearance
               </h2>
 
-              {/* Unified seamless 3-way Color Mode track directly on #050507 */}
+              {/* Unified seamless 3-way Color Mode track */}
               <div
                 role="radiogroup"
                 aria-label="Color Mode"
-                className="bg-[#0F1016] rounded-xl p-1 flex items-center gap-0"
+                className="bg-[var(--glass-pill-bg)] border border-[var(--glass-border)] rounded-xl p-1 flex items-center gap-0.5"
               >
                 {(
                   [
@@ -4106,7 +4129,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <div
                     role="radiogroup"
                     aria-label="Default Audio"
-                    className="bg-[#0F1016] rounded-xl p-1 flex items-center gap-0"
+                    className="bg-[var(--glass-pill-bg)] border border-[var(--glass-border)] rounded-xl p-1 flex items-center gap-0.5"
                   >
                     {(['sub', 'multi', 'eng_dub', 'hindi_dub'] as const).map((cat) => {
                       const active = preferences.defaultAudio === cat;
@@ -4134,7 +4157,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <div
                     role="radiogroup"
                     aria-label="Preferred Music App"
-                    className="bg-[#0F1016] rounded-xl p-1 flex items-center gap-0"
+                    className="bg-[var(--glass-pill-bg)] border border-[var(--glass-border)] rounded-xl p-1 flex items-center gap-0.5"
                   >
                     {MUSIC_APP_OPTIONS.map((opt) => {
                       const active =
@@ -4207,7 +4230,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         type="button"
                         disabled={spotifyConnecting}
                         onClick={() => void handleConnectSpotify()}
-                        className="min-h-[34px] px-3.5 rounded-full bg-white text-[#08080A] text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 hover:bg-zinc-100 transition-colors"
+                        className="rx-theme-active-pill min-h-[34px] px-3.5 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 transition-colors cursor-pointer"
                       >
                         {spotifyConnecting ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -4306,6 +4329,31 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     <span className={switchKnobCls(preferences.dataSaver)} />
                   </button>
                 </div>
+
+                {/* Premium Animations Toggle */}
+                <div className="min-h-[54px] py-3 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-medium text-white">Premium Animations</div>
+                    <p className="text-[11.5px] text-zinc-400 truncate">
+                      Springs, shimmers, micro-interactions &amp; frosted glass blur
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Premium Animations"
+                    aria-checked={preferences.premiumAnimations !== false}
+                    onClick={() =>
+                      updatePreferences({
+                        premiumAnimations: preferences.premiumAnimations === false,
+                      })
+                    }
+                    style={switchTrackStyle(preferences.premiumAnimations !== false)}
+                    className="relative w-[42px] h-[24px] rounded-full transition-colors p-[3px] shrink-0 cursor-pointer"
+                  >
+                    <span className={switchKnobCls(preferences.premiumAnimations !== false)} />
+                  </button>
+                </div>
               </div>
             </section>
           </div>
@@ -4380,7 +4428,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               })}
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-2">
+            <div
+              key={`ai-key-row-${aiKeyShakeSeq}`}
+              className={`flex flex-col sm:flex-row gap-2 ${aiKeyShakeSeq > 0 ? 'rx-error-shake' : ''}`}
+            >
               <div className="relative flex-1">
                 <input
                   type={showApiKey ? 'text' : 'password'}
@@ -4404,17 +4455,38 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveApiKey}
-                  className="rx-pill-cta min-h-[44px] px-4 rounded-xl text-white text-xs font-semibold"
+                  className={`rx-pill-cta min-h-[44px] px-4 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 ${
+                    aiKeySavedFlash ? 'rx-liquid-copy-sheen' : ''
+                  }`}
                 >
-                  Save
+                  {aiKeySavedFlash ? (
+                    <span className="rx-icon-pop inline-flex items-center gap-1">
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Saved</span>
+                    </span>
+                  ) : (
+                    <span>Save</span>
+                  )}
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleTestApiKey()}
                   disabled={testingAi}
-                  className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold disabled:opacity-60"
+                  className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                 >
-                  {testingAi ? 'Testing...' : 'Test'}
+                  {testingAi ? (
+                    <>
+                      <span aria-hidden="true" className="rx-micro-spinner" />
+                      <span>Testing...</span>
+                    </>
+                  ) : aiTestDoneFlash ? (
+                    <span className="rx-icon-pop inline-flex items-center gap-1 text-emerald-300">
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Done</span>
+                    </span>
+                  ) : (
+                    <span>Test</span>
+                  )}
                 </button>
                 <button
                   type="button"
@@ -4741,10 +4813,21 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               <button
                 type="button"
                 onClick={handleExportJson}
-                className="rx-pill-cta min-h-[44px] px-4 rounded-xl text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2"
+                className={`rx-pill-cta min-h-[44px] px-4 rounded-xl text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 ${
+                  backupDoneFlash ? 'rx-liquid-copy-sheen' : ''
+                }`}
               >
-                <Download className="w-4 h-4" />
-                <span>Download Backup (.json)</span>
+                {backupDoneFlash ? (
+                  <span className="rx-icon-pop inline-flex items-center gap-1.5">
+                    <Check className="w-4 h-4" />
+                    <span>Exported</span>
+                  </span>
+                ) : (
+                  <>
+                    <Download className="w-4 h-4" />
+                    <span>Download Backup (.json)</span>
+                  </>
+                )}
               </button>
 
               <button
@@ -4788,9 +4871,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 disabled={forceSyncingProfile || !user}
                 onClick={() => {
                   setForceSyncingProfile(true);
+                  setSyncDoneFlash(false);
                   setRecalcMsg(null);
                   void forceCleanSyncCloudProfile()
                     .then((res) => {
+                      setSyncDoneFlash(true);
+                      window.setTimeout(() => setSyncDoneFlash(false), 2000);
                       setRecalcMsg({
                         ok: true,
                         text: `Clean synced cloud profile (${res.friendCode} · ${res.lifetimeXP.toLocaleString()} XP · ${watchlistArray.length} titles).`,
@@ -4809,14 +4895,27 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 }}
                 className="min-h-[44px] px-4 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60"
               >
-                <RefreshCw
-                  className={`w-4 h-4 text-sky-400 ${forceSyncingProfile ? 'animate-spin' : ''}`}
-                />
-                <span>
-                  {forceSyncingProfile
-                    ? 'Syncing Cloud Profile...'
-                    : 'Force Clean Sync My Cloud Profile'}
-                </span>
+                {forceSyncingProfile ? (
+                  <>
+                    <span aria-hidden="true" className="rx-micro-spinner text-sky-300" />
+                    <span>Syncing Cloud Profile...</span>
+                  </>
+                ) : !user ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 text-sky-400/60" />
+                    <span>Sign in to sync</span>
+                  </>
+                ) : syncDoneFlash ? (
+                  <span className="rx-icon-pop inline-flex items-center gap-1.5 text-emerald-300">
+                    <Check className="w-4 h-4" />
+                    <span>Synced</span>
+                  </span>
+                ) : (
+                  <>
+                    <RefreshCw className="w-4 h-4 text-sky-400" />
+                    <span>Force Clean Sync My Cloud Profile</span>
+                  </>
+                )}
               </button>
 
               <button

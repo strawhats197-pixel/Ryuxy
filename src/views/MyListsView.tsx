@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
+import {HoldToDeleteButton} from '../components/TactileControls';
 import {
   BookmarkCheck,
   BookOpen,
@@ -71,7 +72,7 @@ interface MyListsViewProps {
   onGoExplore: () => void;
 }
 
-type MediaFilter = 'ALL' | 'ANIME' | 'MANGA' | 'BOOK' | 'CINEMA';
+type MediaFilter = 'ALL' | 'ANIME' | 'MANGA' | 'CINEMA';
 
 const QUICK_TAG_SUGGESTIONS = ['Peak Fiction', 'Rewatch', 'Hindi Dub Gems', 'Waiting for S2'];
 const CUSTOM_LIST_EMOJIS = ['🔥', '✨', '⚔️', '💀', '🌙', '🎭', '🏆'];
@@ -286,17 +287,17 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
 
     const statusMeta =
       entry.mediaStatus === 'RELEASING'
-        ? {label: 'Ongoing', classes: 'bg-sky-500/12 border-sky-500/25 text-sky-400'}
+        ? {label: 'Ongoing', classes: 'bg-white/[0.06] border-white/[0.08] text-white/75'}
         : entry.mediaStatus === 'FINISHED'
-        ? {label: 'Finished', classes: 'bg-emerald-500/12 border-emerald-500/25 text-emerald-400'}
+        ? {label: 'Finished', classes: 'bg-white/[0.06] border-white/[0.08] text-white/75'}
         : entry.mediaStatus === 'HIATUS'
-        ? {label: 'Hiatus', classes: 'bg-amber-500/12 border-amber-500/25 text-amber-400'}
+        ? {label: 'Hiatus', classes: 'bg-white/[0.06] border-white/[0.08] text-white/70'}
         : entry.mediaStatus === 'CANCELLED'
-        ? {label: 'Cancelled', classes: 'bg-rose-500/12 border-rose-500/25 text-rose-400'}
+        ? {label: 'Cancelled', classes: 'bg-white/[0.06] border-white/[0.08] text-white/65'}
         : entry.mediaStatus === 'NOT_YET_RELEASED'
-        ? {label: 'Upcoming', classes: 'bg-violet-500/12 border-violet-500/25 text-violet-400'}
+        ? {label: 'Upcoming', classes: 'bg-white/[0.06] border-white/[0.08] text-white/75'}
         : !total && !isMovie
-        ? {label: 'Ongoing', classes: 'bg-sky-500/12 border-sky-500/25 text-sky-400'}
+        ? {label: 'Ongoing', classes: 'bg-white/[0.06] border-white/[0.08] text-white/75'}
         : null;
 
     const progressLabel = isMovie
@@ -521,8 +522,12 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
               )}
 
               {hasNewEp && (
-                <span className="px-1.5 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/35 text-sky-300 text-[9.5px] font-semibold leading-none whitespace-nowrap">
-                  New Ep
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.08] text-white/80 text-[9.5px] font-semibold leading-none whitespace-nowrap">
+                  <span
+                    aria-hidden="true"
+                    className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] shrink-0"
+                  />
+                  <span>New Ep</span>
                 </span>
               )}
 
@@ -582,9 +587,9 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
                         triggerHaptic(HAPTIC_INCREMENT_MS, hapticsEnabled);
                         onStartWatching(entry);
                       }}
-                      className="h-7 px-2.5 rounded-full bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-opacity"
+                      className="h-7 px-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.13] border border-white/[0.14] text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
                     >
-                      <Play className="w-2.5 h-2.5 fill-current shrink-0" />
+                      <Play className="w-2.5 h-2.5 fill-current shrink-0 text-[var(--rx-accent-bright)]" />
                       <span>Start</span>
                     </button>
                   )}
@@ -635,15 +640,18 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
                         triggerHaptic(HAPTIC_INCREMENT_MS, hapticsEnabled);
                         onIncrement(entry, isOngoing);
                       }}
-                      className="h-7 px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap"
+                      className="h-7 px-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.13] border border-white/[0.14] text-white text-[11px] font-semibold flex items-center gap-0.5 whitespace-nowrap cursor-pointer transition-colors"
                     >
                       {isMovie ? (
                         <>
-                          <Check className="w-3 h-3" />
+                          <Check className="w-3 h-3 text-[var(--rx-accent-bright)]" />
                           <span>Done</span>
                         </>
                       ) : (
-                        <span>{isBook ? '+1 Pg' : isManga ? '+1 Ch' : '+1 Ep'}</span>
+                        <>
+                          <span className="text-[var(--rx-accent-bright)]">+</span>
+                          <span>{isBook ? '1 Pg' : isManga ? '1 Ch' : '1 Ep'}</span>
+                        </>
                       )}
                     </button>
                   ) : (
@@ -840,19 +848,17 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const mediaTypeCounts = useMemo<Record<MediaFilter, number>>(() => {
     let anime = 0;
     let manga = 0;
-    let book = 0;
     let cinema = 0;
     for (const item of watchlistArray) {
-      if (isEntryBook(item)) book += 1;
-      else if (isEntryManga(item)) manga += 1;
+      if (isEntryBook(item)) continue;
+      if (isEntryManga(item)) manga += 1;
       else if (isEntryCinema(item)) cinema += 1;
       else anime += 1;
     }
     return {
-      ALL: watchlistArray.length,
+      ALL: anime + manga + cinema,
       ANIME: anime,
       MANGA: manga,
-      BOOK: book,
       CINEMA: cinema,
     };
   }, [watchlistArray]);
@@ -860,12 +866,12 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const scopedList = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return watchlistArray.filter((item) => {
+      if (isEntryBook(item)) return false;
       if (q && !item.title.toLowerCase().includes(q)) return false;
       if (mediaFilter === 'ALL') return true;
-      if (mediaFilter === 'BOOK') return isEntryBook(item);
       if (mediaFilter === 'MANGA') return isEntryManga(item);
       if (mediaFilter === 'CINEMA') return isEntryCinema(item);
-      return !isEntryBook(item) && !isEntryManga(item) && !isEntryCinema(item);
+      return !isEntryManga(item) && !isEntryCinema(item);
     });
   }, [watchlistArray, mediaFilter, searchQuery]);
 
@@ -964,7 +970,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       {
         value: 'watching',
         label:
-          mediaFilter === 'MANGA' || mediaFilter === 'BOOK'
+          mediaFilter === 'MANGA'
             ? 'Reading'
             : mediaFilter === 'ALL'
             ? 'Active'
@@ -972,7 +978,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       },
       {
         value: 'watch_later',
-        label: mediaFilter === 'MANGA' || mediaFilter === 'BOOK' ? 'Read Later' : 'Watch Later',
+        label: mediaFilter === 'MANGA' ? 'Read Later' : 'Watch Later',
       },
       {value: 'completed', label: 'Completed'},
       {value: 'dropped', label: 'Dropped'},
@@ -986,12 +992,12 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     if (selectedCustomList) {
       const idSet = new Set(selectedCustomList.anilistIds);
       list = watchlistArray.filter((item) => {
+        if (isEntryBook(item)) return false;
         if (!idSet.has(item.anilistId)) return false;
         if (q && !item.title.toLowerCase().includes(q)) return false;
-        if (mediaFilter === 'BOOK' && !isEntryBook(item)) return false;
         if (mediaFilter === 'MANGA' && !isEntryManga(item)) return false;
         if (mediaFilter === 'CINEMA' && !isEntryCinema(item)) return false;
-        if (mediaFilter === 'ANIME' && (isEntryBook(item) || isEntryManga(item) || isEntryCinema(item))) {
+        if (mediaFilter === 'ANIME' && (isEntryManga(item) || isEntryCinema(item))) {
           return false;
         }
         if (!entryMatchesAudio(item)) return false;
@@ -1407,7 +1413,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   };
 
   return (
-    <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-2.5 pb-[calc(9.5rem+env(safe-area-inset-bottom,0px))] lg:pb-12">
+    <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-2 pb-[calc(9.5rem+env(safe-area-inset-bottom,0px))] lg:pb-12">
       {authReady && !user && (
         <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border border-b border-white/[0.06] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -1429,14 +1435,14 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         </div>
       )}
 
-      {/* Row 1: Borderless Underline Category Tabs (All | Anime | Manga | Books | Cinema) + Inline Merge + Franchise Toggle + Share */}
-      <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between flex-nowrap gap-2 border-b border-white/[0.07]">
+      {/* Row 1: Full-width Smoked-Glass Segmented Pill Category Tabs (All | Anime | Manga | Cinema) */}
+      <div className="w-full max-w-full min-w-0 box-border">
         <div
           role="tablist"
           aria-label="List media categories"
-          className="rx-tab-scroll-fade flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar min-w-0 flex-1 max-w-full box-border pr-2"
+          className="w-full grid grid-cols-4 items-center gap-0.5 bg-[#0B0C10]/90 border border-white/[0.08] rounded-full p-1 box-border"
         >
-          {(['ALL', 'ANIME', 'MANGA', 'BOOK', 'CINEMA'] as MediaFilter[]).map((key) => {
+          {(['ALL', 'ANIME', 'MANGA', 'CINEMA'] as MediaFilter[]).map((key) => {
             const isSelected = mediaFilter === key;
             const label =
               key === 'ALL'
@@ -1445,8 +1451,6 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 ? 'Anime'
                 : key === 'MANGA'
                 ? 'Manga'
-                : key === 'BOOK'
-                ? 'Books'
                 : 'Cinema';
             return (
               <button
@@ -1455,100 +1459,28 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => setMediaFilter(key)}
-                className={`relative min-h-[44px] py-2.5 px-3 text-[13.5px] sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`rx-press-spring min-h-[34px] px-2 rounded-full text-[12.5px] sm:text-[13px] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer border ${
                   isSelected
-                    ? 'text-white'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-white/[0.14] border-white/[0.18] text-white font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]'
+                    : 'bg-transparent border-transparent text-zinc-400 hover:text-zinc-200 font-medium'
                 }`}
               >
-                <span>{label}</span>
-                {isSelected && (
-                  <span className="font-mono text-[10px] text-zinc-300 tabular-nums leading-none">
-                    ({franchiseView ? allScopedFranchises.length : mediaTypeCounts[key]})
-                  </span>
-                )}
                 {isSelected && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--rx-accent)] rounded-full"
+                    className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] shrink-0"
                   />
                 )}
+                <span>{label}</span>
               </button>
             );
           })}
         </div>
-
-        <div className="flex items-center gap-1.5 shrink-0 pb-1">
-          {duplicateGroups.length > 0 && (
-            <button
-              type="button"
-              disabled={mergingDuplicates}
-              onClick={() => {
-                setMergingDuplicates(true);
-                void mergeWatchlistDuplicates()
-                  .then((removed) => {
-                    if (removed > 0) {
-                      showToast(
-                        `Merged ${removed} duplicate watchlist ${removed === 1 ? 'entry' : 'entries'} cleanly.`,
-                        'success'
-                      );
-                    }
-                  })
-                  .finally(() => setMergingDuplicates(false));
-              }}
-              title="Merge duplicate entries"
-              className="min-h-[36px] px-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[11px] font-semibold text-amber-200 inline-flex items-center gap-1 disabled:opacity-60 transition whitespace-nowrap"
-            >
-              {mergingDuplicates ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              )}
-              <span>Merge ({duplicateGroups.length})</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setFranchiseView((v) => !v)}
-            title="Group seasons, movies & sequels by franchise"
-            aria-label="Toggle Franchise View"
-            aria-pressed={franchiseView}
-            className={`liquid-glass-pill min-h-[34px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              franchiseView ? 'is-active' : ''
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5 shrink-0" />
-            {franchiseView ? (
-              <>
-                <span className="sm:hidden font-mono text-[11px] tabular-nums">
-                  {franchiseGroups.length}
-                </span>
-                <span className="hidden sm:inline tabular-nums">
-                  Franchises · {franchiseGroups.length}
-                </span>
-              </>
-            ) : (
-              <span className="hidden sm:inline">Franchise View</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleShareCurrentShelf}
-            disabled={filtered.length === 0}
-            aria-label="Share current shelf"
-            title="Share current shelf"
-            className="liquid-glass-pill w-9 h-9 inline-flex items-center justify-center disabled:opacity-45 shrink-0 cursor-pointer"
-          >
-            <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-          </button>
-        </div>
       </div>
 
-      {/* Row 2: Compact Search + Sort & Single Horizontal Shelf Strip */}
+      {/* Row 2: Compact Search + Filters + Sort + Collections + Share & Single Horizontal Shelf Strip */}
       <div className="w-full max-w-full min-w-0 box-border space-y-2">
-        <div className="w-full max-w-full min-w-0 box-border flex flex-row items-center gap-2">
+        <div className="w-full max-w-full min-w-0 box-border flex flex-row items-center gap-1.5">
           <div className="relative flex-1 min-w-0 max-w-full box-border">
             <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -1573,7 +1505,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               }}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter your lists..."
-              className="liquid-glass-input w-full min-h-[38px] rounded-full pl-9 pr-8 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none"
+              className="liquid-glass-input w-full min-h-[36px] rounded-full pl-9 pr-8 text-[13px] text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none"
             />
             {searchQuery && (
               <button
@@ -1595,7 +1527,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               }}
             />
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             {showAudioFilterStrip && (
               <div ref={audioFiltersRef} className="relative">
                 <button
@@ -1604,11 +1536,11 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                   aria-expanded={audioFiltersOpen}
                   aria-haspopup="menu"
                   aria-label="Filter list by audio language"
-                  className={`liquid-glass-pill min-h-[36px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  className={`liquid-glass-pill w-9 h-9 sm:w-auto sm:px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
                     audioFilter !== 'all' || audioFiltersOpen ? 'is-active' : ''
                   }`}
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden sm:inline">
                     {audioFilter === 'all'
                       ? 'Filters'
@@ -1621,7 +1553,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                   {audioFilter !== 'all' && (
                     <span
                       aria-hidden="true"
-                      className="w-1.5 h-1.5 rounded-full bg-white shrink-0 sm:hidden"
+                      className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] shrink-0 sm:hidden absolute top-1.5 right-1.5"
                     />
                   )}
                 </button>
@@ -1670,13 +1602,72 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               ]}
               ariaLabel="Sort my list"
               align="right"
-              className="min-h-[38px]"
+              className="min-h-[36px]"
               onChange={(val) => setSortBy(val)}
             />
+            <button
+              type="button"
+              onClick={() => setFranchiseView((v) => !v)}
+              title="Group seasons, movies & sequels by franchise"
+              aria-label="Toggle Collections view"
+              aria-pressed={franchiseView}
+              className={`liquid-glass-pill w-9 h-9 inline-flex items-center justify-center shrink-0 cursor-pointer relative ${
+                franchiseView ? 'is-active' : ''
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 shrink-0" />
+              {franchiseView && (
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] absolute top-1.5 right-1.5"
+                />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handleShareCurrentShelf}
+              disabled={filtered.length === 0}
+              aria-label="Share current shelf"
+              title="Share current shelf"
+              className="liquid-glass-pill w-9 h-9 inline-flex items-center justify-center disabled:opacity-45 shrink-0 cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5 text-white/85 shrink-0" />
+            </button>
           </div>
         </div>
 
-        <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+        {duplicateGroups.length > 0 && (
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              disabled={mergingDuplicates}
+              onClick={() => {
+                setMergingDuplicates(true);
+                void mergeWatchlistDuplicates()
+                  .then((removed) => {
+                    if (removed > 0) {
+                      showToast(
+                        `Merged ${removed} duplicate watchlist ${removed === 1 ? 'entry' : 'entries'} cleanly.`,
+                        'success'
+                      );
+                    }
+                  })
+                  .finally(() => setMergingDuplicates(false));
+              }}
+              title="Merge duplicate entries"
+              className="min-h-[30px] px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.14] text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition whitespace-nowrap cursor-pointer"
+            >
+              {mergingDuplicates ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Sparkles className="w-3 h-3 text-[var(--rx-accent-bright)]" />
+              )}
+              <span>Merge Duplicates ({duplicateGroups.length})</span>
+            </button>
+          </div>
+        )}
+
+        <div className="rx-momentum-x rx-edge-fade-r w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
           {listTabs.map((tab) => {
             const isActive = !selectedCustomList && activeTab === tab.value;
             return (
@@ -1688,10 +1679,16 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                   setSelectedCustomListId('');
                   setActiveTab(tab.value);
                 }}
-                className={`liquid-glass-pill min-h-[32px] px-3 text-[11px] sm:text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer ${
+                className={`liquid-glass-pill min-h-[32px] px-3 text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer ${
                   isActive ? 'is-active rx-toggle-squash' : ''
                 }`}
               >
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] shrink-0"
+                  />
+                )}
                 <span>{tab.label}</span>
                 <span className="font-mono text-[10px] opacity-80 tabular-nums">
                   {franchiseView ? franchiseStatusCounts[tab.value] : counts[tab.value]}
@@ -1705,10 +1702,11 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               type="button"
               onClick={() => setNewEpsOnly((prev) => !prev)}
               aria-pressed={newEpsOnly}
-              className={`liquid-glass-pill min-h-[32px] px-3 text-[11px] sm:text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer ${
-                newEpsOnly ? 'is-active' : 'text-sky-300'
+              className={`liquid-glass-pill min-h-[32px] px-3 text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer ${
+                newEpsOnly ? 'is-active' : 'text-white/80'
               }`}
             >
+              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] shrink-0" />
               <span>New Eps ({newEpsCount})</span>
             </button>
           )}
@@ -1734,17 +1732,17 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                   <span>{list.name}</span>
                   <span className="font-mono text-[11px] opacity-75">({list.anilistIds.length})</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
+                <HoldToDeleteButton
+                  title={`Hold to delete list ${list.name}`}
+                  ariaLabel={`Hold to delete custom list ${list.name}`}
+                  onConfirm={() => {
                     if (selectedCustomListId === list.id) setSelectedCustomListId('');
                     void deleteCustomList(list.id);
                   }}
-                  aria-label={`Delete custom list ${list.name}`}
-                  className="min-h-[32px] px-2 text-zinc-400 hover:text-rose-400 border-l border-white/[0.12] cursor-pointer"
+                  className="min-h-[32px] px-2 text-zinc-400 hover:text-rose-300 border-l border-white/[0.12] cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
-                </button>
+                </HoldToDeleteButton>
               </div>
             );
           })}
@@ -2575,10 +2573,21 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 <button
                   type="button"
                   onClick={() => void handleCopyShareUrl()}
-                  className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                  className={`rx-pill-cta min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 ${
+                    copiedShare ? 'rx-liquid-copy-sheen' : ''
+                  }`}
                 >
-                  {copiedShare ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedShare ? 'Copied!' : 'Copy Share Link'}</span>
+                  {copiedShare ? (
+                    <span className="rx-icon-pop inline-flex items-center gap-1.5">
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Copied!</span>
+                    </span>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy Share Link</span>
+                    </>
+                  )}
                 </button>
               </div>
             </div>

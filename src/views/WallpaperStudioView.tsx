@@ -43,6 +43,7 @@ import {
 } from 'firebase/firestore';
 import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
 import {ObsidianBottomSheet} from '../components/ObsidianPopovers';
+import {LiquidGlassLoader} from '../components/LiquidGlassLoader';
 import {HoldToConfirmButton, MorphProgressButton} from '../components/MicroInteractions';
 import {useVault} from '../context/VaultContext';
 import {db, formatFirestoreErrorMessage, isOwnerAuthUser} from '../lib/firebase';
@@ -2661,16 +2662,18 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                     className="w-full rounded-2xl bg-[#0D0E12] hover:bg-[#13151C] px-5 py-8 flex flex-col items-center justify-center gap-2 text-center transition-colors disabled:opacity-60"
                   >
                     {compressingUpload ? (
-                      <Loader2 className="w-6 h-6 animate-spin text-zinc-300" />
+                      <LiquidGlassLoader label="Optimizing image…" variant="orbs" size="sm" />
                     ) : (
-                      <Upload className="w-6 h-6 text-zinc-300" />
+                      <>
+                        <Upload className="w-6 h-6 text-zinc-300" />
+                        <div className="space-y-0.5">
+                          <div className="text-sm font-semibold text-white">
+                            Tap to choose image
+                          </div>
+                          <div className="text-xs text-zinc-500">PNG, JPG, or WebP</div>
+                        </div>
+                      </>
                     )}
-                    <div className="space-y-0.5">
-                      <div className="text-sm font-semibold text-white">
-                        {compressingUpload ? 'Optimizing image...' : 'Tap to choose image'}
-                      </div>
-                      <div className="text-xs text-zinc-500">PNG, JPG, or WebP</div>
-                    </div>
                   </button>
                 )}
 

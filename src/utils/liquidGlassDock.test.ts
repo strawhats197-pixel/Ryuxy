@@ -78,40 +78,40 @@ describe('liquidGlassDock helpers', () => {
   });
 
   it('maintains balanced flagship dock geometry constants', () => {
-    assert.equal(DOCK_HEIGHT_PX, 56);
+    assert.equal(DOCK_HEIGHT_PX, 60);
     assert.equal(DOCK_COMPACT_HEIGHT_PX, 46);
-    assert.equal(COLLAPSED_ORB_SIZE_PX, 56);
+    assert.equal(COLLAPSED_ORB_SIZE_PX, 60);
     assert.equal(RYU_DOCK_CLEARANCE_PX, 78);
   });
 
-  it('exposes the exact 5 plush profile menu items with subtitles', () => {
+  it('exposes the exact 6 plush profile menu items with Wallpapers & PFPs under Themes', () => {
     assert.deepEqual(
       PROFILE_MENU_ITEMS.map((i) => ({ label: i.label, subtitle: i.subtitle })),
       [
         { label: 'Profile', subtitle: 'Stats, Sequence & Wrapped' },
         { label: 'Themes', subtitle: 'Colors, Aura & Playback' },
+        { label: 'Wallpapers & PFPs', subtitle: '4K art & character avatars' },
         { label: 'Extensions', subtitle: 'Stream sources & add-ons' },
         { label: 'AI & Key', subtitle: 'Raphael & Gemini API key' },
         { label: 'Backup', subtitle: 'Export & restore library' },
       ]
     );
     assert.equal(mapProfileMenuToSection('appearance'), 'appearance');
+    assert.equal(mapProfileMenuToSection('wallpapers'), 'wallpapers');
     assert.equal(mapProfileMenuToSection('updates'), 'updates');
     assert.equal(getProfileSectionLabel('account'), 'Profile');
     assert.equal(getProfileSectionLabel('appearance'), 'Themes');
+    assert.equal(getProfileSectionLabel('wallpapers'), 'Wallpapers & PFPs');
     assert.equal(getProfileSectionLabel('extensions'), 'Extensions');
     assert.equal(getProfileSectionLabel('ai'), 'AI & Key');
     assert.equal(getProfileSectionLabel('updates'), 'Backup');
     assert.equal(getProfileSectionLabel(undefined), 'Profile');
   });
 
-  it('handles scroll-shrink state cleanly with direction deadzone and menu lock', () => {
+  it('keeps scroll-shrink permanently disabled so active orb and label stay visible', () => {
     assert.equal(resolveScrollShrink(0, 120, true, false), false);
-    assert.equal(resolveScrollShrink(16, 0, false, false), false);
-    assert.equal(resolveScrollShrink(80, 40, false, false), true);
-    assert.equal(resolveScrollShrink(83, 80, true, false), true);
-    assert.equal(resolveScrollShrink(83, 80, false, false), false);
-    assert.equal(resolveScrollShrink(60, 120, true, false), false);
+    assert.equal(resolveScrollShrink(80, 40, false, false), false);
+    assert.equal(resolveScrollShrink(300, 100, true, false), false);
     assert.equal(resolveScrollShrink(300, 100, true, true), false);
   });
 

@@ -26,6 +26,7 @@ import {AIRecommenderPanel} from '../components/AIRecommenderPanel';
 import {AnimeCard, CardBadgePrefs} from '../components/AnimeCard';
 import {ObsidianBottomSheet, ObsidianSortSelect} from '../components/ObsidianPopovers';
 import {MiniSkeletonLoader} from '../components/MiniSkeletonLoader';
+import {LiquidGlassLoader} from '../components/LiquidGlassLoader';
 import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
 import {RyuxyLoader} from '../components/RyuxyLoader';
 import {ScrollTopPill} from '../components/ScrollTopPill';
@@ -1656,9 +1657,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               </div>
 
               {diceLoading ? (
-                <div className="py-12 flex flex-col items-center justify-center gap-3 text-[var(--rx-text-muted)]">
-                  <Loader2 className="w-7 h-7 animate-spin text-[var(--rx-accent-bright)]" />
-                  <span className="text-xs font-medium">Rolling the Ryuxy dice...</span>
+                <div className="py-12 flex items-center justify-center">
+                  <LiquidGlassLoader label="Rolling the Ryuxy dice…" variant="bar" />
                 </div>
               ) : diceError ? (
                 <div className="rounded-2xl bg-rose-500/10 border border-rose-500/30 p-4 text-center space-y-2">

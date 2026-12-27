@@ -27,10 +27,9 @@ import {
 } from '../components/icons/RyuxyIcons';
 import {useAppUpdater} from '../context/AppUpdateContext';
 import {MonarchStagedBuildCard} from '../components/MonarchStagedBuildCard';
-import {MiniSkeletonLoader} from '../components/MiniSkeletonLoader';
+import {LiquidGlassRailSkeleton, LiquidGlassSkeleton} from '../components/LiquidGlassLoader';
 import {buildGlidingLensTransform} from '../utils/motionPhysics';
 import {useVault} from '../context/VaultContext';
-import {ANIME_QUOTES, getDailyAnimeQuoteIndex} from '../data/animeQuotes';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {usePullToRefresh} from '../hooks/usePullToRefresh';
 import {
@@ -46,19 +45,19 @@ import {
   getCurrentAndNextSeason,
   getPreferredTitle,
   isMangaMedia,
+  searchManga,
   stripHtml,
 } from '../services/anilist';
 import {deriveLinkAudioTracks} from '../services/sheets';
 import {APP_VERSION, fetchServerVersionInfo} from '../services/appMeta';
 import {
   buildContinueMediaItems,
-  buildSquadActivityItems,
   selectTopRatedSeasonalAnime,
 } from '../services/homeSections';
 import {isBookMedia} from '../services/mediaUtils';
 import {dedupeUpcomingMedia} from '../services/part4Logic';
 import {scheduleIdleWork} from '../services/idleSchedule';
-import {isCinemaMedia} from '../services/tmdb';
+import {fetchTrendingCinema, isCinemaMedia} from '../services/tmdb';
 import {isTelegramUrl} from '../services/videoLauncher';
 import {
   AiringScheduleItem,
@@ -83,6 +82,8 @@ const HOME_SWR_TTL_MS = 15 * 60 * 1000;
 interface HomeSwrSnapshot {
   ts: number;
   trending: AnimeMedia[];
+  trendingCinema?: AnimeMedia[];
+  trendingManga?: AnimeMedia[];
   airingToday: AiringScheduleItem[];
   weeklyAllAiring: AiringScheduleItem[];
   upcoming: AnimeMedia[];
@@ -107,7 +108,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onSelectAnime,
   onSelectAnimeId,
   onOpenExploreUpcoming,
-  onOpenWallpapers,
 }) => {
   const {
     user,
@@ -120,9 +120,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
     directLinks,
     preferences,
     spotlightOverride,
-    friendProfiles,
-    groupWatchlist,
-    openPublicProfile,
     refreshSocialDirectory,
   } = useVault();
   const {
@@ -135,6 +132,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const initialSwr = useMemo(() => loadHomeSwr(), []);
   const [trending, setTrending] = useState<AnimeMedia[]>(() => initialSwr?.trending ?? []);
+  const [trendingCinema, setTrendingCinema] = useState<AnimeMedia[]>(
+    () => initialSwr?.trendingCinema ?? []
+  );
+  const [trendingManga, setTrendingManga] = useState<AnimeMedia[]>(
+    () => initialSwr?.trendingManga ?? []
+  );
   const [spotlightMedia, setSpotlightMedia] = useState<AnimeMedia | null>(null);
   const [airingToday, setAiringToday] = useState<AiringScheduleItem[]>(() => initialSwr?.airingToday ?? []);
   const [weeklyAllAiring, setWeeklyAllAiring] = useState<AiringScheduleItem[]>(() => initialSwr?.weeklyAllAiring ?? []);
@@ -155,9 +158,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   }, [scheduleScope]);
   const [dismissedAnnouncementMsg, setDismissedAnnouncementMsg] = useState('');
   const [dismissedUpdateBanner, setDismissedUpdateBanner] = useState(false);
-  const [quoteOffset, setQuoteOffset] = useState(0);
-  const [quoteExpanded, setQuoteExpanded] = useState(false);
-  const [quoteSpinAngle, setQuoteSpinAngle] = useState(0);
   const [serverVersion, setServerVersion] = useState<string | null>(null);
   const currentSeasonMeta = useMemo(() => getCurrentAndNextSeason().current, []);
   const [upcoming, setUpcoming] = useState<AnimeMedia[]>(() => initialSwr?.upcoming ?? []);
@@ -198,17 +198,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const continueItems = useMemo(
     () => buildContinueMediaItems(watchlistArray, 10),
     [watchlistArray]
-  );
-
-  const squadActivityItems = useMemo(
-    () =>
-      buildSquadActivityItems({
-        currentUid: user?.uid ?? null,
-        friendProfiles,
-        groupWatchlist,
-        limit: 12,
-      }),
-    [user?.uid, friendProfiles, groupWatchlist]
   );
 
   const topRatedSeasonal = useMemo(
@@ -281,18 +270,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
           setLoading(false);
         }
 
-        // Defer secondary airing & upcoming feeds until idle when pulling initial cold load
+        // Defer secondary airing, upcoming, cinema & manga feeds until idle when pulling initial cold load
         const loadSecondary = async () => {
           if (!checkActive()) return;
-          const [airingSettled, upSettled, weeklySettled] = await Promise.allSettled([
-            fetchAiringToday(48),
-            fetchUpcomingAnime(1, 12),
-            fetchWeeklyAllAiring(),
-          ]);
+          const [airingSettled, upSettled, weeklySettled, cinemaSettled, mangaSettled] =
+            await Promise.allSettled([
+              fetchAiringToday(48),
+              fetchUpcomingAnime(1, 12),
+              fetchWeeklyAllAiring(),
+              fetchTrendingCinema('all', 1),
+              searchManga({sort: 'TRENDING_DESC', page: 1, perPage: 12}),
+            ]);
           if (!checkActive()) return;
           const airingRes = airingSettled.status === 'fulfilled' ? airingSettled.value : [];
           const upRes = upSettled.status === 'fulfilled' ? upSettled.value : [];
           const weeklyAllRes = weeklySettled.status === 'fulfilled' ? weeklySettled.value : [];
+          const cinemaRes =
+            cinemaSettled.status === 'fulfilled' ? cinemaSettled.value.items || [] : [];
+          const mangaRes = mangaSettled.status === 'fulfilled' ? mangaSettled.value : [];
 
           const seen = new Set<number>();
           const dedupAiring = airingRes
@@ -307,11 +302,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
           if (dedupAiring.length > 0) setAiringToday(dedupAiring);
           if (nextWeekly.length > 0) setWeeklyAllAiring(nextWeekly);
           if (upRes.length > 0) setUpcoming(upRes);
+          if (cinemaRes.length > 0) setTrendingCinema(cinemaRes);
+          if (mangaRes.length > 0) setTrendingManga(mangaRes);
 
           try {
             const snapshot: HomeSwrSnapshot = {
               ts: Date.now(),
               trending: trendRes.length > 0 ? trendRes : initialSwr?.trending ?? [],
+              trendingCinema:
+                cinemaRes.length > 0 ? cinemaRes : initialSwr?.trendingCinema ?? [],
+              trendingManga:
+                mangaRes.length > 0 ? mangaRes : initialSwr?.trendingManga ?? [],
               airingToday: dedupAiring.length > 0 ? dedupAiring : initialSwr?.airingToday ?? [],
               weeklyAllAiring: nextWeekly.length > 0 ? nextWeekly : initialSwr?.weeklyAllAiring ?? [],
               upcoming: upRes.length > 0 ? upRes : initialSwr?.upcoming ?? [],
@@ -474,10 +475,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
   }, [spotlightOverride]);
 
   const heroSlides = useMemo(() => {
-    const base = trending.slice(0, 5);
-    if (!spotlightMedia) return base;
-    return [spotlightMedia, ...base.filter((m) => m.id !== spotlightMedia.id)].slice(0, 5);
-  }, [trending, spotlightMedia]);
+    const interleaved: AnimeMedia[] = [];
+    const seen = new Set<number>();
+    const pushUnique = (item?: AnimeMedia) => {
+      if (!item || seen.has(item.id)) return;
+      seen.add(item.id);
+      interleaved.push(item);
+    };
+    if (spotlightMedia) pushUnique(spotlightMedia);
+    // Rotate Spotlight across Anime, Cinema (Movies/TV/K-Dramas), and Manga
+    pushUnique(trending[0]);
+    pushUnique(trendingCinema[0]);
+    pushUnique(trendingManga[0]);
+    pushUnique(trending[1]);
+    pushUnique(trendingCinema[1]);
+    pushUnique(trendingManga[1]);
+    for (const a of trending) {
+      if (interleaved.length >= 6) break;
+      pushUnique(a);
+    }
+    return interleaved.slice(0, 6);
+  }, [trending, trendingCinema, trendingManga, spotlightMedia]);
   const safeHeroIdx = heroSlides.length > 0 ? heroIdx % heroSlides.length : 0;
   const currentHero = heroSlides[safeHeroIdx] ?? null;
   const isPinnedHeroSlide = Boolean(spotlightMedia && currentHero?.id === spotlightMedia.id);
@@ -569,7 +587,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
       announcement.message.trim() &&
       dismissedAnnouncementMsg !== announcement.message
   );
-  const dailyQuote = ANIME_QUOTES[getDailyAnimeQuoteIndex(quoteOffset)];
 
   const handlePullRefresh = useCallback(async () => {
     const ids = watchingIdsKey ? watchingIdsKey.split(',').map(Number).filter(Boolean) : [];
@@ -633,10 +650,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onTouchStart={handleHeroTouchStart}
         onTouchMove={handleHeroTouchMove}
         onTouchEnd={handleHeroTouchEnd}
-        className="rx-hero-depth relative -mx-3 sm:mx-0 w-[calc(100%+1.5rem)] sm:w-full max-w-none sm:max-w-full min-w-0 box-border rounded-b-[28px] sm:rounded-3xl overflow-hidden bg-[#06070B] border-b border-white/[0.08] sm:border min-h-[348px] sm:min-h-[360px] flex items-end select-none"
+        className="rx-hero-depth rx-keep-white relative -mx-3 sm:mx-0 w-[calc(100%+1.5rem)] sm:w-full max-w-none sm:max-w-full min-w-0 box-border rounded-b-[28px] sm:rounded-3xl overflow-hidden bg-[#06070B] border-b border-white/[0.08] sm:border min-h-[348px] sm:min-h-[360px] flex items-end select-none"
       >
         {loading && !currentHero ? (
-          <div className="w-full h-[348px] sm:h-[360px] bg-white/[0.04] animate-pulse" />
+          <LiquidGlassSkeleton className="w-full h-[348px] sm:h-[360px]" rounded="rounded-none" />
         ) : currentHero ? (
           <>
             {!preferences.dataSaver ? (
@@ -683,7 +700,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     )}
                   </>
                 ) : (
-                  <span>Spotlight #{safeHeroIdx + 1}</span>
+                  <span>
+                    {isCinemaMedia(currentHero)
+                      ? 'Cinema Spotlight'
+                      : isMangaMedia(currentHero)
+                      ? 'Manga Spotlight'
+                      : 'Anime Spotlight'}
+                  </span>
                 )}
                 {heroResolvedRating && heroResolvedRating.source !== 'tmdb' ? (
                   <>
@@ -712,7 +735,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <span>{currentHero.format?.replace('_', ' ') || 'TV'}</span>
                 <span aria-hidden="true" className="text-white/25">·</span>
                 <span>
-                  {currentHero.episodes ? `${currentHero.episodes} Episodes` : 'Ongoing'}
+                  {isMangaMedia(currentHero)
+                    ? currentHero.chapters
+                      ? `${currentHero.chapters} Chapters`
+                      : 'Ongoing'
+                    : currentHero.format === 'MOVIE'
+                    ? currentHero.seasonYear || currentHero.startDate?.year || 'Movie'
+                    : currentHero.episodes
+                    ? `${currentHero.episodes} Episodes`
+                    : 'Ongoing'}
                 </span>
                 {currentHero.genres.length > 0 && (
                   <>
@@ -949,9 +980,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     disabled={isBusy}
                     onClick={() => void handleQuickIncrement(item.entry)}
                     aria-label={`Increment progress for ${item.entry.title} by 1 ${item.unitLabel}`}
-                    className="min-h-[34px] px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)]/25 border border-[var(--rx-accent)]/40 text-[11px] font-mono font-bold text-white shrink-0 whitespace-nowrap disabled:opacity-60 transition-colors"
+                    className="min-h-[34px] px-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.11] border border-white/[0.12] text-[11px] font-mono font-medium text-white shrink-0 whitespace-nowrap disabled:opacity-60 transition-colors"
                   >
-                    +1 {item.unitLabel}
+                    <span className="text-[var(--rx-accent-bright)] font-semibold">+1</span> {item.unitLabel}
                   </button>
                 </article>
               );
@@ -972,7 +1003,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {loading && topRatedSeasonal.length === 0 ? (
-          <MiniSkeletonLoader label="Ranking seasonal leaders…" size={88} />
+          <LiquidGlassRailSkeleton count={5} />
         ) : topRatedSeasonal.length === 0 ? (
           <div className="rounded-2xl bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] px-4 py-3">
             <p className="text-xs text-slate-400">
@@ -1001,7 +1032,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={`top-season-${anime.id}`}
                   className="w-36 sm:w-40 shrink-0 flex flex-col gap-2"
                 >
-                  <div className="relative aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08] overflow-hidden group">
+                  <div className="rx-keep-white relative aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08] overflow-hidden group">
                     <button
                       type="button"
                       onClick={() => onSelectAnime(anime)}
@@ -1032,10 +1063,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       onClick={() => handleToggleWatchLater(anime)}
                       aria-label={isSaved ? `${title} saved` : `Add ${title} to Watch Later`}
                       title={isSaved ? 'Saved in your list' : 'Quick add to Watch Later'}
-                      className={`rx-press-spring absolute top-2 right-2 w-7 h-7 rounded-lg backdrop-blur-md border flex items-center justify-center transition-colors ${
+                      className={`rx-press-spring absolute top-2 right-2 w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
                         isSaved
-                          ? 'bg-emerald-500/85 border-emerald-300/60 text-white'
-                          : 'bg-black/75 hover:bg-[var(--rx-accent)] border-white/20 text-white'
+                          ? 'bg-[#0B0D12]/90 border-white/[0.18] text-[var(--rx-accent-bright)]'
+                          : 'bg-black/80 hover:bg-white/[0.14] border-white/20 text-white'
                       }`}
                     >
                       <span key={isSaved ? 'saved' : 'unsaved'} className="rx-icon-pop">
@@ -1064,79 +1095,200 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
-      {/* 4. Squad Activity — auto-hidden when empty */}
-      {squadActivityItems.length > 0 && (
-        <section aria-label="Squad Activity" className="w-full max-w-full min-w-0 box-border space-y-2.5">
-          <div className="flex items-center justify-between gap-3 min-w-0">
+      {/* 4. Trending Movies, TV & K-Dramas */}
+      {(loading || trendingCinema.length > 0) && (
+        <section
+          aria-label="Trending Movies, TV and K-Dramas"
+          className="w-full max-w-full min-w-0 box-border space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-4 min-w-0">
             <h2 className="font-display text-[15px] sm:text-base font-semibold tracking-tight text-white truncate">
-              Squad Activity
+              Trending Movies, TV &amp; K-Dramas
             </h2>
-            <span className="text-[11px] text-zinc-500 font-mono tabular-nums shrink-0">
-              {squadActivityItems.length} recent
-            </span>
+            <span className="text-[11px] text-zinc-500 font-mono shrink-0">Cinema</span>
           </div>
 
-          <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex gap-2.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1">
-            {squadActivityItems.map((act) => (
-              <article
-                key={act.id}
-                className="w-[244px] sm:w-[260px] shrink-0 snap-start rounded-2xl bg-[#0B0C10] border border-white/[0.06] p-3 flex flex-col gap-2"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => openPublicProfile(act.uid)}
-                    className="flex items-center gap-2 min-w-0 flex-1 text-left group"
+          {loading && trendingCinema.length === 0 ? (
+            <LiquidGlassRailSkeleton count={5} />
+          ) : (
+            <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
+              {trendingCinema.slice(0, 12).map((item) => {
+                const title = getPreferredTitle(item.title);
+                const coverSrc = preferences.dataSaver
+                  ? item.coverImage?.large || item.coverImage?.extraLarge || ''
+                  : item.coverImage?.extraLarge || item.coverImage?.large || '';
+                const entryStatus = watchlist[item.id]?.status;
+                const isSaved =
+                  entryStatus === 'watch_later' ||
+                  entryStatus === 'watching' ||
+                  entryStatus === 'completed';
+                const year = item.seasonYear || item.startDate?.year;
+                const kindLabel = item.format === 'MOVIE' ? 'Movie' : 'Series';
+                return (
+                  <article
+                    key={`trend-cinema-${item.id}`}
+                    className="w-36 sm:w-40 shrink-0 flex flex-col gap-2"
                   >
-                    {act.avatarUrl ? (
-                      <img
-                        src={act.avatarUrl}
-                        alt={act.displayName}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-7 h-7 rounded-full object-cover ring-1 ring-white/15 shrink-0 bg-[#121624]"
-                      />
-                    ) : (
-                      <span className="w-7 h-7 rounded-full bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[11px] font-bold text-[var(--rx-accent-text)] flex items-center justify-center shrink-0">
-                        {act.displayName.slice(0, 1).toUpperCase()}
-                      </span>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold text-white truncate group-hover:text-[var(--rx-accent-text)] transition-colors">
-                        {act.displayName}
-                      </div>
-                      <div className="text-[10.5px] font-mono text-amber-300 tabular-nums truncate">
-                        {act.actionLabel}
-                      </div>
+                    <div className="rx-keep-white relative aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08] overflow-hidden group">
+                      <button
+                        type="button"
+                        onClick={() => onSelectAnime(item)}
+                        className="block w-full h-full text-left active:scale-[0.98] transition-transform duration-150"
+                      >
+                        {coverSrc && (
+                          <img
+                            src={coverSrc}
+                            alt={title}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        )}
+                        <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/90 via-black/35 to-transparent pointer-events-none" />
+                        <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between gap-1 text-[10.5px] font-mono tabular-nums min-w-0">
+                          <span className="text-sky-300 font-semibold drop-shadow-sm shrink-0">
+                            {kindLabel}
+                          </span>
+                          <span className="text-slate-200 font-medium drop-shadow-sm truncate">
+                            {year || 'New'}
+                          </span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleWatchLater(item)}
+                        aria-label={isSaved ? `${title} saved` : `Add ${title} to Watch Later`}
+                        className={`rx-press-spring absolute top-2 right-2 w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
+                          isSaved
+                            ? 'bg-[#0B0D12]/90 border-white/[0.18] text-[var(--rx-accent-bright)]'
+                            : 'bg-black/80 hover:bg-white/[0.14] border-white/20 text-white'
+                        }`}
+                      >
+                        <span key={isSaved ? 'saved' : 'unsaved'} className="rx-icon-pop">
+                          {isSaved ? (
+                            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                          ) : (
+                            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                          )}
+                        </span>
+                      </button>
                     </div>
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => onSelectAnime(item)}
+                      className="text-left block w-full px-0.5"
+                    >
+                      <h3 className="font-display text-xs sm:text-[13px] font-semibold text-white line-clamp-2 leading-snug hover:text-[var(--rx-accent-text)] transition-colors">
+                        {title}
+                      </h3>
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
-                <button
-                  type="button"
-                  onClick={() => onSelectAnimeId(act.anilistId)}
-                  className="flex items-center gap-2.5 min-w-0 text-left rounded-xl bg-white/[0.03] hover:bg-white/[0.06] p-1.5 transition-colors group"
-                >
-                  <div className="w-9 h-12 rounded-lg overflow-hidden bg-[#070911] ring-1 ring-inset ring-white/[0.08] shrink-0">
-                    {act.coverImage ? (
-                      <img
-                        src={act.coverImage}
-                        alt={act.title}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : null}
-                  </div>
-                  <span className="font-display text-xs font-semibold text-slate-100 line-clamp-2 leading-snug group-hover:text-white">
-                    {act.title}
-                  </span>
-                </button>
-              </article>
-            ))}
+      {/* 4b. Trending Manga & Manhwa */}
+      {(loading || trendingManga.length > 0) && (
+        <section
+          aria-label="Trending Manga and Manhwa"
+          className="w-full max-w-full min-w-0 box-border space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-4 min-w-0">
+            <h2 className="font-display text-[15px] sm:text-base font-semibold tracking-tight text-white truncate">
+              Trending Manga &amp; Manhwa
+            </h2>
+            <span className="text-[11px] text-zinc-500 font-mono shrink-0">Reading</span>
           </div>
+
+          {loading && trendingManga.length === 0 ? (
+            <LiquidGlassRailSkeleton count={5} />
+          ) : (
+            <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
+              {trendingManga.slice(0, 12).map((item) => {
+                const title = getPreferredTitle(item.title);
+                const coverSrc = preferences.dataSaver
+                  ? item.coverImage?.large || item.coverImage?.extraLarge || ''
+                  : item.coverImage?.extraLarge || item.coverImage?.large || '';
+                const entryStatus = watchlist[item.id]?.status;
+                const isSaved =
+                  entryStatus === 'watch_later' ||
+                  entryStatus === 'watching' ||
+                  entryStatus === 'completed';
+                const chText = item.chapters ? `${item.chapters} ch` : 'Ongoing';
+                const scoreText =
+                  typeof item.averageScore === 'number' && item.averageScore > 0
+                    ? `★ ${(item.averageScore / 10).toFixed(1)}`
+                    : item.countryOfOrigin === 'KR'
+                    ? 'Manhwa'
+                    : 'Manga';
+                return (
+                  <article
+                    key={`trend-manga-${item.id}`}
+                    className="w-36 sm:w-40 shrink-0 flex flex-col gap-2"
+                  >
+                    <div className="rx-keep-white relative aspect-[2/3] w-full rounded-xl bg-[var(--rx-surface)] ring-1 ring-inset ring-white/[0.08] overflow-hidden group">
+                      <button
+                        type="button"
+                        onClick={() => onSelectAnime(item)}
+                        className="block w-full h-full text-left active:scale-[0.98] transition-transform duration-150"
+                      >
+                        {coverSrc && (
+                          <img
+                            src={coverSrc}
+                            alt={title}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        )}
+                        <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/90 via-black/35 to-transparent pointer-events-none" />
+                        <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between gap-1 text-[10.5px] font-mono tabular-nums min-w-0">
+                          <span className="text-amber-300 font-bold drop-shadow-sm shrink-0">
+                            {scoreText}
+                          </span>
+                          <span className="text-slate-200 font-medium drop-shadow-sm truncate">
+                            {chText}
+                          </span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleWatchLater(item)}
+                        aria-label={isSaved ? `${title} saved` : `Add ${title} to Read Later`}
+                        className={`rx-press-spring absolute top-2 right-2 w-7 h-7 rounded-lg border flex items-center justify-center transition-colors ${
+                          isSaved
+                            ? 'bg-[#0B0D12]/90 border-white/[0.18] text-[var(--rx-accent-bright)]'
+                            : 'bg-black/80 hover:bg-white/[0.14] border-white/20 text-white'
+                        }`}
+                      >
+                        <span key={isSaved ? 'saved' : 'unsaved'} className="rx-icon-pop">
+                          {isSaved ? (
+                            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                          ) : (
+                            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                          )}
+                        </span>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onSelectAnime(item)}
+                      className="text-left block w-full px-0.5"
+                    >
+                      <h3 className="font-display text-xs sm:text-[13px] font-semibold text-white line-clamp-2 leading-snug hover:text-[var(--rx-accent-text)] transition-colors">
+                        {title}
+                      </h3>
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 
@@ -1170,13 +1322,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 userToggledScheduleRef.current = true;
                 setScheduleScope('watching');
               }}
-              className={`rx-press-spring relative z-10 min-h-[30px] px-3 rounded-full text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
+              className={`rx-press-spring relative z-10 min-h-[30px] px-3 rounded-full text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                 scheduleScope === 'watching'
-                  ? 'rx-segmented-tab-active'
+                  ? 'rx-segmented-tab-active text-white'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              My Watching
+              {scheduleScope === 'watching' && (
+                <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] shrink-0" />
+              )}
+              <span>My Watching</span>
             </button>
             <button
               type="button"
@@ -1186,13 +1341,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 userToggledScheduleRef.current = true;
                 setScheduleScope('all');
               }}
-              className={`rx-press-spring relative z-10 min-h-[30px] px-3 rounded-full text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
+              className={`rx-press-spring relative z-10 min-h-[30px] px-3 rounded-full text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                 scheduleScope === 'all'
-                  ? 'rx-segmented-tab-active'
+                  ? 'rx-segmented-tab-active text-white'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              All Airing
+              {scheduleScope === 'all' && (
+                <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] shrink-0" />
+              )}
+              <span>All Airing</span>
             </button>
           </div>
         </div>
@@ -1227,7 +1385,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {loading && (weeklyByDay[selectedWeekday]?.length ?? 0) === 0 ? (
-          <MiniSkeletonLoader label="Syncing schedule…" size={84} />
+          <LiquidGlassRailSkeleton count={5} cardWidthClass="w-[126px] sm:w-[138px]" />
         ) : (weeklyByDay[selectedWeekday]?.length ?? 0) === 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-2 py-3">
             <p className="text-xs text-zinc-400">
@@ -1384,83 +1542,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
-      {/* 7. Wallpapers & PFPs Promo Banner */}
-      {onOpenWallpapers && (() => {
-        const previewPrimary =
-          heroSlides[0]?.coverImage?.large ||
-          trending[0]?.coverImage?.large ||
-          FALLBACK_HERO;
-        const previewSecondary =
-          heroSlides[1]?.coverImage?.large ||
-          trending[1]?.coverImage?.large ||
-          previewPrimary;
-        return (
-          <button
-            type="button"
-            onClick={onOpenWallpapers}
-            className="w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-[#0B0E18] hover:bg-[#101524] border border-white/12 hover:border-[var(--rx-accent)]/50 px-3.5 py-3 flex items-center justify-between gap-3 transition-all duration-150 active:scale-[0.98] text-left group"
-          >
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <div className="relative w-14 h-12 shrink-0">
-                <div className="absolute left-0 top-0 w-8 h-12 rounded-lg overflow-hidden ring-1 ring-inset ring-white/[0.08] border border-slate-300/45 bg-[#121624] -rotate-3">
-                  <img
-                    src={previewPrimary}
-                    alt=""
-                    aria-hidden="true"
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      e.currentTarget.onerror = null;
-                      if (FALLBACK_HERO) {
-                        e.currentTarget.src = FALLBACK_HERO;
-                      } else {
-                        e.currentTarget.style.display = 'none';
-                      }
-                    }}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="absolute right-0 bottom-0 w-8 h-8 rounded-full overflow-hidden border-2 border-amber-300/75 bg-[#121624] shadow-md">
-                  <img
-                    src={previewSecondary}
-                    alt=""
-                    aria-hidden="true"
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      e.currentTarget.onerror = null;
-                      if (FALLBACK_HERO) {
-                        e.currentTarget.src = FALLBACK_HERO;
-                      } else {
-                        e.currentTarget.style.display = 'none';
-                      }
-                    }}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <div className="font-display text-sm sm:text-base font-bold text-white truncate group-hover:text-[var(--rx-accent-text)] transition-colors">
-                  Wallpapers &amp; PFPs
-                </div>
-                <div className="text-[11px] text-slate-400 truncate">
-                  4K Wallpapers · Character PFPs
-                </div>
-              </div>
-            </div>
-
-            <span className="liquid-glass-cta min-h-[34px] px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0">
-              <span>Explore</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </span>
-          </button>
-        );
-      })()}
-
-      {/* 8. Upcoming & Coming Soon */}
+      {/* 7. Upcoming & Coming Soon */}
       <section className="w-full max-w-full min-w-0 box-border space-y-2.5">
         <div className="flex items-center justify-between gap-4 min-w-0">
           <h2 className="font-display text-[15px] sm:text-base font-semibold tracking-tight text-white truncate">
@@ -1475,7 +1557,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {loading ? (
-          <MiniSkeletonLoader label="Scanning upcoming…" size={88} />
+          <LiquidGlassRailSkeleton count={5} cardWidthClass="w-36 sm:w-44" />
         ) : (
           <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
             {dedupeUpcomingMedia(upcoming).slice(0, 12).map((anime) => {
@@ -1489,7 +1571,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={anime.id}
                   className="w-36 sm:w-44 shrink-0 flex flex-col gap-1.5"
                 >
-                  <div className="relative aspect-[2/3] w-full rounded-xl bg-[#0D0E12] overflow-hidden group">
+                  <div className="rx-keep-white relative aspect-[2/3] w-full rounded-xl bg-[#0D0E12] overflow-hidden group">
                     <button
                       type="button"
                       onClick={() => onSelectAnime(anime)}
@@ -1514,14 +1596,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           ? `Remove reminder for ${title}`
                           : `Remind me when ${title} airs`
                       }
-                      className={`absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center transition-colors backdrop-blur-sm ${
+                      className={`absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
                         reminded
                           ? 'rx-theme-active-pill'
-                          : 'bg-black/65 hover:bg-black/80 text-white'
+                          : 'bg-black/75 hover:bg-black/90 text-white'
                       }`}
                     >
                       {reminded ? (
-                        <BellRing className="w-3.5 h-3.5" />
+                        <BellRing className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
                       ) : (
                         <Bell className="w-3.5 h-3.5" />
                       )}
@@ -1546,62 +1628,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         )}
       </section>
-
-      {/* 9. Daily Anime Quote (Bottom of Home) */}
-      {dailyQuote && (
-        <section
-          aria-label="Daily Anime Quote"
-          className="flex items-center gap-2.5 rounded-xl bg-white/[0.035] py-2.5 px-3 min-w-0"
-        >
-          <span
-            aria-hidden="true"
-            className="w-[2.5px] self-stretch rounded-full bg-[var(--rx-accent)]/75 shrink-0"
-          />
-          <button
-            type="button"
-            onClick={() => setQuoteExpanded((prev) => !prev)}
-            aria-expanded={quoteExpanded}
-            className="min-w-0 flex-1 text-left cursor-pointer focus:outline-none group"
-          >
-            <blockquote
-              className={`text-[12px] sm:text-[13px] italic leading-snug text-slate-100/95 transition-colors group-hover:text-white ${
-                quoteExpanded ? '' : 'line-clamp-2'
-              }`}
-            >
-              “{dailyQuote.quote}”
-            </blockquote>
-            <div className="mt-0.5 flex items-center gap-1 text-[10.5px] text-slate-400 min-w-0">
-              <span className="font-medium text-[var(--rx-accent-text)]/90 truncate">
-                — {dailyQuote.character}
-              </span>
-              {dailyQuote.anime && (
-                <>
-                  <span aria-hidden="true" className="opacity-50 shrink-0">
-                    ·
-                  </span>
-                  <span className="truncate">{dailyQuote.anime}</span>
-                </>
-              )}
-            </div>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setQuoteOffset((n) => n + 1);
-              setQuoteExpanded(false);
-              setQuoteSpinAngle((deg) => deg + 360);
-            }}
-            aria-label="Another quote"
-            title="Another quote"
-            className="h-7 w-7 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] active:scale-95 text-[var(--rx-accent-bright)] flex items-center justify-center shrink-0 transition-all cursor-pointer"
-          >
-            <RefreshCw
-              className="w-3.5 h-3.5 transition-transform duration-300 ease-out"
-              style={{transform: `rotate(${quoteSpinAngle}deg)`}}
-            />
-          </button>
-        </section>
-      )}
     </div>
   );
 };
