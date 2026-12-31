@@ -3821,7 +3821,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 className="relative"
               >
                 {/* Full-bleed subtle dark gradient banner tinted softly by active theme accent */}
-                <div className="relative -mx-4 sm:-mx-6 lg:-mx-8 h-[116px] overflow-hidden">
+                <div className="relative -mx-3 sm:-mx-6 lg:-mx-8 h-[156px] lg:h-[126px] overflow-hidden">
                   {hasExternalBanner ? (
                     <img
                       src={rawBanner}
@@ -3857,7 +3857,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   />
 
                   {/* Top-right Banner Action: Sign In (Guest accent pill) OR Edit (frosted dark pill) */}
-                  <div className="absolute top-3 right-4 sm:right-6 lg:right-8 z-10">
+                  <div className="absolute top-[calc(54px+env(safe-area-inset-top,0px))] lg:top-3 right-3 sm:right-6 lg:right-8 z-10">
                     {!user ? (
                       <button
                         type="button"
@@ -4052,10 +4052,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </p>
                 )}
 
-                {/* ═══ SEQUENCE CARD (SINGLE CENTERPIECE CARD — #0A0A0D) ═══ */}
+                {/* ═══ SEQUENCE CARD (TOP-LIT ANODIZED CENTERPIECE — 100% STATIC EMBLEM) ═══ */}
                 <div
                   data-testid="profile-rank-card"
-                  className="rx-profile-sequence-card relative mt-4 rounded-[20px] p-4 overflow-hidden"
+                  className="rx-anodized-card relative mt-5 rounded-[20px] p-4 overflow-hidden"
                 >
                   {/* Whisper-soft gemstone ambient wash behind the watch-dial emblem */}
                   <span
@@ -4178,7 +4178,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </p>
           )}
 
-          {/* ═══ ZONE 2: TWO OPEN BORDERLESS HAIRLINE ROWS (RYU & WRAPPED — NO BOXES) ═══ */}
+          {/* ═══ ZONE 2: OPEN HAIRLINE RYU ROW (NO BOX) ═══ */}
           {(() => {
             const ryuEnabled = preferences.ryuCompanionEnabled !== false;
             const ryuEvo = getRyuEvolutionStage(lifetimeInfo.level);
@@ -4193,14 +4193,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             return (
               <section
                 data-testid="hub-quick-actions"
-                className="mt-4"
+                className="mt-5"
               >
                 <button
                   type="button"
                   data-testid="quick-row-ryu"
                   onClick={openSanctuary}
                   aria-label={`Open ${ryuDisplayName} Sanctuary (Stage ${ryuEvo.stage} ${ryuEvo.title})`}
-                  className="rx-hub-hairline-row group w-full min-h-[52px] py-3 px-1 border-b flex items-center justify-between gap-3 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-lg"
+                  className="rx-hub-hairline-row group w-full min-h-[54px] py-3.5 px-1 border-t border-b flex items-center justify-between gap-3 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)]"
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <span className="w-6 h-6 flex items-center justify-center shrink-0">
@@ -4212,7 +4212,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         disableMotion
                       />
                     </span>
-                    <span className="text-[13.5px] font-medium text-[var(--rx-text)] truncate">
+                    <span className="text-[14px] font-medium text-[var(--rx-text)] truncate">
                       {ryuDisplayName}
                       <span className="mx-1.5 text-[var(--rx-text-muted)] opacity-50">·</span>
                       <span className="text-[var(--rx-text-muted)] font-normal">
@@ -4220,266 +4220,292 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       </span>
                     </span>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[12px] text-[var(--rx-text-muted)] group-hover:text-[var(--rx-text)] transition-colors shrink-0">
+                  <span className="inline-flex items-center gap-1 text-[12px] font-medium text-[var(--rx-text-muted)] group-hover:text-[var(--rx-text)] transition-colors shrink-0">
                     <span>Sanctuary</span>
                     <ChevronRight className="w-3.5 h-3.5 opacity-65 group-hover:translate-x-0.5 transition-transform" strokeWidth={1.75} />
                   </span>
                 </button>
+              </section>
+            );
+          })()}
+
+          {/* ═══ ZONE 3: FULL WRAPPED CARD (TOP-LIT ANODIZED SURFACE) ═══ */}
+          {(() => {
+            const activeWrapped =
+              wrappedPeriod === 'yearly'
+                ? yearlyWrappedStats
+                : wrappedPeriod === 'all_time'
+                ? allTimeWrappedStats
+                : monthlyWrappedStats;
+            const periodOptions: Array<{
+              key: 'monthly' | 'yearly' | 'all_time';
+              label: string;
+            }> = [
+              { key: 'monthly', label: 'Monthly' },
+              { key: 'yearly', label: 'Yearly' },
+              { key: 'all_time', label: 'All-Time' },
+            ];
+            return (
+              <section
+                data-testid="profile-wrapped-card"
+                className="rx-anodized-card mt-6 rounded-[20px] p-4 space-y-3.5"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-display text-[15px] font-bold text-[var(--rx-text)] leading-tight truncate">
+                      {activeWrapped.monthLabel || 'Ryuxy Wrapped'}
+                    </div>
+                    <div className="text-[12px] text-[var(--rx-text-muted)] mt-0.5 truncate">
+                      Top genre:{' '}
+                      <span className="font-semibold text-[var(--rx-text)]">
+                        {activeWrapped.topGenre || 'Mixed'}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="profile-open-wrapped-btn"
+                    onClick={() => setWrappedOpen(true)}
+                    className="min-h-[30px] px-3.5 rounded-full bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)] text-[11.5px] font-semibold inline-flex items-center gap-1.5 shadow-[0_4px_12px_-4px_var(--rx-accent-glow,rgba(0,0,0,0.45))] active:scale-95 transition-transform shrink-0 cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3 shrink-0" strokeWidth={2} />
+                    <span>Wrapped</span>
+                  </button>
+                </div>
+
+                {/* Nav-themed glass segmented period toggle */}
+                <div
+                  role="tablist"
+                  aria-label="Wrapped period"
+                  className="rx-glass-segment w-full p-[3px] rounded-full grid grid-cols-3 gap-1"
+                >
+                  {periodOptions.map((opt) => {
+                    const selected = wrappedPeriod === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        onClick={() => setWrappedPeriod(opt.key)}
+                        className={`h-[30px] rounded-full text-[11.5px] font-semibold leading-none transition-all duration-200 cursor-pointer active:scale-[0.97] ${
+                          selected
+                            ? 'bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)]'
+                            : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* 3 Stat Tiles: Completed / Episodes / Chapters */}
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { label: 'Completed', value: activeWrapped.titlesCompleted },
+                    { label: 'Episodes', value: activeWrapped.episodesLogged },
+                    { label: 'Chapters', value: activeWrapped.chaptersLogged },
+                  ].map((stat) => (
+                    <div
+                      key={stat.label}
+                      className="rounded-[14px] py-2.5 px-2 text-center border border-[var(--rx-border)] bg-[var(--bg-base)]/40"
+                    >
+                      <div className="text-[18px] font-bold text-[var(--rx-text)] tabular-nums leading-tight">
+                        {stat.value.toLocaleString()}
+                      </div>
+                      <div className="text-[10.5px] font-medium text-[var(--rx-text-muted)] mt-0.5 truncate">
+                        {stat.label}
+                      </div>
+                    </div>
+                  ))}
+                </div>
 
                 <button
                   type="button"
                   data-testid="profile-wrapped-btn"
                   onClick={() => setAnalyticsPageOpen(true)}
-                  aria-label="Open Wrapped stats, recap and analytics"
-                  className="rx-hub-hairline-row group w-full min-h-[52px] py-3 px-1 border-b flex items-center justify-between gap-3 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-lg"
+                  className="pt-2.5 w-full border-t border-[var(--rx-border)] flex items-center justify-between gap-2 text-[12.5px] font-semibold text-[var(--rx-text)] group cursor-pointer"
                 >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <span className="rx-lib-mono-icon w-6 h-6 flex items-center justify-center shrink-0">
-                      <Sparkles className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} />
-                    </span>
-                    <span className="text-[13.5px] font-medium text-[var(--rx-text)] truncate">
-                      Wrapped
-                      <span className="mx-1.5 text-[var(--rx-text-muted)] opacity-50">·</span>
-                      <span className="text-[var(--rx-text-muted)] font-normal">
-                        Stats &amp; Recap
-                      </span>
-                    </span>
-                  </div>
-                  <span className="inline-flex items-center gap-1 text-[12px] text-[var(--rx-text-muted)] group-hover:text-[var(--rx-text)] transition-colors shrink-0">
-                    <span>Open</span>
-                    <ChevronRight className="w-3.5 h-3.5 opacity-65 group-hover:translate-x-0.5 transition-transform" strokeWidth={1.75} />
-                  </span>
+                  <span>Analytics &amp; Details</span>
+                  <ChevronRight
+                    className="w-4 h-4 text-[var(--rx-text-muted)] opacity-70 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all shrink-0"
+                    strokeWidth={1.75}
+                  />
                 </button>
               </section>
             );
           })()}
 
-          {/* ═══ ZONE 3: MONOCHROME LUXURY "LIBRARY" BENTO SECTION ═══ */}
-          {(() => {
-            const favCount = watchlistArray.filter(isWatchlistFavorite).length;
-            const activeCount = watchlistArray.filter((e) => e.status === 'watching').length;
-            const laterCount = watchlistArray.filter((e) => e.status === 'watch_later').length;
-            const completedCount = watchlistArray.filter((e) => e.status === 'completed').length;
-            const droppedCount = watchlistArray.filter((e) => e.status === 'dropped').length;
-            const statusTiles = [
-              {
-                key: 'watching' as const,
-                testId: 'hub-list-watching',
-                label: 'Active',
-                count: activeCount,
-                icon: <Play className="w-[17px] h-[17px]" strokeWidth={1.75} />,
-                onClick: () => onOpenListTarget?.({kind: 'status', status: 'watching'}),
-              },
-              {
-                key: 'watch_later' as const,
-                testId: 'hub-list-watch_later',
-                label: 'Watch Later',
-                count: laterCount,
-                icon: <Bookmark className="w-[17px] h-[17px]" strokeWidth={1.75} />,
-                onClick: () => onOpenListTarget?.({kind: 'status', status: 'watch_later'}),
-              },
-              {
-                key: 'completed' as const,
-                testId: 'hub-list-completed',
-                label: 'Completed',
-                count: completedCount,
-                icon: <CheckCircle2 className="w-[17px] h-[17px]" strokeWidth={1.75} />,
-                onClick: () => onOpenListTarget?.({kind: 'status', status: 'completed'}),
-              },
-              {
-                key: 'dropped' as const,
-                testId: 'hub-list-dropped',
-                label: 'Dropped',
-                count: droppedCount,
-                icon: <XCircle className="w-[17px] h-[17px]" strokeWidth={1.75} />,
-                onClick: () => onOpenListTarget?.({kind: 'status', status: 'dropped'}),
-              },
-            ];
-
-            return (
-              <section data-testid="hub-smart-lists" className="mt-6">
-                <div className="px-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--rx-text-muted)]">
-                  Library
+          {/* ═══ ZONE 4: APP & LINKS SECTION ═══ */}
+          <section data-testid="profile-app-links" className="mt-6 space-y-2.5">
+            <h3 className="px-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--rx-text-muted)]">
+              App &amp; Links
+            </h3>
+            <div className="rx-anodized-card rounded-[16px] overflow-hidden divide-y divide-[var(--rx-border)]">
+              <button
+                type="button"
+                onClick={() => setFullGuideOpen(true)}
+                className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <BookOpenCheck className="w-4 h-4 rx-lib-mono-icon shrink-0" strokeWidth={1.75} />
+                  <span className="text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                    Ryuxy App Guide · {APP_GUIDE_FEATURES.length} Features
+                  </span>
                 </div>
+                <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] opacity-60 shrink-0" strokeWidth={1.75} />
+              </button>
 
-                {/* Full-width Favorites row card (uniform monochrome silver/platinum icon) */}
+              <div>
                 <button
                   type="button"
-                  data-testid="hub-list-favorites"
-                  onClick={() => onOpenListTarget?.({kind: 'favorites'})}
-                  className="rx-hub-bento-card group mt-2.5 w-full rounded-[16px] px-4 py-3.5 flex items-center justify-between gap-3 text-left active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)]"
+                  data-testid="profile-community-toggle"
+                  aria-expanded={communityLinksExpanded}
+                  onClick={() => setCommunityLinksExpanded((v) => !v)}
+                  className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="rx-lib-mono-icon w-6 h-6 flex items-center justify-center shrink-0">
-                      <Heart className="w-[18px] h-[18px]" strokeWidth={1.75} />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-[14px] font-semibold text-[var(--rx-text)] leading-tight truncate">
-                        Favorites
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <Users className="w-4 h-4 rx-lib-mono-icon shrink-0" strokeWidth={1.75} />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                        Community, Links &amp; Help
                       </div>
-                      <div className="text-[12px] text-[var(--rx-text-muted)] leading-tight mt-0.5 truncate">
-                        All-time standout titles
+                      <div className="text-[11px] font-medium text-[var(--rx-text-muted)] truncate mt-0.5">
+                        Website · GitHub · Socials · Help
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-[16px] font-semibold text-[var(--rx-text)] tabular-nums">
-                      {favCount}
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" strokeWidth={1.75} />
-                  </div>
+                  {communityLinksExpanded ? (
+                    <ChevronUp className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                  )}
                 </button>
 
-                {/* Compact 2x2 Status Bento Grid (~74px height, monochrome silver/platinum icons) */}
-                <div className="mt-2.5 grid grid-cols-2 gap-2.5">
-                  {statusTiles.map((tile) => (
-                    <button
-                      key={tile.key}
-                      type="button"
-                      data-testid={tile.testId}
-                      onClick={tile.onClick}
-                      className="rx-hub-bento-card group h-[74px] min-h-[74px] rounded-[16px] p-3 flex flex-col justify-between text-left active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)]"
-                    >
-                      <div className="flex items-center justify-between gap-2 w-full">
-                        <span className="rx-lib-mono-icon inline-flex items-center justify-center shrink-0">
-                          {tile.icon}
-                        </span>
-                        <span className="text-[16px] font-semibold text-[var(--rx-text)] tabular-nums leading-none">
-                          {tile.count}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 w-full">
-                        <span className="text-[13px] font-medium text-[var(--rx-text)] truncate leading-tight">
-                          {tile.label}
-                        </span>
-                        <ChevronRight className="w-3.5 h-3.5 text-[var(--rx-text-muted)] opacity-55 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all shrink-0" strokeWidth={1.75} />
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            );
-          })()}
-
-          {/* ═══ ZONE 4: "COLLECTIONS" SECTION ═══ */}
-          {(() => {
-            const watchlistById = buildWatchlistLookupMap(watchlistArray);
-            return (
-              <section data-testid="hub-collections" className="mt-6">
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--rx-text-muted)]">
-                    Collections
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="hub-new-list-btn"
-                    onClick={() => onOpenListTarget?.({kind: 'create'})}
-                    className="rx-hub-bento-card min-h-[30px] px-3 rounded-full text-[11.5px] font-semibold text-[var(--rx-text)] inline-flex items-center gap-1 active:scale-95 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    <span>New</span>
-                  </button>
-                </div>
-
-                {customLists.length > 0 ? (
-                  <div className="rx-hub-bento-card rx-hub-row-divider mt-2.5 rounded-[16px] overflow-hidden">
-                    {customLists.map((list) => {
-                      const summary = resolveCollectionCardSummary(list, watchlistById, 3);
-                      return (
-                        <button
-                          key={summary.id}
-                          type="button"
-                          onClick={() => onOpenListTarget?.({kind: 'custom', customListId: summary.id})}
-                          className="rx-hub-row-hover w-full px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
-                        >
-                          <div className="flex items-center gap-3 min-w-0 flex-1">
-                            {summary.previews.length > 0 ? (
-                              <div className="flex items-center -space-x-2 shrink-0">
-                                {summary.previews.map((item, idx) => (
-                                  <img
-                                    key={item.anilistId}
-                                    src={item.coverImage}
-                                    alt={item.title}
-                                    referrerPolicy="no-referrer"
-                                    loading="lazy"
-                                    decoding="async"
-                                    className="w-7 h-10 rounded-md object-cover border border-[var(--bg-base)] bg-[var(--rx-surface-hover)]"
-                                    style={{zIndex: 3 - idx}}
-                                  />
-                                ))}
-                              </div>
-                            ) : (
-                              <div className="rx-hub-bento-icon w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-base leading-none">
-                                {summary.emoji}
-                              </div>
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                {summary.previews.length > 0 && (
-                                  <span className="text-xs leading-none shrink-0">{summary.emoji}</span>
-                                )}
-                                <span className="text-[13.5px] font-medium text-[var(--rx-text)] truncate">
-                                  {summary.name}
-                                </span>
-                              </div>
-                              <div className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums mt-0.5">
-                                {summary.countLabel}
-                              </div>
-                            </div>
-                          </div>
-                          <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] opacity-60 shrink-0" strokeWidth={1.75} />
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid="hub-collections-empty"
-                    onClick={() => onOpenListTarget?.({kind: 'create'})}
-                    className="rx-hub-bento-card group mt-2.5 w-full rounded-[16px] py-6 px-5 flex flex-col items-center text-center gap-1.5 active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)]"
-                  >
-                    <span className="rx-lib-mono-icon mb-1">
-                      <FolderPlus className="w-5 h-5" strokeWidth={1.75} />
-                    </span>
-                    <span className="text-[13.5px] font-semibold text-[var(--rx-text)] leading-snug">
-                      No collections yet
-                    </span>
-                    <span className="text-[12px] text-[var(--rx-text-muted)] leading-relaxed max-w-[260px]">
-                      Create custom themed lists to organize and share.
-                    </span>
-                  </button>
-                )}
-              </section>
-            );
-          })()}
-
-
-
-          {/* Account actions kept compact — all controls moved to Settings */}
-          {user && (
-            <div className="grid grid-cols-2 gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                className="min-h-[42px] px-4 rounded-full bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5 text-[var(--rx-text-muted)] shrink-0" />
-                <span>Sign Out</span>
-              </button>
-              <HoldToDeleteButton
-                onConfirm={openDeleteAccountModal}
-                durationMs={650}
-                title="Hold to delete account"
-                ariaLabel="Hold to delete account"
-                className="min-h-[42px] px-4 rounded-full bg-rose-500/[0.08] hover:bg-rose-500/[0.14] border border-rose-500/25 text-xs font-semibold text-rose-400 inline-flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <span className="inline-flex items-center justify-center gap-1.5 w-full">
-                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>Delete Account</span>
-                </span>
-              </HoldToDeleteButton>
+                {communityLinksExpanded && (() => {
+                  const links: Array<{
+                    key: string;
+                    label: string;
+                    icon: React.ReactNode;
+                    onClick: () => void;
+                  }> = [
+                    {
+                      key: 'website',
+                      label: 'Website',
+                      icon: <Globe className="w-4 h-4 rx-lib-mono-icon shrink-0" strokeWidth={1.75} />,
+                      onClick: () => void openExternalReaderUrl('https://ryuxyapp.vercel.app/'),
+                    },
+                    {
+                      key: 'github',
+                      label: 'GitHub',
+                      icon: <Github className="w-4 h-4 rx-lib-mono-icon shrink-0" strokeWidth={1.75} />,
+                      onClick: () =>
+                        void openExternalReaderUrl('https://github.com/strawhats197-pixel/Ryuxy-Releases'),
+                    },
+                    ...(communityLinks.instagram && isSafeExternalUrl(communityLinks.instagram)
+                      ? [
+                          {
+                            key: 'instagram',
+                            label: 'Instagram',
+                            icon: <Camera className="w-4 h-4 rx-lib-mono-icon shrink-0" strokeWidth={1.75} />,
+                            onClick: () => void openExternalReaderUrl(communityLinks.instagram),
+                          },
+                        ]
+                      : []),
+                    ...(communityLinks.discord && isSafeExternalUrl(communityLinks.discord)
+                      ? [
+                          {
+                            key: 'discord',
+                            label: 'Discord',
+                            icon: <MessageCircle className="w-4 h-4 rx-lib-mono-icon shrink-0" strokeWidth={1.75} />,
+                            onClick: () => void openExternalReaderUrl(communityLinks.discord),
+                          },
+                        ]
+                      : []),
+                    ...(communityLinks.telegram && isSafeExternalUrl(communityLinks.telegram)
+                      ? [
+                          {
+                            key: 'telegram',
+                            label: 'Telegram',
+                            icon: <Send className="w-4 h-4 rx-lib-mono-icon shrink-0" strokeWidth={1.75} />,
+                            onClick: () => void openExternalReaderUrl(communityLinks.telegram),
+                          },
+                        ]
+                      : []),
+                    {
+                      key: 'help',
+                      label: 'Help',
+                      icon: <HelpCircle className="w-4 h-4 rx-lib-mono-icon shrink-0" strokeWidth={1.75} />,
+                      onClick: () => {
+                        setHelpFeedbackNotice(null);
+                        setHelpModalOpen(true);
+                      },
+                    },
+                  ];
+                  const totalRows = Math.ceil(links.length / 3);
+                  return (
+                    <div className="border-t border-[var(--rx-border)] grid grid-cols-3">
+                      {links.map((item, idx) => {
+                        const col = idx % 3;
+                        const row = Math.floor(idx / 3);
+                        const hasRightBorder = col < 2 && idx !== links.length - 1;
+                        const hasBottomBorder = row < totalRows - 1;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={item.onClick}
+                            className={`py-3.5 px-2 flex flex-col items-center justify-center gap-1.5 text-center hover:bg-white/[0.04] transition-colors cursor-pointer border-[var(--rx-border)] ${
+                              hasRightBorder ? 'border-r' : ''
+                            } ${hasBottomBorder ? 'border-b' : ''}`}
+                          >
+                            {item.icon}
+                            <span className="text-[11.5px] font-medium text-[var(--rx-text)] leading-tight whitespace-nowrap truncate max-w-full">
+                              {item.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
+          </section>
+
+          {/* ═══ ZONE 5: ACCOUNT SECTION (Linked Sign-In Methods + Sign Out pill; Delete Account lives strictly in Settings) ═══ */}
+          {user && (
+            <section data-testid="profile-account-section" className="mt-6 space-y-2.5">
+              <h3 className="px-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--rx-text-muted)]">
+                Account
+              </h3>
+              <div className="rx-anodized-card rounded-[16px] px-4 py-3.5 space-y-3">
+                <div className="space-y-1.5">
+                  <div className="text-[13px] font-semibold text-[var(--rx-text)]">
+                    Linked Sign-In Methods
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-[var(--rx-text-muted)]">
+                    <span className={linkedProviderStatus.googleConnected ? 'text-[var(--rx-text)] font-medium' : ''}>
+                      Google: {linkedProviderStatus.googleConnected ? 'Linked' : 'Not linked'}
+                    </span>
+                    <span aria-hidden="true" className="opacity-40">·</span>
+                    <span className={linkedProviderStatus.phonePinLinked ? 'text-[var(--rx-text)] font-medium' : ''}>
+                      Mobile + PIN: {linkedProviderStatus.phonePinLinked ? 'Linked' : 'Not linked'}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  className="w-full min-h-[42px] px-4 rounded-full bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[12.5px] font-semibold text-[var(--rx-text)] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-[var(--rx-text-muted)] shrink-0" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </section>
           )}
         </div>
       )}

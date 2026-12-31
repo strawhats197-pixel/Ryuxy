@@ -93,25 +93,25 @@ test('perimeter sparkle seeds stay strictly clear of N/E/S/W cardinal diamond sp
 
 test('updated emblem titles, swap mappings, and descriptions match the artwork with zero stale text', () => {
   assert.equal(COLLECTOR_EMBLEMS.newbie.title, 'Initiate');
-  assert.equal(COLLECTOR_EMBLEMS.newbie.imageSrc, '/crests/initiate.png?v=2');
-  assert.equal(COLLECTOR_EMBLEMS.wanderer.imageSrc, '/crests/wanderer.png?v=2');
-  assert.equal(COLLECTOR_EMBLEMS.otaku.imageSrc, '/crests/awakened.png?v=2');
-  assert.equal(COLLECTOR_EMBLEMS.conqueror.imageSrc, '/crests/conqueror.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.newbie.imageSrc, '/crests/initiate.png?v=3');
+  assert.equal(COLLECTOR_EMBLEMS.wanderer.imageSrc, '/crests/wanderer.png?v=3');
+  assert.equal(COLLECTOR_EMBLEMS.otaku.imageSrc, '/crests/awakened.png?v=3');
+  assert.equal(COLLECTOR_EMBLEMS.conqueror.imageSrc, '/crests/conqueror.png?v=3');
   assert.equal(COLLECTOR_EMBLEMS.elite.title, 'Saint');
   assert.equal(COLLECTOR_EMBLEMS.elite.sequenceNumber, 5);
-  assert.equal(COLLECTOR_EMBLEMS.elite.imageSrc, '/crests/saint.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.elite.imageSrc, '/crests/saint.png?v=3');
   assert.equal(COLLECTOR_EMBLEMS.transcended.title, 'Ascendant');
-  assert.equal(COLLECTOR_EMBLEMS.transcended.imageSrc, '/crests/ascendant.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.transcended.imageSrc, '/crests/ascendant.png?v=3');
   assert.equal(COLLECTOR_EMBLEMS.mythic.title, 'Eternal');
   assert.equal(COLLECTOR_EMBLEMS.mythic.sequenceNumber, 3);
-  assert.equal(COLLECTOR_EMBLEMS.mythic.imageSrc, '/crests/eternal.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.mythic.imageSrc, '/crests/eternal.png?v=3');
   assert.equal(COLLECTOR_EMBLEMS.seeker.title, 'Beyonder');
   assert.equal(COLLECTOR_EMBLEMS.seeker.sequenceNumber, 2);
-  assert.equal(COLLECTOR_EMBLEMS.seeker.imageSrc, '/crests/beyonder.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.seeker.imageSrc, '/crests/beyonder.png?v=3');
   assert.equal(COLLECTOR_EMBLEMS.emperor.title, 'Primordial');
-  assert.equal(COLLECTOR_EMBLEMS.emperor.imageSrc, '/crests/primordial.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.emperor.imageSrc, '/crests/primordial.png?v=3');
   assert.equal(COLLECTOR_EMBLEMS.transcended_apex.title, 'Transcended');
-  assert.equal(COLLECTOR_EMBLEMS.transcended_apex.imageSrc, '/crests/transcended.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.transcended_apex.imageSrc, '/crests/transcended.png?v=3');
 
   assert.equal(
     COLLECTOR_EMBLEMS.newbie.description,

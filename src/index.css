@@ -11564,27 +11564,27 @@ html.rx-mode-crossfade *::after {
     transform: translate3d(0, 0, 0) scale(0.76);
   }
   100% {
-    opacity: 0.72;
+    opacity: 0.78;
     transform: translate3d(0, 0, 0) scale(1);
   }
 }
 .rx-horo-spotlight-bloom {
-  animation: rx-horo-spotlight-bloom-kf 760ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: rx-horo-spotlight-bloom-kf 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: transform, opacity;
 }
 
 @keyframes rx-crest-bloom-breath {
   0%, 100% {
     opacity: 0.56;
-    transform: translate3d(0, 0, 0) scale(0.96);
+    transform: translate3d(0, 0, 0) scale(0.95);
   }
   50% {
-    opacity: 0.92;
-    transform: translate3d(0, 0, 0) scale(1.04);
+    opacity: 0.94;
+    transform: translate3d(0, 0, 0) scale(1.05);
   }
 }
 .rx-crest-aura-bloom {
-  animation: rx-crest-bloom-breath 4s ease-in-out 700ms infinite both;
+  animation: rx-crest-bloom-breath 4.5s ease-in-out 1050ms infinite both;
   will-change: transform, opacity;
 }
 
@@ -11605,19 +11605,61 @@ html.rx-mode-crossfade *::after {
   will-change: transform;
 }
 
-/* Grounded horological poise (zero vertical bobbing/jitter) */
+/* Living resting breath ONLY inside Emblem Preview & Ascension modals */
+@keyframes rx-crest-float-breath-kf {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0);
+  }
+}
 .rx-crest-float-gentle {
-  transform: translate3d(0, 0, 0);
+  animation: rx-crest-float-breath-kf 4.5s ease-in-out 1120ms infinite;
+  will-change: transform;
 }
 
-/* Crisp one-shot diagonal metallic bezel sweep right as the dial settles */
+/* One subtle expanding lock-in ring pulse as the dial snaps into place */
+@keyframes rx-horo-lock-pulse-kf {
+  0% {
+    transform: scale(0.9);
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.36);
+    opacity: 0;
+  }
+}
+.rx-horo-lock-pulse {
+  animation: rx-horo-lock-pulse-kf 820ms cubic-bezier(0.16, 1, 0.3, 1) 420ms both;
+  will-change: transform, opacity;
+}
+
+/* 1px precision orbital bezel ring rotating silently after reveal */
+@keyframes rx-horo-orbital-kf {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.rx-horo-orbital-ring {
+  animation: rx-horo-orbital-kf 22s linear infinite;
+  will-change: transform;
+}
+
+/* Crisp one-shot diagonal sapphire-crystal light glint across circular dial face */
 @keyframes rx-horo-bezel-settle-sweep-kf {
   0% {
     transform: translate3d(-145%, -145%, 0) rotate(32deg);
     opacity: 0;
   }
   28% {
-    opacity: 0.78;
+    opacity: 0.82;
   }
   100% {
     transform: translate3d(145%, 145%, 0) rotate(32deg);
@@ -11625,20 +11667,20 @@ html.rx-mode-crossfade *::after {
   }
 }
 .rx-horo-bezel-settle-sweep {
-  animation: rx-horo-bezel-settle-sweep-kf 720ms cubic-bezier(0.22, 1, 0.36, 1) 460ms both;
+  animation: rx-horo-bezel-settle-sweep-kf 780ms cubic-bezier(0.22, 1, 0.36, 1) 520ms both;
   will-change: transform, opacity;
 }
 
-/* Periodic subtle sapphire-crystal glint sweep across emblem face (~5s cycle) */
+/* Periodic subtle sapphire-crystal glint sweep across emblem face (5.5s cycle) */
 @keyframes rx-crest-glass-sweep {
-  0%, 66% {
+  0%, 70% {
     transform: translate3d(-145%, -145%, 0) rotate(32deg);
     opacity: 0;
   }
-  76% {
-    opacity: 0.38;
+  79% {
+    opacity: 0.42;
   }
-  88% {
+  91% {
     transform: translate3d(145%, 145%, 0) rotate(32deg);
     opacity: 0;
   }
@@ -11648,23 +11690,23 @@ html.rx-mode-crossfade *::after {
   }
 }
 .rx-crest-glass-sweep {
-  animation: rx-crest-glass-sweep 5s cubic-bezier(0.22, 1, 0.36, 1) 1800ms infinite both;
+  animation: rx-crest-glass-sweep 5.5s cubic-bezier(0.22, 1, 0.36, 1) 1800ms infinite both;
   will-change: transform, opacity;
 }
 
-/* Authoritative weighted dial entrance: scale(0.88)->1, micro-3D pitch settle, zero bounce/spin */
+/* ~1.1s horological reveal: scale(0.82) rotate(-14deg) -> scale(1) rotate(0deg) */
 @keyframes rx-asc-spring-in {
   0% {
-    transform: scale(0.88) rotateX(6deg) translate3d(0, 6px, 0);
+    transform: scale(0.82) rotate(-14deg);
     opacity: 0;
   }
   100% {
-    transform: scale(1) rotateX(0deg) translate3d(0, 0, 0);
+    transform: scale(1) rotate(0deg);
     opacity: 1;
   }
 }
 .rx-asc-spring-in {
-  animation: rx-asc-spring-in 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: rx-asc-spring-in 1100ms cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: transform, opacity;
 }
 
@@ -11680,13 +11722,51 @@ html.rx-mode-crossfade *::after {
   }
 }
 .rx-horo-fade-up {
-  animation: rx-horo-fade-up-kf 540ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: rx-horo-fade-up-kf 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: transform, opacity;
+}
+
+/* Top-lit anodized bento card surface (Library & Profile) */
+.rx-anodized-card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.052) 0%, rgba(255, 255, 255, 0.016) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top-color: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+[data-bg-mode="light"] .rx-anodized-card {
+  background: #F6F7F9;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-top-color: rgba(15, 23, 42, 0.06);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+/* Floating glass segmented control matching the bottom dock capsule */
+.rx-glass-segment {
+  background: rgba(22, 22, 26, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+[data-bg-mode="light"] .rx-glass-segment {
+  background: rgba(241, 245, 249, 0.88);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+/* Monochrome platinum/silver icon tone */
+.rx-lib-mono-icon {
+  color: #CBD5E1;
+}
+[data-bg-mode="light"] .rx-lib-mono-icon {
+  color: #334155;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .rx-horo-spotlight-bloom,
   .rx-horo-bezel-settle-sweep,
+  .rx-horo-lock-pulse,
+  .rx-horo-orbital-ring,
   .rx-horo-fade-up,
   .rx-crest-aura-bloom,
   .rx-crest-aura-conic,

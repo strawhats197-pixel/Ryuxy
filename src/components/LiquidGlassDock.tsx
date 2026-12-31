@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
+  ChevronUp,
   Gamepad2,
   Image as ImageIcon,
   Settings,
   Shield,
   Trophy,
+  User,
 } from 'lucide-react';
 import {
   RxCloseIcon,
@@ -15,7 +17,7 @@ import {
   DockExploreIcon,
   DockHomeIcon,
   DockIconProps,
-  DockMoreIcon,
+  DockLibraryIcon,
   DockProfileIcon,
   DockReadIcon,
 } from './DockIcons';
@@ -30,7 +32,7 @@ import {
   resolveDiscoveryTabIndex,
   resolveDockElementLayout,
   resolveLastDiscoveryTab,
-  resolveProfilePillLabel,
+  resolveProfileIdentityDisplay,
 } from '../utils/liquidGlassDock';
 
 export interface LiquidGlassDockProps {
@@ -59,6 +61,7 @@ const MENU_ICONS: Record<
   string,
   React.FC<{ className?: string; strokeWidth?: number }>
 > = {
+  account: User,
   friends: RxFriendsIcon,
   leaderboard: Trophy,
   arena: Gamepad2,
@@ -88,6 +91,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   isSignedIn = false,
   avatarUrl,
   userName = '',
+  sequenceNumber,
+  sequenceTitle,
+  sequenceEmblemSrc,
   pendingFriendsCount = 0,
   canAccessAdmin = false,
   profileAvatarSlot,
@@ -124,8 +130,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       return;
     }
     setPopupPhase('extending');
-    // Stage 1 (0ms -> ~160ms): More pill extends horizontally while [Home User] compacts on the left.
-    // Stage 2 (~110ms -> ~340ms): frosted popup grows strictly UPWARD (scaleY 0.18 -> 1) out of it.
+    // Stage 1 (0ms -> ~110ms): horizontal pill expansion from bottom-right anchor.
+    // Stage 2 (~110ms -> ~340ms): frosted popup window grows upward from bottom-right.
     phaseTimerRef.current = window.setTimeout(() => {
       phaseTimerRef.current = null;
       setPopupPhase('open');
@@ -157,24 +163,30 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   }, [activeTab]);
 
   const layout = resolveDockElementLayout(activeTab, activeProfileSection, menuOpen);
-  const isMenuOpen = layout.state === 'D';
+  const isPopupOpen = layout.state === 'C';
   const isMainExpanded = layout.leftMode === 'tabs';
   const isLeftPaired = layout.leftMode === 'paired-capsule';
   const isLeftOrb = layout.leftMode === 'orb';
-  const isProfileExpanded = layout.profile === 'pill';
-  const isMoreExpanded = layout.more === 'pill';
-  const showMorePill = layout.more !== 'hidden';
+  const isLibraryActive = layout.state === 'B';
+  const isIdentityPill = layout.state === 'D';
   const discoveryIdx = resolveDiscoveryTabIndex(activeTab);
 
   const lastDiscoveryMeta =
     DISCOVERY_TABS.find((t) => t.id === lastDiscoveryTab) ?? DISCOVERY_TABS[0];
   const LastDiscoveryIcon = lastDiscoveryMeta.Icon;
 
-  const profilePillLabel = resolveProfilePillLabel(isSignedIn, userName);
-  const activeMenuDest = layout.state === 'C' ? layout.destination : null;
-  const ActiveMenuDestIcon = activeMenuDest
-    ? MENU_ICONS[activeMenuDest.key] || Settings
-    : null;
+  const identity = resolveProfileIdentityDisplay({
+    isSignedIn,
+    displayName: userName,
+    sequenceNumber,
+    sequenceTitle,
+  });
+
+  const activeDestination = layout.state === 'D' ? layout.destination : null;
+  const identityPillPrimaryLabel =
+    activeDestination && activeDestination.key !== 'account'
+      ? activeDestination.label
+      : identity.displayName;
 
   useEffect(() => {
     try {
@@ -222,9 +234,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     onSelectTab(tab);
   };
 
-  const handleProfileHubTap = () => {
+  const handleLibraryTap = () => {
     closeMenu();
-    onSelectProfileSection('account');
+    onSelectTab('lists');
   };
 
   const handleMenuToggle = () => {
@@ -245,6 +257,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     : PROFILE_MENU_ITEMS;
 
   const isRowHighlighted = (key: ProfileMenuKey) => {
+    if (key === 'account') return activeTab === 'profile' && activeProfileSection === 'account';
     if (key === 'friends') return activeTab === 'friends';
     if (key === 'leaderboard') return activeTab === 'leaderboard';
     if (key === 'arena') return activeTab === 'trivia';
@@ -260,13 +273,19 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     return activeTab === 'profile' && activeProfileSection === key;
   };
 
-  const renderProfileAvatar = (active: boolean) => {
-    const dimCls = active ? 'w-[24px] h-[24px]' : 'w-[28px] h-[28px]';
-    const ringCls = active
-      ? 'ring-1 ring-white/35'
-      : bgMode === 'light'
-      ? 'ring-1 ring-slate-900/12'
-      : 'ring-1 ring-white/18';
+  const renderProfileAvatar = (size: 'dock' | 'pill' | 'popup', active = false) => {
+    const dimCls =
+      size === 'popup'
+        ? 'w-[34px] h-[34px]'
+        : size === 'pill'
+        ? 'w-[30px] h-[30px]'
+        : 'w-[28px] h-[28px]';
+    const ringCls =
+      active && size === 'dock'
+        ? 'ring-1 ring-white/35'
+        : bgMode === 'light'
+        ? 'ring-1 ring-slate-900/12'
+        : 'ring-1 ring-white/18';
 
     if (isSignedIn && avatarUrl) {
       return (
@@ -282,19 +301,32 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       return (
         <span
           className={`${dimCls} rounded-full flex items-center justify-center shrink-0 overflow-visible ${
-            active ? 'scale-[0.60]' : 'scale-[0.72]'
+            size === 'popup' ? 'scale-[0.82]' : 'scale-[0.72]'
           }`}
         >
           {profileAvatarSlot}
         </span>
       );
     }
+    if (size === 'dock') {
+      return (
+        <span className="inline-flex items-center justify-center shrink-0">
+          <DockProfileIcon
+            className="w-[20px] h-[20px] shrink-0"
+            active={active}
+          />
+        </span>
+      );
+    }
     return (
-      <span className="inline-flex items-center justify-center shrink-0">
-        <DockProfileIcon
-          className="w-[20px] h-[20px] shrink-0"
-          active={active}
-        />
+      <span
+        className={`${dimCls} rounded-full flex items-center justify-center shrink-0 ${
+          bgMode === 'light'
+            ? 'bg-slate-200 text-slate-700 border border-slate-900/10'
+            : 'bg-[#1D1D22] text-slate-200 border border-white/14'
+        }`}
+      >
+        <DockProfileIcon className="w-[17px] h-[17px] shrink-0" active={true} />
       </span>
     );
   };
@@ -318,6 +350,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       : '';
 
   const areRowsInteractive = popupPhase === 'open';
+  const isLight = bgMode === 'light';
 
   return (
     <div ref={dockRef} className="lg:hidden">
@@ -328,7 +361,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         style={{ background: 'var(--glass-dock-scrim)' }}
       />
 
-      {/* Dim Scrim when frosted popup menu is open */}
+      {/* Dim Scrim when frosted Profile popup menu is open */}
       <div
         aria-hidden="true"
         onClick={closeMenu}
@@ -340,14 +373,14 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       />
 
       {/*
-        STATE A (Main tab active): 2 floating pills separated by 10px
-          [ Home · Explore · Read (flex-1) ] --10px-- [ User/PFP  LayoutGrid (96px capsule) ]
-        STATE B (Profile active): 3 floating pieces separated by 10px
-          ( Last main tab 52px ) --10px-- [ User/PFP · Profile (flex-1) ] --10px-- ( LayoutGrid 52px )
-        STATE C (Menu page active): 2 symmetric floating pills separated by 10px
-          [ Last main tab  User/PFP (96px capsule) ] --10px-- [ Icon · Page Name (flex-1) ]
-        STATE D (Popup menu open): 2 symmetric floating pills separated by 10px
-          [ Last main tab  User/PFP (96px capsule) ] --10px-- [ Extended More / Upward Frosted Popup (flex-1) ]
+        STATE A (Home / Explore / Read active): 2 floating pills separated by 10px
+          [ Home · Explore · Read (flex-1) ] --10px-- [ Library · Profile (96px) ]
+        STATE B (Library active): 3 floating pieces separated by 10px
+          ( Last main tab 52px ) --10px-- [ Library (flex-1 accent pill) ] --10px-- ( Profile/PFP 52px )
+        STATE C (Profile popup open): 2 pieces separated by 10px
+          [ Last main tab · Library (96px) ] --10px-- [ Single frosted popup anchored flush to baseline ]
+        STATE D (Profile / Menu destination active): 2 pills separated by 10px
+          [ Last main tab · Library (96px) ] --10px-- [ PFP · Name/Page + SEQ crest · ^ (flex-1) ]
       */}
       <nav
         aria-label="Mobile Navigation"
@@ -357,7 +390,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         className="fixed left-3 right-3 z-50 flex items-end gap-[10px] pointer-events-none bg-transparent border-0 max-w-[calc(100vw-24px)]"
         style={{ bottom: 'calc(8px + env(safe-area-inset-bottom, 0px))' }}
       >
-        {/* ═══ LEFT PILL — Tabs (A: flex-1) OR Return Orb (B: 52px) OR Paired Capsule [Last tab | User] (C/D: 96px) ═══ */}
+        {/* ═══ LEFT PILL — Tabs (A: flex-1) OR Return Orb (B: 52px) OR Paired Capsule [Last tab · Library] (C/D: 96px) ═══ */}
         <div
           data-testid={isLeftPaired ? 'dock-paired-left-pill' : 'dock-main-pill'}
           data-left-mode={layout.leftMode}
@@ -441,7 +474,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
               </button>
             </div>
 
-            {/* States C & D: Symmetric paired 96px left capsule [ Last main tab  User/PFP ] */}
+            {/* States C & D: Paired 96px left capsule [ Last main tab · Library ] */}
             <div
               className={`rx-dock-pane-fade absolute inset-0 px-[3px] grid grid-cols-2 items-center ${
                 isLeftPaired ? 'is-active' : 'is-hidden'
@@ -464,19 +497,22 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
               <button
                 type="button"
-                data-testid={isLeftPaired ? 'dock-profile-btn' : undefined}
+                data-testid={isLeftPaired ? 'dock-library-btn' : undefined}
                 tabIndex={isLeftPaired ? 0 : -1}
-                onClick={handleProfileHubTap}
-                aria-label="Open Profile and Lists"
+                onClick={handleLibraryTap}
+                aria-label="Open Library"
                 className="w-full h-[46px] rounded-full flex items-center justify-center rx-dock-tab-idle active:scale-[0.94] transition-transform duration-150 cursor-pointer"
               >
-                {renderProfileAvatar(false)}
+                <DockLibraryIcon
+                  className="w-[20px] h-[20px] shrink-0"
+                  active={false}
+                />
               </button>
             </div>
           </div>
         </div>
 
-        {/* ═══ STATE A: ONE compact rounded-full paired capsule [ User/PFP  LayoutGrid ] ═══ */}
+        {/* ═══ STATE A: Compact rounded-full paired capsule [ Library · Profile ] ═══ */}
         {layout.rightMode === 'paired-capsule' && (
           <div
             data-testid="dock-paired-right-pill"
@@ -488,26 +524,26 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
             <div className="relative z-10 w-full h-full rounded-full px-[3px] grid grid-cols-2 items-center overflow-hidden">
               <button
                 type="button"
-                data-testid="dock-profile-btn"
-                onClick={handleProfileHubTap}
-                aria-label="Open Profile and Lists"
+                data-testid="dock-library-btn"
+                onClick={handleLibraryTap}
+                aria-label="Open Library"
                 className="w-full h-[46px] rounded-full flex items-center justify-center rx-dock-tab-idle active:scale-[0.94] transition-transform duration-150 cursor-pointer"
               >
-                {renderProfileAvatar(false)}
+                <DockLibraryIcon
+                  className="w-[20px] h-[20px] shrink-0"
+                  active={false}
+                />
               </button>
 
               <button
                 type="button"
                 data-testid="dock-menu-btn"
                 onClick={handleMenuToggle}
-                aria-label="Open quick menu"
+                aria-label="Open Profile menu"
                 aria-expanded={menuOpen}
                 className="relative w-full h-[46px] rounded-full flex items-center justify-center rx-dock-tab-idle active:scale-[0.94] transition-transform duration-150 cursor-pointer"
               >
-                <DockMoreIcon
-                  className="w-[20px] h-[20px] shrink-0"
-                  active={menuOpen}
-                />
+                {renderProfileAvatar('dock', false)}
                 {pendingFriendsCount > 0 && (
                   <span
                     aria-hidden="true"
@@ -519,148 +555,155 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
           </div>
         )}
 
-        {/* ═══ STATE B: Independent Stretched Profile Pill (flex-1) ═══ */}
-        {layout.state === 'B' && (
-          <div
-            data-testid="dock-profile-pill"
-            className="rx-dock-pill relative h-[52px] min-h-[52px] box-border flex items-center pointer-events-auto flex-1 min-w-0 is-accent-rim"
-            style={{ transition: pillSpringTransition }}
-          >
-            <div aria-hidden="true" className="rx-dock-blur-back" />
-
-            <div className="relative z-10 w-full h-full rounded-full p-[3px] flex items-center justify-center overflow-hidden">
-              <button
-                type="button"
-                data-testid="dock-profile-btn"
-                onClick={handleProfileHubTap}
-                aria-label={`${profilePillLabel} (active)`}
-                aria-current="page"
-                className="w-full h-full rounded-full flex items-center justify-center active:scale-[0.94] transition-[background-color,color,gap,padding,box-shadow] duration-240 cursor-pointer rx-dock-active-pill gap-2 px-3.5"
-              >
-                <span
-                  key="profile-on"
-                  className="inline-flex items-center justify-center shrink-0 rx-dock-icon-pop"
-                >
-                  {renderProfileAvatar(true)}
-                </span>
-                <span className="text-[12px] font-semibold leading-none tracking-[0.005em] truncate">
-                  {profilePillLabel}
-                </span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ═══ STATES B & C: Independent More Circle (B: 52px) OR Active Menu Page Pill (C: flex-1) ═══ */}
-        {showMorePill && layout.state !== 'A' && (
-          <div
-            data-testid="dock-more-pill"
-            className={`rx-dock-pill relative h-[52px] min-h-[52px] box-border flex items-center pointer-events-auto ${
-              isMoreExpanded
-                ? 'flex-1 min-w-0 is-accent-rim'
-                : 'w-[52px] min-w-[52px] shrink-0'
-            }`}
-            style={{ transition: pillSpringTransition }}
-          >
-            <div aria-hidden="true" className="rx-dock-blur-back" />
-
-            <div className="relative z-10 w-full h-full rounded-full p-[3px] flex items-center justify-center overflow-hidden">
-              <button
-                type="button"
-                data-testid="dock-menu-btn"
-                onClick={handleMenuToggle}
-                aria-label={
-                  isMoreExpanded && activeMenuDest
-                    ? `${activeMenuDest.label} — tap to open menu`
-                    : 'Open quick menu'
-                }
-                aria-expanded={menuOpen}
-                aria-current={isMoreExpanded ? 'page' : undefined}
-                className={`relative w-full h-full rounded-full flex items-center justify-center active:scale-[0.94] transition-[background-color,color,gap,padding,box-shadow] duration-240 cursor-pointer ${
-                  isMoreExpanded
-                    ? 'rx-dock-active-pill gap-2 px-3.5'
-                    : 'rx-dock-tab-idle gap-0 px-0'
-                }`}
-              >
-                <span
-                  key={activeMenuDest ? `more-${activeMenuDest.key}` : 'more-grid'}
-                  className={`inline-flex items-center justify-center shrink-0 ${
-                    isMoreExpanded ? 'rx-dock-icon-pop' : ''
-                  }`}
-                >
-                  {isMoreExpanded && ActiveMenuDestIcon ? (
-                    <ActiveMenuDestIcon
-                      className="w-[20px] h-[20px] shrink-0"
-                      strokeWidth={1.85}
-                    />
-                  ) : (
-                    <DockMoreIcon
-                      className="w-[20px] h-[20px] shrink-0"
-                      active={menuOpen}
-                    />
-                  )}
-                </span>
-                {isMoreExpanded && activeMenuDest && (
-                  <span className="text-[12px] font-semibold leading-none tracking-[0.005em] truncate">
-                    {activeMenuDest.label}
-                  </span>
-                )}
-                {!isMoreExpanded && pendingFriendsCount > 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[var(--rx-accent)] ring-2 ring-[var(--bg-base)]"
-                  />
-                )}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ═══ STATE D — Stage 1 Extended Active More Pill (anchored flush) + Stage 2 Frosted Popup Menu (8px above) ═══ */}
-        {isMenuOpen && (
-          <div
-            data-testid="dock-more-extend-slot"
-            className="relative flex-1 min-w-0 h-[52px] min-h-[52px] pointer-events-auto"
-            style={{ transition: pillSpringTransition }}
-          >
-            {/* Stage 1 + Persistent Anchor: crisp 52px expanded active More pill anchored flush to dock baseline */}
+        {/* ═══ STATE B: Independent Stretched Library Pill (flex-1) + Profile/PFP Circle (52px) ═══ */}
+        {isLibraryActive && (
+          <>
             <div
-              data-testid="dock-more-anchor-pill"
-              className="rx-dock-pill rx-dock-extend-pill is-accent-rim relative h-[52px] min-h-[52px] w-full box-border flex items-center pointer-events-auto"
-              style={{ zIndex: 54 }}
+              data-testid="dock-library-pill"
+              className="rx-dock-pill relative h-[52px] min-h-[52px] box-border flex items-center pointer-events-auto flex-1 min-w-0 is-accent-rim"
+              style={{ transition: pillSpringTransition }}
+            >
+              <div aria-hidden="true" className="rx-dock-blur-back" />
+
+              <div className="relative z-10 w-full h-full rounded-full p-[3px] flex items-center justify-center overflow-hidden">
+                <button
+                  type="button"
+                  data-testid="dock-library-btn"
+                  onClick={handleLibraryTap}
+                  aria-label="Library (active)"
+                  aria-current="page"
+                  className="w-full h-full rounded-full flex items-center justify-center active:scale-[0.94] transition-[background-color,color,gap,padding,box-shadow] duration-240 cursor-pointer rx-dock-active-pill gap-2 px-3.5"
+                >
+                  <span
+                    key="library-on"
+                    className="inline-flex items-center justify-center shrink-0 rx-dock-icon-pop"
+                  >
+                    <DockLibraryIcon
+                      className="w-[20px] h-[20px] shrink-0"
+                      active={true}
+                    />
+                  </span>
+                  <span className="text-[12.5px] font-semibold leading-none tracking-[0.005em] truncate">
+                    Library
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div
+              data-testid="dock-profile-orb"
+              className="rx-dock-pill relative h-[52px] min-h-[52px] w-[52px] min-w-[52px] shrink-0 box-border flex items-center pointer-events-auto"
+              style={{ transition: pillSpringTransition }}
             >
               <div aria-hidden="true" className="rx-dock-blur-back" />
               <div className="relative z-10 w-full h-full rounded-full p-[3px] flex items-center justify-center overflow-hidden">
                 <button
                   type="button"
                   data-testid="dock-menu-btn"
-                  onClick={closeMenu}
-                  aria-label="Close quick menu"
-                  aria-expanded={true}
-                  className="rx-dock-active-pill w-full h-full rounded-full flex items-center justify-center gap-2 px-3.5 active:scale-[0.95] transition-transform duration-150 cursor-pointer"
+                  onClick={handleMenuToggle}
+                  aria-label="Open Profile menu"
+                  aria-expanded={menuOpen}
+                  className="relative w-full h-full rounded-full flex items-center justify-center rx-dock-tab-idle active:scale-[0.94] transition-transform duration-150 cursor-pointer"
                 >
-                  <span
-                    key="more-anchor-active"
-                    className="inline-flex items-center justify-center shrink-0 rx-dock-icon-pop"
-                  >
-                    <DockMoreIcon
-                      className="w-[20px] h-[20px] shrink-0"
-                      active={true}
+                  {renderProfileAvatar('dock', false)}
+                  {pendingFriendsCount > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--rx-accent)] ring-2 ring-[var(--bg-base)]"
                     />
-                  </span>
-                  <span className="text-[12px] font-semibold leading-none tracking-[0.005em] whitespace-nowrap">
-                    More
-                  </span>
+                  )}
                 </button>
               </div>
             </div>
+          </>
+        )}
 
-            {/* Stage 2: Frosted popup card positioned cleanly 8px ABOVE the expanded 52px More pill */}
+        {/* ═══ STATE D: Expanded 52px Identity / Active Destination Pill [ PFP · Name/Page + SEQ crest · ^ ] ═══ */}
+        {isIdentityPill && (
+          <div
+            data-testid="dock-identity-pill"
+            className="rx-dock-pill relative h-[52px] min-h-[52px] flex-1 min-w-0 box-border flex items-center pointer-events-auto is-accent-rim"
+            style={{ transition: pillSpringTransition }}
+          >
+            <div aria-hidden="true" className="rx-dock-blur-back" />
+            <div className="relative z-10 w-full h-full rounded-full p-[3px] flex items-center overflow-hidden">
+              <button
+                type="button"
+                data-testid="dock-menu-btn"
+                onClick={handleMenuToggle}
+                aria-label={`${identityPillPrimaryLabel} — open quick menu`}
+                aria-expanded={false}
+                className="w-full h-full rounded-full flex items-center justify-between gap-2 pl-2 pr-2.5 text-left active:scale-[0.97] transition-transform duration-150 cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0 flex-1">
+                  {renderProfileAvatar('pill', true)}
+                  <span className="min-w-0 flex flex-col leading-tight">
+                    <span className="text-[12px] font-semibold text-[var(--glass-text)] truncate tracking-[-0.01em]">
+                      {identityPillPrimaryLabel}
+                    </span>
+                    <span className="flex items-center gap-1 min-w-0 mt-[1px]">
+                      {sequenceEmblemSrc && (
+                        <img
+                          src={sequenceEmblemSrc}
+                          alt=""
+                          aria-hidden="true"
+                          className="w-[12px] h-[12px] object-contain shrink-0"
+                          draggable={false}
+                        />
+                      )}
+                      <span className="text-[9.5px] font-medium text-[var(--glass-text-muted)] truncate tabular-nums">
+                        {identity.sequenceLine}
+                      </span>
+                    </span>
+                  </span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
+                    isLight
+                      ? 'bg-slate-900/[0.06] text-slate-700'
+                      : 'bg-white/[0.08] text-white/80'
+                  }`}
+                >
+                  <ChevronUp className="w-4 h-4" strokeWidth={2.2} />
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ═══ STATE C: 2-Stage Choreographed Single Frosted Popup Window Anchored Flush to Dock Baseline ═══ */}
+        {isPopupOpen && (
+          <div
+            data-testid="dock-more-extend-slot"
+            className="relative flex-1 min-w-0 h-[52px] min-h-[52px] pointer-events-auto"
+            style={{ transition: pillSpringTransition }}
+          >
+            {/* Stage 1 horizontal anchor bar visible briefly while extending */}
+            {popupPhase === 'extending' && (
+              <div
+                aria-hidden="true"
+                className="rx-dock-pill rx-dock-extend-pill is-accent-rim h-[52px] min-h-[52px] w-full flex items-center justify-between pl-2.5 pr-2"
+              >
+                <div aria-hidden="true" className="rx-dock-blur-back" />
+                <div className="relative z-10 flex items-center gap-2 min-w-0">
+                  {renderProfileAvatar('popup', true)}
+                  <span className="text-[12px] font-semibold text-[var(--glass-text)] truncate">
+                    {identity.displayName}
+                  </span>
+                </div>
+                <span className="relative z-10 w-8 h-8 rounded-full bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)] flex items-center justify-center shrink-0">
+                  <RxCloseIcon className="w-4 h-4" strokeWidth={2.25} />
+                </span>
+              </div>
+            )}
+
+            {/* Stage 2: Single Frosted Popup Window anchored flush at bottom: 0 */}
             <div
               data-testid="dock-menu-popup"
               role="dialog"
               aria-modal="true"
-              aria-label="Quick navigation menu"
+              aria-label="Profile and navigation menu"
               aria-hidden={popupPhase !== 'open'}
               className={`rx-dock-pill is-menu-open rx-dock-popup-surface ${popupSurfaceClass} flex flex-col justify-end overflow-hidden ${
                 areRowsInteractive ? 'pointer-events-auto' : 'pointer-events-none'
@@ -669,18 +712,40 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                 position: 'absolute',
                 left: 0,
                 right: 0,
-                bottom: '60px',
-                maxHeight: 'calc(100dvh - 140px - env(safe-area-inset-bottom, 0px))',
+                bottom: 0,
+                maxHeight: 'calc(100dvh - 88px - env(safe-area-inset-bottom, 0px))',
                 zIndex: 55,
-                transformOrigin: 'bottom center',
+                transformOrigin: 'bottom right',
               }}
             >
               <div aria-hidden="true" className="rx-dock-blur-back" />
 
-              {/* Staggered 5 Menu Rows */}
+              {/* Compact Utility Top Bar (Theme Toggle + Sign In Pill when signed out) */}
+              <div className="relative z-10 px-3 pt-2.5 pb-2 border-b border-[var(--glass-border)] flex items-center justify-between gap-2 shrink-0">
+                <ThemeModeToggle
+                  compact
+                  mode={bgMode}
+                  onChange={(next, origin) => onToggleBgMode?.(next, origin)}
+                />
+                {!isSignedIn && onRequestSignIn && (
+                  <button
+                    type="button"
+                    tabIndex={areRowsInteractive ? 0 : -1}
+                    onClick={() => {
+                      closeMenu();
+                      onRequestSignIn();
+                    }}
+                    className="rx-pill-cta min-h-[28px] px-3 rounded-full text-[11px] font-semibold text-white whitespace-nowrap active:scale-95 transition-transform cursor-pointer shrink-0"
+                  >
+                    Sign In
+                  </button>
+                )}
+              </div>
+
+              {/* Upper Menu Rows: Profile, Friends, Leaderboard, Trivia, Wallpapers & PFPs, Settings (+ System Console for Monarch) */}
               <div
-                className="relative z-10 p-2 border-b border-[var(--glass-border)] flex flex-col gap-1 overflow-y-auto min-h-0"
-                style={{ maxHeight: 'calc(100dvh - 196px - env(safe-area-inset-bottom, 0px))' }}
+                className="relative z-10 p-2 border-b border-[var(--glass-border)] flex flex-col gap-0.5 overflow-y-auto min-h-0"
+                style={{ maxHeight: 'calc(100dvh - 200px - env(safe-area-inset-bottom, 0px))' }}
                 role="menu"
               >
                 {menuRows.map((item, idx) => {
@@ -695,10 +760,10 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                       onClick={() => handleMenuRowTap(item.key)}
                       style={
                         popupPhase === 'open'
-                          ? { animationDelay: `${36 + idx * 30}ms` }
+                          ? { animationDelay: `${28 + idx * 24}ms` }
                           : undefined
                       }
-                      className={`rx-dock-menu-row w-full flex items-center justify-between gap-2 p-2 rounded-2xl text-left active:scale-[0.98] transition-colors cursor-pointer ${
+                      className={`rx-dock-menu-row w-full flex items-center justify-between gap-2 px-2 py-2 rounded-2xl text-left active:scale-[0.98] transition-colors cursor-pointer ${
                         active
                           ? 'bg-[var(--glass-active-lens-bg)] border border-[var(--glass-border)] text-[var(--glass-text)]'
                           : 'bg-transparent hover:bg-[var(--glass-pill-bg)] border border-transparent text-[var(--glass-text)]'
@@ -706,7 +771,11 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                     >
                       <span className="flex items-center gap-2.5 min-w-0 flex-1">
                         <span
-                          className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border border-white/[0.08] bg-white/[0.06]"
+                          className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
+                            isLight
+                              ? 'border-slate-900/[0.08] bg-slate-900/[0.04]'
+                              : 'border-white/[0.08] bg-white/[0.05]'
+                          }`}
                           style={
                             active
                               ? { color: 'var(--rx-accent-text, var(--glass-text))' }
@@ -740,39 +809,48 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                 })}
               </div>
 
-              {/* Popup Footer: anchored flush with the bottom of the left [Home User] capsule */}
-              <div className="relative z-10 h-[52px] min-h-[52px] px-2.5 flex items-center justify-between gap-1.5 min-w-0 shrink-0">
-                <div className="flex items-center min-w-0 shrink-0">
-                  <ThemeModeToggle
-                    compact
-                    mode={bgMode}
-                    onChange={(next, origin) => onToggleBgMode?.(next, origin)}
-                  />
-                </div>
-
-                {!isSignedIn && onRequestSignIn && (
-                  <button
-                    type="button"
-                    tabIndex={areRowsInteractive ? 0 : -1}
-                    onClick={() => {
-                      closeMenu();
-                      onRequestSignIn();
-                    }}
-                    className="rx-pill-cta min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold text-white whitespace-nowrap active:scale-95 transition-transform cursor-pointer shrink-0"
-                  >
-                    Sign In
-                  </button>
-                )}
+              {/* Bottom Anchor Row (flush to dock baseline): [ PFP · Display Name + Sequence Crest & Rank · accent X ] */}
+              <div
+                data-testid="dock-popup-identity-footer"
+                className="relative z-10 h-[52px] min-h-[52px] pl-2.5 pr-2 flex items-center justify-between gap-2 min-w-0 shrink-0"
+              >
+                <button
+                  type="button"
+                  tabIndex={areRowsInteractive ? 0 : -1}
+                  onClick={() => handleMenuRowTap('account')}
+                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left active:scale-[0.98] transition-transform cursor-pointer"
+                >
+                  {renderProfileAvatar('popup', true)}
+                  <span className="min-w-0 flex flex-col leading-tight">
+                    <span className="text-[12.5px] font-semibold text-[var(--glass-text)] truncate tracking-[-0.01em]">
+                      {identity.displayName}
+                    </span>
+                    <span className="flex items-center gap-1 min-w-0 mt-[1px]">
+                      {sequenceEmblemSrc && (
+                        <img
+                          src={sequenceEmblemSrc}
+                          alt=""
+                          aria-hidden="true"
+                          className="w-[13px] h-[13px] object-contain shrink-0"
+                          draggable={false}
+                        />
+                      )}
+                      <span className="text-[10px] font-medium text-[var(--glass-text-muted)] truncate tabular-nums">
+                        {identity.sequenceLine}
+                      </span>
+                    </span>
+                  </span>
+                </button>
 
                 <button
                   type="button"
                   data-testid="dock-menu-close"
                   tabIndex={areRowsInteractive ? 0 : -1}
                   onClick={closeMenu}
-                  aria-label="Close quick menu"
-                  className="rx-lg-close-orb w-9 h-9 rounded-full flex items-center justify-center shrink-0 active:scale-[0.92] cursor-pointer"
+                  aria-label="Close Profile menu"
+                  className="w-9 h-9 rounded-full bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)] shadow-[0_6px_18px_-6px_var(--rx-accent-glow,rgba(0,0,0,0.45))] flex items-center justify-center shrink-0 active:scale-[0.92] transition-transform cursor-pointer"
                 >
-                  <RxCloseIcon className="w-4 h-4" strokeWidth={2.25} />
+                  <RxCloseIcon className="w-4 h-4" strokeWidth={2.35} />
                 </button>
               </div>
             </div>

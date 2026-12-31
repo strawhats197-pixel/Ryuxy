@@ -47,7 +47,6 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
   open,
   onClose,
   level: propLevel,
-  rank: propRank,
   name,
   enabled,
   flightMode = 'perch',
@@ -55,7 +54,8 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
   preferredStage = null,
   onUpdatePreferences,
 }) => {
-  const {xpStats} = useVault();
+  const {xpStats, preferences} = useVault();
+  const isLight = preferences.bgMode === 'light';
 
   const syncedLevel = useMemo(() => {
     const liveRankIndex = computeLifetimeLevel(xpStats?.lifetimeXP ?? 0).level;
@@ -178,39 +178,72 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
     setPulseKey((k) => k + 1);
   };
 
+  const sectionBorder = isLight ? 'border-slate-900/[0.08]' : 'border-white/[0.07]';
+  const headingText = isLight ? 'text-[#0F172A]' : 'text-white';
+  const subText = isLight ? 'text-[#475569]' : 'text-slate-400';
+  const tileIdle = isLight
+    ? 'bg-[#F4F6FA] hover:bg-slate-200/70 border-slate-900/[0.09] text-slate-700'
+    : 'bg-[#070B14] hover:bg-white/[0.07] border-white/10 text-slate-300';
+  const tileActive = isLight
+    ? 'bg-[var(--rx-accent)]/[0.1] border-[var(--rx-accent)]/60 text-[#0F172A]'
+    : 'bg-[var(--rx-accent)]/15 border-[var(--rx-accent)]/65 text-white';
+
   return createPortal(
     <div
       data-testid="ryu-sanctuary-page"
       role="region"
       aria-label="Ryu Companion Sanctuary"
-      className="fixed inset-0 z-[10000] w-full max-w-full min-w-0 box-border bg-[#060912] text-white flex flex-col overflow-hidden"
+      className={`fixed inset-0 z-[10000] w-full max-w-full min-w-0 box-border flex flex-col overflow-hidden ${
+        isLight ? 'bg-[#FFFFFF] text-[#0F172A]' : 'bg-[#000000] text-white'
+      }`}
     >
       {/* Sticky Full-Screen Page Top Bar */}
-      <header className="sticky top-0 z-30 shrink-0 w-full max-w-full min-w-0 box-border bg-[#070B15]/98 border-b border-white/[0.08] px-3.5 sm:px-6 pb-3 pt-[max(env(safe-area-inset-top,0px),2.25rem)] lg:pt-[max(env(safe-area-inset-top,0px),0.9rem)]">
-        <div className="max-w-3xl mx-auto flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border">
+      <header
+        className={`sticky top-0 z-30 shrink-0 w-full max-w-full min-w-0 box-border backdrop-blur-md border-b px-4 sm:px-6 pb-3 pt-[max(env(safe-area-inset-top,0px),2.25rem)] lg:pt-[max(env(safe-area-inset-top,0px),0.9rem)] ${
+          isLight
+            ? 'bg-white/92 border-slate-900/[0.08]'
+            : 'bg-[#000000]/92 border-white/[0.08]'
+        }`}
+      >
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-3 w-full min-w-0 box-border">
           <button
             type="button"
             onClick={onClose}
             aria-label="Back to Profile"
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-xs font-semibold text-white transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+            className={`inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full border text-xs font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+              isLight
+                ? 'bg-slate-100 hover:bg-slate-200 border-slate-900/[0.1] text-slate-900'
+                : 'bg-white/[0.08] hover:bg-white/[0.15] border-white/15 text-white'
+            }`}
           >
             <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
             <span>Back to Profile</span>
           </button>
-          <span className="text-xs sm:text-sm font-display font-bold tracking-tight text-white truncate text-right min-w-0">
-            Ryu Companion Sanctuary
+          <span
+            className={`text-xs sm:text-sm font-display font-bold tracking-tight truncate text-right min-w-0 ${headingText}`}
+          >
+            Ryu Sanctuary
           </span>
         </div>
       </header>
 
       {/* Dedicated Full-Screen Scroll Body */}
-      <main className="flex-1 overflow-y-auto overflow-x-hidden w-full max-w-full min-w-0 box-border px-3.5 sm:px-6 pt-4 pb-12">
-        <div className="max-w-3xl mx-auto space-y-5 w-full max-w-full min-w-0 box-border">
+      <main className="flex-1 overflow-y-auto overflow-x-hidden w-full max-w-full min-w-0 box-border px-4 sm:px-6 pt-4 pb-12">
+        <div className="max-w-3xl mx-auto space-y-5 w-full min-w-0 box-border">
           {/* Identity & Active Level Strip */}
           <div className="py-1 flex items-center justify-between gap-3 min-w-0">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <span className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center shrink-0">
-                <Sparkles className="w-4 h-4 text-amber-300" />
+              <span
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                  isLight
+                    ? 'bg-[#F4F6FA] border-slate-900/[0.09]'
+                    : 'bg-white/[0.06] border-white/10'
+                }`}
+              >
+                <Sparkles
+                  className="w-4 h-4"
+                  style={{color: 'var(--rx-accent)'}}
+                />
               </span>
               <div className="min-w-0 flex-1">
                 {editingName ? (
@@ -229,20 +262,24 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                       onChange={(e) => setDraftName(e.target.value)}
                       onBlur={commitName}
                       aria-label="Companion Name"
-                      className="h-7 px-2.5 rounded-lg bg-[#050810] border border-white/25 text-xs font-bold text-white w-36 max-w-full focus:outline-none focus:border-amber-300"
+                      className={`h-7 px-2.5 rounded-lg border text-xs font-bold w-36 max-w-full focus:outline-none focus:border-[var(--rx-accent)] ${
+                        isLight
+                          ? 'bg-white border-slate-900/20 text-[#0F172A]'
+                          : 'bg-[#0A0A0D] border-white/25 text-white'
+                      }`}
                     />
                     <button
                       type="submit"
                       onMouseDown={(e) => e.preventDefault()}
                       aria-label="Save Spirit Name"
-                      className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0 cursor-pointer"
+                      className="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-500 flex items-center justify-center shrink-0 cursor-pointer"
                     >
                       <Check className="w-3.5 h-3.5" />
                     </button>
                   </form>
                 ) : (
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <h1 className="font-display text-base font-bold text-white truncate">
+                    <h1 className={`font-display text-base font-bold truncate ${headingText}`}>
                       {name || 'Ryu'}
                     </h1>
                     <button
@@ -253,25 +290,53 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                         setEditingName(true);
                       }}
                       aria-label="Rename Ryu Companion"
-                      className="w-6 h-6 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-slate-300 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                      className={`w-6 h-6 rounded-md flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                        isLight
+                          ? 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                          : 'bg-white/[0.06] hover:bg-white/[0.12] text-slate-300'
+                      }`}
                     >
                       <Pencil className="w-3 h-3" />
                     </button>
                   </div>
                 )}
-                <p className="text-[11px] text-slate-400 truncate">
+                <p className={`text-[11px] truncate ${subText}`}>
                   Stage {equippedMeta.stage} · {equippedMeta.title} • {currentSequence.fullLabel}
                 </p>
               </div>
             </div>
 
-            <span className="px-2.5 py-1 rounded-lg bg-white/[0.05] border border-white/10 text-[10.5px] font-mono font-bold text-slate-200 tabular-nums shrink-0">
+            <span
+              className={`px-2.5 py-1 rounded-lg border text-[10.5px] font-mono font-bold tabular-nums shrink-0 ${
+                isLight
+                  ? 'bg-[#F4F6FA] border-slate-900/[0.09] text-slate-800'
+                  : 'bg-white/[0.05] border-white/10 text-slate-200'
+              }`}
+            >
               {currentSequence.shortLabel}
             </span>
           </div>
 
-          {/* Interactive 156px Starlight Pedestal (Pure Natural Artwork — Zero Color Tinting) */}
-          <section className="relative w-full max-w-full min-w-0 box-border rounded-2xl border border-white/[0.09] bg-gradient-to-b from-[#0E1424] via-[#0A0F1C] to-[#060912] px-4 pt-6 pb-5 flex flex-col items-center justify-center overflow-hidden">
+          {/* Interactive 156px Studio Showcase Stage */}
+          <section
+            data-testid="ryu-showcase-stage"
+            className={`relative w-full max-w-full min-w-0 box-border rounded-2xl border px-4 pt-6 pb-5 flex flex-col items-center justify-center overflow-hidden ${
+              isLight
+                ? 'border-slate-900/[0.09] bg-[#F4F6FA]'
+                : 'border-white/[0.09] bg-gradient-to-b from-[#0E1424] via-[#0A0F1C] to-[#060912]'
+            }`}
+          >
+            {/* Subtle theme / nebula radial tint */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: isLight
+                  ? 'radial-gradient(ellipse 72% 58% at 50% 42%, color-mix(in srgb, var(--rx-accent) 11%, transparent) 0%, rgba(244,246,250,0) 76%)'
+                  : 'radial-gradient(ellipse 72% 58% at 50% 42%, color-mix(in srgb, var(--rx-accent) 18%, transparent) 0%, transparent 74%)',
+              }}
+            />
+
             <button
               type="button"
               onClick={() => {
@@ -284,7 +349,9 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
             >
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 w-32 h-3 rounded-full bg-black/55"
+                className={`pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 w-32 h-3 rounded-full ${
+                  isLight ? 'bg-slate-900/12 blur-[2px]' : 'bg-black/55'
+                }`}
               />
               <RyuSpiritAvatar
                 pose={previewPose}
@@ -295,29 +362,55 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
               />
             </button>
 
-            <div className="relative z-10 mt-3 flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-mono text-slate-200 max-w-full">
-              <span className="px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-white/15">
+            <div
+              className={`relative z-10 mt-3 flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-mono max-w-full ${
+                isLight ? 'text-slate-700' : 'text-slate-200'
+              }`}
+            >
+              <span
+                className={`px-2.5 py-0.5 rounded-full border ${
+                  isLight
+                    ? 'bg-white border-slate-900/[0.1] text-[#0F172A]'
+                    : 'bg-white/[0.08] border-white/15'
+                }`}
+              >
                 {getRyuPoseLabel(previewPose)}
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-slate-300">
+              <span
+                className={`px-2.5 py-0.5 rounded-full border ${
+                  isLight
+                    ? 'bg-white/70 border-slate-900/[0.08] text-slate-600'
+                    : 'bg-white/[0.05] border-white/10 text-slate-300'
+                }`}
+              >
                 Stage {selectedStageMeta.stage} · {selectedStageMeta.title}
               </span>
               {!isSelectedStageUnlocked ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-300/35 text-amber-200">
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border ${
+                    isLight
+                      ? 'bg-amber-500/10 border-amber-500/35 text-amber-800'
+                      : 'bg-amber-500/15 border-amber-300/35 text-amber-200'
+                  }`}
+                >
                   <Lock className="w-3 h-3" />
                   <span>Unlocks at {selectedStageMeta.unlockHint}</span>
                 </span>
               ) : equippedStage === previewStage ? (
                 <span
                   data-testid="ryu-equipped-badge"
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-200"
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border ${
+                    isLight
+                      ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-700'
+                      : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                  }`}
                 >
                   <Check className="w-3 h-3" />
                   <span>Active Form</span>
                 </span>
               ) : null}
             </div>
-            <p className="mt-2 text-center text-[11.5px] text-slate-400 max-w-md">
+            <p className={`relative z-10 mt-2 text-center text-[11.5px] max-w-md ${subText}`}>
               {selectedStageMeta.subtitle}
             </p>
             {isSelectedStageUnlocked && equippedStage !== previewStage && (
@@ -325,31 +418,38 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                 type="button"
                 data-testid="ryu-equip-stage-btn"
                 onClick={() => handleEquipStage(previewStage)}
-                className="relative z-10 mt-3 min-h-[34px] px-4 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/60 text-xs font-bold text-amber-100 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="relative z-10 mt-3 min-h-[36px] px-4 rounded-full bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)] shadow-[0_6px_18px_-6px_var(--rx-accent-glow,rgba(0,0,0,0.45))] text-xs font-bold inline-flex items-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <Sparkles className="w-3.5 h-3.5" />
                 <span>Equip {selectedStageMeta.title} Form</span>
               </button>
             )}
           </section>
 
           {/* Strictly 3 Level-Based Evolution Stages */}
-          <section className="pt-5 border-t border-white/[0.06] space-y-3 w-full max-w-full min-w-0 box-border">
+          <section className={`pt-5 border-t ${sectionBorder} space-y-3 w-full max-w-full min-w-0 box-border`}>
             <div className="flex items-center justify-between gap-2 text-[11px] min-w-0">
-              <span className="font-mono font-bold uppercase tracking-wider text-slate-200 whitespace-nowrap shrink-0">
+              <span className={`font-mono font-bold uppercase tracking-wider whitespace-nowrap shrink-0 ${headingText}`}>
                 3-Stage Evolution
               </span>
-              <span className="font-mono text-amber-200 whitespace-nowrap shrink-0">
+              <span className={`font-mono truncate text-right ${isLight ? 'text-slate-600' : 'text-amber-200'}`}>
                 {evoProgress.allStagesUnlocked
                   ? 'All 3 stages unlocked'
                   : `${evoProgress.nextStageTitle} at ${evoProgress.nextSequenceLabel} (${evoProgress.sequencesRemaining} left)`}
               </span>
             </div>
 
-            <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+            <div
+              className={`w-full h-1.5 rounded-full overflow-hidden ${
+                isLight ? 'bg-slate-900/[0.08]' : 'bg-white/[0.08]'
+              }`}
+            >
               <div
-                className="h-full rounded-full transition-all duration-300 bg-gradient-to-r from-sky-400 via-indigo-400 to-amber-300"
-                style={{width: `${Math.max(5, evoProgress.stageProgressPct)}%`}}
+                className="h-full rounded-full transition-all duration-300"
+                style={{
+                  width: `${Math.max(5, evoProgress.stageProgressPct)}%`,
+                  background: 'var(--rx-accent)',
+                }}
               />
             </div>
 
@@ -368,22 +468,28 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                     data-testid={`ryu-stage-btn-${st.stage}`}
                     onClick={() => handleSelectStage(st.stage)}
                     className={`relative rounded-xl p-2.5 border text-center flex flex-col items-center gap-1.5 min-w-0 box-border transition-colors cursor-pointer ${
-                      selected
-                        ? 'bg-white/[0.1] border-amber-300/65'
-                        : 'bg-[#070B14] hover:bg-white/[0.06] border-white/10'
+                      selected ? tileActive : tileIdle
                     }`}
                   >
                     {!unlocked ? (
                       <span
                         title={`Unlocks at ${st.unlockHint}`}
-                        className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-black/75 border border-amber-300/45 flex items-center justify-center"
+                        className={`absolute top-1.5 right-1.5 w-4 h-4 rounded-full border flex items-center justify-center ${
+                          isLight
+                            ? 'bg-white border-amber-500/45'
+                            : 'bg-black/75 border-amber-300/45'
+                        }`}
                       >
-                        <Lock className="w-2.5 h-2.5 text-amber-300" />
+                        <Lock className={`w-2.5 h-2.5 ${isLight ? 'text-amber-600' : 'text-amber-300'}`} />
                       </span>
                     ) : isEquipped ? (
                       <span
                         title="Currently equipped on screen"
-                        className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/45 text-[8.5px] font-mono font-bold uppercase text-emerald-200 leading-none"
+                        className={`absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md border text-[8.5px] font-mono font-bold uppercase leading-none ${
+                          isLight
+                            ? 'bg-emerald-500/12 border-emerald-500/40 text-emerald-700'
+                            : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                        }`}
                       >
                         Active
                       </span>
@@ -395,13 +501,13 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                       showParticles={false}
                       disableMotion
                     />
-                    <span className="text-[11.5px] font-bold text-white leading-tight truncate max-w-full">
+                    <span className={`text-[11.5px] font-bold leading-tight truncate max-w-full ${headingText}`}>
                       {st.title}
                     </span>
-                    <span className="text-[9.5px] font-mono text-slate-400 leading-tight whitespace-nowrap">
+                    <span className={`text-[9.5px] font-mono leading-tight whitespace-nowrap ${subText}`}>
                       {st.unlockHint}
                     </span>
-                    <span className="text-[9px] font-mono text-slate-500 leading-none whitespace-nowrap">
+                    <span className={`text-[9px] font-mono leading-none whitespace-nowrap ${isLight ? 'text-slate-500' : 'text-slate-500'}`}>
                       {STAGE_EXPRESSIONS[st.stage].length} poses
                     </span>
                   </button>
@@ -410,16 +516,19 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
             </div>
           </section>
 
-          {/* Stage-Consistent Expression Deck (Zero Cross-Stage Mixing, Fixed Lock Badges) */}
-          <section className="pt-5 border-t border-white/[0.06] space-y-3 w-full max-w-full min-w-0 box-border">
-            <div className="flex items-center justify-between gap-2 min-w-0">
+          {/* Stage-Consistent Expression Deck — guaranteed unclipped right-edge "Unlocked" label */}
+          <section className={`pt-5 border-t ${sectionBorder} space-y-3 w-full max-w-full min-w-0 box-border`}>
+            <div className="flex items-center justify-between gap-3 min-w-0 pr-0.5">
               <span
                 data-testid="ryu-expression-deck-count"
-                className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-200 truncate"
+                className={`text-[11px] font-mono font-bold uppercase tracking-wider truncate min-w-0 ${headingText}`}
               >
                 {selectedStageMeta.title} Expressions ({deckExpressions.length})
               </span>
-              <span className="text-[10px] font-mono text-slate-400 shrink-0">
+              <span
+                data-testid="ryu-expression-status"
+                className={`text-[10.5px] font-mono font-medium shrink-0 whitespace-nowrap ${subText}`}
+              >
                 {isSelectedStageUnlocked ? 'Unlocked' : selectedStageMeta.unlockHint}
               </span>
             </div>
@@ -436,17 +545,19 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                     data-locked={String(locked)}
                     onClick={() => handleSelectPose(poseKey)}
                     className={`relative rounded-xl p-2 border flex flex-col items-center gap-1 min-w-0 box-border transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-amber-400/15 border-amber-300/65 text-amber-100'
-                        : 'bg-[#070B14] hover:bg-white/[0.07] border-white/10 text-slate-300'
+                      active ? tileActive : tileIdle
                     }`}
                   >
                     {locked && (
                       <span
                         aria-hidden="true"
-                        className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-black/75 border border-amber-300/40 flex items-center justify-center"
+                        className={`absolute top-1.5 right-1.5 w-4 h-4 rounded-full border flex items-center justify-center ${
+                          isLight
+                            ? 'bg-white border-amber-500/45'
+                            : 'bg-black/75 border-amber-300/40'
+                        }`}
                       >
-                        <Lock className="w-2.5 h-2.5 text-amber-300" />
+                        <Lock className={`w-2.5 h-2.5 ${isLight ? 'text-amber-600' : 'text-amber-300'}`} />
                       </span>
                     )}
                     <RyuSpiritAvatar
@@ -466,18 +577,22 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
             </div>
           </section>
 
-          {/* Companion Size Adjuster (72px Default + Presets + 52px–112px Slider) */}
-          <section className="pt-5 border-t border-white/[0.06] space-y-3 w-full max-w-full min-w-0 box-border">
+          {/* Companion Size Adjuster */}
+          <section className={`pt-5 border-t ${sectionBorder} space-y-3 w-full max-w-full min-w-0 box-border`}>
             <div className="flex items-center justify-between gap-2 min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
-                <Maximize2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-200 truncate">
+                <Maximize2 className="w-3.5 h-3.5 shrink-0" style={{color: 'var(--rx-accent)'}} />
+                <span className={`text-[11px] font-mono font-bold uppercase tracking-wider truncate ${headingText}`}>
                   Companion Size
                 </span>
               </div>
               <span
                 data-testid="ryu-size-readout"
-                className="px-2 py-0.5 rounded-lg bg-white/[0.08] border border-white/12 font-mono text-[11px] font-bold text-amber-200 tabular-nums shrink-0"
+                className={`px-2 py-0.5 rounded-lg border font-mono text-[11px] font-bold tabular-nums shrink-0 ${
+                  isLight
+                    ? 'bg-[#F4F6FA] border-slate-900/[0.1] text-[#0F172A]'
+                    : 'bg-white/[0.08] border-white/12 text-white'
+                }`}
               >
                 {companionSizePx}px
               </span>
@@ -492,9 +607,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                     type="button"
                     onClick={() => handleSizeChange(preset.px)}
                     className={`min-h-[36px] px-2 rounded-xl border text-[10.5px] font-semibold flex flex-col items-center justify-center leading-tight transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
-                        : 'bg-[#070B14] hover:bg-white/[0.07] border-white/10 text-slate-300'
+                      active ? tileActive : tileIdle
                     }`}
                   >
                     <span>{preset.label}</span>
@@ -505,7 +618,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2.5 pt-0.5">
-              <span className="text-[10px] font-mono text-slate-400 tabular-nums shrink-0">
+              <span className={`text-[10px] font-mono tabular-nums shrink-0 ${subText}`}>
                 {RYU_MIN_SIZE_PX}px
               </span>
               <input
@@ -516,20 +629,24 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                 step={1}
                 value={companionSizePx}
                 onChange={(e) => handleSizeChange(Number(e.target.value))}
-                className="w-full accent-amber-400 cursor-pointer"
+                className="w-full accent-[var(--rx-accent)] cursor-pointer"
               />
-              <span className="text-[10px] font-mono text-slate-400 tabular-nums shrink-0">
+              <span className={`text-[10px] font-mono tabular-nums shrink-0 ${subText}`}>
                 {RYU_MAX_SIZE_PX}px
               </span>
             </div>
           </section>
 
-          {/* Sanctuary Companion Preferences (No Aura Theme Selector) */}
-          <section className="pt-4 border-t border-white/[0.06] divide-y divide-white/[0.06] w-full max-w-full min-w-0 box-border">
+          {/* Sanctuary Companion Preferences */}
+          <section
+            className={`pt-4 border-t ${sectionBorder} divide-y ${
+              isLight ? 'divide-slate-900/[0.07]' : 'divide-white/[0.06]'
+            } w-full max-w-full min-w-0 box-border`}
+          >
             <div className="py-3.5 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-white">Active on Screen</div>
-                <div className="text-[11px] text-slate-400">
+                <div className={`text-xs font-semibold ${headingText}`}>Active on Screen</div>
+                <div className={`text-[11px] ${subText}`}>
                   Keep Ryu perched above navigation across every view &amp; modal
                 </div>
               </div>
@@ -540,11 +657,11 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                 aria-checked={enabled}
                 onClick={() => onUpdatePreferences({ryuCompanionEnabled: !enabled})}
                 className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer ${
-                  enabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
+                  enabled ? 'bg-[var(--rx-accent)]' : isLight ? 'bg-slate-300' : 'bg-white/15'
                 }`}
               >
                 <span
-                  className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                  className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
                     enabled ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 />
@@ -553,8 +670,10 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
 
             <div className="py-3.5 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-white">App Reactions &amp; Starlight Teleport</div>
-                <div className="text-[11px] text-slate-400">
+                <div className={`text-xs font-semibold ${headingText}`}>
+                  App Reactions &amp; Starlight Teleport
+                </div>
+                <div className={`text-[11px] ${subText}`}>
                   React to episodes, manga, music, and double-tap Starlight Teleport
                 </div>
               </div>
@@ -565,11 +684,11 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                 aria-checked={anticsEnabled}
                 onClick={() => onUpdatePreferences({ryuAnticsEnabled: !anticsEnabled})}
                 className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer ${
-                  anticsEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
+                  anticsEnabled ? 'bg-[var(--rx-accent)]' : isLight ? 'bg-slate-300' : 'bg-white/15'
                 }`}
               >
                 <span
-                  className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                  className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
                     anticsEnabled ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 />
@@ -578,8 +697,8 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
 
             <div className="py-3.5 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-white">Free Drag &amp; Glide</div>
-                <div className="text-[11px] text-slate-400">
+                <div className={`text-xs font-semibold ${headingText}`}>Free Drag &amp; Glide</div>
+                <div className={`text-[11px] ${subText}`}>
                   {flightMode === 'roam'
                     ? 'Active — drag and fling Ryu freely with spring physics'
                     : 'Off by default — double-tap Ryu anytime for Astral Starlight Teleport'}
@@ -595,18 +714,18 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                   onUpdatePreferences({ryuFlightMode: flightMode === 'roam' ? 'perch' : 'roam'})
                 }
                 className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer ${
-                  flightMode === 'roam' ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
+                  flightMode === 'roam' ? 'bg-[var(--rx-accent)]' : isLight ? 'bg-slate-300' : 'bg-white/15'
                 }`}
               >
                 <span
-                  className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                  className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
                     flightMode === 'roam' ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 />
               </button>
             </div>
 
-            <div className="pt-3 text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
+            <div className={`pt-3 text-[11px] flex flex-wrap items-center justify-between gap-2 ${subText}`}>
               <span>Tap Ryu to play an expression · Double-tap to Starlight Teleport · Hold to open Sanctuary</span>
             </div>
           </section>

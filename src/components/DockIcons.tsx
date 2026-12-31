@@ -203,3 +203,40 @@ export const DockMoreIcon: React.FC<DockIconProps> = ({
     </svg>
   );
 };
+
+export const DockLibraryIcon: React.FC<DockIconProps> = ({
+  active = false,
+  className = 'w-[20px] h-[20px] shrink-0',
+}) => {
+  if (active) {
+    return (
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        className={className}
+        aria-hidden="true"
+      >
+        <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v15.1a.9.9 0 0 1-1.42.73L12 16.75l-6.58 4.58A.9.9 0 0 1 4 20.6V5.5Z" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M5 5.2A2.2 2.2 0 0 1 7.2 3h9.6A2.2 2.2 0 0 1 19 5.2v15.5l-7-4.8-7 4.8V5.2Z" />
+    </svg>
+  );
+};
+

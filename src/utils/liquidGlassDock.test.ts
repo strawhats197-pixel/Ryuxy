@@ -91,7 +91,7 @@ describe('liquidGlassDock 2-pill helpers', () => {
     assert.equal(resolveRightPillDestination('explore', 'account'), null);
     assert.equal(resolveRightPillDestination('manga', 'account'), null);
     assert.deepEqual(resolveRightPillDestination('profile', 'account'), { key: 'account', label: 'Profile' });
-    assert.deepEqual(resolveRightPillDestination('lists', 'account'), { key: 'account', label: 'Profile' });
+    assert.equal(resolveRightPillDestination('lists', 'account'), null);
     assert.deepEqual(resolveRightPillDestination('friends', 'account'), { key: 'friends', label: 'Friends' });
     assert.deepEqual(resolveRightPillDestination('leaderboard', 'account'), { key: 'leaderboard', label: 'Leaderboard' });
     assert.deepEqual(resolveRightPillDestination('trivia', 'account'), { key: 'arena', label: 'Trivia' });
@@ -108,79 +108,89 @@ describe('liquidGlassDock 2-pill helpers', () => {
       leftMode: 'tabs',
       main: 'tabs',
       rightMode: 'paired-capsule',
+      library: 'paired',
       profile: 'orb',
-      more: 'orb',
       destination: null,
     });
-    assert.deepEqual(resolveDockElementLayout('profile', 'account', false), {
+    assert.deepEqual(resolveDockElementLayout('lists', 'account', false), {
       state: 'B',
       pillCount: 3,
       leftMode: 'orb',
       main: 'orb',
       rightMode: 'split',
-      profile: 'pill',
-      more: 'orb',
-      destination: { key: 'account', label: 'Profile' },
-    });
-    assert.deepEqual(resolveDockElementLayout('profile', 'settings', false), {
-      state: 'C',
-      pillCount: 2,
-      leftMode: 'paired-capsule',
-      main: 'orb',
-      rightMode: 'split',
+      library: 'pill',
       profile: 'orb',
-      more: 'pill',
-      destination: { key: 'settings', label: 'Settings' },
-    });
-    assert.deepEqual(resolveDockElementLayout('friends', 'account', false), {
-      state: 'C',
-      pillCount: 2,
-      leftMode: 'paired-capsule',
-      main: 'orb',
-      rightMode: 'split',
-      profile: 'orb',
-      more: 'pill',
-      destination: { key: 'friends', label: 'Friends' },
-    });
-    assert.deepEqual(resolveDockElementLayout('leaderboard', 'account', false), {
-      state: 'C',
-      pillCount: 2,
-      leftMode: 'paired-capsule',
-      main: 'orb',
-      rightMode: 'split',
-      profile: 'orb',
-      more: 'pill',
-      destination: { key: 'leaderboard', label: 'Leaderboard' },
-    });
-    assert.deepEqual(resolveDockElementLayout('trivia', 'account', false), {
-      state: 'C',
-      pillCount: 2,
-      leftMode: 'paired-capsule',
-      main: 'orb',
-      rightMode: 'split',
-      profile: 'orb',
-      more: 'pill',
-      destination: { key: 'arena', label: 'Trivia' },
-    });
-    assert.deepEqual(resolveDockElementLayout('wallpapers', 'account', false), {
-      state: 'C',
-      pillCount: 2,
-      leftMode: 'paired-capsule',
-      main: 'orb',
-      rightMode: 'split',
-      profile: 'orb',
-      more: 'pill',
-      destination: { key: 'wallpapers', label: 'Wallpapers' },
+      destination: null,
     });
     assert.deepEqual(resolveDockElementLayout('anime', 'account', true), {
-      state: 'D',
+      state: 'C',
       pillCount: 2,
       leftMode: 'paired-capsule',
       main: 'orb',
       rightMode: 'popup-open',
-      profile: 'orb',
-      more: 'hidden',
+      library: 'paired',
+      profile: 'hidden',
       destination: null,
+    });
+    assert.deepEqual(resolveDockElementLayout('profile', 'account', false), {
+      state: 'D',
+      pillCount: 2,
+      leftMode: 'paired-capsule',
+      main: 'orb',
+      rightMode: 'identity-pill',
+      library: 'paired',
+      profile: 'pill',
+      destination: { key: 'account', label: 'Profile' },
+    });
+    assert.deepEqual(resolveDockElementLayout('profile', 'settings', false), {
+      state: 'D',
+      pillCount: 2,
+      leftMode: 'paired-capsule',
+      main: 'orb',
+      rightMode: 'identity-pill',
+      library: 'paired',
+      profile: 'pill',
+      destination: { key: 'settings', label: 'Settings' },
+    });
+    assert.deepEqual(resolveDockElementLayout('friends', 'account', false), {
+      state: 'D',
+      pillCount: 2,
+      leftMode: 'paired-capsule',
+      main: 'orb',
+      rightMode: 'identity-pill',
+      library: 'paired',
+      profile: 'pill',
+      destination: { key: 'friends', label: 'Friends' },
+    });
+    assert.deepEqual(resolveDockElementLayout('leaderboard', 'account', false), {
+      state: 'D',
+      pillCount: 2,
+      leftMode: 'paired-capsule',
+      main: 'orb',
+      rightMode: 'identity-pill',
+      library: 'paired',
+      profile: 'pill',
+      destination: { key: 'leaderboard', label: 'Leaderboard' },
+    });
+    assert.deepEqual(resolveDockElementLayout('trivia', 'account', false), {
+      state: 'D',
+      pillCount: 2,
+      leftMode: 'paired-capsule',
+      main: 'orb',
+      rightMode: 'identity-pill',
+      library: 'paired',
+      profile: 'pill',
+      destination: { key: 'arena', label: 'Trivia' },
+    });
+    assert.deepEqual(resolveDockElementLayout('wallpapers', 'account', false), {
+      state: 'D',
+      pillCount: 2,
+      leftMode: 'paired-capsule',
+      main: 'orb',
+      rightMode: 'identity-pill',
+      library: 'paired',
+      profile: 'pill',
+      destination: { key: 'wallpapers', label: 'Wallpapers' },
     });
   });
 
@@ -188,10 +198,11 @@ describe('liquidGlassDock 2-pill helpers', () => {
     assert.deepEqual(
       PROFILE_MENU_ITEMS.map((i) => i.label),
       [
+        'Profile',
         'Friends',
         'Leaderboard',
-        'Daily Trivia Arena',
-        'Wallpapers',
+        'Trivia',
+        'Wallpapers & PFPs',
         'Settings',
       ]
     );

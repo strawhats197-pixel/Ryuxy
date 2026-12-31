@@ -339,7 +339,7 @@ const AppShell: React.FC = () => {
       if (rafId) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
-        setHeaderScrolled((window.scrollY || 0) >= 16);
+        setHeaderScrolled((window.scrollY || 0) > 12);
       });
     };
     onScroll();
@@ -1984,8 +1984,19 @@ const AppShell: React.FC = () => {
       {/* Compact Frosted Editorial Mobile Top Header + 36px Search | Raphael Capsule */}
       <header
         className={`lg:hidden rx-header-glass ${
-          headerScrolled || activeTab !== 'anime' ? 'is-scrolled' : ''
-        } ${activeTab === 'anime' ? 'is-over-hero' : ''} fixed top-0 left-0 right-0 z-40 w-full px-3.5 flex items-center justify-between gap-2.5 pointer-events-auto`}
+          headerScrolled ||
+          !(
+            activeTab === 'anime' ||
+            (activeTab === 'profile' && (profileTargetSection?.section || 'account') === 'account')
+          )
+            ? 'is-scrolled'
+            : ''
+        } ${
+          activeTab === 'anime' ||
+          (activeTab === 'profile' && (profileTargetSection?.section || 'account') === 'account')
+            ? 'is-over-hero'
+            : ''
+        } fixed top-0 left-0 right-0 z-40 w-full px-3.5 flex items-center justify-between gap-2.5 pointer-events-auto`}
         style={{
           paddingTop: 'env(safe-area-inset-top, 0px)',
           height: 'calc(46px + env(safe-area-inset-top, 0px))',
@@ -2019,7 +2030,7 @@ const AppShell: React.FC = () => {
                 : activeTab === 'manga'
                 ? 'Read'
                 : activeTab === 'lists'
-                ? 'My Lists'
+                ? 'Library'
                 : activeTab === 'friends'
                 ? 'Friends'
                 : activeTab === 'leaderboard'
@@ -2066,7 +2077,8 @@ const AppShell: React.FC = () => {
       {/* Main Workspace (visited primary tabs stay mounted via CSS hidden for instant 60fps switches & scroll preservation) */}
       <main
         className={`relative z-10 flex-1 w-full max-w-full min-w-0 lg:max-w-7xl box-border overflow-x-clip mx-auto px-3 sm:px-6 lg:px-8 lg:pt-7 lg:pb-8 ${
-          activeTab === 'anime'
+          activeTab === 'anime' ||
+          (activeTab === 'profile' && (profileTargetSection?.section || 'account') === 'account')
             ? 'pt-0'
             : 'pt-[calc(52px+env(safe-area-inset-top,0px))]'
         } ${
@@ -2152,7 +2164,7 @@ const AppShell: React.FC = () => {
                   onSelectAnimeId={openMediaById}
                   onGoExplore={() => handleSelectTab('explore')}
                   initialTarget={listsTarget}
-                  onBackToHub={() => handleSelectProfileSection('account')}
+                  onBackToHub={undefined}
                 />
               </ErrorBoundary>
             </div>

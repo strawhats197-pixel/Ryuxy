@@ -22,14 +22,15 @@ export interface ProfileMenuItem {
 }
 
 /**
- * Exact 5 user-facing rows inside the frosted popup menu (order preserved 1:1).
- * System Console (row 6) is appended exclusively for Monarch & Sentinel accounts.
+ * Exact 6 user-facing rows inside the frosted Profile popup menu.
+ * System Console is appended exclusively for Monarch accounts.
  */
 export const PROFILE_MENU_ITEMS: readonly ProfileMenuItem[] = [
+  { key: 'account', label: 'Profile', subtitle: 'Stats, Sequence & Wrapped' },
   { key: 'friends', label: 'Friends', subtitle: 'Circle, activity & polls' },
   { key: 'leaderboard', label: 'Leaderboard', subtitle: 'Global & category rankings' },
-  { key: 'arena', label: 'Daily Trivia Arena', subtitle: 'Daily quiz & XP' },
-  { key: 'wallpapers', label: 'Wallpapers', subtitle: '4K art & character PFPs' },
+  { key: 'arena', label: 'Trivia', subtitle: 'Daily quiz & XP' },
+  { key: 'wallpapers', label: 'Wallpapers & PFPs', subtitle: '4K art & character avatars' },
   { key: 'settings', label: 'Settings', subtitle: 'Themes, display & backup' },
 ] as const;
 
@@ -177,7 +178,7 @@ export function resolveRightPillDestination(
     return { key: 'wallpapers', label: 'Wallpapers' };
   }
   if (activeTab === 'lists') {
-    return { key: 'account', label: 'Profile' };
+    return null;
   }
   if (activeTab === 'profile') {
     if (
@@ -213,18 +214,18 @@ export interface DockElementLayout {
   pillCount: 2 | 3;
   leftMode: 'tabs' | 'orb' | 'paired-capsule';
   main: 'tabs' | 'orb';
-  rightMode: 'paired-capsule' | 'split' | 'popup-open';
-  profile: 'orb' | 'pill';
-  more: 'orb' | 'pill' | 'hidden';
+  rightMode: 'paired-capsule' | 'split' | 'popup-open' | 'identity-pill';
+  library: 'orb' | 'pill' | 'paired';
+  profile: 'orb' | 'pill' | 'hidden';
   destination: RightPillDestination | null;
 }
 
 /**
  * Resolves the exact 4 floating dock layouts (constant 10px gaps, strict 52px parity):
- * - State A: Main tab active  -> 2 pills:  [Home·Explore·Read] -- [User/PFP LayoutGrid]
- * - State B: Profile active   -> 3 pieces: (Last tab) -- [User/PFP·Profile] -- (Grid)
- * - State C: Menu page active -> 2 pills:  [Last tab User/PFP] -- [Icon·Page Name]
- * - State D: Popup menu open  -> 2 pills:  [Last tab User/PFP] -- [Extended More / Upward Popup]
+ * - State A: Home/Explore/Read active -> 2 pills:  [Home·Explore·Read] -- [Library·Profile]
+ * - State B: Library active           -> 3 pieces: (Last tab) -- [Library] -- (Profile/PFP)
+ * - State C: Profile popup open       -> 2 pieces: [Last tab·Library] -- [Single frosted popup anchored flush]
+ * - State D: Profile / Menu page      -> 2 pills:  [Last tab·Library] -- [PFP · Name/Page + SEQ crest · ^]
  */
 export function resolveDockElementLayout(
   activeTab: string,
@@ -233,13 +234,25 @@ export function resolveDockElementLayout(
 ): DockElementLayout {
   if (menuOpen) {
     return {
-      state: 'D',
+      state: 'C',
       pillCount: 2,
       leftMode: 'paired-capsule',
       main: 'orb',
       rightMode: 'popup-open',
+      library: 'paired',
+      profile: 'hidden',
+      destination: null,
+    };
+  }
+  if (activeTab === 'lists') {
+    return {
+      state: 'B',
+      pillCount: 3,
+      leftMode: 'orb',
+      main: 'orb',
+      rightMode: 'split',
+      library: 'pill',
       profile: 'orb',
-      more: 'hidden',
       destination: null,
     };
   }
@@ -251,31 +264,19 @@ export function resolveDockElementLayout(
       leftMode: 'tabs',
       main: 'tabs',
       rightMode: 'paired-capsule',
+      library: 'paired',
       profile: 'orb',
-      more: 'orb',
       destination: null,
     };
   }
-  if (dest.key === 'account') {
-    return {
-      state: 'B',
-      pillCount: 3,
-      leftMode: 'orb',
-      main: 'orb',
-      rightMode: 'split',
-      profile: 'pill',
-      more: 'orb',
-      destination: dest,
-    };
-  }
   return {
-    state: 'C',
+    state: 'D',
     pillCount: 2,
     leftMode: 'paired-capsule',
     main: 'orb',
-    rightMode: 'split',
-    profile: 'orb',
-    more: 'pill',
+    rightMode: 'identity-pill',
+    library: 'paired',
+    profile: 'pill',
     destination: dest,
   };
 }

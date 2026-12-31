@@ -4,8 +4,10 @@ import {HoldToDeleteButton} from '../components/TactileControls';
 import {
   ArrowLeft,
   Bell,
+  Bookmark,
   BookmarkCheck,
   BookOpen,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -28,6 +30,7 @@ import {
   Tag,
   Trash2,
   Undo2,
+  XCircle,
 } from 'lucide-react';
 import {
   RxCheckIcon as Check,
@@ -1320,341 +1323,304 @@ export const MyListsView: React.FC<MyListsViewProps> = ({
       )}
 
       {listViewMode === 'hub' ? (
-        /* ===== MY LISTS HUB (Stacked Single-Column Rows: Left Icon Orb + Right 3-Poster Collage) ===== */
-        <div className="space-y-5 pt-1 rx-view-enter">
-          <section className="space-y-2.5">
-            <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--rx-text-muted)] px-0.5">
-              Smart Lists
-            </h2>
-            <div data-testid="mylists-smart-rows" className="flex flex-col gap-2.5">
-              {(
-                [
-                  {
-                    key: 'favorites' as const,
-                    label: 'Favorites',
-                    entries: allNonBookEntries.filter((e) => isWatchlistFavorite(e)),
-                    onOpen: () => {
-                      setSelectedCustomListId('');
-                      setNewEpsOnly(false);
-                      setFavoritesOnly(true);
-                      setMediaFilter('ALL');
-                      setSelectedGenreFilter('');
-                      setReleaseStatusFilter('ALL');
-                      setAudioFilter('all');
-                      setListViewMode('detail');
-                    },
-                  },
-                  {
-                    key: 'watching' as const,
-                    label: 'Active',
-                    entries: allNonBookEntries.filter((e) => e.status === 'watching'),
-                    onOpen: () => {
-                      setSelectedCustomListId('');
-                      setNewEpsOnly(false);
-                      setFavoritesOnly(false);
-                      setActiveTab('watching');
-                      setMediaFilter('ALL');
-                      setSelectedGenreFilter('');
-                      setReleaseStatusFilter('ALL');
-                      setAudioFilter('all');
-                      setListViewMode('detail');
-                    },
-                  },
-                  ...(allNonBookEntries.filter((e) => {
-                    if (e.status !== 'watching') return false;
-                    const cap = getKnownAiredCap(e);
-                    return cap !== null && cap > (e.episodesWatched || 0);
-                  }).length > 0
-                    ? [
-                        {
-                          key: 'new_eps' as const,
-                          label: 'New Episodes',
-                          entries: allNonBookEntries.filter((e) => {
-                            if (e.status !== 'watching') return false;
-                            const cap = getKnownAiredCap(e);
-                            return cap !== null && cap > (e.episodesWatched || 0);
-                          }),
-                          accent: true,
-                          onOpen: () => {
-                            setSelectedCustomListId('');
-                            setFavoritesOnly(false);
-                            setActiveTab('watching');
-                            setNewEpsOnly(true);
-                            setMediaFilter('ALL');
-                            setSelectedGenreFilter('');
-                            setReleaseStatusFilter('ALL');
-                            setAudioFilter('all');
-                            setListViewMode('detail');
-                          },
-                        },
-                      ]
-                    : []),
-                  {
-                    key: 'watch_later' as const,
-                    label: 'Watch Later',
-                    entries: allNonBookEntries.filter((e) => e.status === 'watch_later'),
-                    onOpen: () => {
-                      setSelectedCustomListId('');
-                      setNewEpsOnly(false);
-                      setFavoritesOnly(false);
-                      setActiveTab('watch_later');
-                      setMediaFilter('ALL');
-                      setSelectedGenreFilter('');
-                      setReleaseStatusFilter('ALL');
-                      setAudioFilter('all');
-                      setListViewMode('detail');
-                    },
-                  },
-                  {
-                    key: 'completed' as const,
-                    label: 'Completed',
-                    entries: allNonBookEntries.filter((e) => e.status === 'completed'),
-                    onOpen: () => {
-                      setSelectedCustomListId('');
-                      setNewEpsOnly(false);
-                      setFavoritesOnly(false);
-                      setActiveTab('completed');
-                      setMediaFilter('ALL');
-                      setSelectedGenreFilter('');
-                      setReleaseStatusFilter('ALL');
-                      setAudioFilter('all');
-                      setListViewMode('detail');
-                    },
-                  },
-                  {
-                    key: 'dropped' as const,
-                    label: 'Dropped',
-                    entries: allNonBookEntries.filter((e) => e.status === 'dropped'),
-                    onOpen: () => {
-                      setSelectedCustomListId('');
-                      setNewEpsOnly(false);
-                      setFavoritesOnly(false);
-                      setActiveTab('dropped');
-                      setMediaFilter('ALL');
-                      setSelectedGenreFilter('');
-                      setReleaseStatusFilter('ALL');
-                      setAudioFilter('all');
-                      setListViewMode('detail');
-                    },
-                  },
-                ] as {
-                  key: string;
-                  label: string;
-                  entries: WatchlistEntry[];
-                  accent?: boolean;
-                  onOpen: () => void;
-                }[]
-              ).map((card) => {
-                const posters = card.entries
-                  .map((e) => e.coverImage)
-                  .filter((u): u is string => Boolean(u))
-                  .slice(0, 3);
-                const RowIcon =
-                  card.key === 'favorites'
-                    ? Heart
-                    : card.key === 'watching'
-                    ? Play
-                    : card.key === 'new_eps'
-                    ? Bell
-                    : card.key === 'watch_later'
-                    ? Clock
-                    : card.key === 'completed'
-                    ? Check
-                    : Pause;
-                const orbClass =
-                  card.key === 'favorites'
-                    ? 'bg-rose-500/12 text-rose-400 border-[var(--rx-border)]'
-                    : card.key === 'watching' || card.key === 'new_eps'
-                    ? 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] border-[var(--rx-border)]'
-                    : card.key === 'completed'
-                    ? 'bg-emerald-500/12 text-emerald-400 border-[var(--rx-border)]'
-                    : card.key === 'watch_later'
-                    ? 'bg-amber-500/12 text-amber-400 border-[var(--rx-border)]'
-                    : 'bg-white/[0.06] text-[var(--rx-text-muted)] border-[var(--rx-border)]';
-                return (
-                  <button
-                    key={card.key}
-                    type="button"
-                    onClick={card.onOpen}
-                    className="w-full flex items-center gap-3 p-3 rounded-[18px] bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-left transition-colors cursor-pointer active:scale-[0.985]"
-                  >
-                    <div
-                      className={`w-10 h-10 rounded-full border flex items-center justify-center shrink-0 ${orbClass}`}
+        /* ===== DEDICATED LIBRARY HUB (Monochrome Luxury + Nav-Themed Glass Controls) ===== */
+        (() => {
+          const hubFilteredEntries = allNonBookEntries.filter((e) => {
+            if (mediaFilter === 'ALL') return true;
+            if (mediaFilter === 'MANGA') return isEntryManga(e);
+            if (mediaFilter === 'CINEMA') return isEntryCinema(e);
+            return !isEntryManga(e) && !isEntryCinema(e);
+          });
+          const favCount = hubFilteredEntries.filter((e) => isWatchlistFavorite(e)).length;
+          const activeCount = hubFilteredEntries.filter((e) => e.status === 'watching').length;
+          const laterCount = hubFilteredEntries.filter((e) => e.status === 'watch_later').length;
+          const completedCount = hubFilteredEntries.filter((e) => e.status === 'completed').length;
+          const droppedCount = hubFilteredEntries.filter((e) => e.status === 'dropped').length;
+          const openListWithCurrentFilter = (opts: {
+            favorites?: boolean;
+            status?: WatchStatus;
+            customId?: string;
+          }) => {
+            setSelectedCustomListId(opts.customId ?? '');
+            setNewEpsOnly(false);
+            setFavoritesOnly(Boolean(opts.favorites));
+            if (opts.status) setActiveTab(opts.status);
+            setSelectedGenreFilter('');
+            setReleaseStatusFilter('ALL');
+            setAudioFilter('all');
+            setListViewMode('detail');
+          };
+          const statusTiles: Array<{
+            key: WatchStatus;
+            label: string;
+            count: number;
+            icon: React.ReactNode;
+          }> = [
+            {
+              key: 'watching',
+              label: 'Active',
+              count: activeCount,
+              icon: <Play className="w-[18px] h-[18px]" strokeWidth={1.75} />,
+            },
+            {
+              key: 'watch_later',
+              label: 'Watch Later',
+              count: laterCount,
+              icon: <Bookmark className="w-[18px] h-[18px]" strokeWidth={1.75} />,
+            },
+            {
+              key: 'completed',
+              label: 'Completed',
+              count: completedCount,
+              icon: <CheckCircle2 className="w-[18px] h-[18px]" strokeWidth={1.75} />,
+            },
+            {
+              key: 'dropped',
+              label: 'Dropped',
+              count: droppedCount,
+              icon: <XCircle className="w-[18px] h-[18px]" strokeWidth={1.75} />,
+            },
+          ];
+          const mediaFilterOptions: Array<{ value: MediaFilter; label: string }> = [
+            { value: 'ALL', label: 'All' },
+            { value: 'ANIME', label: 'Anime' },
+            { value: 'CINEMA', label: 'Cinema' },
+            { value: 'MANGA', label: 'Manga' },
+          ];
+          return (
+            <div className="space-y-6 pt-1 rx-view-enter">
+              {/* Top Floating Glass Segmented Filter Capsule (matches bottom dock) */}
+              <div
+                role="tablist"
+                aria-label="Filter library by media type"
+                data-testid="library-media-filter"
+                className="rx-glass-segment w-full p-[4px] rounded-full grid grid-cols-4 gap-1"
+              >
+                {mediaFilterOptions.map((opt) => {
+                  const selected = mediaFilter === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setMediaFilter(opt.value)}
+                      className={`h-[36px] rounded-full text-[12.5px] font-semibold leading-none transition-all duration-200 cursor-pointer active:scale-[0.97] ${
+                        selected
+                          ? 'bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)] shadow-[0_4px_14px_-4px_var(--rx-accent-glow,rgba(0,0,0,0.45))]'
+                          : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                      }`}
                     >
-                      <RowIcon
-                        className={`w-4 h-4 ${
-                          card.key === 'watching'
-                            ? 'fill-current ml-0.5'
-                            : card.key === 'favorites'
-                            ? 'fill-current'
-                            : ''
-                        }`}
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        {card.accent && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent)] shrink-0" />
-                        )}
-                        <span className="font-display text-[15px] font-semibold text-[var(--rx-text)] truncate">
-                          {card.label}
-                        </span>
-                      </div>
-                      <span className="text-[12px] font-mono text-[var(--rx-text-muted)] tabular-nums">
-                        {card.entries.length} {card.entries.length === 1 ? 'title' : 'titles'}
-                      </span>
-                    </div>
-                    {posters.length > 0 && (
-                      <div
-                        className="relative h-[48px] shrink-0 flex items-center"
-                        style={{width: `${34 + (posters.length - 1) * 14}px`}}
-                      >
-                        {posters.map((src, idx) => (
-                          <img
-                            key={`${card.key}-p-${idx}`}
-                            src={src}
-                            alt=""
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            className="w-[34px] h-[48px] rounded-[7px] object-cover border border-black/45 shadow-md absolute top-0"
-                            style={{
-                              right: `${(posters.length - 1 - idx) * 14}px`,
-                              zIndex: 3 - idx,
-                            }}
-                          />
-                        ))}
-                      </div>
-                    )}
-                    <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
-                  </button>
-                );
-              })}
-            </div>
-          </section>
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
 
-          <section className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2 px-0.5">
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--rx-text-muted)]">
-                Your Collections
-              </h2>
-              {duplicateGroups.length > 0 && (
+              {/* Monochrome Luxury Bento Cards */}
+              <section className="space-y-2.5" data-testid="mylists-smart-rows">
+                {/* Full-width Favorites row card */}
                 <button
                   type="button"
-                  disabled={mergingDuplicates}
-                  onClick={() => {
-                    setMergingDuplicates(true);
-                    void mergeWatchlistDuplicates()
-                      .then((removed) => {
-                        if (removed > 0) {
-                          showToast(
-                            `Merged ${removed} duplicate watchlist ${removed === 1 ? 'entry' : 'entries'} cleanly.`,
-                            'success'
-                          );
-                        }
-                      })
-                      .finally(() => setMergingDuplicates(false));
-                  }}
-                  className="text-[11px] font-semibold text-[var(--rx-accent-text)] inline-flex items-center gap-1 cursor-pointer"
+                  data-testid="library-card-favorites"
+                  onClick={() => openListWithCurrentFilter({ favorites: true })}
+                  className="rx-anodized-card group w-full rounded-[16px] px-4 py-3.5 flex items-center justify-between gap-3 text-left transition-transform duration-150 cursor-pointer active:scale-[0.99]"
                 >
-                  {mergingDuplicates ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : (
-                    <Sparkles className="w-3 h-3" />
-                  )}
-                  <span>Merge {duplicateGroups.length} Duplicates</span>
-                </button>
-              )}
-            </div>
-
-            <div data-testid="mylists-collection-rows" className="flex flex-col gap-2.5">
-              {customLists.map((list) => {
-                const listEntries = allNonBookEntries.filter((e) =>
-                  list.anilistIds.includes(e.anilistId)
-                );
-                const posters = listEntries
-                  .map((e) => e.coverImage)
-                  .filter((u): u is string => Boolean(u))
-                  .slice(0, 3);
-                return (
-                  <div
-                    key={list.id}
-                    className="flex items-center gap-2.5 p-3 rounded-[18px] bg-[var(--rx-surface)] border border-[var(--rx-border)]"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCustomListId(list.id);
-                        setNewEpsOnly(false);
-                        setMediaFilter('ALL');
-                        setSelectedGenreFilter('');
-                        setReleaseStatusFilter('ALL');
-                        setAudioFilter('all');
-                        setListViewMode('detail');
-                      }}
-                      className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer active:scale-[0.985]"
-                    >
-                      <div
-                        className="w-10 h-10 rounded-full flex items-center justify-center text-base border border-[var(--rx-border)] shrink-0"
-                        style={{background: `${list.accentColor}22`}}
-                      >
-                        {list.emoji}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="rx-lib-mono-icon w-6 h-6 flex items-center justify-center shrink-0">
+                      <Heart className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[14px] font-semibold text-[var(--rx-text)] leading-tight truncate">
+                        Favorites
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="font-display text-[15px] font-semibold text-[var(--rx-text)] truncate">
-                          {list.name}
-                        </div>
-                        <span className="text-[12px] font-mono text-[var(--rx-text-muted)] tabular-nums">
-                          {list.anilistIds.length} {list.anilistIds.length === 1 ? 'title' : 'titles'}
+                      <div className="text-[12px] text-[var(--rx-text-muted)] leading-tight mt-0.5 truncate">
+                        All-time standout titles
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[20px] font-semibold text-[var(--rx-text)] tabular-nums leading-none">
+                      {favCount}
+                    </span>
+                    <ChevronRight
+                      className="w-4 h-4 text-[var(--rx-text-muted)] opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all"
+                      strokeWidth={1.75}
+                    />
+                  </div>
+                </button>
+
+                {/* Compact 2x2 Status Grid (~78px height, monochrome platinum icons) */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  {statusTiles.map((tile) => (
+                    <button
+                      key={tile.key}
+                      type="button"
+                      data-testid={`library-card-${tile.key}`}
+                      onClick={() => openListWithCurrentFilter({ status: tile.key })}
+                      className="rx-anodized-card group h-[78px] min-h-[78px] rounded-[16px] px-3.5 py-3 flex flex-col justify-between text-left transition-transform duration-150 cursor-pointer active:scale-[0.98]"
+                    >
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="rx-lib-mono-icon inline-flex items-center justify-center shrink-0">
+                          {tile.icon}
+                        </span>
+                        <span className="text-[20px] font-semibold text-[var(--rx-text)] tabular-nums leading-none">
+                          {tile.count}
                         </span>
                       </div>
-                      {posters.length > 0 && (
-                        <div
-                          className="relative h-[48px] shrink-0 flex items-center"
-                          style={{width: `${34 + (posters.length - 1) * 14}px`}}
-                        >
-                          {posters.map((src, idx) => (
-                            <img
-                              key={`${list.id}-p-${idx}`}
-                              src={src}
-                              alt=""
-                              loading="lazy"
-                              referrerPolicy="no-referrer"
-                              className="w-[34px] h-[48px] rounded-[7px] object-cover border border-black/45 shadow-md absolute top-0"
-                              style={{
-                                right: `${(posters.length - 1 - idx) * 14}px`,
-                                zIndex: 3 - idx,
-                              }}
-                            />
-                          ))}
-                        </div>
-                      )}
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="text-[13px] font-medium text-[var(--rx-text)] truncate leading-tight">
+                          {tile.label}
+                        </span>
+                        <ChevronRight
+                          className="w-3.5 h-3.5 text-[var(--rx-text-muted)] opacity-55 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all shrink-0"
+                          strokeWidth={1.75}
+                        />
+                      </div>
                     </button>
-                    <HoldToDeleteButton
-                      title={`Hold to delete list ${list.name}`}
-                      ariaLabel={`Hold to delete custom list ${list.name}`}
-                      onConfirm={() => {
-                        if (selectedCustomListId === list.id) setSelectedCustomListId('');
-                        void deleteCustomList(list.id);
-                      }}
-                      className="h-8 w-8 rounded-full text-[var(--rx-text-muted)] hover:text-rose-400 flex items-center justify-center shrink-0 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </HoldToDeleteButton>
-                  </div>
-                );
-              })}
+                  ))}
+                </div>
+              </section>
 
-              <button
-                type="button"
-                onClick={() => setShowCreateList(true)}
-                className="w-full min-h-[58px] flex items-center justify-center gap-2 p-3 rounded-[18px] border border-dashed border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-accent-text)] font-semibold text-[13.5px] transition-colors cursor-pointer active:scale-[0.985]"
-              >
-                <Plus className="w-4 h-4" />
-                <span>New List</span>
-              </button>
+              {/* COLLECTIONS Section */}
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--rx-text-muted)]">
+                    Collections
+                  </h2>
+                  <div className="flex items-center gap-2">
+                    {duplicateGroups.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={mergingDuplicates}
+                        onClick={() => {
+                          setMergingDuplicates(true);
+                          void mergeWatchlistDuplicates()
+                            .then((removed) => {
+                              if (removed > 0) {
+                                showToast(
+                                  `Merged ${removed} duplicate watchlist ${removed === 1 ? 'entry' : 'entries'} cleanly.`,
+                                  'success'
+                                );
+                              }
+                            })
+                            .finally(() => setMergingDuplicates(false));
+                        }}
+                        className="text-[11px] font-semibold text-[var(--rx-accent-text)] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {mergingDuplicates ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3 h-3" />
+                        )}
+                        <span>Merge {duplicateGroups.length}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="library-new-collection-btn"
+                      onClick={() => setShowCreateList(true)}
+                      className="min-h-[30px] px-3 rounded-full bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)] text-[11.5px] font-semibold inline-flex items-center gap-1 shadow-[0_4px_12px_-4px_var(--rx-accent-glow,rgba(0,0,0,0.45))] active:scale-95 transition-transform cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" strokeWidth={2.2} />
+                      <span>New</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div data-testid="mylists-collection-rows" className="flex flex-col gap-2">
+                  {customLists.length > 0 ? (
+                    customLists.map((list) => {
+                      const listEntries = hubFilteredEntries.filter((e) =>
+                        list.anilistIds.includes(e.anilistId)
+                      );
+                      const posters = listEntries
+                        .map((e) => e.coverImage)
+                        .filter((u): u is string => Boolean(u))
+                        .slice(0, 3);
+                      return (
+                        <div
+                          key={list.id}
+                          className="rx-anodized-card flex items-center gap-2.5 p-3 rounded-[16px]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => openListWithCurrentFilter({ customId: list.id })}
+                            className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer active:scale-[0.985]"
+                          >
+                            <div className="w-9 h-9 rounded-xl flex items-center justify-center text-base bg-white/[0.04] border border-[var(--rx-border)] shrink-0">
+                              {list.emoji}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="font-display text-[14.5px] font-semibold text-[var(--rx-text)] truncate">
+                                {list.name}
+                              </div>
+                              <span className="text-[11.5px] font-mono text-[var(--rx-text-muted)] tabular-nums">
+                                {listEntries.length} {listEntries.length === 1 ? 'title' : 'titles'}
+                              </span>
+                            </div>
+                            {posters.length > 0 && (
+                              <div
+                                className="relative h-[44px] shrink-0 flex items-center"
+                                style={{ width: `${30 + (posters.length - 1) * 12}px` }}
+                              >
+                                {posters.map((src, idx) => (
+                                  <img
+                                    key={`${list.id}-p-${idx}`}
+                                    src={src}
+                                    alt=""
+                                    loading="lazy"
+                                    referrerPolicy="no-referrer"
+                                    className="w-[30px] h-[44px] rounded-[6px] object-cover border border-black/40 shadow-md absolute top-0"
+                                    style={{
+                                      right: `${(posters.length - 1 - idx) * 12}px`,
+                                      zIndex: 3 - idx,
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                            )}
+                          </button>
+                          <HoldToDeleteButton
+                            title={`Hold to delete list ${list.name}`}
+                            ariaLabel={`Hold to delete custom list ${list.name}`}
+                            onConfirm={() => {
+                              if (selectedCustomListId === list.id) setSelectedCustomListId('');
+                              void deleteCustomList(list.id);
+                            }}
+                            className="h-8 w-8 rounded-full text-[var(--rx-text-muted)] hover:text-rose-400 flex items-center justify-center shrink-0 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </HoldToDeleteButton>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="library-empty-collection-row"
+                      onClick={() => setShowCreateList(true)}
+                      className="rx-anodized-card group w-full min-h-[54px] px-4 py-3 rounded-[16px] flex items-center justify-between gap-3 text-left transition-transform duration-150 cursor-pointer active:scale-[0.99]"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span className="rx-lib-mono-icon w-5 h-5 flex items-center justify-center shrink-0">
+                          <Plus className="w-4 h-4" strokeWidth={2} />
+                        </span>
+                        <span className="text-[13.5px] font-medium text-[var(--rx-text)] truncate">
+                          Create your first collection
+                        </span>
+                      </span>
+                      <ChevronRight
+                        className="w-4 h-4 text-[var(--rx-text-muted)] opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all shrink-0"
+                        strokeWidth={1.75}
+                      />
+                    </button>
+                  )}
+                </div>
+              </section>
             </div>
-          </section>
-        </div>
+          );
+        })()
       ) : (
         /* ===== OPENED LIST DETAIL VIEW ===== */
         <div className="space-y-3 pt-1 rx-drill-enter">

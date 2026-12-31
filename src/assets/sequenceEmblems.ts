@@ -56,7 +56,7 @@ export const SEQUENCE_EMBLEM_ASSETS: Readonly<
   newbie: Object.freeze({
     sequenceNumber: 9,
     emblemKey: 'newbie',
-    imageSrc: '/crests/initiate.png?v=2',
+    imageSrc: '/crests/initiate.png?v=3',
     materialName: 'Brushed Steel & Clear Quartz',
     highlightHex: '#CBD5E1',
     midHex: '#94A3B8',
@@ -70,7 +70,7 @@ export const SEQUENCE_EMBLEM_ASSETS: Readonly<
   wanderer: Object.freeze({
     sequenceNumber: 8,
     emblemKey: 'wanderer',
-    imageSrc: '/crests/wanderer.png?v=2',
+    imageSrc: '/crests/wanderer.png?v=3',
     materialName: 'Silver-Teal & Glacial Jade',
     highlightHex: '#7CC4B8',
     midHex: '#2DD4BF',
@@ -84,7 +84,7 @@ export const SEQUENCE_EMBLEM_ASSETS: Readonly<
   otaku: Object.freeze({
     sequenceNumber: 7,
     emblemKey: 'otaku',
-    imageSrc: '/crests/awakened.png?v=2',
+    imageSrc: '/crests/awakened.png?v=3',
     materialName: 'Arctic Sapphire & Frost Cyan',
     highlightHex: '#7DD3FC',
     midHex: '#1E4E8C',
@@ -98,7 +98,7 @@ export const SEQUENCE_EMBLEM_ASSETS: Readonly<
   conqueror: Object.freeze({
     sequenceNumber: 6,
     emblemKey: 'conqueror',
-    imageSrc: '/crests/conqueror.png?v=2',
+    imageSrc: '/crests/conqueror.png?v=3',
     materialName: 'Dark Gunmetal & Oxblood Wine Ruby',
     highlightHex: '#52525B',
     midHex: '#991B1B',
@@ -112,7 +112,7 @@ export const SEQUENCE_EMBLEM_ASSETS: Readonly<
   elite: Object.freeze({
     sequenceNumber: 5,
     emblemKey: 'elite',
-    imageSrc: '/crests/saint.png?v=2',
+    imageSrc: '/crests/saint.png?v=3',
     materialName: 'Brushed Platinum & Padparadscha Copper',
     highlightHex: '#D1D5DB',
     midHex: '#C2410C',
@@ -126,7 +126,7 @@ export const SEQUENCE_EMBLEM_ASSETS: Readonly<
   transcended: Object.freeze({
     sequenceNumber: 4,
     emblemKey: 'transcended',
-    imageSrc: '/crests/ascendant.png?v=2',
+    imageSrc: '/crests/ascendant.png?v=3',
     materialName: 'Champagne Gold & Burnt Honey Amber',
     highlightHex: '#D9BA78',
     midHex: '#B45309',
@@ -140,7 +140,7 @@ export const SEQUENCE_EMBLEM_ASSETS: Readonly<
   mythic: Object.freeze({
     sequenceNumber: 3,
     emblemKey: 'mythic',
-    imageSrc: '/crests/eternal.png?v=2',
+    imageSrc: '/crests/eternal.png?v=3',
     materialName: 'Pure Emerald & Obsidian-Titanium',
     highlightHex: '#10B981',
     midHex: '#374151',
@@ -154,7 +154,7 @@ export const SEQUENCE_EMBLEM_ASSETS: Readonly<
   seeker: Object.freeze({
     sequenceNumber: 2,
     emblemKey: 'seeker',
-    imageSrc: '/crests/beyonder.png?v=2',
+    imageSrc: '/crests/beyonder.png?v=3',
     materialName: 'Ivory-Gold & Opal White-Diamond',
     highlightHex: '#F1F5F9',
     midHex: '#E7D5A8',
@@ -168,7 +168,7 @@ export const SEQUENCE_EMBLEM_ASSETS: Readonly<
   emperor: Object.freeze({
     sequenceNumber: 1,
     emblemKey: 'emperor',
-    imageSrc: '/crests/primordial.png?v=2',
+    imageSrc: '/crests/primordial.png?v=3',
     materialName: 'Obsidian-Titanium & Royal Violet',
     highlightHex: '#A855F7',
     midHex: '#7C3AED',
@@ -182,7 +182,7 @@ export const SEQUENCE_EMBLEM_ASSETS: Readonly<
   transcended_apex: Object.freeze({
     sequenceNumber: 0,
     emblemKey: 'transcended_apex',
-    imageSrc: '/crests/transcended.png?v=2',
+    imageSrc: '/crests/transcended.png?v=3',
     materialName: 'Champagne Gold & Deep Crimson Red',
     highlightHex: '#D9BA78',
     midHex: '#9F1239',

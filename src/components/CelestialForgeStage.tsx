@@ -76,21 +76,22 @@ export const CelestialForgeStage: React.FC<CelestialForgeStageProps> = ({
     active: false,
   });
 
-  // 14–18 fine jewel-like tier-colored stardust motes drifting gracefully upward
+  // 4–6 subtle drifting starlight / ember motes reserved for Seq 4 through Seq 0
   const bokehMotes = useMemo<BokehMote[]>(() => {
+    if (sequenceNumber > 4) return [];
     const rng = createSeededRng(7300 + sequenceNumber * 71);
-    const count = 14 + (sequenceNumber % 5);
+    const count = sequenceNumber === 0 ? 6 : sequenceNumber <= 2 ? 5 : 4;
     const out: BokehMote[] = [];
     for (let i = 0; i < count; i += 1) {
       out.push({
-        xFrac: 0.1 + rng() * 0.8,
-        yFrac: 0.08 + rng() * 0.84,
-        radius: 0.9 + rng() * 2.2,
-        vx: (rng() - 0.5) * 0.01,
-        vy: -0.012 - rng() * 0.016,
+        xFrac: 0.16 + rng() * 0.68,
+        yFrac: 0.14 + rng() * 0.72,
+        radius: 1.0 + rng() * 1.4,
+        vx: (rng() - 0.5) * 0.009,
+        vy: -0.011 - rng() * 0.012,
         phase: rng() * Math.PI * 2,
-        baseAlpha: 0.22 + rng() * 0.34,
-        isHighlight: i % 3 === 0,
+        baseAlpha: 0.34 + rng() * 0.28,
+        isHighlight: i % 2 === 0,
       });
     }
     return out;
@@ -293,6 +294,45 @@ export const CelestialForgeStage: React.FC<CelestialForgeStageProps> = ({
         }}
       />
 
+      {/* Precision 1px concentric orbital bezel ring (22s linear infinite) */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full z-10 ${
+          reducedMotion ? '' : 'rx-horo-orbital-ring'
+        }`}
+        style={{
+          width: Math.round(crestSizePx * 1.12),
+          height: Math.round(crestSizePx * 1.12),
+          border: `1px solid ${primaryHex}2e`,
+        }}
+      >
+        <span
+          className="absolute -top-[2px] left-1/2 -translate-x-1/2 w-1 h-1 rounded-full"
+          style={{
+            backgroundColor: primaryHex,
+            boxShadow: `0 0 8px 1px ${primaryHex}`,
+          }}
+        />
+        <span
+          className="absolute -bottom-[1.5px] left-1/2 -translate-x-1/2 w-[3px] h-[3px] rounded-full opacity-70"
+          style={{backgroundColor: secondaryHex}}
+        />
+      </div>
+
+      {/* Subtle expanding lock-in pulse ring (scale 0.9 -> 1.36, opacity 0.55 -> 0) */}
+      {!reducedMotion && (
+        <div
+          key={`pulse-${sequenceNumber}-${replayKey}`}
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full z-10 rx-horo-lock-pulse"
+          style={{
+            width: Math.round(crestSizePx * 0.98),
+            height: Math.round(crestSizePx * 0.98),
+            border: `1px solid ${primaryHex}`,
+          }}
+        />
+      )}
+
       {/* Tight optical bezel rim halo hugged cleanly around the dial */}
       <div
         aria-hidden="true"
@@ -320,40 +360,46 @@ export const CelestialForgeStage: React.FC<CelestialForgeStageProps> = ({
             : 'transform 560ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
       >
-        {/* Grounded horological poise — zero vertical bobbing or jittery loop */}
+        {/* Subtle floating breath (translateY 0 -> -3px -> 0, 4.5s ease-in-out infinite) */}
         <div
-          key={`crest-${sequenceNumber}-${replayKey}`}
           className={`relative flex items-center justify-center overflow-visible ${
-            reducedMotion ? '' : 'rx-asc-spring-in'
+            reducedMotion ? '' : 'rx-crest-float-gentle'
           }`}
           style={{width: crestSizePx, height: crestSizePx}}
         >
-          {children}
+          {/* ~1.1s horological reveal: scale(0.82) rotate(-14deg) -> scale(1) rotate(0deg) */}
+          <div
+            key={`crest-${sequenceNumber}-${replayKey}`}
+            className={`relative flex items-center justify-center overflow-visible ${
+              reducedMotion ? '' : 'rx-asc-spring-in'
+            }`}
+            style={{width: crestSizePx, height: crestSizePx}}
+          >
+            {children}
 
-          {/* Specular dial light-sweep: one crisp diagonal sweep on settle + subtle periodic sapphire glint every ~5s */}
-          {!reducedMotion && (
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-[6%] rounded-full overflow-hidden z-20"
-            >
-              {/* Initial authoritative settle bezel sweep */}
+            {/* Specular dial light-sweep: one crisp diagonal sweep on settle + periodic sapphire glint every 5.5s */}
+            {!reducedMotion && (
               <span
-                key={`settle-${sequenceNumber}-${replayKey}`}
-                className="rx-horo-bezel-settle-sweep absolute -inset-[45%]"
-                style={{
-                  background: `linear-gradient(90deg, transparent 34%, ${primaryHex}55 46%, rgba(255,255,255,0.86) 50%, ${primaryHex}44 54%, transparent 66%)`,
-                }}
-              />
-              {/* Periodic subtle sapphire-crystal glint (~5s cycle) */}
-              <span
-                className="rx-crest-glass-sweep absolute -inset-[45%]"
-                style={{
-                  background:
-                    'linear-gradient(90deg, transparent 38%, rgba(226,232,240,0.34) 47%, rgba(255,255,255,0.72) 50%, rgba(226,232,240,0.34) 53%, transparent 62%)',
-                }}
-              />
-            </span>
-          )}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-[6%] rounded-full overflow-hidden z-20"
+              >
+                <span
+                  key={`settle-${sequenceNumber}-${replayKey}`}
+                  className="rx-horo-bezel-settle-sweep absolute -inset-[45%]"
+                  style={{
+                    background: `linear-gradient(90deg, transparent 34%, ${primaryHex}55 46%, rgba(255,255,255,0.88) 50%, ${primaryHex}44 54%, transparent 66%)`,
+                  }}
+                />
+                <span
+                  className="rx-crest-glass-sweep absolute -inset-[45%]"
+                  style={{
+                    background:
+                      'linear-gradient(90deg, transparent 38%, rgba(226,232,240,0.36) 47%, rgba(255,255,255,0.75) 50%, rgba(226,232,240,0.36) 53%, transparent 62%)',
+                  }}
+                />
+              </span>
+            )}
+          </div>
         </div>
       </div>
     </div>
