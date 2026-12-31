@@ -1,5 +1,23 @@
 import {isSafeExternalUrl} from './urlSafety';
 
+export type CinemaLanguageFilter = '' | 'en' | 'hi' | 'ko' | 'ja';
+
+export const CINEMA_LANGUAGE_OPTIONS: {value: CinemaLanguageFilter; label: string}[] = [
+  {value: '', label: 'All'},
+  {value: 'en', label: 'English'},
+  {value: 'hi', label: 'Hindi'},
+  {value: 'ko', label: 'Korean'},
+  {value: 'ja', label: 'Japanese'},
+];
+
+const ALLOWED_CINEMA_LANGUAGES = new Set<string>(['en', 'hi', 'ko', 'ja']);
+
+export function normalizeCinemaLanguage(raw: unknown): CinemaLanguageFilter {
+  if (typeof raw !== 'string') return '';
+  const code = raw.trim().toLowerCase();
+  return ALLOWED_CINEMA_LANGUAGES.has(code) ? (code as CinemaLanguageFilter) : '';
+}
+
 export interface ExploreSwrKeyParams {
   exploreMode: 'anime' | 'cinema';
   query: string;
@@ -12,12 +30,16 @@ export interface ExploreSwrKeyParams {
   cinemaKind: string;
   cinemaGenreId: number | '';
   cinemaSort: string;
+  cinemaLanguage?: string;
 }
 
 export function buildExploreSwrKey(params: ExploreSwrKeyParams): string {
   const qNorm = params.query.trim().toLowerCase();
   if (params.exploreMode === 'cinema') {
-    return `cinema|${qNorm}|${params.cinemaKind}|${params.cinemaGenreId}|${params.cinemaSort}`;
+    const lang = normalizeCinemaLanguage(params.cinemaLanguage);
+    return lang
+      ? `cinema|${qNorm}|${params.cinemaKind}|${params.cinemaGenreId}|${params.cinemaSort}|${lang}`
+      : `cinema|${qNorm}|${params.cinemaKind}|${params.cinemaGenreId}|${params.cinemaSort}`;
   }
   return `anime|${qNorm}|${params.status}|${params.genre}|${params.format}|${params.animeSort}|${params.showSeasonal}|${params.seasonMode}`;
 }

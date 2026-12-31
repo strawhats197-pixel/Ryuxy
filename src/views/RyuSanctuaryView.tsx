@@ -2,8 +2,8 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowLeft, Check, Lock, Maximize2, Pencil, Sparkles} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
-import {computeLifetimeLevel, getLevelTitle} from '../services/appMeta';
-import {getSequenceByNumber} from '../services/xpConstants';
+import {computeLifetimeLevel} from '../services/appMeta';
+import {getSequenceByNumber, getSequenceByXp} from '../services/xpConstants';
 import {RyuSpiritAvatar} from '../components/RyuSpiritAvatar';
 import {
   getRyuEvolutionProgress,
@@ -58,14 +58,19 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
   const {xpStats} = useVault();
 
   const syncedLevel = useMemo(() => {
-    const liveLevel = computeLifetimeLevel(xpStats?.lifetimeXP ?? 0).level;
-    return Math.max(1, Number.isFinite(propLevel) ? propLevel : 1, liveLevel);
+    const liveRankIndex = computeLifetimeLevel(xpStats?.lifetimeXP ?? 0).level;
+    const xpRankIndex = getSequenceByXp(xpStats?.lifetimeXP ?? 0).rankIndex;
+    const propRankIndex =
+      Number.isFinite(propLevel) && propLevel >= 1 && propLevel <= 10
+        ? Math.floor(propLevel)
+        : 1;
+    return Math.max(1, Math.min(10, Math.max(propRankIndex, liveRankIndex, xpRankIndex)));
   }, [propLevel, xpStats?.lifetimeXP]);
 
-  const syncedRank = useMemo(() => {
-    const levelTitle = getLevelTitle(syncedLevel).title;
-    return propRank || levelTitle || 'Newbie';
-  }, [propRank, syncedLevel]);
+  const currentSequence = useMemo(
+    () => getSequenceByNumber(10 - syncedLevel),
+    [syncedLevel]
+  );
 
   const evoProgress = useMemo(() => getRyuEvolutionProgress(syncedLevel), [syncedLevel]);
   const currentMeta = useMemo(() => getRyuStageMeta(syncedLevel), [syncedLevel]);
@@ -255,13 +260,13 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                   </div>
                 )}
                 <p className="text-[11px] text-slate-400 truncate">
-                  Stage {equippedMeta.stage} · {equippedMeta.title} • {getSequenceByNumber(10 - Math.max(1, Math.min(10, syncedLevel))).fullLabel}
+                  Stage {equippedMeta.stage} · {equippedMeta.title} • {currentSequence.fullLabel}
                 </p>
               </div>
             </div>
 
             <span className="px-2.5 py-1 rounded-lg bg-white/[0.05] border border-white/10 text-[10.5px] font-mono font-bold text-slate-200 tabular-nums shrink-0">
-              {getSequenceByNumber(10 - Math.max(1, Math.min(10, syncedLevel))).shortLabel}
+              {currentSequence.shortLabel}
             </span>
           </div>
 
@@ -331,13 +336,13 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
           {/* Strictly 3 Level-Based Evolution Stages */}
           <section className="pt-5 border-t border-white/[0.06] space-y-3 w-full max-w-full min-w-0 box-border">
             <div className="flex items-center justify-between gap-2 text-[11px] min-w-0">
-              <span className="font-mono font-bold uppercase tracking-wider text-slate-200">
+              <span className="font-mono font-bold uppercase tracking-wider text-slate-200 whitespace-nowrap shrink-0">
                 3-Stage Evolution
               </span>
-              <span className="font-mono text-amber-200 truncate">
-                {evoProgress.nextStageTitle
-                  ? `${evoProgress.levelsRemaining} Lv to ${evoProgress.nextStageTitle}`
-                  : 'Final Dragon Form Unlocked'}
+              <span className="font-mono text-amber-200 whitespace-nowrap shrink-0">
+                {evoProgress.allStagesUnlocked
+                  ? 'All 3 stages unlocked'
+                  : `${evoProgress.nextStageTitle} at ${evoProgress.nextSequenceLabel} (${evoProgress.sequencesRemaining} left)`}
               </span>
             </div>
 
@@ -393,8 +398,11 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                     <span className="text-[11.5px] font-bold text-white leading-tight truncate max-w-full">
                       {st.title}
                     </span>
-                    <span className="text-[9.5px] font-mono text-slate-400 leading-tight truncate max-w-full">
-                      {st.unlockHint} · {STAGE_EXPRESSIONS[st.stage].length} poses
+                    <span className="text-[9.5px] font-mono text-slate-400 leading-tight whitespace-nowrap">
+                      {st.unlockHint}
+                    </span>
+                    <span className="text-[9px] font-mono text-slate-500 leading-none whitespace-nowrap">
+                      {STAGE_EXPRESSIONS[st.stage].length} poses
                     </span>
                   </button>
                 );

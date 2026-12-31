@@ -135,16 +135,13 @@ test('groupConsecutiveChatMessages groups consecutive same-sender messages clean
   assert.equal(grouped[3].showDateDivider, true);
 });
 
-test('3 dedicated sets of 7 luxury color themes (21 total) replace legacy anime names cleanly', () => {
-  assert.equal(THEME_OPTIONS.length, 21);
-  const darkThemes = THEME_OPTIONS.filter((t) => t.mode === 'slate');
+test('2 dedicated sets of 7 luxury color themes (14 total: AMOLED Dark & Light / White) migrate legacy ids cleanly', () => {
+  assert.equal(THEME_OPTIONS.length, 14);
   const amoledThemes = THEME_OPTIONS.filter((t) => t.mode === 'amoled');
   const lightThemes = THEME_OPTIONS.filter((t) => t.mode === 'light');
-  assert.equal(darkThemes.length, 7);
   assert.equal(amoledThemes.length, 7);
   assert.equal(lightThemes.length, 7);
 
-  assert.equal(new Set(darkThemes.map((t) => t.accentHex)).size, 7);
   assert.equal(new Set(amoledThemes.map((t) => t.accentHex)).size, 7);
   assert.equal(new Set(lightThemes.map((t) => t.accentHex)).size, 7);
 
@@ -157,20 +154,19 @@ test('3 dedicated sets of 7 luxury color themes (21 total) replace legacy anime 
   }
 
   const byId = Object.fromEntries(THEME_OPTIONS.map((t) => [t.id, t]));
-  assert.equal(byId.obsidian_ruby.accentHex, '#E11D48');
-  assert.equal(byId.midnight_sapphire.accentHex, '#3B82F6');
   assert.equal(byId.platinum_noir.accentHex, '#E2E8F0');
   assert.equal(byId.platinum_noir.accentInkHex, '#0A0C12');
   assert.equal(byId.architectural_ink.accentHex, '#111827');
   assert.equal(byId.architectural_ink.accentInkHex, '#FFFFFF');
 
-  // Legacy migration maps cleanly into each mode
-  assert.equal(normalizeThemeId('crimson', 'slate'), 'obsidian_ruby');
+  // Legacy Default Dark ("slate") & anime names migrate cleanly into AMOLED / Light
+  assert.equal(normalizeThemeId('obsidian_ruby', 'amoled'), 'blood_crimson');
+  assert.equal(normalizeThemeId('midnight_sapphire', 'amoled'), 'arctic_ice');
+  assert.equal(normalizeThemeId('royal_amethyst', 'light'), 'wisteria_violet');
   assert.equal(normalizeThemeId('crimson', 'amoled'), 'blood_crimson');
   assert.equal(normalizeThemeId('crimson', 'light'), 'porcelain_rose');
   assert.equal(normalizeThemeId('sakura', 'amoled'), 'platinum_noir');
   assert.equal(normalizeThemeId('obsidian-noir', 'light'), 'architectural_ink');
-  assert.equal(normalizeThemeId('gear_5_dawn', 'slate'), 'celestial_indigo');
   assert.equal(normalizeThemeId('sun_breathing', 'amoled'), 'molten_gold');
 });
 

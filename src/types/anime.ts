@@ -23,7 +23,7 @@ export type LanguageCategory = 'hindi_dub' | 'eng_dub' | 'sub' | 'multi';
 export type AudioTrackOption = 'sub' | 'eng_dub' | 'hindi_dub';
 
 export type StaffRole = 'owner' | 'monarch' | 'admin' | 'sentinel' | 'member';
-export type BgMode = 'slate' | 'amoled' | 'light';
+export type BgMode = 'amoled' | 'light';
 export type FontPreset =
   | 'montserrat'
   | 'plus_jakarta'
@@ -417,6 +417,7 @@ export interface WatchlistEntry {
   rating?: number | null;
   episodeRatings?: Record<string, number>;
   mustWatch: boolean;
+  favorite?: boolean;
   genres?: string[];
   customTags?: string[];
   lastUsedSiteName?: string;

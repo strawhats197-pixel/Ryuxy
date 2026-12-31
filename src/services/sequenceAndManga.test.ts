@@ -45,8 +45,8 @@ test('Pure 10-Sequence XP ladder matches updated round XP values and 1,000,000 X
     [6, 'Conqueror', 40_000],
     [5, 'Saint', 100_000],
     [4, 'Ascendant', 200_000],
-    [3, 'Beyonder', 350_000],
-    [2, 'Eternal', 550_000],
+    [3, 'Eternal', 350_000],
+    [2, 'Beyonder', 550_000],
     [1, 'Primordial', 750_000],
     [0, 'Transcended', 1_000_000],
   ];

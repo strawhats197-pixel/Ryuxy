@@ -1660,6 +1660,126 @@ export interface SearchMangaParams {
   onUpdate?: (items: AnimeMedia[]) => void;
 }
 
+interface JikanMangaNode {
+  mal_id: number;
+  title?: string;
+  title_english?: string | null;
+  title_japanese?: string | null;
+  images?: {
+    jpg?: {image_url?: string; large_image_url?: string};
+    webp?: {image_url?: string; large_image_url?: string};
+  };
+  synopsis?: string | null;
+  genres?: {name?: string}[];
+  score?: number | null;
+  members?: number | null;
+  chapters?: number | null;
+  volumes?: number | null;
+  status?: string | null;
+  published?: {prop?: {from?: {year?: number | null; month?: number | null; day?: number | null}}};
+}
+
+function mapJikanStatus(raw?: string | null): MediaStatus | null {
+  const s = (raw || '').toLowerCase();
+  if (s.includes('publishing')) return 'RELEASING';
+  if (s.includes('finished') || s.includes('complete')) return 'FINISHED';
+  if (s.includes('not yet') || s.includes('upcoming')) return 'NOT_YET_RELEASED';
+  if (s.includes('hiatus')) return 'HIATUS';
+  if (s.includes('discontinued')) return 'CANCELLED';
+  return null;
+}
+
+async function fetchJikanLightNovelsFallback(params: {
+  search?: string;
+  status?: MediaStatus | '';
+  sort?: 'TRENDING_DESC' | 'POPULARITY_DESC' | 'SCORE_DESC' | 'START_DATE_DESC';
+  page?: number;
+  perPage?: number;
+  signal?: AbortSignal;
+}): Promise<AnimeMedia[]> {
+  try {
+    const qs = new URLSearchParams();
+    qs.set('type', 'lightnovel');
+    qs.set('sfw', 'true');
+    qs.set('page', String(Math.max(1, params.page ?? 1)));
+    qs.set('limit', String(Math.min(25, Math.max(1, params.perPage ?? 24))));
+    if (params.search?.trim()) {
+      qs.set('q', params.search.trim());
+    }
+    if (params.status === 'RELEASING') qs.set('status', 'publishing');
+    else if (params.status === 'FINISHED') qs.set('status', 'complete');
+    else if (params.status === 'NOT_YET_RELEASED') qs.set('status', 'upcoming');
+
+    if (params.sort === 'SCORE_DESC') {
+      qs.set('order_by', 'score');
+      qs.set('sort', 'desc');
+    } else if (params.sort === 'START_DATE_DESC') {
+      qs.set('order_by', 'start_date');
+      qs.set('sort', 'desc');
+    } else {
+      qs.set('order_by', 'members');
+      qs.set('sort', 'desc');
+    }
+
+    const res = await fetch(`https://api.jikan.moe/v4/manga?${qs.toString()}`, {
+      signal: params.signal,
+    });
+    if (!res.ok) return [];
+    const payload = (await res.json()) as {data?: JikanMangaNode[]};
+    const nodes = Array.isArray(payload?.data) ? payload.data : [];
+    return nodes
+      .filter((n) => n && Number.isFinite(n.mal_id) && n.mal_id > 0)
+      .map((n): AnimeMedia => {
+        const img =
+          n.images?.webp?.large_image_url ||
+          n.images?.jpg?.large_image_url ||
+          n.images?.webp?.image_url ||
+          n.images?.jpg?.image_url ||
+          null;
+        const from = n.published?.prop?.from;
+        return {
+          id: 90_000_000 + n.mal_id,
+          idMal: n.mal_id,
+          type: 'MANGA',
+          countryOfOrigin: 'JP',
+          title: {
+            english: n.title_english || n.title || 'Untitled Light Novel',
+            romaji: n.title || n.title_english || 'Untitled Light Novel',
+            native: n.title_japanese || null,
+          },
+          coverImage: {large: img, extraLarge: img, color: null},
+          bannerImage: null,
+          description: n.synopsis || null,
+          genres: Array.isArray(n.genres)
+            ? n.genres.map((g) => g?.name || '').filter(Boolean)
+            : [],
+          averageScore:
+            typeof n.score === 'number' && Number.isFinite(n.score) && n.score > 0
+              ? Math.round(n.score * 10)
+              : null,
+          popularity: typeof n.members === 'number' ? n.members : null,
+          format: 'NOVEL',
+          episodes: null,
+          chapters:
+            typeof n.chapters === 'number' && n.chapters > 0 ? n.chapters : null,
+          volumes:
+            typeof n.volumes === 'number' && n.volumes > 0 ? n.volumes : null,
+          duration: null,
+          status: mapJikanStatus(n.status),
+          startDate: from?.year
+            ? {year: from.year, month: from.month ?? null, day: from.day ?? null}
+            : null,
+          endDate: null,
+          season: null,
+          seasonYear: from?.year ?? null,
+          nextAiringEpisode: null,
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
 export async function searchManga(params: SearchMangaParams): Promise<AnimeMedia[]> {
   const {
     search,
@@ -1723,20 +1843,50 @@ export async function searchManga(params: SearchMangaParams): Promise<AnimeMedia
   if (memHit) {
     return memHit;
   }
-  const data = await queryAniList<{Page: {media: AnimeMedia[]}}>(query, variables, key, {
-    signal,
-    timeoutMs: trimmed ? 5000 : 8000,
-    onUpdate: onUpdate
-      ? (fresh) => {
-          const list = fresh.Page.media ?? [];
-          writeMangaSearchMemCache(key, list);
-          onUpdate(list);
-        }
-      : undefined,
-  });
-  const list = data.Page.media ?? [];
-  writeMangaSearchMemCache(key, list);
-  return list;
+  try {
+    const data = await queryAniList<{Page: {media: AnimeMedia[]}}>(query, variables, key, {
+      signal,
+      timeoutMs: trimmed ? 5000 : 8000,
+      onUpdate: onUpdate
+        ? (fresh) => {
+            const list = fresh.Page.media ?? [];
+            writeMangaSearchMemCache(key, list);
+            onUpdate(list);
+          }
+        : undefined,
+    });
+    let list = data.Page.media ?? [];
+    if (list.length === 0 && format === 'NOVEL') {
+      list = await fetchJikanLightNovelsFallback({
+        search,
+        status,
+        sort,
+        page,
+        perPage,
+        signal,
+      });
+    }
+    if (list.length > 0) {
+      writeMangaSearchMemCache(key, list);
+    }
+    return list;
+  } catch (err) {
+    if (format === 'NOVEL' && !signal?.aborted) {
+      const fallback = await fetchJikanLightNovelsFallback({
+        search,
+        status,
+        sort,
+        page,
+        perPage,
+        signal,
+      });
+      if (fallback.length > 0) {
+        writeMangaSearchMemCache(key, fallback);
+        return fallback;
+      }
+    }
+    throw err;
+  }
 }
 
 export async function resolveAniListMalId(id: number): Promise<number | null> {

@@ -12,6 +12,12 @@ import {
   signInWithEmail,
   signInWithPhonePin,
 } from '../lib/firebase';
+import { PrivacyPolicyModal } from './PrivacyPolicyModal';
+import {
+  isPrivacyConsentRequiredForAuthAction,
+  readLocalPrivacyConsent,
+  saveLocalPrivacyConsent,
+} from '../utils/privacyConsent';
 
 type AuthTab = 'google' | 'email' | 'phone';
 
@@ -40,6 +46,13 @@ export const SignInModal: React.FC = () => {
     getAuthPersistenceError()
   );
   const [retryingStorage, setRetryingStorage] = useState(false);
+  const [alreadyConsented, setAlreadyConsented] = useState<boolean>(() =>
+    readLocalPrivacyConsent()
+  );
+  const [consentChecked, setConsentChecked] = useState<boolean>(() =>
+    readLocalPrivacyConsent()
+  );
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const mountedRef = useRef(true);
   const closeTimerRef = useRef<number | null>(null);
 
@@ -65,6 +78,9 @@ export const SignInModal: React.FC = () => {
       setNotice('');
     } else {
       setPersistenceError(getAuthPersistenceError());
+      const stored = readLocalPrivacyConsent();
+      setAlreadyConsented(stored);
+      setConsentChecked(stored);
     }
   }, [signInPromptOpen]);
 
@@ -88,7 +104,27 @@ export const SignInModal: React.FC = () => {
     }
   };
 
+  const consentRequired = isPrivacyConsentRequiredForAuthAction({
+    tab,
+    emailMode,
+    phoneMode,
+    alreadyConsented,
+  });
+
+  const requireConsentOrError = (): boolean => {
+    if (consentRequired && !consentChecked) {
+      setError('Please confirm the 18+ / parental consent and Privacy Policy checkbox to continue.');
+      return false;
+    }
+    if (consentChecked && !alreadyConsented) {
+      saveLocalPrivacyConsent();
+      setAlreadyConsented(true);
+    }
+    return true;
+  };
+
   const handleGoogleSignIn = async () => {
+    if (!requireConsentOrError()) return;
     setLoading(true);
     setError('');
     setNotice('');
@@ -113,6 +149,7 @@ export const SignInModal: React.FC = () => {
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (emailMode === 'register' && !requireConsentOrError()) return;
     setLoading(true);
     setError('');
     setNotice('');
@@ -153,6 +190,7 @@ export const SignInModal: React.FC = () => {
 
   const handlePhonePinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (phoneMode === 'register' && !requireConsentOrError()) return;
     setLoading(true);
     setError('');
     setNotice('');
@@ -265,13 +303,46 @@ export const SignInModal: React.FC = () => {
           </p>
         )}
 
+        {consentRequired && (
+          <label
+            data-testid="dpdp-consent-row"
+            className="flex items-start gap-2.5 rounded-xl bg-white/[0.04] border border-white/10 px-3 py-2.5 text-[11.5px] leading-snug text-slate-300 cursor-pointer"
+          >
+            <input
+              type="checkbox"
+              data-testid="dpdp-consent-checkbox"
+              checked={consentChecked}
+              onChange={(e) => {
+                setConsentChecked(e.target.checked);
+                if (e.target.checked) setError('');
+              }}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[var(--rx-accent)] cursor-pointer"
+            />
+            <span>
+              I confirm I am 18+ (or have parental/guardian consent) and agree to the{' '}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setPrivacyOpen(true);
+                }}
+                className="underline font-semibold text-white hover:text-[var(--rx-accent-bright)] cursor-pointer"
+              >
+                Privacy Policy
+              </button>
+              .
+            </span>
+          </label>
+        )}
+
         {tab === 'google' && (
           <div className="space-y-2.5">
             <button
               type="button"
               onClick={() => void handleGoogleSignIn()}
-              disabled={loading}
-              className="min-h-[48px] w-full flex items-center justify-center gap-3 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-semibold text-sm transition-colors disabled:opacity-60"
+              disabled={loading || (consentRequired && !consentChecked)}
+              className="min-h-[48px] w-full flex items-center justify-center gap-3 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-semibold text-sm transition-colors disabled:opacity-50"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -353,8 +424,8 @@ export const SignInModal: React.FC = () => {
             />
             <button
               type="submit"
-              disabled={loading}
-              className="rx-pill-cta w-full min-h-11 rounded-xl text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
+              disabled={loading || (emailMode === 'register' && !consentChecked)}
+              className="rx-pill-cta w-full min-h-11 rounded-xl text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {emailMode === 'register' ? (
                 <UserPlus className="w-4 h-4" />
@@ -452,8 +523,8 @@ export const SignInModal: React.FC = () => {
 
             <button
               type="submit"
-              disabled={loading}
-              className="rx-pill-cta w-full min-h-11 rounded-xl text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
+              disabled={loading || (phoneMode === 'register' && !consentChecked)}
+              className="rx-pill-cta w-full min-h-11 rounded-xl text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <Phone className="w-4 h-4" />
               <span>
@@ -475,6 +546,7 @@ export const SignInModal: React.FC = () => {
           Continue Browsing as Guest
         </button>
       </div>
+      <PrivacyPolicyModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </div>,
     document.body
   );

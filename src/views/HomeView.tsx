@@ -650,7 +650,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onTouchStart={handleHeroTouchStart}
         onTouchMove={handleHeroTouchMove}
         onTouchEnd={handleHeroTouchEnd}
-        className="rx-hero-depth rx-keep-white relative -mx-3 sm:mx-0 w-[calc(100%+1.5rem)] sm:w-full max-w-none sm:max-w-full min-w-0 box-border rounded-b-[28px] sm:rounded-3xl overflow-hidden bg-[#06070B] border-b border-white/[0.08] sm:border min-h-[348px] sm:min-h-[360px] flex items-end select-none"
+        className="rx-hero-depth rx-keep-white relative -mx-3 sm:mx-0 w-[calc(100%+1.5rem)] sm:w-full max-w-none sm:max-w-full min-w-0 box-border rounded-none overflow-hidden bg-[#06070B] border-b border-white/[0.08] sm:border min-h-[348px] sm:min-h-[360px] flex items-end select-none"
       >
         {loading && !currentHero ? (
           <LiquidGlassSkeleton className="w-full h-[348px] sm:h-[360px]" rounded="rounded-none" />
@@ -666,6 +666,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 }
                 alt={getPreferredTitle(currentHero.title)}
                 referrerPolicy="no-referrer"
+                decoding="async"
                 onError={(e) => {
                   e.currentTarget.onerror = null;
                   e.currentTarget.src = FALLBACK_HERO;
@@ -908,7 +909,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </h2>
           </div>
           {continueItems.length > 0 && (
-            <span className="text-[11px] text-zinc-500 font-mono tabular-nums shrink-0">
+            <span className="px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.09] text-[10.5px] text-zinc-300 font-mono font-medium tabular-nums shrink-0">
               {continueItems.length} active
             </span>
           )}
@@ -932,17 +933,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1">
             {continueItems.map((item) => {
               const isBusy = incrementingId === item.entry.anilistId;
+              const watchedNum = Math.max(0, Math.floor(item.entry.episodesWatched || 0));
+              const totalNum =
+                typeof item.entry.totalEpisodes === 'number' && item.entry.totalEpisodes > 0
+                  ? item.entry.totalEpisodes
+                  : null;
+              const leftNum = totalNum !== null && totalNum > watchedNum ? totalNum - watchedNum : null;
+              const compactProgressText = totalNum
+                ? `${item.unitLabel} ${watchedNum}/${totalNum}`
+                : `${item.unitLabel} ${watchedNum}`;
               return (
                 <article
                   key={`continue-${item.entry.anilistId}`}
-                  className="w-[264px] sm:w-[280px] shrink-0 snap-start rounded-2xl bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] p-2.5 flex items-center gap-3"
+                  className="w-[272px] sm:w-[290px] shrink-0 snap-start rounded-2xl bg-[#0D101B] ring-1 ring-inset ring-white/[0.08] p-2.5 flex items-center gap-3"
                 >
                   <button
                     type="button"
                     onClick={() => onSelectAnimeId(item.entry.anilistId)}
                     className="flex items-center gap-3 min-w-0 flex-1 text-left group"
                   >
-                    <div className="w-12 h-[72px] rounded-xl overflow-hidden bg-[#070911] ring-1 ring-inset ring-white/[0.08] shrink-0">
+                    <div className="w-[50px] h-[74px] rounded-xl overflow-hidden bg-[#070911] ring-1 ring-inset ring-white/[0.08] shrink-0">
                       {item.entry.coverImage ? (
                         <img
                           src={item.entry.coverImage}
@@ -955,19 +965,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       ) : null}
                     </div>
                     <div className="min-w-0 flex-1 space-y-1.5">
-                      <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--rx-accent-text)] font-semibold block">
-                        {item.mediumLabel}
-                      </span>
-                      <h3 className="font-display text-xs sm:text-[13px] font-semibold text-white line-clamp-1 group-hover:text-[var(--rx-accent-text)] transition-colors">
+                      <div className="flex items-center justify-between gap-1.5 min-w-0">
+                        <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--rx-accent-text)] font-bold truncate">
+                          {item.medium}
+                        </span>
+                        {leftNum !== null && (
+                          <span className="text-[10px] font-mono tabular-nums text-zinc-400 shrink-0 whitespace-nowrap">
+                            {leftNum} left
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="font-display text-[13px] font-semibold text-white line-clamp-1 group-hover:text-[var(--rx-accent-text)] transition-colors">
                         {item.entry.title}
                       </h3>
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-400">
-                          <span>{item.progressText}</span>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-300">
+                          <span className="whitespace-nowrap">{compactProgressText}</span>
                         </div>
-                        <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                        <div className="h-[3px] w-full rounded-full bg-white/[0.1] overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-[var(--rx-accent-bright)] transition-all duration-200"
+                            className="h-full rounded-full bg-[var(--rx-accent)] transition-all duration-200"
                             style={{width: `${item.progressPct}%`}}
                           />
                         </div>
@@ -980,9 +997,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     disabled={isBusy}
                     onClick={() => void handleQuickIncrement(item.entry)}
                     aria-label={`Increment progress for ${item.entry.title} by 1 ${item.unitLabel}`}
-                    className="min-h-[34px] px-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.11] border border-white/[0.12] text-[11px] font-mono font-medium text-white shrink-0 whitespace-nowrap disabled:opacity-60 transition-colors"
+                    className="self-center min-h-[34px] px-3 rounded-full bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-[var(--rx-accent-ink,#FFFFFF)] text-[11px] font-semibold shrink-0 whitespace-nowrap disabled:opacity-60 transition-colors cursor-pointer active:scale-[0.97]"
                   >
-                    <span className="text-[var(--rx-accent-bright)] font-semibold">+1</span> {item.unitLabel}
+                    +1 {item.unitLabel}
                   </button>
                 </article>
               );

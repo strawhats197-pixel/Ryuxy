@@ -6,6 +6,7 @@ import {
   getContextualBaselinePose,
   getRyuEvolutionProgress,
   getRyuEvolutionStage,
+  getRyuEvolutionStageForSequence,
   getRyuPoseLabel,
   isRyuRoamingEnabled,
   isRyuStageUnlocked,
@@ -32,29 +33,46 @@ import {
   resolveRyuSpriteSpec,
 } from './ryuSpriteEngine.ts';
 
-test('RYU_STAGES defines strictly 3 level-based stages (Hatchling, Drake, Dragon) with no 4th stage or role locks', () => {
+test('RYU_STAGES defines strictly 3 Sequence-based stages (Hatchling, Drake, Dragon) with no 4th stage or role locks', () => {
   assert.equal(RYU_STAGES.length, 3);
   assert.deepEqual(
     RYU_STAGES.map((s) => ({stage: s.stage, title: s.title, unlockHint: s.unlockHint})),
     [
-      {stage: 1, title: 'Hatchling', unlockHint: 'Lv. 1–24'},
-      {stage: 2, title: 'Drake', unlockHint: 'Lv. 25–49'},
-      {stage: 3, title: 'Dragon', unlockHint: 'Lv. 50+'},
+      {stage: 1, title: 'Hatchling', unlockHint: 'Seq 9–8'},
+      {stage: 2, title: 'Drake', unlockHint: 'Seq 7–5'},
+      {stage: 3, title: 'Dragon', unlockHint: 'Seq 4–0'},
     ]
   );
 
+  // Direct Sequence number (9 down to 0) mapping
+  assert.equal(getRyuEvolutionStageForSequence(9), 1);
+  assert.equal(getRyuEvolutionStageForSequence(8), 1);
+  assert.equal(getRyuEvolutionStageForSequence(7), 2);
+  assert.equal(getRyuEvolutionStageForSequence(6), 2);
+  assert.equal(getRyuEvolutionStageForSequence(5), 2);
+  assert.equal(getRyuEvolutionStageForSequence(4), 3);
+  assert.equal(getRyuEvolutionStageForSequence(3), 3); // Seq 3 · Eternal unlocks all 3 stages
+  assert.equal(getRyuEvolutionStageForSequence(2), 3);
+  assert.equal(getRyuEvolutionStageForSequence(1), 3);
+  assert.equal(getRyuEvolutionStageForSequence(0), 3);
+
+  // rankIndex (1 = Seq 9 ... 7 = Seq 3 ... 10 = Seq 0) mapping
   assert.equal(getRyuEvolutionStage(1), 1);
-  assert.equal(getRyuEvolutionStage(24), 1);
-  assert.equal(getRyuEvolutionStage(25), 2);
-  assert.equal(getRyuEvolutionStage(49), 2);
-  assert.equal(getRyuEvolutionStage(50), 3);
-  assert.equal(getRyuEvolutionStage(150), 3);
+  assert.equal(getRyuEvolutionStage(2), 1);
+  assert.equal(getRyuEvolutionStage(3), 2);
+  assert.equal(getRyuEvolutionStage(5), 2);
+  assert.equal(getRyuEvolutionStage(6), 3);
+  assert.equal(getRyuEvolutionStage(7), 3);
+  assert.equal(getRyuEvolutionStage(10), 3);
 
   assert.equal(isRyuStageUnlocked(1, 1), true);
-  assert.equal(isRyuStageUnlocked(2, 24), false);
-  assert.equal(isRyuStageUnlocked(2, 25), true);
-  assert.equal(isRyuStageUnlocked(3, 49), false);
-  assert.equal(isRyuStageUnlocked(3, 50), true);
+  assert.equal(isRyuStageUnlocked(2, 2), false);
+  assert.equal(isRyuStageUnlocked(2, 3), true);
+  assert.equal(isRyuStageUnlocked(3, 5), false);
+  assert.equal(isRyuStageUnlocked(3, 6), true);
+  assert.equal(isRyuStageUnlocked(1, 7), true);
+  assert.equal(isRyuStageUnlocked(2, 7), true);
+  assert.equal(isRyuStageUnlocked(3, 7), true);
 });
 
 test('STAGE_EXPRESSIONS are strictly isolated per stage with consistent character designs (16 / 25 / 32)', () => {
@@ -111,22 +129,30 @@ test('STAGE_EXPRESSIONS are strictly isolated per stage with consistent characte
   assert.ok(stage3Labels.includes('Royal Bow'));
 });
 
-test('getRyuEvolutionProgress computes remaining levels accurately across Stages 1-3', () => {
-  const s1 = getRyuEvolutionProgress(10);
+test('getRyuEvolutionProgress computes remaining Sequences accurately across Stages 1-3', () => {
+  const s1 = getRyuEvolutionProgress(1); // Seq 9 Initiate
   assert.equal(s1.stage, 1);
+  assert.equal(s1.sequenceNumber, 9);
   assert.equal(s1.nextStage, 2);
   assert.equal(s1.nextStageTitle, 'Drake');
-  assert.equal(s1.levelsRemaining, 15);
+  assert.equal(s1.nextSequenceLabel, 'Seq 7');
+  assert.equal(s1.sequencesRemaining, 2);
+  assert.equal(s1.allStagesUnlocked, false);
 
-  const s2 = getRyuEvolutionProgress(40);
+  const s2 = getRyuEvolutionProgress(4); // Seq 6 Conqueror
   assert.equal(s2.stage, 2);
+  assert.equal(s2.sequenceNumber, 6);
   assert.equal(s2.nextStage, 3);
   assert.equal(s2.nextStageTitle, 'Dragon');
-  assert.equal(s2.levelsRemaining, 10);
+  assert.equal(s2.nextSequenceLabel, 'Seq 4');
+  assert.equal(s2.sequencesRemaining, 2);
+  assert.equal(s2.allStagesUnlocked, false);
 
-  const s3 = getRyuEvolutionProgress(75);
+  const s3 = getRyuEvolutionProgress(7); // Seq 3 Eternal
   assert.equal(s3.stage, 3);
+  assert.equal(s3.sequenceNumber, 3);
   assert.equal(s3.nextStage, null);
+  assert.equal(s3.allStagesUnlocked, true);
   assert.equal(s3.stageProgressPct, 100);
 });
 

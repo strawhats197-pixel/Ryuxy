@@ -126,6 +126,8 @@ export const ShareCardPreviewModal: React.FC<ShareCardPreviewModalProps> = ({
             <img
               src={previewUrl}
               alt={title}
+              loading="lazy"
+              decoding="async"
               className="max-h-[58dvh] w-auto max-w-full rounded-xl object-contain shadow-xl"
             />
           ) : (

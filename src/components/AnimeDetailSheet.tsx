@@ -61,9 +61,21 @@ import {DirectLinkModal} from './DirectLinkModal';
 import {MiniSkeletonLoader} from './MiniSkeletonLoader';
 import {LiquidGlassSkeleton} from './LiquidGlassLoader';
 import {RyuxyLoader} from './RyuxyLoader';
+import {
+  computeProgressBarPercent,
+  isProgressIncrementDisabled,
+  resolveEffectiveTotalUnits,
+  resolveProgressOnManualStatusChange,
+  resolveWatchStatusOnProgressChange,
+} from '../utils/watchProgress';
 import {ShareCardPreviewModal} from './ShareCardPreviewModal';
 import {SubmitLinkModal} from './SubmitLinkModal';
-import {TabPillGlide} from './MicroInteractions';
+import {LiquidHeartButton, TabPillGlide} from './MicroInteractions';
+import {
+  filterVisibleCustomTags,
+  isWatchlistFavorite,
+  toggleFavoriteTag,
+} from '../utils/favorites';
 import {EpisodeGuideModal, EpisodeGuideSeasonOption} from './EpisodeGuideModal';
 import {inferAnimeSeasonNumber} from '../services/episodeGuideMeta';
 import {CommunityCommentsSection} from './CommunityCommentsSection';
@@ -2447,7 +2459,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       : 0;
     const autoFillCount =
       status === 'completed'
-        ? resolvedTotalCount || maxChap || (detail.format === 'MOVIE' ? 1 : 0)
+        ? resolveProgressOnManualStatusChange({
+            nextStatus: status,
+            mediaStatus: detail.status,
+            currentProgress: entry?.episodesWatched ?? 0,
+            totalUnits: resolvedTotalCount || maxChap || null,
+            format: detail.format,
+          })
         : undefined;
     try {
       await upsertWatchlist(
@@ -2467,29 +2485,33 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     if (!detail || isStrictlyUnreleasedMedia(detail)) return;
     const isReleasing = detail.status === 'RELEASING';
     try {
-      if (delta === 1 && entry && !isManga && detail.format !== 'MOVIE') {
+      const effectiveMovieTotal = resolveEffectiveTotalUnits({
+        format: detail.format,
+        totalUnits: totalCount ?? resolvedTotalCount,
+      });
+      const isSinglePartMovie =
+        !isManga && detail.format === 'MOVIE' && (effectiveMovieTotal ?? 1) <= 1;
+      if (delta === 1 && entry && !isManga && !isSinglePartMovie) {
         await incrementEpisode({...entry, anilistId: trackedEntryId}, {isReleasing});
         return;
       }
       const current = entry?.episodesWatched ?? 0;
       const isMovie = !isManga && detail.format === 'MOVIE';
-      const availableCap = computeAvailableEpisodeCap(detail, totalCount);
+      const availableCap = computeAvailableEpisodeCap(detail, totalCount ?? resolvedTotalCount);
       const totalLimit = isReleasing
         ? 20000
         : availableCap ??
-          (isManga ? totalCount ?? 5000 : totalCount ?? (isMovie ? 1 : 5000));
+          (isManga ? totalCount ?? 5000 : totalCount ?? (isMovie ? effectiveMovieTotal ?? 1 : 5000));
       const next = Math.max(0, Math.min(totalLimit, current + delta));
-      const maxKnown = availableCap ?? totalCount;
-      const nextStatus: WatchStatus =
-        isMovie
-          ? next >= 1
-            ? 'completed'
-            : 'watching'
-          : !isReleasing && maxKnown && next >= maxKnown
-          ? 'completed'
-          : entry?.status === 'watch_later' && next > 0
-          ? 'watching'
-          : entry?.status ?? 'watching';
+      const maxKnown = availableCap ?? totalCount ?? (isMovie ? effectiveMovieTotal : null);
+      const nextStatus: WatchStatus = resolveWatchStatusOnProgressChange({
+        currentStatus: entry?.status ?? 'watching',
+        mediaStatus: detail.status,
+        nextProgress: next,
+        totalUnits: maxKnown,
+        format: detail.format,
+        mediaType: detail.type,
+      });
 
       const watchedSet = new Set(entry?.watchedEpisodeNumbers ?? []);
       if (delta > 0 && next > 0) {
@@ -2519,19 +2541,27 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     if (!detail || isStrictlyUnreleasedMedia(detail)) return;
     const isReleasing = detail.status === 'RELEASING';
     const availableCap = computeAvailableEpisodeCap(detail, totalCount ?? resolvedTotalCount);
+    const effectiveMovieTotal = resolveEffectiveTotalUnits({
+      format: detail.format,
+      totalUnits: totalCount ?? resolvedTotalCount,
+    });
     const totalLimit = isReleasing
       ? 20000
       : availableCap ??
         totalCount ??
         resolvedTotalCount ??
-        (detail.format === 'MOVIE' ? 1 : 5000);
+        (detail.format === 'MOVIE' ? effectiveMovieTotal ?? 1 : 5000);
     const clamped = Math.max(0, Math.min(totalLimit, Math.round(targetCount)));
     const nextNums = Array.from({length: Math.min(clamped, 1000)}, (_, idx) => idx + 1);
-    const effectiveTotal = totalCount ?? resolvedTotalCount;
-    const nextStatus: WatchStatus =
-      !isReleasing && effectiveTotal && clamped >= effectiveTotal
-        ? 'completed'
-        : entry?.status ?? 'watching';
+    const effectiveTotal = totalCount ?? resolvedTotalCount ?? effectiveMovieTotal;
+    const nextStatus: WatchStatus = resolveWatchStatusOnProgressChange({
+      currentStatus: entry?.status ?? 'watching',
+      mediaStatus: detail.status,
+      nextProgress: clamped,
+      totalUnits: effectiveTotal,
+      format: detail.format,
+      mediaType: detail.type,
+    });
     try {
       await upsertWatchlist(trackedMedia ?? detail, {
         episodesWatched: clamped,
@@ -2698,6 +2728,33 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       await updateWatchlistTags(trackedMedia ?? detail, next);
     } catch {
       showToast('Could not remove tag right now.', 'error');
+    }
+  };
+
+  const isFavoriteTitle = isWatchlistFavorite(entry);
+
+  const handleToggleFavorite = async () => {
+    if (!detail) return;
+    const nextFav = !isFavoriteTitle;
+    const nextTags = toggleFavoriteTag(entry?.customTags, nextFav);
+    try {
+      if (entry) {
+        await updateWatchlistTags(trackedMedia ?? detail, nextTags);
+      } else {
+        await upsertWatchlist(
+          trackedMedia ?? detail,
+          {status: 'watch_later', customTags: nextTags},
+          false
+        );
+      }
+      window.dispatchEvent(
+        new CustomEvent('ryuxy:media-rated', {
+          detail: {favorite: nextFav, id: detail.id},
+        })
+      );
+      showToast(nextFav ? 'Added to Favorites' : 'Removed from Favorites', 'success');
+    } catch {
+      showToast('Could not update favorite right now.', 'error');
     }
   };
 
@@ -3004,9 +3061,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     }
     return Math.max(0, totalCount - currentProgress - fillerEpisodeCount);
   })();
-  const progressPct = totalCount
-    ? Math.min(100, Math.round((currentProgress / totalCount) * 100))
-    : 0;
+  const progressPct = computeProgressBarPercent(
+    currentProgress,
+    totalCount,
+    entry?.status
+  );
   const unitLabel = isBook
     ? 'Pg'
     : isManga
@@ -3758,8 +3817,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 <div className="inline-flex items-center gap-2 text-xs font-mono tabular-nums text-zinc-200 min-w-0 truncate">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
                   <span className="truncate">
-                    Ep {detail.nextAiringEpisode.episode} airs in{' '}
-                    {formatCountdown(detail.nextAiringEpisode.airingAt)}
+                    {(() => {
+                      const cd = formatCountdown(detail.nextAiringEpisode.airingAt);
+                      return /^aired/i.test(cd.trim())
+                        ? `Ep ${detail.nextAiringEpisode.episode} · ${cd}`
+                        : `Ep ${detail.nextAiringEpisode.episode} airs in ${cd}`;
+                    })()}
                   </span>
                 </div>
                 <button
@@ -3815,12 +3878,19 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               </div>
             )}
 
-            {/* Compact Episode Guide & Watch Order Action Row */}
+            {/* Compact Episode Guide & Watch Order / Watch Trailer Action Row */}
             {detail && (() => {
               const showEpisodeGuideBtn =
                 !isBook && !isManga && detail.format !== 'MOVIE';
               const showWatchOrderBtn =
                 !isBook && !isManga && watchOrderCount >= 2;
+              const hasValidTrailer =
+                !isBook &&
+                !isManga &&
+                detail.trailer?.site === 'youtube' &&
+                isValidYoutubeId(detail.trailer.id);
+              const pairTrailerWithGuide =
+                showEpisodeGuideBtn && !showWatchOrderBtn && hasValidTrailer;
               if (!showEpisodeGuideBtn && !showWatchOrderBtn) return null;
               return (
                 <div className="flex items-center gap-2 pt-1">
@@ -3850,28 +3920,61 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       <ChevronRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                     </button>
                   )}
+                  {pairTrailerWithGuide && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowTrailer((prev) => {
+                          const next = !prev;
+                          if (next) {
+                            requestAnimationFrame(() => {
+                              setTimeout(() => {
+                                document
+                                  .getElementById('detail-trailer-section')
+                                  ?.scrollIntoView({behavior: 'smooth', block: 'center'});
+                              }, 60);
+                            });
+                          }
+                          return next;
+                        });
+                      }}
+                      className={`flex-1 min-w-0 h-[38px] px-2.5 rounded-xl border flex items-center justify-between gap-1 text-[12px] font-medium tracking-[-0.01em] transition-colors active:scale-[0.99] ${
+                        showTrailer
+                          ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/45 text-white'
+                          : 'bg-[#0D0E12] hover:bg-[#14161D] border-white/[0.08] text-white'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5 min-w-0 whitespace-nowrap">
+                        <Play className="w-3.5 h-3.5 text-[var(--rx-secondary)] shrink-0" />
+                        <span>{showTrailer ? 'Hide Trailer' : 'Watch Trailer'}</span>
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                    </button>
+                  )}
                 </div>
               );
             })()}
           </div>
 
-          {/* Flat Obsidian Progress Tracking Card */}
+          {/* Flat Obsidian Progress Tracking Card (or Smart Compact Untracked Action Row) */}
           {detail && (
-            <section className="rounded-2xl bg-[#0D0E12] border border-white/[0.08] p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display text-[14px] font-semibold text-white">
-                  {isBook
-                    ? 'Your Book Progress'
-                    : isManga
-                    ? 'Your Reading Progress'
-                    : 'Your Watch Progress'}
-                </h2>
-                {detail.status === 'RELEASING' && (
-                  <span className="text-[11px] font-medium text-amber-300/90">
-                    Ongoing
-                  </span>
-                )}
-              </div>
+            <section className={entry ? 'rounded-2xl bg-[#0D0E12] border border-white/[0.08] p-4 space-y-3' : 'space-y-2'}>
+              {entry && (
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-display text-[14px] font-semibold text-white">
+                    {isBook
+                      ? 'Your Book Progress'
+                      : isManga
+                      ? 'Your Reading Progress'
+                      : 'Your Watch Progress'}
+                  </h2>
+                  {detail.status === 'RELEASING' && (
+                    <span className="text-[11px] font-medium text-amber-300/90">
+                      Ongoing
+                    </span>
+                  )}
+                </div>
+              )}
 
               {/* Compact Status Dropdown Pill + Inline Quick Actions */}
               {(() => {
@@ -3976,6 +4079,227 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 const hasShareCardBtn = entry?.status === 'completed';
                 const hasLeadingActions = hasCatchUpBtn || hasCustomListBtn || hasShareCardBtn;
                 const alignStatusLeft = !entry && !hasLeadingActions;
+                const statusPopoverPortal =
+                  statusMenuOpen &&
+                  statusPopoverPos &&
+                  typeof document !== 'undefined' &&
+                  createPortal(
+                    <>
+                      <div
+                        aria-hidden="true"
+                        onClick={() => setStatusMenuOpen(false)}
+                        className="liquid-glass-scrim fixed inset-0 z-[149]"
+                      />
+                      <div
+                        role="menu"
+                        aria-label="Update status"
+                        data-testid="watch-status-popover"
+                        data-ryu-hide="true"
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          top: statusPopoverPos.top,
+                          bottom: statusPopoverPos.bottom,
+                          left: statusPopoverPos.left,
+                          right: statusPopoverPos.right,
+                        }}
+                        className={`liquid-glass-surface fixed z-[150] w-[216px] rounded-2xl p-1.5 ${statusPopoverPos.originClass}`}
+                      >
+                        {isUnreleased && (
+                          <p className="px-3 pt-1 pb-1.5 text-[10px] text-amber-300/90 leading-tight border-b border-white/[0.08] mb-1">
+                            Upcoming · locked
+                          </p>
+                        )}
+
+                        <div className="space-y-0.5">
+                          {statusOptions.map((opt) => {
+                            const active = entry?.status === opt.value;
+                            const lockedUnreleased =
+                              isUnreleased &&
+                              (opt.value === 'watching' ||
+                                opt.value === 'completed' ||
+                                opt.value === 'dropped');
+                            const lockedReleasing =
+                              opt.value === 'completed' && detail.status === 'RELEASING';
+                            const isLocked = lockedUnreleased || lockedReleasing;
+                            const shortLabel = opt.value === 'watch_later' ? 'Later' : opt.label;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={active}
+                                disabled={isLocked}
+                                onClick={() => {
+                                  if (isLocked) return;
+                                  setStatusMenuOpen(false);
+                                  void handleStatusChange(opt.value);
+                                }}
+                                className={`w-full min-h-[38px] px-3 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition-colors ${
+                                  active
+                                    ? statusRowActiveClass(opt.value)
+                                    : isLocked
+                                    ? 'opacity-50 cursor-not-allowed'
+                                    : 'hover:bg-white/[0.06] cursor-pointer'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0 flex-1">
+                                  <span
+                                    className={`shrink-0 ${statusIconColorClass(
+                                      opt.value,
+                                      isLocked
+                                    )}`}
+                                  >
+                                    {renderStatusOptionIcon(opt.value)}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <div
+                                      className={`text-[13px] font-medium leading-tight truncate ${
+                                        isLocked ? 'text-zinc-400' : 'text-white'
+                                      }`}
+                                    >
+                                      {shortLabel}
+                                    </div>
+                                    {lockedReleasing && (
+                                      <div className="text-[10px] text-zinc-400 leading-tight mt-0.5 truncate">
+                                        Ongoing · locked
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                                {isLocked ? (
+                                  <Lock className="w-3 h-3 shrink-0 text-zinc-500" />
+                                ) : active ? (
+                                  <Check
+                                    className={`w-3.5 h-3.5 shrink-0 ${statusCheckClass(opt.value)}`}
+                                  />
+                                ) : null}
+                              </button>
+                            );
+                          })}
+
+                          {entry && (
+                            <>
+                              <div role="separator" className="my-1 border-t border-white/[0.08]" />
+                              <HoldToDeleteButton
+                                role="menuitem"
+                                title="Press and hold to remove from your list"
+                                ariaLabel="Hold to remove from list"
+                                onConfirm={() => {
+                                  setStatusMenuOpen(false);
+                                  void removeFromWatchlist(trackedEntryId);
+                                }}
+                                className="w-full min-h-[38px] px-3 py-2 rounded-lg text-left flex items-center gap-2 text-[13px] font-medium text-rose-300 hover:bg-rose-500/12 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>Hold to Remove</span>
+                              </HoldToDeleteButton>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </>,
+                    document.body
+                  );
+
+                if (!entry) {
+                  return (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <div ref={statusMenuRef} className="relative flex-1 min-w-0">
+                          <button
+                            ref={statusMenuTriggerRef}
+                            type="button"
+                            data-testid="watch-status-pill-btn"
+                            data-align-side="left"
+                            aria-haspopup="menu"
+                            aria-expanded={statusMenuOpen}
+                            onClick={() => setStatusMenuOpen((v) => !v)}
+                            className="w-full h-[40px] px-3 rounded-xl bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)] shadow-[0_6px_18px_-8px_var(--rx-accent-glow)] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5 shrink-0" />
+                            <span>Add to List</span>
+                          </button>
+                          {statusPopoverPortal}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleStatusChange('watch_later')}
+                          className="h-[40px] px-3 rounded-xl bg-[#0D0E12] hover:bg-[#14161D] border border-white/[0.1] text-[12px] font-semibold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98] transition-colors cursor-pointer"
+                        >
+                          <Bookmark className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                          <span>Watch Later</span>
+                        </button>
+
+                        <LiquidHeartButton
+                          active={isFavoriteTitle}
+                          onToggle={() => void handleToggleFavorite()}
+                          ariaLabel={isFavoriteTitle ? 'Remove from Favorites' : 'Add to Favorites'}
+                          sizeClass="w-[17px] h-[17px]"
+                          className={`h-[40px] w-[40px] rounded-xl border shrink-0 transition-colors ${
+                            isFavoriteTitle
+                              ? 'bg-rose-500/15 border-rose-500/35 text-rose-400'
+                              : 'bg-[#0D0E12] hover:bg-[#14161D] border-white/[0.1] text-zinc-300'
+                          }`}
+                        />
+
+                        <div className="relative shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!user) {
+                                requestSignIn('Sign in to organize titles into custom lists.');
+                                return;
+                              }
+                              setCustomListPickerOpen((v) => !v);
+                            }}
+                            aria-label="Add to custom list"
+                            className="h-[40px] px-3 rounded-xl bg-[#0D0E12] hover:bg-[#14161D] border border-white/[0.1] text-[12px] font-semibold text-white inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 active:scale-[0.98] transition-colors cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                            <span className="hidden sm:inline">Custom List</span>
+                          </button>
+                          {customListPickerOpen && user && (
+                            <div className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-2rem)] rounded-xl bg-[#14141B] border border-white/[0.12] p-1.5 shadow-2xl z-30 space-y-0.5">
+                              {customLists.filter((l) => l.uid === user.uid).length === 0 ? (
+                                <p className="text-[11px] text-zinc-400 p-2">
+                                  Create a custom folder in My Lists first.
+                                </p>
+                              ) : (
+                                customLists
+                                  .filter((l) => l.uid === user.uid)
+                                  .map((list) => {
+                                    const savedInList = list.anilistIds.includes(trackedEntryId);
+                                    return (
+                                      <button
+                                        key={list.id}
+                                        type="button"
+                                        onClick={() => void toggleItemInCustomList(list.id, trackedEntryId)}
+                                        className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.06] flex items-center justify-between gap-2 text-xs text-left text-white"
+                                      >
+                                        <span className="truncate">
+                                          {list.emoji} {list.name}
+                                        </span>
+                                        {savedInList && (
+                                          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                        )}
+                                      </button>
+                                    );
+                                  })
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      {isUnreleased && (
+                        <p className="text-[11px] text-amber-300/90 px-0.5">
+                          Upcoming title — saves to Watch Later until premiere.
+                        </p>
+                      )}
+                    </>
+                  );
+                }
+
                 return (
                   <>
                     {/* Top Row: Status dropdown left + Stepper right */}
@@ -4002,129 +4326,21 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           />
                         </button>
 
-                        {statusMenuOpen &&
-                          statusPopoverPos &&
-                          typeof document !== 'undefined' &&
-                          createPortal(
-                            <>
-                              <div
-                                aria-hidden="true"
-                                onClick={() => setStatusMenuOpen(false)}
-                                className="liquid-glass-scrim fixed inset-0 z-[149]"
-                              />
-                              <div
-                                role="menu"
-                                aria-label="Update status"
-                                data-testid="watch-status-popover"
-                                data-ryu-hide="true"
-                                onClick={(e) => e.stopPropagation()}
-                                style={{
-                                  top: statusPopoverPos.top,
-                                  bottom: statusPopoverPos.bottom,
-                                  left: statusPopoverPos.left,
-                                  right: statusPopoverPos.right,
-                                }}
-                                className={`liquid-glass-surface fixed z-[150] w-[216px] rounded-2xl p-1.5 ${statusPopoverPos.originClass}`}
-                              >
-                                {isUnreleased && (
-                                  <p className="px-3 pt-1 pb-1.5 text-[10px] text-amber-300/90 leading-tight border-b border-white/[0.08] mb-1">
-                                    Upcoming · locked
-                                  </p>
-                                )}
-
-                                <div className="space-y-0.5">
-                                  {statusOptions.map((opt) => {
-                                    const active = entry?.status === opt.value;
-                                    const lockedUnreleased =
-                                      isUnreleased &&
-                                      (opt.value === 'watching' ||
-                                        opt.value === 'completed' ||
-                                        opt.value === 'dropped');
-                                    const lockedReleasing =
-                                      opt.value === 'completed' && detail.status === 'RELEASING';
-                                    const isLocked = lockedUnreleased || lockedReleasing;
-                                    const shortLabel = opt.value === 'watch_later' ? 'Later' : opt.label;
-                                    return (
-                                      <button
-                                        key={opt.value}
-                                        type="button"
-                                        role="menuitemradio"
-                                        aria-checked={active}
-                                        disabled={isLocked}
-                                        onClick={() => {
-                                          if (isLocked) return;
-                                          setStatusMenuOpen(false);
-                                          void handleStatusChange(opt.value);
-                                        }}
-                                        className={`w-full min-h-[38px] px-3 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition-colors ${
-                                          active
-                                            ? statusRowActiveClass(opt.value)
-                                            : isLocked
-                                            ? 'opacity-50 cursor-not-allowed'
-                                            : 'hover:bg-white/[0.06] cursor-pointer'
-                                        }`}
-                                      >
-                                        <div className="flex items-center gap-2 min-w-0 flex-1">
-                                          <span
-                                            className={`shrink-0 ${statusIconColorClass(
-                                              opt.value,
-                                              isLocked
-                                            )}`}
-                                          >
-                                            {renderStatusOptionIcon(opt.value)}
-                                          </span>
-                                          <div className="min-w-0 flex-1">
-                                            <div
-                                              className={`text-[13px] font-medium leading-tight truncate ${
-                                                isLocked ? 'text-zinc-400' : 'text-white'
-                                              }`}
-                                            >
-                                              {shortLabel}
-                                            </div>
-                                            {lockedReleasing && (
-                                              <div className="text-[10px] text-zinc-400 leading-tight mt-0.5 truncate">
-                                                Ongoing · locked
-                                              </div>
-                                            )}
-                                          </div>
-                                        </div>
-                                        {isLocked ? (
-                                          <Lock className="w-3 h-3 shrink-0 text-zinc-500" />
-                                        ) : active ? (
-                                          <Check
-                                            className={`w-3.5 h-3.5 shrink-0 ${statusCheckClass(opt.value)}`}
-                                          />
-                                        ) : null}
-                                      </button>
-                                    );
-                                  })}
-
-                                  {entry && (
-                                    <>
-                                      <div role="separator" className="my-1 border-t border-white/[0.08]" />
-                                      <HoldToDeleteButton
-                                        role="menuitem"
-                                        title="Press and hold to remove from your list"
-                                        ariaLabel="Hold to remove from list"
-                                        onConfirm={() => {
-                                          setStatusMenuOpen(false);
-                                          void removeFromWatchlist(trackedEntryId);
-                                        }}
-                                        className="w-full min-h-[38px] px-3 py-2 rounded-lg text-left flex items-center gap-2 text-[13px] font-medium text-rose-300 hover:bg-rose-500/12 transition-colors cursor-pointer"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                                        <span>Hold to Remove</span>
-                                      </HoldToDeleteButton>
-                                    </>
-                                  )}
-                                </div>
-                              </div>
-                            </>,
-                            document.body
-                          )}
+                        {statusPopoverPortal}
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        <LiquidHeartButton
+                          active={isFavoriteTitle}
+                          onToggle={() => void handleToggleFavorite()}
+                          ariaLabel={isFavoriteTitle ? 'Remove from Favorites' : 'Add to Favorites'}
+                          sizeClass="w-[16px] h-[16px]"
+                          className={`min-h-[34px] min-w-[34px] rounded-xl border shrink-0 transition-colors ${
+                            isFavoriteTitle
+                              ? 'bg-rose-500/15 border-rose-500/35 text-rose-400'
+                              : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.08] text-zinc-300'
+                          }`}
+                        />
                         <button
                           type="button"
                           disabled={isUnreleased || currentProgress <= 0}
@@ -4138,9 +4354,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           type="button"
                           disabled={
                             isUnreleased ||
-                            (detail.status !== 'RELEASING' &&
-                              availableCap !== null &&
-                              currentProgress >= availableCap)
+                            isProgressIncrementDisabled({
+                              mediaStatus: detail.status,
+                              currentProgress,
+                              totalUnits: totalCount ?? resolvedTotalCount,
+                              availableCap,
+                              format: detail.format,
+                            })
                           }
                           onClick={() => void handleProgressDelta(1)}
                           className="min-h-[34px] px-3.5 rounded-xl bg-white hover:bg-zinc-200 text-[#08080A] font-semibold text-xs flex items-center gap-1 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
@@ -4151,7 +4371,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                               : isManga
                               ? '+1 Ch'
                               : detail.format === 'MOVIE'
-                              ? currentProgress >= 1
+                              ? (totalCount ?? 1) > 1
+                                ? entry?.status === 'completed' || currentProgress >= (totalCount ?? 1)
+                                  ? 'Watched'
+                                  : '+1 Part'
+                                : entry?.status === 'completed' || currentProgress >= 1
                                 ? 'Watched'
                                 : 'Mark Watched'
                               : '+1 Ep'}
@@ -4240,15 +4464,21 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                   : 'disabled:opacity-60'
                               }`}
                             >
-                              {!isManga && detail.format === 'MOVIE' ? (
-                                <span className={currentProgress >= 1 ? 'text-emerald-400' : 'text-slate-300'}>
+                              {!isManga && detail.format === 'MOVIE' && (totalCount ?? 1) <= 1 ? (
+                                <span
+                                  className={
+                                    currentProgress >= 1 || entry?.status === 'completed'
+                                      ? 'text-emerald-400'
+                                      : 'text-slate-300'
+                                  }
+                                >
                                   {currentProgress >= 1 || entry?.status === 'completed' ? 'Watched' : 'Unwatched'}
                                 </span>
                               ) : totalCount ? (
                                 <>
-                                  {currentProgress} /{' '}
+                                  {entry?.status === 'completed' ? totalCount : currentProgress} /{' '}
                                   {detail.status === 'RELEASING' ? `${totalCount}+` : totalCount}{' '}
-                                  {unitLabel}
+                                  {!isManga && detail.format === 'MOVIE' ? 'Parts' : unitLabel}
                                 </>
                               ) : detail.status === 'RELEASING' ? (
                                 <>
@@ -4264,9 +4494,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         </div>
                         <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-[var(--rx-accent)] transition-all duration-200"
+                            className={`h-full rounded-full transition-all duration-200 ${
+                              entry?.status === 'completed'
+                                ? 'bg-emerald-500'
+                                : 'bg-[var(--rx-accent)]'
+                            }`}
                             style={{
-                              width: `${Math.min(100, Math.max(0, totalCount ? progressPct : currentProgress * 6))}%`,
+                              width: `${progressPct}%`,
                             }}
                           />
                         </div>
@@ -4549,7 +4783,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           <span>Personal Mini-List Tags</span>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          {(entry?.customTags ?? []).map((tag) => (
+                          {filterVisibleCustomTags(entry?.customTags).map((tag) => (
                             <span
                               key={tag}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] text-xs text-[var(--rx-text)]"
@@ -5615,7 +5849,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 {!isBook &&
                   !isManga &&
                   detail.trailer?.site === 'youtube' &&
-                  isValidYoutubeId(detail.trailer.id) && (
+                  isValidYoutubeId(detail.trailer.id) &&
+                  !(detail.format !== 'MOVIE' && watchOrderCount < 2) && (
                     <button
                       onClick={() => setShowTrailer((v) => !v)}
                       className={`min-h-[34px] px-3 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors ${
@@ -6560,69 +6795,65 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               );
             })()}
 
-          {/* Anime & Manga Studios & Creators Spotlight Chips */}
+          {/* Anime & Manga Studios & Creators Spotlight */}
           {detail &&
             !isBook &&
             !isCinema &&
             ((detail.studios?.nodes?.length ?? 0) > 0 || (detail.staff?.edges?.length ?? 0) > 0) && (
-              <section className="border-t border-white/[0.06] pt-4 space-y-1.5">
-                <h2 className="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500">
+              <section className="border-t border-white/[0.06] pt-4 space-y-3">
+                <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-500">
                   Studios &amp; Creators
                 </h2>
-                <p className="text-[13px] leading-relaxed text-zinc-300 flex flex-wrap items-center gap-x-2 gap-y-1">
-                  {[
-                    ...(detail.studios?.nodes ?? []).slice(0, 4).map((st) => ({
-                      key: `studio-${st.name}`,
-                      label: st.name,
-                      sub: '',
-                      isStudio: true,
-                      onClick: () =>
-                        setSpotlightCredit({
-                          kind: 'studio',
-                          name: st.name,
-                          roleLabel: 'Animation Studio',
-                        }),
-                    })),
-                    ...(detail.staff?.edges ?? []).slice(0, 6).map((st) => ({
-                      key: `staff-${st.node.id}-${st.role || ''}`,
-                      label: st.node.name.full || 'Staff',
-                      sub: st.role || '',
-                      isStudio: false,
-                      onClick: () =>
-                        setSpotlightCredit({
-                          kind: 'staff',
-                          id: st.node.id,
-                          name: st.node.name.full || 'Staff',
-                          roleLabel: st.role || 'Staff',
-                        }),
-                    })),
-                  ].map((credit, idx, arr) => (
-                    <span
-                      key={credit.key}
-                      className="inline-flex items-center gap-x-2"
-                    >
+
+                {(detail.studios?.nodes?.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(detail.studios?.nodes ?? []).slice(0, 4).map((st) => (
                       <button
+                        key={`studio-${st.name}`}
                         type="button"
-                        onClick={credit.onClick}
-                        className={`text-left hover:text-white transition-colors cursor-pointer ${
-                          credit.isStudio ? 'font-medium text-zinc-100' : 'text-zinc-400'
-                        }`}
+                        onClick={() =>
+                          setSpotlightCredit({
+                            kind: 'studio',
+                            name: st.name,
+                            roleLabel: 'Animation Studio',
+                          })
+                        }
+                        className="px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.1] text-[12.5px] font-semibold text-zinc-100 transition-colors cursor-pointer active:scale-[0.98]"
                       >
-                        {credit.label}
-                        {credit.sub && (
-                          <span className="text-zinc-500 text-[11.5px] ml-1">
-                            ({credit.sub})
-                          </span>
+                        {st.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {(detail.staff?.edges?.length ?? 0) > 0 && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {(detail.staff?.edges ?? []).slice(0, 6).map((st) => (
+                      <button
+                        key={`staff-${st.node.id}-${st.role || ''}`}
+                        type="button"
+                        onClick={() =>
+                          setSpotlightCredit({
+                            kind: 'staff',
+                            id: st.node.id,
+                            name: st.node.name.full || 'Staff',
+                            roleLabel: st.role || 'Staff',
+                          })
+                        }
+                        className="rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] px-3 py-2 text-left min-w-0 transition-colors cursor-pointer active:scale-[0.98]"
+                      >
+                        <div className="text-[12.5px] font-semibold text-zinc-100 truncate">
+                          {st.node.name.full || 'Staff'}
+                        </div>
+                        {st.role && (
+                          <div className="text-[11px] text-zinc-400 truncate mt-0.5">
+                            {st.role}
+                          </div>
                         )}
                       </button>
-                      {idx < arr.length - 1 && (
-                        <span aria-hidden="true" className="text-zinc-600 select-none">
-                          ·
-                        </span>
-                      )}
-                    </span>
-                  ))}
-                </p>
+                    ))}
+                  </div>
+                )}
               </section>
             )}
 
@@ -6894,22 +7125,26 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           <div
             data-testid="watch-order-page"
             data-ryu-hide="true"
-            className="rx-detail-sheet-shell fixed inset-0 z-[130] flex flex-col overflow-hidden text-white"
+            className="rx-detail-sheet-shell rx-opaque-page fixed inset-0 z-[145] flex flex-col overflow-hidden text-[var(--rx-text)]"
+            style={{backgroundColor: 'var(--bg-base)'}}
             role="dialog"
             aria-modal="true"
             aria-label={`${title} Watch Order`}
           >
-            <header className="rx-detail-sheet-header is-scrolled shrink-0 sticky top-0 z-10 pt-[max(env(safe-area-inset-top),0.75rem)] border-b px-2.5 sm:px-6">
+            <header
+              className="rx-detail-sheet-header is-scrolled shrink-0 sticky top-0 z-10 pt-[max(env(safe-area-inset-top),0.75rem)] border-b border-[var(--rx-border)] px-2.5 sm:px-6"
+              style={{backgroundColor: 'var(--bg-base)'}}
+            >
               <div className="max-w-3xl mx-auto h-12 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setWatchOrderOpen(false)}
                   aria-label="Back from watch order"
-                  className="min-h-[40px] min-w-[40px] rounded-full hover:bg-white/[0.08] flex items-center justify-center text-white shrink-0"
+                  className="min-h-[40px] min-w-[40px] rounded-full hover:bg-white/[0.08] flex items-center justify-center text-[var(--rx-text)] shrink-0"
                 >
                   <ArrowLeft className="w-5 h-5" />
                 </button>
-                <h3 className="font-display text-[15px] font-semibold text-white truncate">
+                <h3 className="font-display text-[15px] font-semibold text-[var(--rx-text)] truncate">
                   Watch Order · {isCinema ? watchOrderCount : watchOrderList.length} Steps
                 </h3>
               </div>

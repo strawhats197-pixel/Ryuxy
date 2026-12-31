@@ -25,6 +25,9 @@ import {MiniMusicPlayer} from './components/MiniMusicPlayer';
 import {resolveUserWaveCoatKey} from './components/NavEnergyWave';
 import {LiquidGlassDock} from './components/LiquidGlassDock';
 import {ExploreMode, ProfileMenuKey, getProfileSectionLabel} from './utils/liquidGlassDock';
+import {runModeSwitchTransition} from './utils/themeTransition';
+import type {MyListsTarget} from './views/MyListsView';
+import {ScopedSearchOverlay, SearchScope} from './components/ScopedSearchOverlay';
 import {NavTabIcon, NavTabKey} from './components/NavTabIcon';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {RaphaelMark} from './components/RaphaelMark';
@@ -132,7 +135,16 @@ const RyuxyShareNative = Capacitor.isNativePlatform()
   ? registerPlugin<RyuxyShareNativePlugin>('RyuxyShare')
   : null;
 
-type TabKey = 'anime' | 'manga' | 'explore' | 'lists' | 'friends' | 'profile';
+type TabKey =
+  | 'anime'
+  | 'manga'
+  | 'explore'
+  | 'lists'
+  | 'friends'
+  | 'leaderboard'
+  | 'trivia'
+  | 'wallpapers'
+  | 'profile';
 
 interface SharedListItemPreview {
   id: number;
@@ -155,7 +167,7 @@ const PRIMARY_NAV_ITEMS: {
   mobileLabel: string;
 }[] = [
   {key: 'anime', label: 'Anime', mobileLabel: 'Anime'},
-  {key: 'manga', label: 'Manga', mobileLabel: 'Manga'},
+  {key: 'manga', label: 'Read', mobileLabel: 'Read'},
   {key: 'explore', label: 'Explore', mobileLabel: 'Explore'},
   {key: 'lists', label: 'My Lists', mobileLabel: 'My Lists'},
   {key: 'friends', label: 'Friends', mobileLabel: 'Friends'},
@@ -263,9 +275,10 @@ const AppShell: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabKey>('anime');
   const [exploreMode, setExploreMode] = useState<ExploreMode>('anime');
   const [profileTargetSection, setProfileTargetSection] = useState<{
-    section: Exclude<ProfileMenuKey, 'wallpapers'>;
+    section: Exclude<ProfileMenuKey, 'wallpapers' | 'friends' | 'leaderboard' | 'arena'>;
     seq: number;
   } | null>(null);
+  const [listsTarget, setListsTarget] = useState<MyListsTarget | null>(null);
   const [wallpaperBloomFromDock, setWallpaperBloomFromDock] = useState(false);
   const [visitedTabs, setVisitedTabs] = useState<Set<TabKey>>(() => new Set(['anime']));
   const [tabSlideDir, setTabSlideDir] = useState<'left' | 'right' | null>(null);
@@ -277,6 +290,7 @@ const AppShell: React.FC = () => {
   const [detailScrollTarget, setDetailScrollTarget] = useState<'launcher' | null>(null);
   const [detailOrigin, setDetailOrigin] = useState<{x: number; y: number} | null>(null);
   const [exploreFromTopSearch, setExploreFromTopSearch] = useState(false);
+  const [searchOverlayOpen, setSearchOverlayOpen] = useState(false);
   const lastPointerOriginRef = useRef<{x: number; y: number; at: number} | null>(null);
   const [raphaelOpen, setRaphaelOpen] = useState(false);
 
@@ -987,6 +1001,9 @@ const AppShell: React.FC = () => {
     explore: 0,
     lists: 0,
     friends: 0,
+    leaderboard: 0,
+    trivia: 0,
+    wallpapers: 0,
     profile: 0,
   });
 
@@ -1239,7 +1256,8 @@ const AppShell: React.FC = () => {
       setIncomingWallpaperShare(webShare);
       setDetailId(null);
       setRaphaelOpen(false);
-      setWallpaperStudioOpen(true);
+      setVisitedTabs((prev) => new Set(prev).add('wallpapers'));
+      setActiveTab('wallpapers');
       const url = new URL(window.location.href);
       for (const key of ['share-target', 'url', 'text', 'title']) {
         url.searchParams.delete(key);
@@ -1251,7 +1269,8 @@ const AppShell: React.FC = () => {
     const mediaId = parseMediaDeepLinkParam(window.location.search);
     if (!mediaId) return;
     setDeepLinkMediaId(mediaId);
-    setWallpaperStudioOpen(true);
+    setVisitedTabs((prev) => new Set(prev).add('wallpapers'));
+    setActiveTab('wallpapers');
   }, []);
 
   const handledShareIdsRef = useRef<Set<string>>(new Set());
@@ -1266,7 +1285,8 @@ const AppShell: React.FC = () => {
     setIncomingWallpaperShare(payload);
     setDetailId(null);
     setRaphaelOpen(false);
-    setWallpaperStudioOpen(true);
+    setVisitedTabs((prev) => new Set(prev).add('wallpapers'));
+    setActiveTab('wallpapers');
   }, []);
 
   const consumeNativeSharePayload = useCallback(async () => {
@@ -1557,7 +1577,10 @@ const AppShell: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const onOpenWallpapersEvent = () => setWallpaperStudioOpen(true);
+    const onOpenWallpapersEvent = () => {
+      setVisitedTabs((prev) => new Set(prev).add('wallpapers'));
+      setActiveTab('wallpapers');
+    };
     const onOpenSanctuaryEvent = () => setRyuSanctuaryOpen(true);
     const onIncomingShareEvent = (e: Event) => {
       const detail = (e as CustomEvent<unknown>).detail;
@@ -1731,7 +1754,7 @@ const AppShell: React.FC = () => {
   };
 
   const handleOpenWallpapers = () => {
-    setWallpaperStudioOpen(true);
+    switchToTab('wallpapers');
   };
 
   const handleSelectTab = useCallback(
@@ -1750,8 +1773,19 @@ const AppShell: React.FC = () => {
   const handleSelectProfileSection = useCallback(
     (section: ProfileMenuKey) => {
       if (section === 'wallpapers') {
-        setWallpaperBloomFromDock(true);
-        setWallpaperStudioOpen(true);
+        handleSelectTab('wallpapers');
+        return;
+      }
+      if (section === 'friends') {
+        handleSelectTab('friends');
+        return;
+      }
+      if (section === 'leaderboard') {
+        handleSelectTab('leaderboard');
+        return;
+      }
+      if (section === 'arena') {
+        handleSelectTab('trivia');
         return;
       }
       setProfileTargetSection((prev) => ({section, seq: (prev?.seq ?? 0) + 1}));
@@ -1764,6 +1798,22 @@ const AppShell: React.FC = () => {
     },
     [handleSelectTab]
   );
+
+  const handleOpenListTarget = useCallback(
+    (target: Omit<MyListsTarget, 'seq'>) => {
+      setListsTarget((prev) => ({...target, seq: (prev?.seq ?? 0) + 1}));
+      handleSelectTab('lists');
+    },
+    [handleSelectTab]
+  );
+  const activeSearchScope: SearchScope =
+    activeTab === 'lists'
+      ? 'lists'
+      : activeTab === 'manga'
+      ? 'manga'
+      : activeTab === 'explore'
+      ? 'watch'
+      : 'all';
   const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
 
   if (user && isBanned) {
@@ -1808,16 +1858,14 @@ const AppShell: React.FC = () => {
 
           {/* Desktop Quick Search + Raphael AI Trigger */}
           <div className="flex items-center gap-2">
-            {!['explore', 'manga', 'lists'].includes(activeTab) && (
-              <button
-                type="button"
-                onClick={() => handleSelectTab('explore')}
-                className="flex-1 min-h-[40px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs text-[var(--rx-text-muted)] flex items-center gap-2"
-              >
-                <Search className="w-3.5 h-3.5" />
-                <span>Search...</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setSearchOverlayOpen(true)}
+              className="flex-1 min-h-[38px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs text-[var(--rx-text-muted)] flex items-center gap-2 cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>Search...</span>
+            </button>
             <button
               type="button"
               onClick={() => setRaphaelOpen(true)}
@@ -1933,23 +1981,26 @@ const AppShell: React.FC = () => {
         </div>
       </aside>
 
-      {/* Floating Transparent-to-Glass Editorial Mobile Top Header + Smoked-Crystal Search | Raphael Capsule */}
+      {/* Compact Frosted Editorial Mobile Top Header + 36px Search | Raphael Capsule */}
       <header
         className={`lg:hidden rx-header-glass ${
-          headerScrolled ? 'is-scrolled' : ''
-        } ${activeTab === 'anime' ? 'is-over-hero' : ''} fixed top-0 left-0 right-0 z-40 w-full px-3.5 pb-2 flex items-center justify-between gap-3`}
-        style={{paddingTop: 'calc(10px + env(safe-area-inset-top, 0px))'}}
+          headerScrolled || activeTab !== 'anime' ? 'is-scrolled' : ''
+        } ${activeTab === 'anime' ? 'is-over-hero' : ''} fixed top-0 left-0 right-0 z-40 w-full px-3.5 flex items-center justify-between gap-2.5 pointer-events-auto`}
+        style={{
+          paddingTop: 'env(safe-area-inset-top, 0px)',
+          height: 'calc(46px + env(safe-area-inset-top, 0px))',
+        }}
       >
         <div className="min-w-0 flex items-center">
           {activeTab === 'anime' ? (
-            <span className="inline-flex items-center gap-1.5 select-none">
-              <span className="rx-wordmark-platinum font-display text-[23px] font-bold tracking-[-0.03em] leading-none">
+            <span className="inline-flex items-center gap-1 select-none">
+              <span className="rx-wordmark-platinum font-display text-[20px] font-bold tracking-[-0.03em] leading-none">
                 Ryuxy
               </span>
               <svg
                 viewBox="0 0 12 12"
                 aria-hidden="true"
-                className="w-[9px] h-[9px] -mt-2 shrink-0"
+                className="w-[8px] h-[8px] -mt-2 shrink-0"
                 style={{color: 'var(--rx-accent-bright, var(--rx-accent))'}}
               >
                 <path
@@ -1961,16 +2012,22 @@ const AppShell: React.FC = () => {
           ) : (
             <h1
               key={`hdr-${activeTab}-${activeTab === 'profile' ? profileTargetSection?.section || 'account' : ''}`}
-              className="rx-editorial-title-glide font-display text-[20px] font-bold tracking-[-0.02em] text-[var(--glass-text)] leading-none truncate"
+              className="font-display text-[18px] font-bold tracking-[-0.02em] text-[var(--glass-text)] leading-none truncate"
             >
               {activeTab === 'explore'
                 ? 'Explore'
                 : activeTab === 'manga'
-                ? 'Manga'
+                ? 'Read'
                 : activeTab === 'lists'
                 ? 'My Lists'
                 : activeTab === 'friends'
                 ? 'Friends'
+                : activeTab === 'leaderboard'
+                ? 'Leaderboard'
+                : activeTab === 'trivia'
+                ? 'Trivia'
+                : activeTab === 'wallpapers'
+                ? 'Wallpapers'
                 : activeTab === 'profile'
                 ? getProfileSectionLabel(profileTargetSection?.section || 'account')
                 : 'Ryuxy'}
@@ -1978,19 +2035,16 @@ const AppShell: React.FC = () => {
           )}
         </div>
 
-        <div className="rx-lg-capsule shrink-0 inline-flex items-center h-[42px] px-1.5">
+        <div className="rx-lg-capsule relative z-10 shrink-0 inline-flex items-center h-[36px] px-1 pointer-events-auto">
           <button
             type="button"
-            onClick={() => {
-              setExploreFromTopSearch(true);
-              handleSelectTab('explore');
-            }}
-            aria-label="Search directory"
-            className="rx-press-spring w-[36px] h-[36px] rounded-full flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 cursor-pointer"
+            onClick={() => setSearchOverlayOpen(true)}
+            aria-label="Search"
+            className="w-[30px] h-[30px] rounded-full flex items-center justify-center text-[var(--glass-text)] opacity-90 hover:opacity-100 active:scale-[0.95] cursor-pointer pointer-events-auto"
           >
-            <RxSearchIcon className="w-[17px] h-[17px]" strokeWidth={2} />
+            <RxSearchIcon className="w-[15.5px] h-[15.5px]" strokeWidth={2} />
           </button>
-          <div aria-hidden="true" className="w-px h-[18px] bg-[var(--glass-border)] mx-0.5" />
+          <div aria-hidden="true" className="w-px h-[15px] bg-[var(--glass-border)] mx-0.5" />
           <button
             type="button"
             onClick={() => {
@@ -2002,9 +2056,9 @@ const AppShell: React.FC = () => {
               setRaphaelOpen(true);
             }}
             aria-label="Open Raphael"
-            className="rx-press-spring w-[36px] h-[36px] rounded-full flex items-center justify-center text-[var(--rx-accent-text,#E0F2FE)] hover:text-[var(--glass-text)] cursor-pointer"
+            className="w-[30px] h-[30px] rounded-full flex items-center justify-center text-[var(--rx-accent-text,#E0F2FE)] hover:text-[var(--glass-text)] active:scale-[0.95] cursor-pointer pointer-events-auto"
           >
-            <RaphaelMark size={18} className="shrink-0" />
+            <RaphaelMark size={16} className="shrink-0" />
           </button>
         </div>
       </header>
@@ -2014,7 +2068,7 @@ const AppShell: React.FC = () => {
         className={`relative z-10 flex-1 w-full max-w-full min-w-0 lg:max-w-7xl box-border overflow-x-clip mx-auto px-3 sm:px-6 lg:px-8 lg:pt-7 lg:pb-8 ${
           activeTab === 'anime'
             ? 'pt-0'
-            : 'pt-[calc(64px+env(safe-area-inset-top,0px))]'
+            : 'pt-[calc(52px+env(safe-area-inset-top,0px))]'
         } ${
           isKeyboardOpen ? 'pb-8' : 'pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))]'
         }`}
@@ -2053,7 +2107,7 @@ const AppShell: React.FC = () => {
               }
               aria-hidden={activeTab !== 'manga' || undefined}
             >
-              <ErrorBoundary compact label="Manga" resetKey="manga">
+              <ErrorBoundary compact label="Read" resetKey="manga">
                 <MangaView onSelectMedia={openMedia} />
               </ErrorBoundary>
             </div>
@@ -2097,6 +2151,8 @@ const AppShell: React.FC = () => {
                 <MyListsView
                   onSelectAnimeId={openMediaById}
                   onGoExplore={() => handleSelectTab('explore')}
+                  initialTarget={listsTarget}
+                  onBackToHub={() => handleSelectProfileSection('account')}
                 />
               </ErrorBoundary>
             </div>
@@ -2113,7 +2169,34 @@ const AppShell: React.FC = () => {
               aria-hidden={activeTab !== 'friends' || undefined}
             >
               <ErrorBoundary compact label="Friends" resetKey="friends">
-                <FriendsView onSelectAnimeId={openMediaById} />
+                <FriendsView onSelectAnimeId={openMediaById} standaloneView="friends" />
+              </ErrorBoundary>
+            </div>
+          )}
+          {activeTab === 'leaderboard' && (
+            <div className="rx-tab-panel-in-right">
+              <ErrorBoundary compact label="Leaderboard" resetKey="leaderboard">
+                <FriendsView onSelectAnimeId={openMediaById} standaloneView="leaderboard" />
+              </ErrorBoundary>
+            </div>
+          )}
+          {activeTab === 'trivia' && (
+            <div className="rx-tab-panel-in-right">
+              <ErrorBoundary compact label="Trivia" resetKey="trivia">
+                <FriendsView onSelectAnimeId={openMediaById} standaloneView="arena" />
+              </ErrorBoundary>
+            </div>
+          )}
+          {activeTab === 'wallpapers' && (
+            <div className="rx-tab-panel-in-right">
+              <ErrorBoundary compact label="Wallpapers" resetKey={deepLinkMediaId ?? 'studio'}>
+                <WallpaperStudioView
+                  topLevel
+                  onBack={() => handleSelectTab(lastNonProfileTabRef.current || 'anime')}
+                  initialMediaId={deepLinkMediaId}
+                  incomingShare={incomingWallpaperShare}
+                  onConsumeIncomingShare={() => setIncomingWallpaperShare(null)}
+                />
               </ErrorBoundary>
             </div>
           )}
@@ -2127,6 +2210,7 @@ const AppShell: React.FC = () => {
                   onSelectMedia={openMedia}
                   onBack={() => handleSelectTab(lastNonProfileTabRef.current || 'anime')}
                   requestedSection={profileTargetSection}
+                  onOpenListTarget={handleOpenListTarget}
                 />
               </ErrorBoundary>
             </div>
@@ -2152,6 +2236,13 @@ const AppShell: React.FC = () => {
           sequenceEmblemSrc={dockEmblemMeta.imageSrc}
           pendingFriendsCount={Array.isArray(incomingFriendRequests) ? incomingFriendRequests.length : 0}
           canAccessAdmin={isMonarchAccount || isSentinelAccount}
+          bgMode={preferences.bgMode === 'light' ? 'light' : 'amoled'}
+          onToggleBgMode={(next, origin) =>
+            runModeSwitchTransition(next, () => updatePreferences({bgMode: next}), origin)
+          }
+          onRequestSignIn={() =>
+            requestSignIn('Sign in with Google, Email, or Phone + PIN to sync your account.')
+          }
           profileAvatarSlot={
             <CollectorAvatarMedallion
               avatarUrl={user ? activeAvatarUrl : null}
@@ -2458,6 +2549,13 @@ const AppShell: React.FC = () => {
           </ErrorBoundary>
         </Suspense>
       )}
+      <ScopedSearchOverlay
+        open={searchOverlayOpen}
+        initialScope={activeSearchScope}
+        onClose={() => setSearchOverlayOpen(false)}
+        onSelectMedia={openMedia}
+        onSelectMediaId={openMediaById}
+      />
       {raphaelOpen && (
         <Suspense
           fallback={
@@ -2580,7 +2678,7 @@ const AppShell: React.FC = () => {
               (isAuthResolved && isCloudProfileSynced && Boolean(user))),
           detailOpen: detailId !== null,
           raphaelOpen,
-          wallpaperStudioOpen,
+          wallpaperStudioOpen: wallpaperStudioOpen || activeTab === 'wallpapers',
           sanctuaryOpen: ryuSanctuaryOpen,
           publicProfileOpen: Boolean(publicProfileUid),
           sharedPreviewOpen: Boolean(sharedPreview),
@@ -2590,6 +2688,7 @@ const AppShell: React.FC = () => {
         })}
         navVisible={
           activeTab !== 'profile' &&
+          activeTab !== 'wallpapers' &&
           !isKeyboardOpen &&
           detailId === null &&
           !raphaelOpen &&

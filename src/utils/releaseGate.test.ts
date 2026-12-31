@@ -136,4 +136,37 @@ describe('releaseGate helpers', () => {
     assert.equal(isStagedBuildNewer('v3.3.3', 'v3.3.3'), false);
     assert.equal(isStagedBuildNewer('v3.3.2', 'v3.3.3'), false);
   });
+
+  it('persists optional apk size and valid sha256 while remaining backward-compatible', () => {
+    const validSha = 'a'.repeat(64);
+    const withMeta = buildReleaseGatePayload({
+      tagName: 'v3.6.0',
+      apkUrl: 'https://github.com/strawhats197-pixel/Ryuxy-Releases/releases/download/v3.6.0/Ryuxy-v3.6.0.apk',
+      apkSizeBytes: 28_450_123.6,
+      apkSha256: validSha.toUpperCase(),
+      releaseNotes: 'Speed fix',
+      approvedBy: MONARCH_UID,
+      nowMs: 1_700_000_000_000,
+    });
+    assert.equal(withMeta.approvedApkSizeBytes, 28_450_124);
+    assert.equal(withMeta.approvedApkSha256, validSha);
+
+    const parsedWithMeta = parseReleaseGateDoc(withMeta);
+    assert.equal(parsedWithMeta?.approvedApkSizeBytes, 28_450_124);
+    assert.equal(parsedWithMeta?.approvedApkSha256, validSha);
+
+    const legacy = parseReleaseGateDoc({
+      approvedTag: 'v3.5.0',
+      approvedVersion: '3.5.0',
+      approvedApkUrl: 'https://github.com/strawhats197-pixel/Ryuxy-Releases/releases/download/v3.5.0/Ryuxy-v3.5.0.apk',
+      releaseNotes: 'Legacy',
+      approvedAt: 1_700_000_000_000,
+      approvedBy: MONARCH_UID,
+      approvedApkSizeBytes: -5,
+      approvedApkSha256: 'not-a-sha',
+    });
+    assert.ok(legacy);
+    assert.equal(legacy.approvedApkSizeBytes, undefined);
+    assert.equal(legacy.approvedApkSha256, undefined);
+  });
 });

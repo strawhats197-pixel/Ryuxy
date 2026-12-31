@@ -738,9 +738,8 @@ export function formatAuthErrorMessage(err: unknown, fallback = 'Authentication 
       return 'A backup password or Mobile + PIN login is already linked to this account. Unlink it first to replace it.';
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
-      return 'Invalid credentials or PIN. Please check and try again.';
     case 'auth/user-not-found':
-      return 'No account found with those credentials.';
+      return 'Invalid credentials or PIN. Please check and try again.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
     case 'auth/popup-closed-by-user':
@@ -983,6 +982,27 @@ export function formatPhonePinCredentials(
   };
 }
 
+const phonePinAttemptMap = new Map<string, {fails: number; lockedUntil: number}>();
+const PHONE_PIN_MAX_FREE_ATTEMPTS = 5;
+
+function getPhonePinCooldownSeconds(key: string): number {
+  const entry = phonePinAttemptMap.get(key);
+  if (!entry || entry.lockedUntil <= Date.now()) return 0;
+  return Math.ceil((entry.lockedUntil - Date.now()) / 1000);
+}
+
+function recordPhonePinFailure(key: string): void {
+  const prev = phonePinAttemptMap.get(key) ?? {fails: 0, lockedUntil: 0};
+  const fails = prev.fails + 1;
+  if (fails < PHONE_PIN_MAX_FREE_ATTEMPTS) {
+    phonePinAttemptMap.set(key, {fails, lockedUntil: 0});
+    return;
+  }
+  const exponent = Math.min(fails - PHONE_PIN_MAX_FREE_ATTEMPTS, 4);
+  const cooldownMs = Math.min(30_000 * 2 ** exponent, 5 * 60_000);
+  phonePinAttemptMap.set(key, {fails, lockedUntil: Date.now() + cooldownMs});
+}
+
 export async function signInWithPhonePin(
   countryCode: string,
   phoneNumber: string,
@@ -994,8 +1014,18 @@ export async function signInWithPhonePin(
     phoneNumber,
     pin
   );
-  const credential = await signInWithEmailAndPassword(auth, syntheticEmail, password);
-  return {credential, displayPhone};
+  const waitSec = getPhonePinCooldownSeconds(syntheticEmail);
+  if (waitSec > 0) {
+    throw new Error(`Too many failed attempts. Please wait ${waitSec}s and try again.`);
+  }
+  try {
+    const credential = await signInWithEmailAndPassword(auth, syntheticEmail, password);
+    phonePinAttemptMap.delete(syntheticEmail);
+    return {credential, displayPhone};
+  } catch (err) {
+    recordPhonePinFailure(syntheticEmail);
+    throw err;
+  }
 }
 
 export async function registerWithPhonePin(

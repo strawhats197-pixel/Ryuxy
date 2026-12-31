@@ -165,10 +165,11 @@ export interface RyuStageMeta {
 }
 
 /**
- * Strictly 3 Level-Based Evolution Stages for all collectors (zero role locks):
- * - Stage 1: Hatchling (Lv. 1–24) — 16 expressions (Sheet 1 Hatchling)
- * - Stage 2: Drake (Lv. 25–49) — 25 expressions (9 Sheet 2 Drake + 8 DJ Drake + 8 Drake Expansion)
- * - Stage 3: Dragon (Lv. 50+) — 32 expressions (8 Sheet 3 Armored Dragon + 12 Part A + 12 Part B)
+ * Strictly 3 Sequence-Based Evolution Stages for all collectors (zero role locks):
+ * `minLevel`/`maxLevel` store the monotonic 1..10 Sequence rankIndex (1 = Seq 9 Initiate, 10 = Seq 0 Transcended):
+ * - Stage 1: Hatchling (Seq 9–8, rankIndex 1–2) — 16 expressions (Sheet 1 Hatchling)
+ * - Stage 2: Drake (Seq 7–5, rankIndex 3–5) — 25 expressions (9 Sheet 2 Drake + 8 DJ Drake + 8 Drake Expansion)
+ * - Stage 3: Dragon (Seq 4–0, rankIndex 6–10) — 32 expressions (8 Sheet 3 Armored Dragon + 12 Part A + 12 Part B)
  */
 export const RYU_STAGES: readonly RyuStageMeta[] = [
   {
@@ -177,7 +178,7 @@ export const RYU_STAGES: readonly RyuStageMeta[] = [
     shortTitle: 'Hatchling',
     subtitle: 'Curious starlight hatchling with flame tail and starry eyes',
     minLevel: 1,
-    maxLevel: 24,
+    maxLevel: 2,
     unlockHint: 'Seq 9–8',
     accentHex: '#60A5FA',
   },
@@ -186,8 +187,8 @@ export const RYU_STAGES: readonly RyuStageMeta[] = [
     title: 'Drake',
     shortTitle: 'Drake',
     subtitle: 'Full-winged nebula drake pulsing with azure starlight energy',
-    minLevel: 25,
-    maxLevel: 49,
+    minLevel: 3,
+    maxLevel: 5,
     unlockHint: 'Seq 7–5',
     accentHex: '#38BDF8',
   },
@@ -196,7 +197,7 @@ export const RYU_STAGES: readonly RyuStageMeta[] = [
     title: 'Dragon',
     shortTitle: 'Dragon',
     subtitle: 'Crimson-gold armored astral dragon forged in starlight flame',
-    minLevel: 50,
+    minLevel: 6,
     maxLevel: null,
     unlockHint: 'Seq 4–0',
     accentHex: '#F59E0B',
@@ -397,16 +398,34 @@ export function resolveRyuAuraColors(
 }
 
 /**
- * Strictly 3 Level-Based Ryu Stages (no role locks):
- * - Stage 1: Hatchling (Lv. 1–24)
- * - Stage 2: Drake (Lv. 25–49)
- * - Stage 3: Dragon (Lv. 50+)
+ * Map a Sequence number (9 down to 0) directly to its unlocked Ryu evolution stage:
+ * - Seq 9–8 -> Stage 1 (Hatchling)
+ * - Seq 7–5 -> Stage 2 (Drake)
+ * - Seq 4–0 -> Stage 3 (Dragon)
+ */
+export function getRyuEvolutionStageForSequence(sequenceNumber: number): RyuEvolutionStage {
+  const safeSeq = Number.isFinite(sequenceNumber)
+    ? Math.max(0, Math.min(9, Math.floor(sequenceNumber)))
+    : 9;
+  if (safeSeq <= 4) return 3;
+  if (safeSeq <= 7) return 2;
+  return 1;
+}
+
+/**
+ * Strictly 3 Sequence-Based Ryu Stages (no role locks):
+ * Accepts `rankIndex` (1 = Seq 9 Initiate … 6 = Seq 4 Ascendant … 10 = Seq 0 Transcended),
+ * matching `computeLifetimeLevel(xp).level`.
+ * - Stage 1: Hatchling (Seq 9–8, rankIndex 1–2)
+ * - Stage 2: Drake (Seq 7–5, rankIndex 3–5)
+ * - Stage 3: Dragon (Seq 4–0, rankIndex 6–10)
  */
 export function getRyuEvolutionStage(level: number): RyuEvolutionStage {
-  const safeLevel = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
-  if (safeLevel >= 50) return 3;
-  if (safeLevel >= 25) return 2;
-  return 1;
+  const safeRankIndex = Number.isFinite(level)
+    ? Math.max(1, Math.min(10, Math.floor(level)))
+    : 1;
+  const sequenceNumber = 10 - safeRankIndex;
+  return getRyuEvolutionStageForSequence(sequenceNumber);
 }
 
 export function isRyuStageUnlocked(
@@ -437,37 +456,59 @@ export function resolveEquippedRyuStage(
 
 export function getRyuEvolutionProgress(level: number): {
   stage: RyuEvolutionStage;
+  sequenceNumber: number;
   nextStage: RyuEvolutionStage | null;
   nextStageTitle: string | null;
+  nextSequenceLabel: string | null;
+  allStagesUnlocked: boolean;
+  sequencesRemaining: number;
   levelsRemaining: number;
   stageProgressPct: number;
 } {
-  const safeLevel = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
-  if (safeLevel >= 50) {
+  const safeRankIndex = Number.isFinite(level)
+    ? Math.max(1, Math.min(10, Math.floor(level)))
+    : 1;
+  const sequenceNumber = 10 - safeRankIndex;
+
+  if (sequenceNumber <= 4) {
     return {
       stage: 3,
+      sequenceNumber,
       nextStage: null,
       nextStageTitle: null,
+      nextSequenceLabel: null,
+      allStagesUnlocked: true,
+      sequencesRemaining: 0,
       levelsRemaining: 0,
       stageProgressPct: 100,
     };
   }
-  if (safeLevel >= 25) {
-    const pct = Math.min(100, Math.max(0, Math.round(((safeLevel - 25) / 25) * 100)));
+  if (sequenceNumber <= 7) {
+    const remaining = Math.max(1, sequenceNumber - 4);
+    const pct = Math.min(100, Math.max(0, Math.round(((safeRankIndex - 3) / 3) * 100)));
     return {
       stage: 2,
+      sequenceNumber,
       nextStage: 3,
       nextStageTitle: 'Dragon',
-      levelsRemaining: Math.max(1, 50 - safeLevel),
+      nextSequenceLabel: 'Seq 4',
+      allStagesUnlocked: false,
+      sequencesRemaining: remaining,
+      levelsRemaining: remaining,
       stageProgressPct: pct,
     };
   }
-  const pct = Math.min(100, Math.max(0, Math.round(((safeLevel - 1) / 24) * 100)));
+  const remaining = Math.max(1, sequenceNumber - 7);
+  const pct = Math.min(100, Math.max(0, Math.round(((safeRankIndex - 1) / 2) * 100)));
   return {
     stage: 1,
+    sequenceNumber,
     nextStage: 2,
     nextStageTitle: 'Drake',
-    levelsRemaining: Math.max(1, 25 - safeLevel),
+    nextSequenceLabel: 'Seq 7',
+    allStagesUnlocked: false,
+    sequencesRemaining: remaining,
+    levelsRemaining: remaining,
     stageProgressPct: pct,
   };
 }
@@ -618,7 +659,7 @@ export function mapAppEventToRyuPose(
     case 'ryuxy:raphael-summon':
       return {
         pose: stage === 3 ? 'search_magnifier' : stage === 2 ? 'dj_curious' : 'curious_tilt',
-        quip: 'Wisdom King!',
+        quip: 'Ready.',
         durationMs: 2800,
         priority: 4,
       };

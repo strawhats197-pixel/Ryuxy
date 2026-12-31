@@ -46,8 +46,8 @@ test('classifySwipeGesture enforces |dx| > 48 and |dx| > |dy| * 1.4', () => {
   assert.equal(classifySwipeGesture(90, 20), 'right');
 });
 
-test('computeTiltAngles clamps smoothly within +/-10 degrees and derives live sheen angle', () => {
-  assert.equal(MAX_STUDIO_TILT_DEG, 10);
+test('computeTiltAngles clamps smoothly within +/-8 degrees and derives live sheen angle', () => {
+  assert.equal(MAX_STUDIO_TILT_DEG, 8);
   const center = computeTiltAngles(0, 0);
   assert.equal(center.rotateX, 0);
   assert.equal(center.rotateY, 0);
@@ -56,8 +56,8 @@ test('computeTiltAngles clamps smoothly within +/-10 degrees and derives live sh
   assert.equal(center.sheenDeg, 118);
 
   const extreme = computeTiltAngles(4.2, -3.5);
-  assert.equal(extreme.rotateX, 10);
-  assert.equal(extreme.rotateY, 10);
+  assert.equal(extreme.rotateX, 8);
+  assert.equal(extreme.rotateY, 8);
   assert.equal(extreme.glareX, 100);
   assert.equal(extreme.glareY, 0);
   assert.ok(extreme.sheenDeg > center.sheenDeg);

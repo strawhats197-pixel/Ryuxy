@@ -12,6 +12,7 @@ import {
   Loader2,
   Play,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   Tv,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ import {ObsidianBottomSheet, ObsidianSortSelect} from '../components/ObsidianPop
 import {MiniSkeletonLoader} from '../components/MiniSkeletonLoader';
 import {LiquidGlassLoader} from '../components/LiquidGlassLoader';
 import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
+import {ExploreGenreCard, ExploreGenresGrid} from '../components/ExploreGenresGrid';
 import {RyuxyLoader} from '../components/RyuxyLoader';
 import {ScrollTopPill} from '../components/ScrollTopPill';
 import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
@@ -45,7 +47,11 @@ import {
   searchManga,
 } from '../services/anilist';
 import {addRecentSearch} from '../services/searchHistory';
-import {buildExploreSwrKey} from '../services/exploreHelpers';
+import {
+  CINEMA_LANGUAGE_OPTIONS,
+  CinemaLanguageFilter,
+  buildExploreSwrKey,
+} from '../services/exploreHelpers';
 import {AudioFilterPills} from '../components/AudioAvailabilityBadges';
 import {
   AudioFilterMode,
@@ -221,9 +227,27 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   // Cinema filters
   const [cinemaKind, setCinemaKind] = useState<CinemaKindFilter>('all');
   const [cinemaGenreId, setCinemaGenreId] = useState<number | ''>('');
+  const [cinemaLanguage, setCinemaLanguage] = useState<CinemaLanguageFilter>('');
   const [cinemaSort, setCinemaSort] = useState<'trending' | 'popular' | 'top_rated' | 'newest'>(
     'trending'
   );
+  const [exploreSubTab, setExploreSubTab] = useState<'catalog' | 'genres'>('catalog');
+  const segPillRef = useRef<HTMLSpanElement | null>(null);
+  const segMountedRef = useRef(false);
+  useEffect(() => {
+    if (!segMountedRef.current) {
+      segMountedRef.current = true;
+      return;
+    }
+    const el = segPillRef.current;
+    if (!el) return;
+    el.classList.remove('rx-tab-glide-stretch');
+    void el.offsetWidth;
+    el.classList.add('rx-tab-glide-stretch');
+    const t = window.setTimeout(() => el.classList.remove('rx-tab-glide-stretch'), 260);
+    return () => window.clearTimeout(t);
+  }, [exploreSubTab]);
+  const [unifiedScope, setUnifiedScope] = useState<'all' | 'anime' | 'movie' | 'tv' | 'kdrama'>('all');
 
   // Shared pagination & panels
   const [page, setPage] = useState(1);
@@ -242,6 +266,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     right: 12,
   });
   const discoverBtnRef = React.useRef<HTMLButtonElement | null>(null);
+  const scopeTabsRowRef = React.useRef<HTMLDivElement | null>(null);
+  const scopeTabRefs = React.useRef<Record<string, HTMLButtonElement | null>>({});
+  const [scopeUnderline, setScopeUnderline] = useState<{left: number; width: number; ready: boolean}>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
   const [displayPrefs, setDisplayPrefs] = useState<ExploreDisplayPrefs>(loadDisplayPrefs);
 
   type DiceFilter = 'ALL' | 'ANIME' | 'MANGA' | 'CINEMA' | 'SHORT';
@@ -364,6 +395,30 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   };
 
   useEffect(() => {
+    const measure = () => {
+      const row = scopeTabsRowRef.current;
+      const activeBtn = scopeTabRefs.current[unifiedScope];
+      if (!row || !activeBtn) return;
+      const left = activeBtn.offsetLeft;
+      const width = activeBtn.offsetWidth;
+      setScopeUnderline((prev) =>
+        prev.left === left && prev.width === width && prev.ready
+          ? prev
+          : {left, width, ready: true}
+      );
+    };
+    measure();
+    const row = scopeTabsRowRef.current;
+    const ro = typeof ResizeObserver !== 'undefined' && row ? new ResizeObserver(measure) : null;
+    if (ro && row) ro.observe(row);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [unifiedScope]);
+
+  useEffect(() => {
     setStatus(initialStatusFilter);
   }, [initialStatusFilter]);
 
@@ -401,7 +456,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       } catch {
         // ignore
       }
-    }, 220);
+    }, 300);
     return () => clearTimeout(t);
   }, [query]);
 
@@ -415,6 +470,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     animeSort,
     cinemaKind,
     cinemaGenreId,
+    cinemaLanguage,
     cinemaSort,
     showSeasonal,
     seasonMode,
@@ -434,12 +490,14 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         cinemaKind,
         cinemaGenreId,
         cinemaSort,
+        cinemaLanguage,
       }),
     [
       exploreMode,
       debouncedQuery,
       cinemaKind,
       cinemaGenreId,
+      cinemaLanguage,
       cinemaSort,
       status,
       genre,
@@ -482,6 +540,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         query: debouncedQuery,
         kind: cinemaKind,
         genreId: cinemaGenreId,
+        language: cinemaLanguage,
         sort: cinemaSort,
         page,
         signal: controller.signal,
@@ -635,6 +694,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     animeSort,
     cinemaKind,
     cinemaGenreId,
+    cinemaLanguage,
     cinemaSort,
     page,
     showSeasonal,
@@ -644,10 +704,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   ]);
 
   const activeFilterCount =
-    (exploreMode === 'anime'
-      ? [genre, format, status].filter(Boolean).length
-      : [cinemaKind !== 'all' ? cinemaKind : '', cinemaGenreId].filter(Boolean).length) +
-    (audioFilter !== 'all' ? 1 : 0);
+    exploreMode === 'anime'
+      ? [genre, format, status].filter(Boolean).length + (audioFilter !== 'all' ? 1 : 0)
+      : [cinemaKind !== 'all' ? cinemaKind : '', cinemaGenreId, cinemaLanguage].filter(Boolean).length;
 
   const clearFilters = () => {
     setQuery('');
@@ -658,6 +717,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     setAnimeSort('TRENDING_DESC');
     setCinemaKind('all');
     setCinemaGenreId('');
+    setCinemaLanguage('');
     setCinemaSort('trending');
     setAudioFilter('all');
     setShowSeasonal(false);
@@ -725,14 +785,14 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     const merged = dedupeMediaPreserveLibrary(mergedInput, watchlist);
     return merged.filter((m) => {
       if (displayPrefs.hideSaved && watchlist[m.id]) return false;
-      if (audioFilter !== 'all') {
+      if (exploreMode === 'anime' && audioFilter !== 'all') {
         const flags = getMediaAudioFlags(m, directLinks);
         if (!matchesAudioFilter(audioFilter, flags)) return false;
       }
       return true;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [results, instantLocalHits, displayPrefs.hideSaved, watchlist, audioFilter, directLinks, dubCacheVersion]);
+  }, [results, instantLocalHits, displayPrefs.hideSaved, watchlist, exploreMode, audioFilter, directLinks, dubCacheVersion]);
 
   const gridClass =
     displayPrefs.density === 'detailed'
@@ -746,7 +806,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const hasAnyActiveFilter = Boolean(
     query.trim() ||
       activeFilterCount > 0 ||
-      audioFilter !== 'all' ||
+      (exploreMode === 'anime' && audioFilter !== 'all') ||
+      (exploreMode === 'cinema' && Boolean(cinemaLanguage)) ||
       showSeasonal ||
       combineSeasons ||
       (exploreMode === 'anime' ? animeSort !== 'TRENDING_DESC' : cinemaSort !== 'trending')
@@ -847,212 +908,226 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         </div>
       </div>
 
-      {/* Search Input */}
-      <div className="relative w-full max-w-full min-w-0 box-border">
-        <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          ref={searchInputRef}
-          type="text"
-          value={query}
-          onFocus={() => setSearchFocused(true)}
-          onBlur={() => setSearchFocused(false)}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            if (showSeasonal) setShowSeasonal(false);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              if (query.trim().length >= 2) {
-                addRecentSearch(query);
-                setDebouncedQuery(query.trim());
-                setPage(1);
-              }
-              setSearchFocused(false);
-              searchInputRef.current?.blur();
-            }
-          }}
-          placeholder={
-            exploreMode === 'cinema'
-              ? 'Search movies, TV series, K-dramas, Marvel, A24...'
-              : 'Search anime, movies, studios (MAPPA, ufotable)...'
-          }
-          className="liquid-glass-input w-full min-h-[42px] rounded-full pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none"
-        />
-        <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
-          {loading && query.trim().length >= 2 && (
-            <Loader2
-              aria-label="Searching"
-              className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)] mr-1"
+      {/* Row 1: Minimal Plain Text Tabs with GPU-Composited Sliding Underline */}
+      <div className="w-full max-w-full min-w-0 box-border flex flex-col gap-3">
+        <div
+          className="relative border-b border-[var(--rx-border)]"
+        >
+          <div
+            ref={scopeTabsRowRef}
+            role="tablist"
+            aria-label="Explore category"
+            className="rx-momentum-x relative w-full max-w-full min-w-0 flex items-center gap-5 overflow-x-auto no-scrollbar flex-nowrap"
+          >
+            {(
+              [
+                {id: 'all', label: 'All'},
+                {id: 'anime', label: 'Anime'},
+                {id: 'movie', label: 'Movies'},
+                {id: 'tv', label: 'TV'},
+                {id: 'kdrama', label: 'K-Drama'},
+              ] as const
+            ).map((chip) => {
+              const active = unifiedScope === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  ref={(el) => {
+                    scopeTabRefs.current[chip.id] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setUnifiedScope(chip.id);
+                    setShowSeasonal(false);
+                    setShowWallpapers(false);
+                    setMatchedStudio(null);
+                    if (chip.id === 'all' || chip.id === 'anime') {
+                      setExploreMode('anime');
+                      setCinemaKind('all');
+                    } else {
+                      setExploreMode('cinema');
+                      setCinemaKind(chip.id);
+                      if (genre === 'Mecha' || genre === 'Slice of Life') {
+                        setGenre('');
+                        setCinemaGenreId('');
+                      }
+                    }
+                    setExploreSubTab('catalog');
+                  }}
+                  className={`relative pb-2.5 pt-1 text-[14px] whitespace-nowrap shrink-0 transition-colors cursor-pointer bg-transparent border-0 ${
+                    active
+                      ? 'font-bold text-[var(--rx-text)]'
+                      : 'font-medium text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-0 left-0 h-[2.5px] rounded-full bg-[var(--rx-accent)]"
+              style={{
+                width: `${scopeUnderline.width}px`,
+                transform: `translate3d(${scopeUnderline.left}px, 0, 0)`,
+                opacity: scopeUnderline.ready ? 1 : 0,
+                transition: scopeUnderline.ready
+                  ? 'transform 280ms cubic-bezier(0.34, 1.32, 0.64, 1), width 260ms cubic-bezier(0.34, 1.32, 0.64, 1), opacity 160ms ease'
+                  : 'none',
+                willChange: 'transform, width',
+              }}
             />
+          </div>
+        </div>
+
+        {/* Row 2: Muted Frosted Catalog | Genres toggle (left) + EXACTLY 3 calm controls on Catalog ONLY */}
+        <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between gap-2 pb-1">
+          <div className="relative inline-flex p-0.5 rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] shrink-0">
+            <span
+              ref={segPillRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-[var(--glass-active-lens-bg)] border border-[var(--rx-border)] shadow-sm transition-transform duration-[260ms] ease-[cubic-bezier(0.34,1.32,0.64,1)]"
+              style={{
+                transform:
+                  exploreSubTab === 'genres'
+                    ? 'translate3d(100%, 0, 0)'
+                    : 'translate3d(0%, 0, 0)',
+              }}
+            />
+            {(
+              [
+                {id: 'catalog', label: 'Catalog'},
+                {id: 'genres', label: 'Genres'},
+              ] as const
+            ).map((tab) => {
+              const active = exploreSubTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setExploreSubTab(tab.id)}
+                  className={`relative z-10 min-w-[68px] min-h-[30px] px-3.5 rounded-full text-[11.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    active
+                      ? 'text-[var(--rx-text)]'
+                      : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {exploreSubTab === 'catalog' && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {exploreMode === 'anime' ? (
+                <ObsidianSortSelect
+                  value={
+                    showSeasonal
+                      ? 'SEASONAL'
+                      : status === 'NOT_YET_RELEASED' && animeSort === 'POPULARITY_DESC'
+                      ? 'UPCOMING'
+                      : animeSort
+                  }
+                  options={ANIME_MODE_OPTIONS.map((opt) => ({value: opt.value, label: opt.label}))}
+                  ariaLabel="Sort anime"
+                  align="right"
+                  onChange={(val) => {
+                    if (val === 'SEASONAL') {
+                      setShowSeasonal(true);
+                      setShowAi(false);
+                      setShowWallpapers(false);
+                      return;
+                    }
+                    setShowSeasonal(false);
+                    if (val === 'UPCOMING') {
+                      setStatus('NOT_YET_RELEASED');
+                      setAnimeSort('POPULARITY_DESC');
+                      return;
+                    }
+                    if (status === 'NOT_YET_RELEASED') {
+                      setStatus('');
+                    }
+                    setAnimeSort(val as typeof animeSort);
+                  }}
+                />
+              ) : (
+                <ObsidianSortSelect
+                  value={cinemaSort}
+                  options={CINEMA_SORT_OPTIONS.map((opt) => ({value: opt.value, label: opt.label}))}
+                  ariaLabel="Sort cinema"
+                  align="right"
+                  onChange={(val) => setCinemaSort(val as typeof cinemaSort)}
+                />
+              )}
+
+              <button
+                type="button"
+                onClick={() => setFiltersOpen(true)}
+                aria-label="Filters"
+                aria-pressed={activeFilterCount > 0}
+                className={`liquid-glass-pill relative w-[34px] h-[34px] rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer active:scale-[0.95] transition-transform ${
+                  activeFilterCount > 0 ? 'is-active' : ''
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5" />
+                {activeFilterCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="w-2 h-2 rounded-full bg-[var(--rx-accent)] absolute top-1 right-1 ring-2 ring-[var(--bg-base)]"
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCustomizeOpen(true)}
+                aria-label="Customize Display & Badges"
+                aria-pressed={customizeOpen || displayPrefs.hideSaved}
+                className={`liquid-glass-pill w-[34px] h-[34px] rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer active:scale-[0.95] transition-transform ${
+                  customizeOpen || displayPrefs.hideSaved ? 'is-active' : ''
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+              </button>
+            </div>
           )}
-          {query && (
+        </div>
+      </div>
+
+      {/* Slim Inline Active Genre Chip (← Mystery ×) */}
+      {exploreSubTab === 'catalog' && (genre || cinemaGenreId !== '') && (
+        <div className="flex items-center gap-2 pt-0.5">
+          <div className="inline-flex items-center gap-1 h-[30px] pl-2.5 pr-1 rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text)] text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setExploreSubTab('genres')}
+              className="inline-flex items-center gap-1 cursor-pointer hover:opacity-80"
+              aria-label="Back to all genres"
+            >
+              <span>&larr;</span>
+              <span className="truncate max-w-[160px]">
+                {exploreMode === 'cinema'
+                  ? genre || TMDB_GENRES.find((g) => g.id === cinemaGenreId)?.name || 'Genre'
+                  : genre}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => {
-                setQuery('');
-                setDebouncedQuery('');
-                setMatchedStudio(null);
-                setPage(1);
+                setGenre('');
+                setCinemaGenreId('');
               }}
-              aria-label="Clear search"
-              className="min-h-[32px] min-w-[32px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+              aria-label="Clear genre filter"
+              className="w-5 h-5 rounded-full inline-flex items-center justify-center hover:bg-black/15 cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3 h-3" />
             </button>
-          )}
+          </div>
         </div>
-        <RecentSearchesDropdown
-          query={query}
-          focused={searchFocused}
-          onSelect={(term) => {
-            setQuery(term);
-            setDebouncedQuery(term);
-            setPage(1);
-            addRecentSearch(term);
-            setSearchFocused(false);
-            searchInputRef.current?.blur();
-          }}
-        />
-      </div>
-
-      {/* Compact Ergonomic Filter Bar */}
-      <div className="rx-momentum-x w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap pb-0.5">
-        {exploreMode === 'anime' ? (
-          <ObsidianSortSelect
-            value={
-              showSeasonal
-                ? 'SEASONAL'
-                : status === 'NOT_YET_RELEASED' && animeSort === 'POPULARITY_DESC'
-                ? 'UPCOMING'
-                : animeSort
-            }
-            options={ANIME_MODE_OPTIONS.map((opt) => ({value: opt.value, label: opt.label}))}
-            ariaLabel="Sort anime"
-            align="left"
-            onChange={(val) => {
-              if (val === 'SEASONAL') {
-                setShowSeasonal(true);
-                setShowAi(false);
-                setShowWallpapers(false);
-                return;
-              }
-              setShowSeasonal(false);
-              if (val === 'UPCOMING') {
-                setStatus('NOT_YET_RELEASED');
-                setAnimeSort('POPULARITY_DESC');
-                return;
-              }
-              if (status === 'NOT_YET_RELEASED') {
-                setStatus('');
-              }
-              setAnimeSort(val as typeof animeSort);
-            }}
-          />
-        ) : (
-          <ObsidianSortSelect
-            value={cinemaSort}
-            options={CINEMA_SORT_OPTIONS.map((opt) => ({value: opt.value, label: opt.label}))}
-            ariaLabel="Sort cinema"
-            align="left"
-            onChange={(val) => setCinemaSort(val as typeof cinemaSort)}
-          />
-        )}
-
-        <button
-          type="button"
-          onClick={() => setFiltersOpen(true)}
-          aria-pressed={activeFilterCount > 0}
-          className={`liquid-glass-pill min-h-[34px] px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-            activeFilterCount > 0 ? 'is-active' : ''
-          }`}
-        >
-          <Filter className="w-3 h-3" />
-          <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
-        </button>
-
-        {/* Compact mobile Customize trigger */}
-        <button
-          type="button"
-          onClick={() => setCustomizeOpen((v) => !v)}
-          aria-label="Customize grid"
-          aria-pressed={customizeOpen || displayPrefs.hideSaved}
-          className={`liquid-glass-pill lg:hidden min-h-[34px] px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-            customizeOpen || displayPrefs.hideSaved ? 'is-active' : ''
-          }`}
-        >
-          <LayoutGrid className="w-3 h-3" />
-          <span>Grid</span>
-        </button>
-
-        {exploreMode === 'anime' ? (
-          <>
-            {!isActiveSearch && (
-              <button
-                type="button"
-                onClick={() => setCombineSeasons((v) => !v)}
-                aria-pressed={combineSeasons}
-                className={`liquid-glass-pill min-h-[34px] px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                  combineSeasons ? 'is-active' : ''
-                }`}
-              >
-                <Layers className="w-3 h-3 text-[var(--rx-secondary)]" />
-                <span>Combine</span>
-              </button>
-            )}
-
-            {!isActiveSearch && (
-              <button
-                ref={discoverBtnRef}
-                type="button"
-                aria-expanded={discoverOpen}
-                aria-pressed={showAi || discoverOpen}
-                aria-haspopup="menu"
-                onClick={() => {
-                  if (discoverBtnRef.current && typeof window !== 'undefined') {
-                    const rect = discoverBtnRef.current.getBoundingClientRect();
-                    setDiscoverMenuPos({
-                      top: Math.min(rect.bottom + 6, window.innerHeight - 160),
-                      right: Math.max(12, window.innerWidth - rect.right),
-                    });
-                  }
-                  setDiscoverOpen((v) => !v);
-                }}
-                className={`liquid-glass-pill min-h-[34px] px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                  showAi || discoverOpen ? 'is-active' : ''
-                }`}
-              >
-                <Sparkles className="w-3 h-3 text-[var(--rx-secondary)]" />
-                <span>Discover</span>
-              </button>
-            )}
-          </>
-        ) : (
-          CINEMA_KIND_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              aria-pressed={cinemaKind === opt.value}
-              onClick={() => setCinemaKind(opt.value)}
-              className={`liquid-glass-pill min-h-[34px] px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                cinemaKind === opt.value ? 'is-active' : ''
-              }`}
-            >
-              {opt.shortLabel}
-            </button>
-          ))
-        )}
-
-        {hasAnyActiveFilter && (
-          <button
-            type="button"
-            onClick={clearFilters}
-            className="liquid-glass-pill min-h-[34px] px-3 py-1.5 text-xs font-semibold text-zinc-300 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Reset</span>
-          </button>
-        )}
-      </div>
+      )}
 
 
       {/* Discover Popover (AI Picks vs Random Pick) */}
@@ -1159,9 +1234,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       )}
 
       {matchedStudio && !loading && (
-        <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-accent)]/35">
+        <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)]">
           <div className="inline-flex items-center gap-2 min-w-0">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-xs font-semibold text-[var(--rx-accent-text)] shrink-0">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] shrink-0">
               <Building2 className="w-3.5 h-3.5" />
               <span>Studio: {matchedStudio}</span>
             </span>
@@ -1179,8 +1254,18 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         </div>
       )}
 
-      {/* Results Grid */}
-      {loading && !(debouncedQuery.trim() && results.length > 0) ? (
+      {/* Genres Visual Grid OR Results Grid */}
+      {exploreSubTab === 'genres' ? (
+        <ExploreGenresGrid
+          mediaScope={unifiedScope}
+          onSelectGenre={(card: ExploreGenreCard) => {
+            setGenre(card.name);
+            setCinemaGenreId(card.tmdbId);
+            setPage(1);
+            setExploreSubTab('catalog');
+          }}
+        />
+      ) : loading && !(debouncedQuery.trim() && results.length > 0) ? (
         <div className="space-y-4">
           {instantLocalHits.length > 0 && (
             <>
@@ -1229,26 +1314,33 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       ) : visibleResults.length === 0 ? (
         <div className="rx-glass-card rounded-2xl p-10 text-center space-y-2">
           <h3 className="font-display text-base font-semibold text-[var(--rx-text)]">
-            {audioFilter !== 'all'
+            {exploreMode === 'anime' && audioFilter !== 'all'
               ? `No verified ${
                   audioFilter === 'eng_dub'
                     ? 'Eng Dub'
                     : audioFilter === 'hindi_dub'
                     ? 'Hindi Dub'
                     : 'Sub'
-                } ${exploreMode === 'cinema' ? 'cinema titles' : 'anime'} in current results`
+                } anime in current results`
+              : exploreMode === 'cinema' && cinemaLanguage
+              ? `No ${
+                  CINEMA_LANGUAGE_OPTIONS.find((o) => o.value === cinemaLanguage)?.label || cinemaLanguage
+                } cinema titles found`
               : `No matching ${exploreMode === 'cinema' ? 'cinema titles' : 'anime'} found`}
           </h3>
           <p className="text-xs text-[var(--rx-text-muted)]">
-            {audioFilter !== 'all'
+            {exploreMode === 'anime' && audioFilter !== 'all'
               ? 'Try switching audio back to All or refine your search.'
+              : exploreMode === 'cinema' && cinemaLanguage
+              ? 'Try switching language back to All or clearing filters.'
               : 'Try clearing filters or turning off “Hide Titles Already in My List”.'}
           </p>
         </div>
       ) : (
         <>
           <div
-            className={gridClass}
+            key={`${unifiedScope}-${exploreSubTab}-${debouncedQuery}`}
+            className={`${gridClass} rx-poster-grid-in`}
             onTouchStart={blurSearchInput}
             onScroll={blurSearchInput}
           >
@@ -1349,13 +1441,15 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                   {item.label}
                 </span>
                 <span
-                  className={`w-10 h-5.5 rounded-full p-0.5 transition-colors shrink-0 ${
-                    checked ? 'bg-white' : 'bg-white/[0.14]'
-                  }`}
+                  className="rx-switch-track relative box-border w-[42px] h-[24px] rounded-full p-[2px] transition-colors shrink-0 border"
+                  style={{
+                    backgroundColor: checked ? 'var(--rx-accent)' : 'rgba(148,163,184,0.32)',
+                    borderColor: checked ? 'var(--rx-accent)' : 'rgba(148,163,184,0.45)',
+                  }}
                 >
                   <span
-                    className={`block w-4.5 h-4.5 rounded-full transition-transform ${
-                      checked ? 'translate-x-4.5 bg-[#08080A]' : 'translate-x-0 bg-zinc-300'
+                    className={`rx-switch-knob block w-[18px] h-[18px] rounded-full bg-white shadow-sm ${
+                      checked ? 'rx-switch-knob-on' : 'rx-switch-knob-off'
                     }`}
                   />
                 </span>
@@ -1435,7 +1529,11 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <button
               type="button"
               onClick={() => setFiltersOpen(false)}
-              className="flex-1 min-h-[42px] px-5 rounded-full rx-theme-active-pill text-xs font-bold"
+              className="flex-1 min-h-[42px] px-5 rounded-full text-xs font-bold bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-[var(--rx-accent-ink,#FFFFFF)] transition-colors shadow-sm cursor-pointer active:scale-[0.98]"
+              style={{
+                backgroundColor: 'var(--rx-accent)',
+                color: 'var(--rx-accent-ink, #FFFFFF)',
+              }}
             >
               Apply Filters
             </button>
@@ -1488,37 +1586,16 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 pt-2 border-t border-white/[0.08]">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Genre
+                Audio / Language
               </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => setGenre('')}
-                  className={`min-h-[34px] px-3 rounded-full text-xs font-semibold transition-colors ${
-                    genre === ''
-                      ? 'rx-theme-active-pill'
-                      : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
-                  }`}
-                >
-                  All Genres
-                </button>
-                {ANILIST_GENRES.map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => setGenre(genre === g ? '' : g)}
-                    className={`min-h-[34px] px-3 rounded-full text-xs font-semibold transition-colors ${
-                      genre === g
-                        ? 'rx-theme-active-pill'
-                        : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
-                    }`}
-                  >
-                    {g}
-                  </button>
-                ))}
-              </div>
+              <AudioFilterPills
+                value={audioFilter}
+                onChange={setAudioFilter}
+                compact
+                ariaLabel="Filter anime by verified audio language"
+              />
             </div>
           </>
         ) : (
@@ -1545,52 +1622,32 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 pt-2 border-t border-white/[0.08]">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Genre
+                Language
               </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCinemaGenreId('')}
-                  className={`min-h-[34px] px-3 rounded-full text-xs font-semibold transition-colors ${
-                    cinemaGenreId === ''
-                      ? 'rx-theme-active-pill'
-                      : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
-                  }`}
-                >
-                  All Genres
-                </button>
-                {TMDB_GENRES.map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => setCinemaGenreId(cinemaGenreId === g.id ? '' : g.id)}
-                    className={`min-h-[34px] px-3 rounded-full text-xs font-semibold transition-colors ${
-                      cinemaGenreId === g.id
-                        ? 'rx-theme-active-pill'
-                        : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
-                    }`}
-                  >
-                    {g.name}
-                  </button>
-                ))}
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Filter cinema by original language">
+                {CINEMA_LANGUAGE_OPTIONS.map((opt) => {
+                  const active = cinemaLanguage === opt.value;
+                  return (
+                    <button
+                      key={opt.value || 'all'}
+                      type="button"
+                      onClick={() => setCinemaLanguage(opt.value)}
+                      className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold transition-colors ${
+                        active
+                          ? 'rx-theme-active-pill'
+                          : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </>
         )}
-
-        <div className="space-y-2.5 pt-2 border-t border-white/[0.08]">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            Audio / Language
-          </div>
-          <AudioFilterPills
-            value={audioFilter}
-            onChange={setAudioFilter}
-            compact
-            ariaLabel={`Filter ${exploreMode} by verified audio language`}
-          />
-        </div>
       </ObsidianBottomSheet>
 
       {/* Random Pick (Dice) Modal (Portal z-[100]) */}

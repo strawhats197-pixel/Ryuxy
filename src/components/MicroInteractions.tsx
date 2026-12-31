@@ -313,6 +313,8 @@ export interface LiquidHeartButtonProps {
 /**
  * Favorite/like button whose heart fills upward with a subtle GPU slosh wave.
  */
+const HEART_BURST_ANGLES = [0, 60, 120, 180, 240, 300] as const;
+
 export const LiquidHeartButton: React.FC<LiquidHeartButtonProps> = ({
   active,
   onToggle,
@@ -320,6 +322,16 @@ export const LiquidHeartButton: React.FC<LiquidHeartButtonProps> = ({
   className = '',
   sizeClass = 'w-4 h-4',
 }) => {
+  const prevActiveRef = useRef(active);
+  const [burstSeq, setBurstSeq] = useState(0);
+
+  useEffect(() => {
+    if (!prevActiveRef.current && active) {
+      setBurstSeq((s) => s + 1);
+    }
+    prevActiveRef.current = active;
+  }, [active]);
+
   return (
     <button
       type="button"
@@ -330,13 +342,28 @@ export const LiquidHeartButton: React.FC<LiquidHeartButtonProps> = ({
         active ? 'is-active text-rose-400' : 'text-white/55 hover:text-white/90'
       } ${className}`}
     >
-      <span className="relative inline-flex items-center justify-center">
+      <span className="relative inline-flex items-center justify-center overflow-visible">
         <Heart className={sizeClass} strokeWidth={1.9} />
         <Heart
           aria-hidden="true"
           className={`rx-liquid-heart-fill absolute inset-0 ${sizeClass} fill-rose-500 text-rose-500`}
           strokeWidth={1.9}
         />
+        {burstSeq > 0 && (
+          <span
+            key={burstSeq}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-visible"
+          >
+            {HEART_BURST_ANGLES.map((deg) => (
+              <span
+                key={deg}
+                className="rx-heart-burst-dot"
+                style={{'--rx-hb-angle': `${deg}deg`} as React.CSSProperties}
+              />
+            ))}
+          </span>
+        )}
       </span>
     </button>
   );

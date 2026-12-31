@@ -5,7 +5,6 @@ import {
   Check,
   MessageSquare,
   Star,
-  X,
 } from 'lucide-react';
 import {
   buildEpisodeKey,
@@ -122,10 +121,15 @@ const EpisodeRowThumb: React.FC<EpisodeRowThumbProps> = ({
   watched,
 }) => {
   const [failed, setFailed] = useState(false);
-  const src = !failed && stillUrl ? stillUrl : fallbackUrl;
+  const usingStill = !failed && Boolean(stillUrl);
+  const src = usingStill ? (stillUrl as string) : fallbackUrl;
 
   return (
-    <div className="relative w-[92px] shrink-0 aspect-[3/4] rounded-md overflow-hidden bg-white/[0.05]">
+    <div
+      className={`relative shrink-0 rounded-md overflow-hidden bg-white/[0.05] ${
+        usingStill ? 'w-[116px] aspect-video' : 'w-[80px] aspect-[3/4]'
+      }`}
+    >
       {src ? (
         <img
           src={src}
@@ -135,7 +139,7 @@ const EpisodeRowThumb: React.FC<EpisodeRowThumbProps> = ({
           onError={() => {
             if (!failed && stillUrl) setFailed(true);
           }}
-          className={`w-full h-full object-cover transition-opacity ${
+          className={`w-full h-full object-cover object-top transition-opacity ${
             watched ? 'opacity-70' : 'opacity-100'
           }`}
         />
@@ -396,6 +400,19 @@ export const EpisodeGuideModal: React.FC<EpisodeGuideModalProps> = ({
     return mergedEpisodes.filter((ep) => !ep.filler && !ep.watched).length;
   }, [mergedEpisodes]);
 
+  const allCanon = useMemo(() => {
+    return (
+      !isCinema &&
+      mergedEpisodes.length > 0 &&
+      mergedEpisodes.every((ep) => !ep.filler && ep.kind === 'canon')
+    );
+  }, [isCinema, mergedEpisodes]);
+
+  const mainArc = useMemo(() => {
+    if (isCinema || !arcs.length) return null;
+    return arcs.find((a) => /main|canon/i.test(a.name)) ?? arcs[0];
+  }, [isCinema, arcs]);
+
   const displayedEpisodes = useMemo(() => {
     let list = mergedEpisodes;
     if (filter === 'canon_only') {
@@ -459,56 +476,59 @@ export const EpisodeGuideModal: React.FC<EpisodeGuideModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="w-8 h-8 rounded-full bg-white/[0.05] hover:bg-white/[0.1] flex items-center justify-center text-zinc-300 shrink-0 transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {mainArc && onMarkArc && (
+            <button
+              type="button"
+              onClick={() => onMarkArc(mainArc.start, mainArc.end)}
+              className="min-h-[32px] px-3 rounded-full bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)] text-[11px] font-semibold whitespace-nowrap shrink-0 active:scale-[0.97] transition-transform cursor-pointer"
+            >
+              Mark Main
+            </button>
+          )}
         </div>
 
-        {/* Underline Season Tabs */}
-        <div className="border-b border-white/10">
-          <div className="max-w-4xl mx-auto px-4 flex items-center gap-5 overflow-x-auto no-scrollbar">
-            {effectiveSeasons.map((season) => {
-              const active = season.seasonNumber === selectedSeason;
-              return (
-                <button
-                  key={`${season.seasonNumber}-${season.anilistId || season.label}`}
-                  type="button"
-                  onClick={() => {
-                    setSelectedSeason(season.seasonNumber);
-                    setCommentEpKey(null);
-                    setRatingEpKey(null);
-                    onSelectSeason?.(season);
-                  }}
-                  className={`relative py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                    active ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  {season.label}
-                  {active && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[var(--rx-accent)]"
-                    />
-                  )}
-                </button>
-              );
-            })}
+        {/* Underline Season Tabs (hidden automatically when only 1 season) */}
+        {effectiveSeasons.length > 1 && (
+          <div className="border-b border-white/10">
+            <div className="max-w-4xl mx-auto px-4 flex items-center gap-5 overflow-x-auto no-scrollbar">
+              {effectiveSeasons.map((season) => {
+                const active = season.seasonNumber === selectedSeason;
+                return (
+                  <button
+                    key={`${season.seasonNumber}-${season.anilistId || season.label}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSeason(season.seasonNumber);
+                      setCommentEpKey(null);
+                      setRatingEpKey(null);
+                      onSelectSeason?.(season);
+                    }}
+                    className={`relative py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                      active ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {season.label}
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[var(--rx-accent)]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Single compact horizontally scrollable control row: Filters · Canon Left · Mark Arc */}
+        {/* Single compact horizontally scrollable control row: Filters · All Canon / Canon Left · Extra Arcs */}
         <div className="border-b border-white/10 bg-[var(--bg-base)]">
           <div className="max-w-4xl mx-auto px-4 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {(
               [
                 {id: 'default', label: 'Default'},
                 {id: 'highest_rated', label: 'Highest Rated'},
-                ...(!isCinema ? [{id: 'canon_only', label: 'Canon Only'}] : []),
+                ...(!isCinema && !allCanon ? [{id: 'canon_only', label: 'Canon Only'}] : []),
               ] as {id: GuideFilter; label: string}[]
             ).map((pill) => {
               const active = filter === pill.id;
@@ -527,29 +547,38 @@ export const EpisodeGuideModal: React.FC<EpisodeGuideModalProps> = ({
                 </button>
               );
             })}
-            {!isCinema && canonLeftCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/12 text-[10px] font-semibold text-emerald-300 whitespace-nowrap shrink-0 tabular-nums">
-                {canonLeftCount} Canon Left
+            {allCanon ? (
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/12 text-[10px] font-semibold text-emerald-300 whitespace-nowrap shrink-0">
+                All Canon
               </span>
+            ) : (
+              !isCinema &&
+              canonLeftCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/12 text-[10px] font-semibold text-emerald-300 whitespace-nowrap shrink-0 tabular-nums">
+                  {canonLeftCount} Canon Left
+                </span>
+              )
             )}
             {isCinema && (
               <span className="px-2 py-0.5 text-[11px] font-mono text-zinc-500 whitespace-nowrap shrink-0 tabular-nums">
                 {displayedEpisodes.length} eps
               </span>
             )}
-            {!isCinema && arcs.length > 0 && onMarkArc && (
+            {!isCinema && arcs.length > 1 && onMarkArc && (
               <>
                 <span aria-hidden="true" className="h-3.5 w-px bg-white/12 mx-0.5 shrink-0" />
-                {arcs.map((arc) => (
-                  <button
-                    key={`${arc.name}-${arc.start}-${arc.end}`}
-                    type="button"
-                    onClick={() => onMarkArc(arc.start, arc.end)}
-                    className="min-h-[28px] px-2.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white whitespace-nowrap shrink-0 transition-colors"
-                  >
-                    Mark {arc.name.includes(`${arc.start}`) ? arc.name : `${arc.name} (${arc.start}–${arc.end})`}
-                  </button>
-                ))}
+                {arcs
+                  .filter((arc) => arc !== mainArc)
+                  .map((arc) => (
+                    <button
+                      key={`${arc.name}-${arc.start}-${arc.end}`}
+                      type="button"
+                      onClick={() => onMarkArc(arc.start, arc.end)}
+                      className="min-h-[28px] px-2.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-zinc-300 hover:text-white whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      Mark {arc.name.includes(`${arc.start}`) ? arc.name : `${arc.name} (${arc.start}–${arc.end})`}
+                    </button>
+                  ))}
               </>
             )}
           </div>
@@ -614,9 +643,9 @@ export const EpisodeGuideModal: React.FC<EpisodeGuideModalProps> = ({
                         </button>
                       </div>
 
-                      {/* Inline metadata line: ★ 7.2 · Canon · Oct 3, 2026 · 25m */}
-                      <div className="flex items-center flex-wrap gap-x-1 gap-y-0.5 text-[10.5px] text-zinc-400 leading-tight">
-                        {ep.bestRating ? (
+                      {/* Inline metadata line: only non-empty rating, non-standard episode badges, date & runtime */}
+                      <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[10.5px] text-zinc-400 leading-tight empty:hidden">
+                        {ep.bestRating && (
                           <span
                             className="inline-flex items-center gap-0.5 text-amber-400 font-semibold tabular-nums whitespace-nowrap"
                             title={`${ep.bestRating.label} rating`}
@@ -627,46 +656,32 @@ export const EpisodeGuideModal: React.FC<EpisodeGuideModalProps> = ({
                               {ep.bestRating.label}
                             </span>
                           </span>
-                        ) : (
-                          <span className="text-zinc-500 text-[10.5px] whitespace-nowrap">Unrated</span>
                         )}
 
-                        {!isCinema && (
-                          <>
-                            <span className="text-zinc-600">·</span>
-                            <span
-                              className={`inline-flex items-center px-1.5 py-[1px] rounded text-[9.5px] font-semibold leading-tight whitespace-nowrap ${badge.cls}`}
-                            >
-                              {badge.label}
-                            </span>
-                          </>
+                        {!isCinema && !allCanon && (ep.filler || ep.kind !== 'canon') && (
+                          <span
+                            className={`inline-flex items-center px-1.5 py-[1px] rounded text-[9.5px] font-semibold leading-tight whitespace-nowrap ${badge.cls}`}
+                          >
+                            {badge.label}
+                          </span>
                         )}
 
                         {ep.communityCount > 0 && (
-                          <>
-                            <span className="text-zinc-600">·</span>
-                            <span className="inline-flex items-center gap-0.5 text-sky-300 font-semibold tabular-nums whitespace-nowrap">
-                              <Star className="w-2.5 h-2.5 fill-sky-300 text-sky-300 shrink-0" />
-                              <span>{ep.communityAvg.toFixed(1)}</span>
-                              <span className="hidden sm:inline text-[9.5px] font-normal text-sky-300/70 ml-0.5">
-                                Ryuxy
-                              </span>
+                          <span className="inline-flex items-center gap-0.5 text-sky-300 font-semibold tabular-nums whitespace-nowrap">
+                            <Star className="w-2.5 h-2.5 fill-sky-300 text-sky-300 shrink-0" />
+                            <span>{ep.communityAvg.toFixed(1)}</span>
+                            <span className="hidden sm:inline text-[9.5px] font-normal text-sky-300/70 ml-0.5">
+                              Ryuxy
                             </span>
-                          </>
+                          </span>
                         )}
 
                         {ep.airedLabel && (
-                          <>
-                            <span className="text-zinc-600">·</span>
-                            <span className="whitespace-nowrap">{ep.airedLabel}</span>
-                          </>
+                          <span className="whitespace-nowrap">{ep.airedLabel}</span>
                         )}
 
                         {ep.runtimeLabel && (
-                          <>
-                            <span className="text-zinc-600">·</span>
-                            <span className="whitespace-nowrap">{ep.runtimeLabel}</span>
-                          </>
+                          <span className="whitespace-nowrap">{ep.runtimeLabel}</span>
                         )}
                       </div>
 

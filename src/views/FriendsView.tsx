@@ -94,6 +94,7 @@ import {
 
 interface FriendsViewProps {
   onSelectAnimeId: (id: number) => void;
+  standaloneView?: 'friends' | 'leaderboard' | 'arena';
 }
 
 type FriendsSheet = 'leaderboard' | 'arena' | 'shared' | 'requests' | 'invite' | 'privacy';
@@ -245,9 +246,21 @@ const SocialHubSheet: React.FC<{
   title: string;
   subtitle?: string;
   onClose: () => void;
+  inline?: boolean;
   children: React.ReactNode;
-}> = ({open, title, subtitle, onClose, children}) => {
-  if (!open || typeof document === 'undefined') return null;
+}> = ({open, title, subtitle, onClose, inline = false, children}) => {
+  if (!open) return null;
+  if (inline) {
+    return (
+      <div
+        data-testid={`standalone-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+        className="w-full max-w-full min-w-0 space-y-4 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8 pt-2"
+      >
+        {children}
+      </div>
+    );
+  }
+  if (typeof document === 'undefined') return null;
   return createPortal(
     <div
       className="rx-social-sheet-backdrop fixed inset-0 z-[92] flex flex-col sm:items-center sm:justify-center sm:p-5"
@@ -297,7 +310,10 @@ const SocialHubSheet: React.FC<{
   );
 };
 
-export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
+export const FriendsView: React.FC<FriendsViewProps> = ({
+  onSelectAnimeId,
+  standaloneView = 'friends',
+}) => {
   const {
     user,
     authReady,
@@ -354,9 +370,49 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
   useEffect(() => acquireScope('social'), [acquireScope]);
 
-  const [activeSheet, setActiveSheet] = useState<FriendsSheet | null>(null);
+  const isStandaloneLeaderboard = standaloneView === 'leaderboard';
+  const isStandaloneArena = standaloneView === 'arena';
+  const isStandaloneSubView = isStandaloneLeaderboard || isStandaloneArena;
+  const [activeSheet, setActiveSheet] = useState<FriendsSheet | null>(() =>
+    isStandaloneLeaderboard ? 'leaderboard' : isStandaloneArena ? 'arena' : null
+  );
   const [arenaSubMode, setArenaSubMode] = useState<'trivia' | 'polls'>('trivia');
   const [selectedFriend, setSelectedFriend] = useState<FriendProfile | null>(null);
+  const effectiveSheet: FriendsSheet | null = isStandaloneLeaderboard
+    ? 'leaderboard'
+    : isStandaloneArena
+    ? 'arena'
+    : activeSheet;
+
+  useEffect(() => {
+    if (isStandaloneSubView) return;
+    const applySheet = (sheet?: 'none' | 'leaderboard' | 'arena') => {
+      if (!sheet || sheet === 'none') {
+        setActiveSheet(null);
+      } else if (sheet === 'leaderboard') {
+        setActiveSheet('leaderboard');
+      } else if (sheet === 'arena') {
+        setArenaSubMode('trivia');
+        setActiveSheet('arena');
+      }
+    };
+    const pending = (window as unknown as Record<string, unknown>).__ryuxyPendingFriendsSheet as
+      | 'none'
+      | 'leaderboard'
+      | 'arena'
+      | undefined;
+    if (pending) {
+      delete (window as unknown as Record<string, unknown>).__ryuxyPendingFriendsSheet;
+      applySheet(pending);
+    }
+    const onFriendsSheet = (ev: Event) => {
+      const detail = (ev as CustomEvent<{sheet?: 'none' | 'leaderboard' | 'arena'}>).detail;
+      delete (window as unknown as Record<string, unknown>).__ryuxyPendingFriendsSheet;
+      applySheet(detail?.sheet);
+    };
+    window.addEventListener('ryuxy:friends-sheet', onFriendsSheet);
+    return () => window.removeEventListener('ryuxy:friends-sheet', onFriendsSheet);
+  }, [isStandaloneSubView]);
 
   useEffect(() => {
     void getOrPreloadVipInviteBlob();
@@ -386,7 +442,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   const [submitLinkOpen, setSubmitLinkOpen] = useState(false);
 
   useEffect(() => {
-    if (!activeSheet) return;
+    if (!activeSheet || isStandaloneSubView) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1106,20 +1162,84 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         </div>
       );
     }
+    if (effectiveSheet === 'leaderboard' || effectiveSheet === 'arena') {
+      const isLb = effectiveSheet === 'leaderboard';
+      const sheetTitle = isLb ? 'Leaderboard' : 'Daily Trivia Arena';
+      const SheetIcon = isLb ? Trophy : Swords;
+      return (
+        <div
+          data-testid={`guest-${effectiveSheet}-gate`}
+          className={
+            isStandaloneSubView
+              ? 'w-full max-w-full min-w-0 flex items-center justify-center py-12 px-4 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8'
+              : 'fixed inset-0 z-[92] bg-[var(--bg-base)] text-[var(--rx-text)] flex flex-col rx-drill-enter'
+          }
+        >
+          {!isStandaloneSubView && (
+            <div
+              className="shrink-0 px-3.5 pb-3 border-b border-[var(--rx-border)] bg-[var(--bg-base)] flex items-center gap-3"
+              style={{paddingTop: 'calc(12px + env(safe-area-inset-top, 0px))'}}
+            >
+              <button
+                type="button"
+                onClick={() => setActiveSheet(null)}
+                aria-label={`Back from ${sheetTitle}`}
+                className="w-9 h-9 rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text)] inline-flex items-center justify-center shrink-0 active:scale-[0.94] transition-transform cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <h1 className="font-display text-[17px] font-bold text-[var(--rx-text)] truncate">
+                {sheetTitle}
+              </h1>
+            </div>
+          )}
+          <div className={isStandaloneSubView ? 'w-full flex items-center justify-center' : 'flex-1 flex items-center justify-center p-5'}>
+            <div className="w-full max-w-sm rounded-3xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-6 text-center space-y-4 shadow-xl">
+              <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/25 text-[var(--rx-accent-text)] flex items-center justify-center mx-auto">
+                <SheetIcon className="w-7 h-7" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="font-display text-lg font-bold text-[var(--rx-text)]">
+                  Sign In Required
+                </h2>
+                <p className="text-xs sm:text-sm text-[var(--rx-text-muted)] leading-relaxed">
+                  {isLb
+                    ? 'Sign in to compare your XP, episode milestones, and global rankings with the Ryuxy community.'
+                    : 'Sign in to play the Daily Trivia Arena, keep your winning streak alive, and earn bonus XP.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  requestSignIn(
+                    isLb
+                      ? 'Sign in to view global and category leaderboards.'
+                      : 'Sign in to enter the Daily Trivia Arena and earn XP.'
+                  )
+                }
+                className="w-full rx-pill-cta min-h-[44px] px-6 rounded-full text-white font-semibold text-sm inline-flex items-center justify-center cursor-pointer active:scale-[0.98] transition-transform"
+              >
+                Sign In
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="py-16 px-4 text-center max-w-md mx-auto space-y-4 my-4">
         <div className="w-12 h-12 rounded-2xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
           <Users className="w-6 h-6" />
         </div>
-        <h2 className="font-display text-xl font-bold text-white">Join the Ryuxy Community</h2>
-        <p className="text-sm text-slate-300 leading-relaxed">
+        <h2 className="font-display text-xl font-bold text-[var(--rx-text)]">Join the Ryuxy Community</h2>
+        <p className="text-sm text-[var(--rx-text-muted)] leading-relaxed">
           Sign in to react to friend updates, compare Taste Match %, collaborate on Shared Watchlists, vote on Polls, and climb Leaderboards.
         </p>
         <button
           onClick={() =>
             requestSignIn('Sign in to access the Community Hub, shared lists, leaderboards, and polls.')
           }
-          className="rx-pill-cta min-h-[46px] px-6 rounded-xl text-white font-semibold text-sm inline-flex items-center justify-center transition-colors"
+          className="rx-pill-cta min-h-[46px] px-6 rounded-xl text-white font-semibold text-sm inline-flex items-center justify-center transition-colors cursor-pointer"
         >
           Sign In
         </button>
@@ -1270,10 +1390,14 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
   return (
     <div
-      {...pullHandlers}
-      className="w-full max-w-full min-w-0 box-border space-y-6 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8"
+      {...(isStandaloneSubView ? {} : pullHandlers)}
+      className={
+        isStandaloneSubView
+          ? 'w-full max-w-full min-w-0 box-border'
+          : 'w-full max-w-full min-w-0 box-border space-y-6 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-8'
+      }
     >
-      {(isPulling || isPullRefreshing) && (
+      {!isStandaloneSubView && (isPulling || isPullRefreshing) && (
         <div
           role="status"
           aria-live="polite"
@@ -1302,7 +1426,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         </div>
       )}
       {/* Unified Editorial Social Flow (Option 1) */}
-      {(() => {
+      {!isStandaloneSubView && (() => {
         const totalPendingCount = activeIncomingRequests.length + activeOutgoingRequests.length;
         const selfEntry = rankedLeaderboard.currentUserEntry;
         const openPolls = polls.slice(0, 3);
@@ -2430,7 +2554,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
       {/* Obsidian Liquid-Glass Sheet: Arena (Trivia Mode) */}
       <SocialHubSheet
-        open={activeSheet === 'arena' && arenaSubMode === 'trivia'}
+        open={effectiveSheet === 'arena' && arenaSubMode === 'trivia'}
+        inline={isStandaloneArena}
         title="Arena & Taste Battles"
         subtitle="Daily trivia duels & squad watch-together polls"
         onClose={() => setActiveSheet(null)}
@@ -2465,7 +2590,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
       {/* Obsidian Liquid-Glass Sheet: Full Multi-Scope Leaderboard */}
       <SocialHubSheet
-        open={activeSheet === 'leaderboard'}
+        open={effectiveSheet === 'leaderboard'}
+        inline={isStandaloneLeaderboard}
         title="Leaderboard"
         subtitle="Tap any member to inspect their Sequence, badges & favorites"
         onClose={() => setActiveSheet(null)}
@@ -3113,7 +3239,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
       {/* Obsidian Liquid-Glass Sheet: Arena (Squad Polls Mode) */}
       <SocialHubSheet
-        open={activeSheet === 'arena' && arenaSubMode === 'polls'}
+        open={effectiveSheet === 'arena' && arenaSubMode === 'polls'}
+        inline={isStandaloneArena}
         title="Arena & Taste Battles"
         subtitle="Daily trivia duels & squad watch-together polls"
         onClose={() => setActiveSheet(null)}

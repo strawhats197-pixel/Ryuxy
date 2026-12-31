@@ -1435,13 +1435,24 @@ export async function searchCinema(params: {
   query?: string;
   kind?: 'all' | 'movie' | 'tv' | 'kdrama';
   genreId?: number | '';
+  language?: '' | 'en' | 'hi' | 'ko' | 'ja';
   sort?: 'trending' | 'popular' | 'top_rated' | 'newest';
   page?: number;
   signal?: AbortSignal;
   onUpdate?: (res: {items: AnimeMedia[]; matchedStudio?: string; error?: string}) => void;
 }): Promise<{items: AnimeMedia[]; matchedStudio?: string; error?: string}> {
-  const {query = '', kind = 'all', genreId = '', sort = 'popular', page = 1, signal, onUpdate} = params;
-  const swrKey = `tmdb:search:v3:${query.trim().toLowerCase()}:${kind}:${genreId}:${sort}:${page}`;
+  const {
+    query = '',
+    kind = 'all',
+    genreId = '',
+    language = '',
+    sort = 'popular',
+    page = 1,
+    signal,
+    onUpdate,
+  } = params;
+  const cleanLang = ['en', 'hi', 'ko', 'ja'].includes(language) ? language : '';
+  const swrKey = `tmdb:search:v4:${query.trim().toLowerCase()}:${kind}:${genreId}:${sort}:${cleanLang}:${page}`;
   const memHit = readCinemaSearchMemCache(swrKey);
   if (memHit) {
     return memHit;
@@ -1509,7 +1520,7 @@ export async function searchCinema(params: {
               }
             }
           }
-        } else if (sort === 'trending' && kind !== 'kdrama' && !genreId) {
+        } else if (sort === 'trending' && kind !== 'kdrama' && !genreId && !cleanLang) {
           const trendingRes = await fetchTrendingCinema(kind === 'all' ? 'all' : kind, page, sig);
           if (trendingRes.error && trendingRes.items.length === 0) {
             throw new Error(trendingRes.error);
@@ -1523,6 +1534,7 @@ export async function searchCinema(params: {
             page: String(page),
           });
           if (genreId) qs.set('genreId', String(genreId));
+          if (cleanLang) qs.set('language', cleanLang);
           const res = await fetch(apiUrl(`/api/tmdb/discover?${qs.toString()}`), {
             headers: getCinemaKeyHeaders(),
             signal: buildTmdbSignal(sig, 5000),

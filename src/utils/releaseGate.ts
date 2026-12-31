@@ -11,6 +11,8 @@ export interface ReleaseGateDoc {
   approvedTag: string;
   approvedVersion: string;
   approvedApkUrl: string;
+  approvedApkSizeBytes?: number;
+  approvedApkSha256?: string;
   releaseNotes: string;
   approvedAt: number;
   approvedBy: string;
@@ -117,6 +119,15 @@ export function parseReleaseGateDoc(raw: unknown): ReleaseGateDoc | null {
       : normalizeSemverTag(approvedTag);
   const approvedApkUrl =
     typeof r.approvedApkUrl === 'string' ? r.approvedApkUrl.trim() : '';
+  const approvedApkSizeBytes =
+    typeof r.approvedApkSizeBytes === 'number' &&
+    Number.isFinite(r.approvedApkSizeBytes) &&
+    r.approvedApkSizeBytes > 0
+      ? Math.round(r.approvedApkSizeBytes)
+      : undefined;
+  const rawSha =
+    typeof r.approvedApkSha256 === 'string' ? r.approvedApkSha256.trim().toLowerCase() : '';
+  const approvedApkSha256 = /^[0-9a-f]{64}$/.test(rawSha) ? rawSha : undefined;
   const releaseNotes = typeof r.releaseNotes === 'string' ? r.releaseNotes : '';
   const approvedBy = typeof r.approvedBy === 'string' ? r.approvedBy : '';
   const approvedAt =
@@ -129,6 +140,8 @@ export function parseReleaseGateDoc(raw: unknown): ReleaseGateDoc | null {
     approvedTag: approvedTag || `v${approvedVersion}`,
     approvedVersion: approvedVersion || normalizeSemverTag(approvedTag),
     approvedApkUrl,
+    ...(approvedApkSizeBytes !== undefined ? { approvedApkSizeBytes } : {}),
+    ...(approvedApkSha256 !== undefined ? { approvedApkSha256 } : {}),
     releaseNotes,
     approvedAt,
     approvedBy,
@@ -228,6 +241,8 @@ export function isStagedBuildNewer(
 export function buildReleaseGatePayload(params: {
   tagName: string;
   apkUrl: string;
+  apkSizeBytes?: number;
+  apkSha256?: string;
   releaseNotes: string;
   approvedBy: string;
   nowMs?: number;
@@ -236,10 +251,21 @@ export function buildReleaseGatePayload(params: {
   const approvedTag = cleanTag.startsWith('v') || cleanTag.startsWith('V')
     ? `v${cleanTag.slice(1)}`
     : `v${cleanTag}`;
+  const validSize =
+    typeof params.apkSizeBytes === 'number' &&
+    Number.isFinite(params.apkSizeBytes) &&
+    params.apkSizeBytes > 0
+      ? Math.round(params.apkSizeBytes)
+      : undefined;
+  const cleanSha =
+    typeof params.apkSha256 === 'string' ? params.apkSha256.trim().toLowerCase() : '';
+  const validSha = /^[0-9a-f]{64}$/.test(cleanSha) ? cleanSha : undefined;
   return {
     approvedTag,
     approvedVersion: normalizeSemverTag(approvedTag),
     approvedApkUrl: params.apkUrl.trim(),
+    ...(validSize !== undefined ? { approvedApkSizeBytes: validSize } : {}),
+    ...(validSha !== undefined ? { approvedApkSha256: validSha } : {}),
     releaseNotes: params.releaseNotes.slice(0, 4000),
     approvedAt: params.nowMs ?? Date.now(),
     approvedBy: params.approvedBy.trim(),

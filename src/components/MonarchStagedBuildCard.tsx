@@ -1,8 +1,13 @@
 import React from 'react';
-import { CheckCircle2, Download, Rocket } from 'lucide-react';
+import { CheckCircle2, Download, Loader2, PackageCheck, Rocket, ShieldAlert, X } from 'lucide-react';
 import { useAppUpdater } from '../context/AppUpdateContext';
 import { useVault } from '../context/VaultContext';
 import { isMonarchUid } from '../utils/releaseGate';
+
+function formatBytesMb(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0.0 MB';
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export const MonarchStagedBuildCard: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { user } = useVault();
@@ -11,8 +16,17 @@ export const MonarchStagedBuildCard: React.FC<{ compact?: boolean }> = ({ compac
     approvingRelease,
     approveError,
     justApprovedTag,
+    downloadPhase,
+    downloadPercent,
+    bytesDownloaded,
+    totalBytes,
+    downloadSpeedBps,
+    downloadError,
     approveStagedBuild,
     downloadStagedBuildForMonarch,
+    cancelDownloadUpdate,
+    installDownloadedApk,
+    grantInstallPermissionAndInstall,
   } = useAppUpdater();
 
   if (!isMonarchUid(user?.uid)) return null;
@@ -27,6 +41,10 @@ export const MonarchStagedBuildCard: React.FC<{ compact?: boolean }> = ({ compac
         .slice(0, 3)
         .join(' · ')
     : '';
+  const resolvedTotal = totalBytes || stagedBuild?.apkAsset?.sizeBytes || 0;
+  const speedMb =
+    downloadSpeedBps > 0 ? `${(downloadSpeedBps / (1024 * 1024)).toFixed(1)} MB/s` : '';
+  const isDownloading = downloadPhase === 'downloading';
 
   return (
     <section
@@ -68,6 +86,48 @@ export const MonarchStagedBuildCard: React.FC<{ compact?: boolean }> = ({ compac
         </div>
       </div>
 
+      {!isConfirmed && isDownloading && (
+        <div
+          data-testid="monarch-staged-download-progress"
+          className="rounded-2xl bg-white/[0.04] border border-white/[0.08] p-3 space-y-2"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold text-white">
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[var(--rx-accent-bright)]" />
+              <span className="truncate">Downloading staged APK...</span>
+            </span>
+            <span className="font-mono tabular-nums text-[var(--rx-accent-text)] shrink-0">
+              {downloadPercent > 0 ? `${downloadPercent}%` : 'Starting...'}
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="h-full rounded-full transition-[width] duration-200"
+              style={{
+                width: `${downloadPercent <= 0 ? 0 : Math.min(100, Math.max(2, downloadPercent))}%`,
+                background:
+                  'linear-gradient(90deg, var(--rx-accent), var(--rx-accent-bright))',
+              }}
+            />
+          </div>
+          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-zinc-300">
+            <span>
+              {formatBytesMb(bytesDownloaded)}
+              {resolvedTotal > 0 ? ` / ${formatBytesMb(resolvedTotal)}` : ''}
+            </span>
+            <span style={{ color: 'var(--rx-accent-bright)' }}>
+              {speedMb || (downloadPercent > 0 ? `${downloadPercent}%` : 'Connecting...')}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {!isConfirmed && downloadPhase === 'error' && downloadError && (
+        <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
+          {downloadError}
+        </p>
+      )}
+
       {approveError && (
         <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
           {approveError}
@@ -76,14 +136,43 @@ export const MonarchStagedBuildCard: React.FC<{ compact?: boolean }> = ({ compac
 
       {!isConfirmed && stagedBuild && (
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void downloadStagedBuildForMonarch()}
-            className="liquid-glass-pill min-h-[38px] px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>Install &amp; Test APK</span>
-          </button>
+          {isDownloading ? (
+            <button
+              type="button"
+              onClick={() => void cancelDownloadUpdate()}
+              className="liquid-glass-pill min-h-[38px] px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5 shrink-0" />
+              <span>Cancel Download</span>
+            </button>
+          ) : downloadPhase === 'needs_permission' ? (
+            <button
+              type="button"
+              onClick={() => void grantInstallPermissionAndInstall()}
+              className="liquid-glass-pill min-h-[38px] px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+              <span>Allow &amp; Install</span>
+            </button>
+          ) : downloadPhase === 'downloaded' ? (
+            <button
+              type="button"
+              onClick={() => void installDownloadedApk()}
+              className="liquid-glass-pill min-h-[38px] px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>Install Test APK</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void downloadStagedBuildForMonarch()}
+              className="liquid-glass-pill min-h-[38px] px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>Install &amp; Test APK</span>
+            </button>
+          )}
 
           <button
             type="button"

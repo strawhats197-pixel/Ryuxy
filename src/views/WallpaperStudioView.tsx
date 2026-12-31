@@ -91,6 +91,7 @@ export interface WallpaperStudioViewProps {
   initialMediaId?: string | null;
   incomingShare?: IncomingWallpaperSharePayload | null;
   onConsumeIncomingShare?: () => void;
+  topLevel?: boolean;
 }
 
 interface StudioGalleryItem {
@@ -463,6 +464,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   initialMediaId = null,
   incomingShare = null,
   onConsumeIncomingShare,
+  topLevel = false,
 }) => {
   const {
     user,
@@ -1895,31 +1897,47 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   return (
     <div
       data-ryu-hide="true"
-      className="fixed inset-0 z-[55] w-full max-w-[100vw] min-w-0 box-border rx-opaque-page flex flex-col overflow-hidden"
+      className={
+        topLevel
+          ? 'w-full max-w-full min-w-0 box-border flex flex-col'
+          : 'fixed inset-0 z-[55] w-full max-w-[100vw] min-w-0 box-border rx-opaque-page flex flex-col overflow-hidden'
+      }
       role="region"
       aria-label="Wallpapers and PFPs Studio"
     >
       {/* Clean Borderless Top Header */}
-      <header className="shrink-0 bg-[var(--bg-base)] border-b border-white/[0.06] pt-[max(env(safe-area-inset-top,0px),0.75rem)] lg:pt-0">
-        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 h-12 flex items-center justify-between gap-2">
+      <header
+        className={
+          topLevel
+            ? 'shrink-0 bg-[var(--bg-base)] border-b border-[var(--rx-border)] -mx-3 sm:-mx-6 lg:-mx-8 px-3 sm:px-6 lg:px-8'
+            : 'shrink-0 bg-[var(--bg-base)] border-b border-white/[0.06] pt-[max(env(safe-area-inset-top,0px),0.75rem)] lg:pt-0'
+        }
+      >
+        <div className="max-w-7xl mx-auto px-0 sm:px-0 h-12 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <button
-              type="button"
-              onClick={onBack}
-              aria-label="Back to previous view"
-              className="min-h-[40px] min-w-[40px] rounded-full hover:bg-white/[0.08] text-white flex items-center justify-center shrink-0 transition-colors"
+            {!topLevel && (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label="Back to previous view"
+                className="min-h-[40px] min-w-[40px] rounded-full hover:bg-white/[0.08] text-white flex items-center justify-center shrink-0 transition-colors"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+            )}
+            <h1
+              className={`font-display font-semibold text-[var(--rx-text)] truncate ${
+                topLevel ? 'text-[14px] text-[var(--rx-text-muted)]' : 'text-[16px] sm:text-lg text-white'
+              }`}
             >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-            <h1 className="font-display text-[16px] sm:text-lg font-semibold text-white truncate">
-              Wallpapers &amp; PFPs
+              {topLevel ? '4K Art & Character PFPs' : 'Wallpapers & PFPs'}
             </h1>
           </div>
 
           <button
             type="button"
             onClick={openUploadModal}
-            className="min-h-[34px] px-3.5 rounded-full bg-white text-[#08080A] hover:bg-zinc-200 text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors"
+            className="min-h-[34px] px-3.5 rounded-full bg-white text-[#08080A] hover:bg-zinc-200 text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Upload</span>
@@ -1993,10 +2011,14 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
       {/* Scrollable Workspace Body */}
       <div
         ref={scrollContainerRef}
-        className="flex-1 overflow-y-auto"
-        style={{paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)'}}
+        className={topLevel ? 'flex-1' : 'flex-1 overflow-y-auto'}
+        style={{
+          paddingBottom: topLevel
+            ? 'calc(env(safe-area-inset-bottom, 0px) + 7rem)'
+            : 'calc(env(safe-area-inset-bottom, 0px) + 2rem)',
+        }}
       >
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3.5 sm:py-5">
+        <div className={topLevel ? 'max-w-7xl mx-auto py-3.5 sm:py-5' : 'max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3.5 sm:py-5'}>
           {studioTab === 'gallery' ? (
             <div className="space-y-3.5">
               {/* Clean Search + ONE Single-Line Filter Bar */}

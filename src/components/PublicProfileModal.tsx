@@ -1243,10 +1243,10 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   <h2
                     className={`font-display text-lg font-bold truncate leading-tight ${
                       isMonarchProfile
-                        ? 'bg-gradient-to-r from-[#fff7f5] via-[#f2c9bc] to-[#fb7185] bg-clip-text text-transparent'
+                        ? 'bg-gradient-to-r from-[#fff7f5] via-[#f2c9bc] to-[#fb7185] bg-clip-text text-transparent rx-name-monarch'
                         : isSentinelProfile
-                        ? 'bg-gradient-to-r from-[#e0f2fe] via-[#7dd3fc] to-[#38bdf8] bg-clip-text text-transparent'
-                        : 'text-white'
+                        ? 'bg-gradient-to-r from-[#e0f2fe] via-[#7dd3fc] to-[#38bdf8] bg-clip-text text-transparent rx-name-sentinel'
+                        : 'text-[var(--rx-text)]'
                     }`}
                   >
                     {displayName}
@@ -1354,7 +1354,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               }}
               className="force-dark-surface w-full text-left relative rounded-2xl p-3.5 space-y-2.5 overflow-visible transition-transform duration-150 hover:scale-[1.01] active:scale-[0.99] cursor-pointer group"
               style={{
-                background: `radial-gradient(ellipse 85% 120% at 14% 20%, ${levelEmblemMeta.surfaceTintRgba} 0%, rgba(11, 15, 26, 0.92) 72%)`,
+                backgroundColor: '#0B0E14',
+                backgroundImage: `radial-gradient(ellipse 85% 120% at 14% 20%, ${levelEmblemMeta.surfaceTintRgba} 0%, rgba(11, 14, 20, 0.96) 72%)`,
                 border: `1px solid ${levelEmblemMeta.rimRgba}`,
                 boxShadow: `0 12px 30px -18px ${levelEmblemMeta.glowRgba}`,
               }}
@@ -1611,6 +1612,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                         src={fav.coverImage}
                         alt={fav.title}
                         referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                       />
                     ) : (
@@ -1656,6 +1660,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                           src={item.coverImage}
                           alt={item.title}
                           referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
                           className="w-full h-full object-cover"
                         />
                       ) : (
@@ -2176,6 +2183,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                               alt={item.title}
                               loading="lazy"
                               referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                              }}
                               className="w-9 h-[52px] rounded-md object-cover shrink-0 bg-white/5"
                             />
                           ) : (

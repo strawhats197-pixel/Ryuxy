@@ -186,8 +186,8 @@ test('getWaveEvolutionProfile scales strands cleanly (max 3 nav/PFP, 0->2 tab ba
     'conqueror',        // Seq 6 · Conqueror:  2/1
     'elite',            // Seq 5 · Saint:      2/1
     'transcended',      // Seq 4 · Ascendant:  2/2
-    'mythic',           // Seq 3 · Beyonder:   3/2
-    'seeker',           // Seq 2 · Eternal:    3/2
+    'mythic',           // Seq 3 · Eternal:    3/2
+    'seeker',           // Seq 2 · Beyonder:   3/2
     'emperor',          // Seq 1 · Primordial: 3/2
     'transcended_apex', // Seq 0 · Transcended:3/2
   ] as const;

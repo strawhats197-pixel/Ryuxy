@@ -75,6 +75,7 @@ export interface AppUpdateContextValue {
   downloadPercent: number;
   bytesDownloaded: number;
   totalBytes: number;
+  downloadSpeedBps: number;
   downloadedFilePath: string;
   downloadError: string;
   openModal: () => void;
@@ -82,6 +83,7 @@ export interface AppUpdateContextValue {
   skipThisVersion: () => void;
   checkForUpdates: (options?: {manual?: boolean}) => Promise<void>;
   startDownloadUpdate: () => Promise<void>;
+  cancelDownloadUpdate: () => Promise<void>;
   downloadStagedBuildForMonarch: () => Promise<void>;
   approveStagedBuild: () => Promise<void>;
   installDownloadedApk: () => Promise<void>;
@@ -119,12 +121,15 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
   const [downloadPercent, setDownloadPercent] = useState(0);
   const [bytesDownloaded, setBytesDownloaded] = useState(0);
   const [totalBytes, setTotalBytes] = useState(0);
+  const [downloadSpeedBps, setDownloadSpeedBps] = useState(0);
   const [downloadedFilePath, setDownloadedFilePath] = useState('');
   const [downloadError, setDownloadError] = useState('');
 
   const startupRanRef = useRef(false);
   const checkingRef = useRef(false);
   const downloadingRef = useRef(false);
+  const cancelRequestedRef = useRef(false);
+  const speedSampleRef = useRef<{ts: number; bytes: number; bps: number}>({ts: 0, bytes: 0, bps: 0});
   const isMountedRef = useRef(true);
   const downloadListenerRef = useRef<PluginListenerHandle | null>(null);
   const downloadedTagRef = useRef('');
@@ -206,7 +211,8 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
             ? {
                 name: `Ryuxy-${gate.approvedTag}.apk`,
                 downloadUrl: gate.approvedApkUrl,
-                sizeBytes: 0,
+                sizeBytes: gate.approvedApkSizeBytes || 0,
+                ...(gate.approvedApkSha256 ? {sha256: gate.approvedApkSha256} : {}),
                 contentType: 'application/vnd.android.package-archive',
               }
             : null,
@@ -464,13 +470,16 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
     if (isNativeAndroidUpdaterAvailable()) {
       const targetTag = release?.tagName || '';
       downloadingRef.current = true;
+      cancelRequestedRef.current = false;
       downloadedTagRef.current = '';
+      speedSampleRef.current = {ts: performance.now(), bytes: 0, bps: 0};
       if (isMountedRef.current) {
         setDownloadedFilePath('');
         setDownloadError('');
         setDownloadPhase('downloading');
         setDownloadPercent(0);
         setBytesDownloaded(0);
+        setDownloadSpeedBps(0);
         setTotalBytes(apk.sizeBytes || 0);
       }
 
@@ -478,8 +487,20 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       try {
         listener = await RyuxyUpdater.addListener('apkDownloadProgress', (evt) => {
           if (!isMountedRef.current) return;
+          const nextBytes = Math.max(0, evt.bytesDownloaded);
+          const now = performance.now();
+          const prev = speedSampleRef.current;
+          if (nextBytes < prev.bytes) {
+            speedSampleRef.current = {ts: now, bytes: nextBytes, bps: 0};
+            setDownloadSpeedBps(0);
+          } else if (now - prev.ts >= 250) {
+            const instBps = ((nextBytes - prev.bytes) * 1000) / Math.max(1, now - prev.ts);
+            const smoothed = prev.bps > 0 ? prev.bps * 0.6 + instBps * 0.4 : instBps;
+            speedSampleRef.current = {ts: now, bytes: nextBytes, bps: smoothed};
+            setDownloadSpeedBps(smoothed);
+          }
           setDownloadPercent(Math.min(100, Math.max(0, evt.percent)));
-          setBytesDownloaded(Math.max(0, evt.bytesDownloaded));
+          setBytesDownloaded(nextBytes);
           if (evt.totalBytes > 0) {
             setTotalBytes(evt.totalBytes);
           }
@@ -492,8 +513,8 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         downloadListenerRef.current = listener;
 
         const result = await RyuxyUpdater.downloadApk({
-          url: getRenderApkProxyUrl(),
-          fallbackUrl: apk.downloadUrl,
+          url: apk.downloadUrl,
+          fallbackUrl: getRenderApkProxyUrl(),
           fileName: apk.name,
           expectedSize: apk.sizeBytes,
           ...(apk.sha256 ? {expectedSha256: apk.sha256} : {}),
@@ -510,6 +531,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
           setDownloadedFilePath('');
           setDownloadPercent(0);
           setBytesDownloaded(0);
+          setDownloadSpeedBps(0);
           setDownloadPhase('idle');
           setDownloadError('A newer release became available while downloading. Please download the latest version.');
           return;
@@ -518,20 +540,30 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         setDownloadedFilePath(result.filePath);
         setDownloadPercent(100);
         setBytesDownloaded(result.bytesDownloaded);
+        setDownloadSpeedBps(0);
         setDownloadPhase('downloaded');
       } catch (err) {
         if (!isMountedRef.current) return;
+        const rawMsg = err instanceof Error ? err.message : '';
+        const wasCancelled = cancelRequestedRef.current || /cancel/i.test(rawMsg);
         setDownloadPercent(0);
         setBytesDownloaded(0);
-        setDownloadPhase('error');
-        setDownloadError(
-          sanitizeUpdateErrorMessage(
-            err instanceof Error ? err.message : undefined,
-            'Download interrupted. Check your connection and try again.'
-          )
-        );
+        setDownloadSpeedBps(0);
+        if (wasCancelled) {
+          setDownloadError('');
+          setDownloadPhase('idle');
+        } else {
+          setDownloadPhase('error');
+          setDownloadError(
+            sanitizeUpdateErrorMessage(
+              rawMsg || undefined,
+              'Download interrupted. Check your connection and try again.'
+            )
+          );
+        }
       } finally {
         downloadingRef.current = false;
+        cancelRequestedRef.current = false;
         const activeListener = downloadListenerRef.current ?? listener;
         downloadListenerRef.current = null;
         if (activeListener) {
@@ -595,12 +627,70 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
     triggerReload();
   }, []);
 
+  const cancelDownloadUpdate = useCallback(async () => {
+    if (!downloadingRef.current) return;
+    cancelRequestedRef.current = true;
+    try {
+      await RyuxyUpdater.cancelDownload?.();
+    } catch {
+      // ignore if native plugin doesn't implement cancelDownload yet
+    }
+    if (isMountedRef.current) {
+      setDownloadSpeedBps(0);
+      setDownloadPercent(0);
+      setBytesDownloaded(0);
+      setDownloadError('');
+      setDownloadPhase('idle');
+    }
+  }, []);
+
   const downloadStagedBuildForMonarch = useCallback(async () => {
-    if (!isMonarchUser || !stagedBuild) return;
+    if (!isMonarchUser || !stagedBuild || downloadingRef.current) return;
     const apk = stagedBuild.apkAsset;
     const targetUrl = apk?.downloadUrl || stagedBuild.htmlUrl || RYUXY_WEBSITE_URL;
     if (isNativeAndroidUpdaterAvailable() && apk?.downloadUrl) {
+      downloadingRef.current = true;
+      cancelRequestedRef.current = false;
+      speedSampleRef.current = {ts: performance.now(), bytes: 0, bps: 0};
+      if (isMountedRef.current) {
+        setDownloadedFilePath('');
+        setDownloadError('');
+        setDownloadPhase('downloading');
+        setDownloadPercent(0);
+        setBytesDownloaded(0);
+        setDownloadSpeedBps(0);
+        setTotalBytes(apk.sizeBytes || 0);
+      }
+
+      let listener: PluginListenerHandle | null = null;
       try {
+        listener = await RyuxyUpdater.addListener('apkDownloadProgress', (evt) => {
+          if (!isMountedRef.current) return;
+          const nextBytes = Math.max(0, evt.bytesDownloaded);
+          const now = performance.now();
+          const prev = speedSampleRef.current;
+          if (nextBytes < prev.bytes) {
+            speedSampleRef.current = {ts: now, bytes: nextBytes, bps: 0};
+            setDownloadSpeedBps(0);
+          } else if (now - prev.ts >= 250) {
+            const instBps = ((nextBytes - prev.bytes) * 1000) / Math.max(1, now - prev.ts);
+            const smoothed = prev.bps > 0 ? prev.bps * 0.6 + instBps * 0.4 : instBps;
+            speedSampleRef.current = {ts: now, bytes: nextBytes, bps: smoothed};
+            setDownloadSpeedBps(smoothed);
+          }
+          setDownloadPercent(Math.min(100, Math.max(0, evt.percent)));
+          setBytesDownloaded(nextBytes);
+          if (evt.totalBytes > 0) {
+            setTotalBytes(evt.totalBytes);
+          }
+        });
+        if (!isMountedRef.current) {
+          await listener.remove().catch(() => undefined);
+          listener = null;
+          return;
+        }
+        downloadListenerRef.current = listener;
+
         const result = await RyuxyUpdater.downloadApk({
           url: apk.downloadUrl,
           fallbackUrl: getRenderApkProxyUrl(),
@@ -608,10 +698,46 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
           expectedSize: apk.sizeBytes,
           ...(apk.sha256 ? {expectedSha256: apk.sha256} : {}),
         });
-        await RyuxyUpdater.installApk({filePath: result.filePath});
+        if (!isMountedRef.current) return;
+        setDownloadedFilePath(result.filePath);
+        setDownloadPercent(100);
+        setBytesDownloaded(result.bytesDownloaded);
+        setDownloadSpeedBps(0);
+        setDownloadPhase('downloaded');
+        const installRes = await RyuxyUpdater.installApk({filePath: result.filePath});
+        if (!isMountedRef.current) return;
+        if (installRes.needsPermission) {
+          setDownloadPhase('needs_permission');
+        }
         return;
-      } catch {
-        // Fall through to opening URL in browser
+      } catch (err) {
+        if (!isMountedRef.current) return;
+        const rawMsg = err instanceof Error ? err.message : '';
+        const wasCancelled = cancelRequestedRef.current || /cancel/i.test(rawMsg);
+        setDownloadPercent(0);
+        setBytesDownloaded(0);
+        setDownloadSpeedBps(0);
+        if (wasCancelled) {
+          setDownloadError('');
+          setDownloadPhase('idle');
+          return;
+        }
+        setDownloadPhase('error');
+        setDownloadError(
+          sanitizeUpdateErrorMessage(
+            rawMsg || undefined,
+            'Staged build download failed. Opening browser fallback...'
+          )
+        );
+        // Fall through to opening URL in browser on failure
+      } finally {
+        downloadingRef.current = false;
+        cancelRequestedRef.current = false;
+        const activeListener = downloadListenerRef.current ?? listener;
+        downloadListenerRef.current = null;
+        if (activeListener) {
+          await activeListener.remove().catch(() => undefined);
+        }
       }
     }
     if (Capacitor.isNativePlatform()) {
@@ -636,6 +762,8 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       const payload = buildReleaseGatePayload({
         tagName: stagedBuild.tagName,
         apkUrl: stagedBuild.apkAsset?.downloadUrl || '',
+        apkSizeBytes: stagedBuild.apkAsset?.sizeBytes,
+        apkSha256: stagedBuild.apkAsset?.sha256,
         releaseNotes: stagedBuild.body || '',
         approvedBy: userUid,
       });
@@ -661,7 +789,8 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
           ? {
               name: `Ryuxy-${payload.approvedTag}.apk`,
               downloadUrl: payload.approvedApkUrl,
-              sizeBytes: 0,
+              sizeBytes: payload.approvedApkSizeBytes || 0,
+              ...(payload.approvedApkSha256 ? {sha256: payload.approvedApkSha256} : {}),
               contentType: 'application/vnd.android.package-archive',
             }
           : null,
@@ -729,6 +858,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       downloadPercent,
       bytesDownloaded,
       totalBytes,
+      downloadSpeedBps,
       downloadedFilePath,
       downloadError,
       openModal,
@@ -736,6 +866,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       skipThisVersion,
       checkForUpdates,
       startDownloadUpdate,
+      cancelDownloadUpdate,
       downloadStagedBuildForMonarch,
       approveStagedBuild,
       installDownloadedApk: triggerInstallDownloadedApk,
@@ -764,6 +895,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       downloadPercent,
       bytesDownloaded,
       totalBytes,
+      downloadSpeedBps,
       downloadedFilePath,
       downloadError,
       openModal,
@@ -771,6 +903,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       skipThisVersion,
       checkForUpdates,
       startDownloadUpdate,
+      cancelDownloadUpdate,
       downloadStagedBuildForMonarch,
       approveStagedBuild,
       triggerInstallDownloadedApk,

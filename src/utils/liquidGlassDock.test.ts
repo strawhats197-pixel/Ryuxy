@@ -2,125 +2,226 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COLLAPSED_ORB_SIZE_PX,
-  DOCK_COMPACT_HEIGHT_PX,
+  COMPANION_TWO_ORB_WIDTH_PX,
+  DISCOVERY_PILL_TABS,
+  DOCK_GAP_PX,
   DOCK_HEIGHT_PX,
+  PROFILE_EXPANDED_PILL_WIDTH_PX,
   PROFILE_MENU_ITEMS,
   RYU_DOCK_CLEARANCE_PX,
   SYSTEM_CONSOLE_MENU_ITEM,
   getProfileSectionLabel,
-  mapProfileMenuToSection,
   resolveActiveDockGroup,
-  resolveCompanionCapsuleState,
-  resolveCoreTabIndex,
-  resolveExploreTabIndex,
+  resolveDiscoveryTabIndex,
+  resolveDockElementLayout,
+  resolveDockMorphState,
+  resolveDockPillWidths,
+  resolveLastDiscoveryTab,
   resolveProfileFooterState,
   resolveProfileIdentityDisplay,
+  resolveProfilePillLabel,
+  resolveRightPillDestination,
   resolveScrollShrink,
   shouldFadeRyuForPopover,
   shouldShowProfileAura,
 } from './liquidGlassDock.ts';
 
-describe('liquidGlassDock helpers', () => {
-  it('resolves active dock group accurately', () => {
-    assert.equal(resolveActiveDockGroup('anime', false), 'core');
-    assert.equal(resolveActiveDockGroup('lists', false), 'core');
-    assert.equal(resolveActiveDockGroup('friends', false), 'core');
-    assert.equal(resolveActiveDockGroup('explore', false), 'explore');
-    assert.equal(resolveActiveDockGroup('manga', false), 'explore');
+describe('liquidGlassDock 2-pill helpers', () => {
+  it('defines the 3 fixed discovery tabs for Pill 1', () => {
+    assert.deepEqual(
+      DISCOVERY_PILL_TABS.map((t) => t.label),
+      ['Home', 'Explore', 'Read']
+    );
+    assert.equal(resolveDiscoveryTabIndex('anime'), 0);
+    assert.equal(resolveDiscoveryTabIndex('explore'), 1);
+    assert.equal(resolveDiscoveryTabIndex('manga'), 2);
+    assert.equal(resolveDiscoveryTabIndex('lists'), -1);
+    assert.equal(resolveDiscoveryTabIndex('profile'), -1);
+  });
+
+  it('resolves active dock group accurately for the 2-pill architecture', () => {
+    assert.equal(resolveActiveDockGroup('anime', false), 'discovery');
+    assert.equal(resolveActiveDockGroup('explore', false), 'discovery');
+    assert.equal(resolveActiveDockGroup('manga', false), 'discovery');
+    assert.equal(resolveActiveDockGroup('lists', false), 'lists');
+    assert.equal(resolveActiveDockGroup('friends', false), 'profile');
     assert.equal(resolveActiveDockGroup('profile', false), 'profile');
-  });
-
-  it('gives open profile menu priority over underlying screen', () => {
     assert.equal(resolveActiveDockGroup('anime', true), 'profile');
-    assert.equal(resolveActiveDockGroup('explore', true), 'profile');
-    assert.equal(resolveActiveDockGroup('manga', true), 'profile');
   });
 
-  it('computes active lens indices for core and explore groups', () => {
-    assert.equal(resolveCoreTabIndex('anime'), 0);
-    assert.equal(resolveCoreTabIndex('lists'), 1);
-    assert.equal(resolveCoreTabIndex('friends'), 2);
-    assert.equal(resolveCoreTabIndex('explore'), 0);
+  it('resolves exact 3-state squeeze-morph dock modes and last discovery tab', () => {
+    assert.equal(resolveDockMorphState('anime', false), 'discovery');
+    assert.equal(resolveDockMorphState('explore', false), 'discovery');
+    assert.equal(resolveDockMorphState('manga', false), 'discovery');
+    assert.equal(resolveDockMorphState('lists', false), 'lists');
+    assert.equal(resolveDockMorphState('profile', false), 'profile');
+    assert.equal(resolveDockMorphState('friends', false), 'profile');
+    assert.equal(resolveDockMorphState('anime', true), 'menu');
+    assert.equal(resolveDockMorphState('lists', true), 'menu');
+    assert.equal(resolveDockMorphState('profile', true), 'menu');
 
-    assert.equal(resolveExploreTabIndex('explore', 'anime'), 0);
-    assert.equal(resolveExploreTabIndex('manga', 'anime'), 1);
-    assert.equal(resolveExploreTabIndex('manga', 'cinema'), 1);
-    assert.equal(resolveExploreTabIndex('explore', 'cinema'), 2);
+    assert.equal(resolveLastDiscoveryTab('explore', 'anime'), 'explore');
+    assert.equal(resolveLastDiscoveryTab('manga', 'explore'), 'manga');
+    assert.equal(resolveLastDiscoveryTab('lists', 'explore'), 'explore');
+    assert.equal(resolveLastDiscoveryTab('profile', 'manga'), 'manga');
+    assert.equal(COMPANION_TWO_ORB_WIDTH_PX, 96);
+    assert.equal(PROFILE_EXPANDED_PILL_WIDTH_PX, 148);
+    assert.equal(DOCK_GAP_PX, 10);
+    assert.deepEqual(resolveDockPillWidths(false, false), {
+      leftPillWidth: 'calc(100% - 106px)',
+      rightPillWidth: '96px',
+    });
+    assert.deepEqual(resolveDockPillWidths(false, true), {
+      leftPillWidth: '52px',
+      rightPillWidth: 'calc(100% - 62px)',
+    });
+    assert.deepEqual(resolveDockPillWidths(true, false), {
+      leftPillWidth: '96px',
+      rightPillWidth: 'calc(100% - 106px)',
+    });
+    assert.deepEqual(resolveDockPillWidths(true, true), {
+      leftPillWidth: '96px',
+      rightPillWidth: 'calc(100% - 106px)',
+    });
+    assert.equal(resolveProfilePillLabel(false, 'Nilesh'), 'Profile');
+    assert.equal(resolveProfilePillLabel(true, ''), 'Profile');
+    assert.equal(resolveProfilePillLabel(true, 'Guest Mode'), 'Profile');
+    assert.equal(resolveProfilePillLabel(true, 'Nilesh'), 'Nilesh');
+    assert.equal(resolveRightPillDestination('anime', 'account'), null);
+    assert.equal(resolveRightPillDestination('explore', 'account'), null);
+    assert.equal(resolveRightPillDestination('manga', 'account'), null);
+    assert.deepEqual(resolveRightPillDestination('profile', 'account'), { key: 'account', label: 'Profile' });
+    assert.deepEqual(resolveRightPillDestination('lists', 'account'), { key: 'account', label: 'Profile' });
+    assert.deepEqual(resolveRightPillDestination('friends', 'account'), { key: 'friends', label: 'Friends' });
+    assert.deepEqual(resolveRightPillDestination('leaderboard', 'account'), { key: 'leaderboard', label: 'Leaderboard' });
+    assert.deepEqual(resolveRightPillDestination('trivia', 'account'), { key: 'arena', label: 'Trivia' });
+    assert.deepEqual(resolveRightPillDestination('wallpapers', 'account'), { key: 'wallpapers', label: 'Wallpapers' });
+    assert.deepEqual(resolveRightPillDestination('profile', 'settings'), { key: 'settings', label: 'Settings' });
+    assert.deepEqual(resolveRightPillDestination('profile', 'appearance'), { key: 'settings', label: 'Settings' });
+    assert.deepEqual(resolveRightPillDestination('profile', 'leaderboard'), { key: 'leaderboard', label: 'Leaderboard' });
+    assert.deepEqual(resolveRightPillDestination('profile', 'arena'), { key: 'arena', label: 'Trivia' });
+    assert.deepEqual(resolveRightPillDestination('profile', 'wallpapers'), { key: 'wallpapers', label: 'Wallpapers' });
+    assert.deepEqual(resolveRightPillDestination('profile', 'admin'), { key: 'admin', label: 'Console' });
+    assert.deepEqual(resolveDockElementLayout('anime', 'account', false), {
+      state: 'A',
+      pillCount: 2,
+      leftMode: 'tabs',
+      main: 'tabs',
+      rightMode: 'paired-capsule',
+      profile: 'orb',
+      more: 'orb',
+      destination: null,
+    });
+    assert.deepEqual(resolveDockElementLayout('profile', 'account', false), {
+      state: 'B',
+      pillCount: 3,
+      leftMode: 'orb',
+      main: 'orb',
+      rightMode: 'split',
+      profile: 'pill',
+      more: 'orb',
+      destination: { key: 'account', label: 'Profile' },
+    });
+    assert.deepEqual(resolveDockElementLayout('profile', 'settings', false), {
+      state: 'C',
+      pillCount: 2,
+      leftMode: 'paired-capsule',
+      main: 'orb',
+      rightMode: 'split',
+      profile: 'orb',
+      more: 'pill',
+      destination: { key: 'settings', label: 'Settings' },
+    });
+    assert.deepEqual(resolveDockElementLayout('friends', 'account', false), {
+      state: 'C',
+      pillCount: 2,
+      leftMode: 'paired-capsule',
+      main: 'orb',
+      rightMode: 'split',
+      profile: 'orb',
+      more: 'pill',
+      destination: { key: 'friends', label: 'Friends' },
+    });
+    assert.deepEqual(resolveDockElementLayout('leaderboard', 'account', false), {
+      state: 'C',
+      pillCount: 2,
+      leftMode: 'paired-capsule',
+      main: 'orb',
+      rightMode: 'split',
+      profile: 'orb',
+      more: 'pill',
+      destination: { key: 'leaderboard', label: 'Leaderboard' },
+    });
+    assert.deepEqual(resolveDockElementLayout('trivia', 'account', false), {
+      state: 'C',
+      pillCount: 2,
+      leftMode: 'paired-capsule',
+      main: 'orb',
+      rightMode: 'split',
+      profile: 'orb',
+      more: 'pill',
+      destination: { key: 'arena', label: 'Trivia' },
+    });
+    assert.deepEqual(resolveDockElementLayout('wallpapers', 'account', false), {
+      state: 'C',
+      pillCount: 2,
+      leftMode: 'paired-capsule',
+      main: 'orb',
+      rightMode: 'split',
+      profile: 'orb',
+      more: 'pill',
+      destination: { key: 'wallpapers', label: 'Wallpapers' },
+    });
+    assert.deepEqual(resolveDockElementLayout('anime', 'account', true), {
+      state: 'D',
+      pillCount: 2,
+      leftMode: 'paired-capsule',
+      main: 'orb',
+      rightMode: 'popup-open',
+      profile: 'orb',
+      more: 'hidden',
+      destination: null,
+    });
   });
 
-  it('collapses both left core orb and explore orb symmetrically when profile is active', () => {
-    assert.deepEqual(resolveCompanionCapsuleState('core'), {
-      showRightCompanion: true,
-      showLeftCoreOrb: false,
-      showExploreOrbOnly: false,
-      showProfilePill: false,
-    });
-    assert.deepEqual(resolveCompanionCapsuleState('explore'), {
-      showRightCompanion: false,
-      showLeftCoreOrb: true,
-      showExploreOrbOnly: false,
-      showProfilePill: true,
-    });
-    assert.deepEqual(resolveCompanionCapsuleState('profile'), {
-      showRightCompanion: false,
-      showLeftCoreOrb: true,
-      showExploreOrbOnly: true,
-      showProfilePill: true,
-    });
+  it('exposes the exact 6 standard rows + System Console row 7 in required order', () => {
+    assert.deepEqual(
+      PROFILE_MENU_ITEMS.map((i) => i.label),
+      [
+        'Friends',
+        'Leaderboard',
+        'Daily Trivia Arena',
+        'Wallpapers',
+        'Settings',
+      ]
+    );
+    assert.equal(SYSTEM_CONSOLE_MENU_ITEM.key, 'admin');
+    assert.equal(SYSTEM_CONSOLE_MENU_ITEM.label, 'System Console');
+    assert.equal(getProfileSectionLabel('settings'), 'Settings');
+    assert.equal(getProfileSectionLabel('appearance'), 'Themes');
+    assert.equal(getProfileSectionLabel('extensions'), 'Extensions');
+    assert.equal(getProfileSectionLabel('ai'), 'AI & Keys');
+    assert.equal(getProfileSectionLabel('updates'), 'Backup');
+    assert.equal(getProfileSectionLabel('admin'), 'System Console');
   });
 
   it('keeps profile aura calm when inactive and fades Ryu whenever menu is open', () => {
-    assert.equal(shouldShowProfileAura('core', false), false);
-    assert.equal(shouldShowProfileAura('explore', false), false);
-    assert.equal(shouldShowProfileAura('core', true), true);
+    assert.equal(shouldShowProfileAura('discovery', false), false);
+    assert.equal(shouldShowProfileAura('lists', false), false);
+    assert.equal(shouldShowProfileAura('discovery', true), true);
     assert.equal(shouldShowProfileAura('profile', false), true);
     assert.equal(shouldFadeRyuForPopover(false), false);
     assert.equal(shouldFadeRyuForPopover(true), true);
   });
 
-  it('maintains balanced flagship dock geometry constants', () => {
-    assert.equal(DOCK_HEIGHT_PX, 60);
-    assert.equal(DOCK_COMPACT_HEIGHT_PX, 46);
-    assert.equal(COLLAPSED_ORB_SIZE_PX, 60);
-    assert.equal(RYU_DOCK_CLEARANCE_PX, 78);
-  });
-
-  it('exposes the exact 6 plush profile menu items with Wallpapers & PFPs under Themes', () => {
-    assert.deepEqual(
-      PROFILE_MENU_ITEMS.map((i) => ({ label: i.label, subtitle: i.subtitle })),
-      [
-        { label: 'Profile', subtitle: 'Stats, Sequence & Wrapped' },
-        { label: 'Themes', subtitle: 'Colors, Aura & Playback' },
-        { label: 'Wallpapers & PFPs', subtitle: '4K art & character avatars' },
-        { label: 'Extensions', subtitle: 'Stream sources & add-ons' },
-        { label: 'AI & Key', subtitle: 'Raphael & Gemini API key' },
-        { label: 'Backup', subtitle: 'Export & restore library' },
-      ]
-    );
-    assert.equal(mapProfileMenuToSection('appearance'), 'appearance');
-    assert.equal(mapProfileMenuToSection('wallpapers'), 'wallpapers');
-    assert.equal(mapProfileMenuToSection('updates'), 'updates');
-    assert.equal(getProfileSectionLabel('account'), 'Profile');
-    assert.equal(getProfileSectionLabel('appearance'), 'Themes');
-    assert.equal(getProfileSectionLabel('wallpapers'), 'Wallpapers & PFPs');
-    assert.equal(getProfileSectionLabel('extensions'), 'Extensions');
-    assert.equal(getProfileSectionLabel('ai'), 'AI & Key');
-    assert.equal(getProfileSectionLabel('updates'), 'Backup');
-    assert.equal(getProfileSectionLabel('admin'), 'System Console');
-    assert.equal(SYSTEM_CONSOLE_MENU_ITEM.key, 'admin');
-    assert.equal(SYSTEM_CONSOLE_MENU_ITEM.label, 'System Console');
-    assert.equal(SYSTEM_CONSOLE_MENU_ITEM.subtitle, 'Moderation, telemetry & releases');
-    assert.equal(getProfileSectionLabel(undefined), 'Profile');
-  });
-
-  it('keeps scroll-shrink permanently disabled so active orb and label stay visible', () => {
-    assert.equal(resolveScrollShrink(0, 120, true, false), false);
-    assert.equal(resolveScrollShrink(80, 40, false, false), false);
+  it('maintains compact dock constants and disabled scroll-shrink', () => {
+    assert.equal(DOCK_HEIGHT_PX, 52);
+    assert.equal(COLLAPSED_ORB_SIZE_PX, 52);
+    assert.equal(RYU_DOCK_CLEARANCE_PX, 70);
     assert.equal(resolveScrollShrink(300, 100, true, false), false);
-    assert.equal(resolveScrollShrink(300, 100, true, true), false);
   });
 
-  it('never displays generic Profile/Menu placeholders in identity header', () => {
+  it('never displays generic Profile/Menu placeholders in identity footer', () => {
     assert.deepEqual(
       resolveProfileIdentityDisplay({
         isSignedIn: false,
@@ -133,30 +234,13 @@ describe('liquidGlassDock helpers', () => {
     assert.deepEqual(
       resolveProfileIdentityDisplay({
         isSignedIn: true,
-        displayName: 'Menu',
+        displayName: 'Nilesh',
         sequenceNumber: 0,
         sequenceTitle: 'Transcended',
       }),
-      { displayName: 'Guest', sequenceLine: 'SEQ 0 · Transcended', monogram: 'G' }
+      { displayName: 'Nilesh', sequenceLine: 'SEQ 0 · Transcended', monogram: 'N' }
     );
-    assert.deepEqual(
-      resolveProfileIdentityDisplay({
-        isSignedIn: true,
-        displayName: 'Akira',
-        sequenceNumber: 0,
-        sequenceTitle: 'Transcended',
-      }),
-      { displayName: 'Akira', sequenceLine: 'SEQ 0 · Transcended', monogram: 'A' }
-    );
-  });
-
-  it('anchors identity cleanly in the bottom bar with no Sign in or Guest mode text', () => {
     assert.deepEqual(resolveProfileFooterState(false), {
-      showSignInPill: false,
-      statusLabel: null,
-      showIdentityInBottomBar: true,
-    });
-    assert.deepEqual(resolveProfileFooterState(true), {
       showSignInPill: false,
       statusLabel: null,
       showIdentityInBottomBar: true,

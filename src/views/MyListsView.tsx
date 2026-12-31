@@ -2,19 +2,24 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {HoldToDeleteButton} from '../components/TactileControls';
 import {
+  ArrowLeft,
+  Bell,
   BookmarkCheck,
   BookOpen,
   ChevronDown,
   ChevronRight,
+  Clock,
   Copy,
   Flame,
   FolderHeart,
   Globe,
+  Heart,
   Layers,
   Loader2,
   Lock,
   Minus,
-  MoreVertical,
+  MoreHorizontal,
+  Pause,
   Play,
   RotateCcw,
   Share2,
@@ -30,7 +35,6 @@ import {
   RxDownloadIcon as Download,
   RxFiltersIcon as SlidersHorizontal,
   RxPlusIcon as Plus,
-  RxSearchIcon as Search,
 } from '../components/icons/RyuxyIcons';
 import {
   AudioAvailabilityBadges,
@@ -38,10 +42,15 @@ import {
 } from '../components/AudioAvailabilityBadges';
 import {MediaPosterImage} from '../components/MediaPosterImage';
 import {MiniSkeletonLoader} from '../components/MiniSkeletonLoader';
-import {ObsidianSortSelect} from '../components/ObsidianPopovers';
-import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
+import {ObsidianBottomSheet, ObsidianSortSelect} from '../components/ObsidianPopovers';
 import {ScrollTopPill} from '../components/ScrollTopPill';
 import {computeAvailableEpisodeCap, useVault} from '../context/VaultContext';
+import {
+  isProgressIncrementDisabled,
+  resolveEffectiveTotalUnits,
+  resolveProgressOnManualStatusChange,
+  resolveWatchStatusOnProgressChange,
+} from '../utils/watchProgress';
 import {
   AudioFilterMode,
   fetchAnimeDubInfo,
@@ -59,17 +68,29 @@ import {getOriginLabel, isMangaMedia} from '../services/anilist';
 import {fetchMangaChapters, fetchMangaPages} from '../services/mangaReader';
 import {getOfflineChaptersForManga, saveOfflineChapter} from '../services/offlineManga';
 import {
+  filterVisibleCustomTags,
+  isWatchlistFavorite,
+} from '../utils/favorites';
+import {
   buildWatchlistFranchiseGroups,
   findWatchlistDuplicateGroups,
 } from '../services/part3Logic';
-import {addRecentSearch} from '../services/searchHistory';
 import {isBookMedia, isStrictlyUnreleasedMedia} from '../services/mediaUtils';
 import {isCinemaMedia} from '../services/tmdb';
 import {AnimeMedia, DirectLink, WatchStatus, WatchlistEntry} from '../types/anime';
 
+export interface MyListsTarget {
+  kind: 'favorites' | 'status' | 'custom' | 'create';
+  status?: WatchStatus;
+  customListId?: string;
+  seq: number;
+}
+
 interface MyListsViewProps {
   onSelectAnimeId: (id: number, options?: {scrollTo?: 'launcher'}) => void;
   onGoExplore: () => void;
+  initialTarget?: MyListsTarget | null;
+  onBackToHub?: () => void;
 }
 
 type MediaFilter = 'ALL' | 'ANIME' | 'MANGA' | 'CINEMA';
@@ -224,14 +245,11 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
     isEditingProgress,
     progressInput,
     selectedCustomList,
-    directLinks,
     airedCap,
     onSelectAnime,
     onStartEditProgress,
     onProgressInputChange,
     onSaveInlineProgress,
-    onSelectTag,
-    onToggleCustomList,
     onIncrement,
     onStartWatching,
     onOpenMenu,
@@ -245,18 +263,10 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
     const [isDragging, setIsDragging] = useState(false);
     const isBook = isEntryBook(entry);
     const isManga = isEntryManga(entry);
-    const isCinema = isEntryCinema(entry);
     const isMovie = entry.format === 'MOVIE';
     const isWatchLater = entry.status === 'watch_later';
     const isOngoing = entry.mediaStatus === 'RELEASING';
     const isUnreleased = entry.mediaStatus === 'NOT_YET_RELEASED';
-    const mediaObj = useMemo(() => entryToMedia(entry), [entry]);
-    const showAudioMeta = !isBook && !isManga && !isUnreleased && !isStrictlyUnreleasedMedia(mediaObj);
-    const audioCounts = useAnimeAudioCounts(mediaObj, directLinks, showAudioMeta);
-    const isEngOrigCinema = isCinema && isEnglishOriginalCinemaMedia(mediaObj);
-    const hasSubBadge = showAudioMeta && (!isEngOrigCinema || audioCounts.sub > 0);
-    const hasEngBadge = showAudioMeta && (isEngOrigCinema || audioCounts.hasEng);
-    const hasHindiBadge = showAudioMeta && audioCounts.hasHindi;
     const availableCap =
       computeAvailableEpisodeCap({
         type: entry.mediaType,
@@ -265,52 +275,43 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
         totalEpisodes: entry.totalEpisodes,
         mediaStatus: entry.mediaStatus,
       }) ?? (isMovie ? 1 : null);
-    const total = availableCap ?? entry.totalEpisodes ?? (isMovie ? 1 : null);
+    const total =
+      availableCap ??
+      resolveEffectiveTotalUnits({
+        format: entry.format,
+        totalUnits: entry.totalEpisodes,
+      });
+    const isMultiPartMovie = isMovie && (total ?? 1) > 1;
     const watchedCount = isOngoing
       ? Math.max(0, entry.episodesWatched || 0)
       : total !== null && total > 0
       ? Math.min(Math.max(0, entry.episodesWatched || 0), total)
       : Math.max(0, entry.episodesWatched || 0);
-    const pct = total
-      ? Math.min(100, Math.round((watchedCount / total) * 100))
-      : Math.min(100, watchedCount * 6);
-    const isDone = isOngoing ? false : total ? watchedCount >= total : false;
+    const isDone = isOngoing
+      ? false
+      : entry.status === 'completed' || (total ? watchedCount >= total : false);
     const remaining = total && total > 0 ? Math.max(0, total - watchedCount) : 0;
-    const unit = isBook ? 'Pg' : isManga ? 'Ch' : isMovie ? 'Movie' : 'Eps';
-    const tags = entry.customTags ?? [];
+    const unitShort = isBook ? 'Pg' : isManga ? 'Ch' : isMultiPartMovie ? 'Pt' : 'Ep';
     const hasNewEp = isOngoing && airedCap !== null && airedCap > watchedCount;
-    const rewatchCount =
-      typeof entry.rewatchCount === 'number' && entry.rewatchCount > 0 ? entry.rewatchCount : 0;
     const canSwipeRight = entry.status === 'watching' && !isDone && !isUnreleased;
-    const swipeBadgeLabel = isMovie ? 'Done' : isBook ? '+1 Pg' : isManga ? '+1 Ch' : '+1 Ep';
+    const swipeBadgeLabel = isMovie && !isMultiPartMovie ? 'Done' : `+1 ${unitShort}`;
     const swipeReady = dragOffset >= 61;
 
-    const statusMeta =
-      entry.mediaStatus === 'RELEASING'
-        ? {label: 'Ongoing', classes: 'bg-white/[0.06] border-white/[0.08] text-white/75'}
-        : entry.mediaStatus === 'FINISHED'
-        ? {label: 'Finished', classes: 'bg-white/[0.06] border-white/[0.08] text-white/75'}
-        : entry.mediaStatus === 'HIATUS'
-        ? {label: 'Hiatus', classes: 'bg-white/[0.06] border-white/[0.08] text-white/70'}
-        : entry.mediaStatus === 'CANCELLED'
-        ? {label: 'Cancelled', classes: 'bg-white/[0.06] border-white/[0.08] text-white/65'}
-        : entry.mediaStatus === 'NOT_YET_RELEASED'
-        ? {label: 'Upcoming', classes: 'bg-white/[0.06] border-white/[0.08] text-white/75'}
-        : !total && !isMovie
-        ? {label: 'Ongoing', classes: 'bg-white/[0.06] border-white/[0.08] text-white/75'}
-        : null;
-
-    const progressLabel = isMovie
+    const metaLineText = isMovie && !isMultiPartMovie
       ? watchedCount >= 1 || entry.status === 'completed'
-        ? 'Watched'
+        ? 'Completed'
         : 'Unwatched'
+      : isWatchLater
+      ? total && total > 0
+        ? `${total}${isOngoing ? '+' : ''} ${unitShort === 'Ep' ? 'eps' : unitShort === 'Ch' ? 'chs' : 'pgs'}`
+        : isOngoing
+        ? 'Ongoing'
+        : 'Saved'
       : total && total > 0
       ? remaining > 0
-        ? `${pct}% · ${remaining} left`
-        : `${pct}%`
-      : watchedCount > 0
-      ? `${watchedCount} ${unit}`
-      : '0%';
+        ? `${unitShort} ${watchedCount} / ${total}${isOngoing ? '+' : ''} · ${remaining} left`
+        : `${unitShort} ${watchedCount} / ${total}`
+      : `${unitShort} ${watchedCount}`;
 
     return (
       <div className="relative w-full max-w-full min-w-0 overflow-hidden box-border">
@@ -391,77 +392,48 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
             touchAction: 'pan-y',
             transform: dragOffset > 0 ? `translate3d(${dragOffset}px, 0, 0)` : undefined,
           }}
-          className={`relative w-full max-w-full min-w-0 overflow-x-hidden box-border py-3 px-1 bg-[var(--rx-bg)] hover:bg-white/[0.02] ${
-            isDragging ? '' : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+          className={`relative w-full max-w-full min-w-0 overflow-x-hidden box-border py-2.5 px-1.5 rounded-2xl hover:bg-white/[0.03] ${
+            isDragging ? '' : 'transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]'
           } ${isFlashed ? 'bg-emerald-500/10' : ''}`}
         >
-          <div className="flex items-center gap-2.5 sm:gap-3 w-full max-w-full min-w-0">
-          <button
-            type="button"
-            onClick={() => onSelectAnime(entry.anilistId)}
-            className="w-12 h-[72px] sm:w-14 sm:h-[84px] aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
-          >
-            <MediaPosterImage
-              src={entry.coverImage}
-              alt={entry.title}
-              mediaType={entry.mediaType}
-              format={entry.format}
-              className="w-full h-full object-cover"
-            />
-          </button>
+          <div className="flex items-center gap-3 w-full max-w-full min-w-0">
+            <button
+              type="button"
+              onClick={() => onSelectAnime(entry.anilistId)}
+              className="w-[52px] h-[78px] rounded-[10px] overflow-hidden bg-[var(--rx-surface)] shrink-0 border border-[var(--rx-border)]"
+            >
+              <MediaPosterImage
+                src={entry.coverImage}
+                alt={entry.title}
+                mediaType={entry.mediaType}
+                format={entry.format}
+                className="w-full h-full object-cover"
+              />
+            </button>
 
-          <div className="flex-1 min-w-0 max-w-full flex flex-col justify-between gap-1.5">
-            <div className="flex items-start justify-between gap-2 w-full max-w-full min-w-0">
-              <button
-                type="button"
-                onClick={() => onSelectAnime(entry.anilistId)}
-                className="text-left min-w-0 flex-1"
-              >
-                <h3 className="font-display text-[13.5px] sm:text-sm font-semibold text-[var(--rx-text)] line-clamp-1 leading-snug hover:text-[var(--rx-accent-text)] transition-colors">
-                  {entry.title}
-                </h3>
-              </button>
-
-              {entry.rating ? (
-                <span
-                  title={`Your rating: ${entry.rating}/10`}
-                  className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10.5px] font-mono font-semibold bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 whitespace-nowrap"
+            <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
+              {/* Line 1: Bold truncated title + tiny New Ep dot/pill only when new ep dropped */}
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => onSelectAnime(entry.anilistId)}
+                  className="text-left min-w-0 flex-1"
                 >
-                  <Star className="w-2.5 h-2.5 fill-current text-amber-400" />
-                  <span>✓ {entry.rating}/10</span>
-                </span>
-              ) : null}
-            </div>
+                  <h3 className="font-display text-[14px] font-semibold text-[var(--rx-text)] truncate leading-snug hover:text-[var(--rx-accent-text)] transition-colors">
+                    {entry.title}
+                  </h3>
+                </button>
+                {hasNewEp && (
+                  <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-[9.5px] font-bold leading-none whitespace-nowrap">
+                    <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent)] shrink-0" />
+                    New Ep
+                  </span>
+                )}
+              </div>
 
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[var(--rx-text-muted)] tabular-nums">
-              <span className="whitespace-nowrap">
-                {isBook
-                  ? entry.format === 'PDF'
-                    ? 'PDF'
-                    : entry.format === 'EPUB'
-                    ? 'EPUB'
-                    : 'Book'
-                  : isManga
-                  ? getOriginLabel(entry.countryOfOrigin, entry.format)
-                  : isCinema
-                  ? isMovie
-                    ? 'Movie'
-                    : 'Series'
-                  : entry.format.replace('_', ' ')}
-              </span>
-              {isWatchLater ? (
-                !isMovie && total ? (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono font-medium text-[var(--rx-text-muted)] whitespace-nowrap">
-                      {total}
-                      {entry.mediaStatus === 'RELEASING' ? '+' : ''} {unit}
-                    </span>
-                  </>
-                ) : null
-              ) : isEditingProgress ? (
-                <>
-                  <span aria-hidden="true">·</span>
+              {/* Line 2: Clean muted tabular progress text */}
+              <div className="flex items-center gap-1.5 text-[12px] text-[var(--rx-text-muted)] tabular-nums min-w-0">
+                {isEditingProgress ? (
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
@@ -476,241 +448,104 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
                       value={progressInput}
                       onChange={(e) => onProgressInputChange(e.target.value)}
                       autoFocus
-                      className="w-14 h-5 rounded-md bg-[var(--rx-bg)] border border-[var(--rx-accent)] px-1.5 text-[11px] font-mono text-[var(--rx-text)]"
+                      className="w-16 h-6 rounded-md bg-[var(--rx-bg)] border border-[var(--rx-accent)] px-1.5 text-[11.5px] font-mono text-[var(--rx-text)]"
                     />
                     <button
                       type="submit"
-                      className="h-5 px-1.5 rounded-md bg-[var(--rx-accent)] text-white text-[10px] font-bold"
+                      className="h-6 px-2 rounded-md bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)] text-[10.5px] font-bold"
                     >
-                      OK
+                      Save
                     </button>
                   </form>
-                </>
-              ) : (
-                <>
-                  <span aria-hidden="true">·</span>
+                ) : (
                   <button
                     type="button"
                     onClick={() => {
-                      if (isMovie) return;
+                      if (isMovie || isWatchLater) return;
                       onStartEditProgress(entry);
                     }}
-                    title={isMovie ? undefined : 'Tap to edit progress'}
-                    className={`font-mono font-medium text-[var(--rx-text)] transition-colors whitespace-nowrap ${
-                      isMovie ? '' : 'hover:text-[var(--rx-accent-text)]'
+                    title={isMovie || isWatchLater ? undefined : 'Tap to edit progress'}
+                    className={`truncate font-mono text-[11.5px] text-[var(--rx-text-muted)] ${
+                      isMovie || isWatchLater ? '' : 'hover:text-[var(--rx-text)] cursor-pointer'
                     }`}
                   >
-                    {isMovie
-                      ? watchedCount >= 1 || entry.status === 'completed'
-                        ? 'Completed'
-                        : 'Unwatched'
-                      : total
-                      ? `${watchedCount} / ${total}${
-                          entry.mediaStatus === 'RELEASING' ? '+' : ''
-                        } ${unit}`
-                      : `${watchedCount} ${unit}`}
+                    {metaLineText}
                   </button>
-                </>
-              )}
-
-              {statusMeta && (
-                <span
-                  className={`px-1.5 py-0.5 rounded-md border text-[9.5px] font-semibold leading-none whitespace-nowrap ${statusMeta.classes}`}
-                >
-                  {statusMeta.label}
-                </span>
-              )}
-
-              {hasNewEp && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.08] text-white/80 text-[9.5px] font-semibold leading-none whitespace-nowrap">
-                  <span
-                    aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] shrink-0"
-                  />
-                  <span>New Ep</span>
-                </span>
-              )}
-
-              {rewatchCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/30 text-amber-300 text-[9.5px] font-semibold leading-none whitespace-nowrap">
-                  {isMovie
-                    ? `Rewatched ×${rewatchCount}`
-                    : isManga || isBook
-                    ? `Reread #${rewatchCount}`
-                    : `Rewatch #${rewatchCount}`}
-                </span>
-              )}
-
-              <WatchlistImdbScoreBadge entry={entry} />
-
-              {entry.mustWatch && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-0.5 text-[10.5px] text-[var(--rx-secondary)] whitespace-nowrap">
-                    <Flame className="w-3 h-3" />
-                    <span>Must</span>
-                  </span>
-                </>
-              )}
-              {!isWatchLater && showAudioMeta && (
-                <AudioAvailabilityBadges
-                  hasSub={hasSubBadge}
-                  hasEng={hasEngBadge}
-                  hasHindi={hasHindiBadge}
-                  className="ml-0.5"
-                />
-              )}
+                )}
+              </div>
             </div>
 
-            {/* Bottom Row: Watch Later = Verified Audio Badges + Start Pill + [⋮]; Active/Completed = Progress Bar + Inline Quick Actions */}
-            {isWatchLater ? (
-              <div className="flex items-center justify-between gap-2 w-full max-w-full min-w-0">
-                <div className="flex items-center gap-1 min-w-0 overflow-hidden">
-                  {showAudioMeta ? (
-                    <AudioAvailabilityBadges
-                      hasSub={hasSubBadge}
-                      hasEng={hasEngBadge}
-                      hasHindi={hasHindiBadge}
-                    />
-                  ) : null}
-                </div>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  {isUnreleased ? (
-                    <span className="h-7 px-2 rounded-lg bg-violet-500/12 border border-violet-400/25 text-violet-300 text-[10.5px] font-semibold flex items-center whitespace-nowrap">
-                      Upcoming
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic(HAPTIC_INCREMENT_MS, hapticsEnabled);
-                        onStartWatching(entry);
-                      }}
-                      className="h-7 px-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.13] border border-white/[0.14] text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
-                    >
-                      <Play className="w-2.5 h-2.5 fill-current shrink-0 text-[var(--rx-accent-bright)]" />
-                      <span>Start</span>
-                    </button>
-                  )}
-
+            {/* Right Controls: snug active-theme +1 Ep / +1 Ch pill + subtle ... */}
+            <div className="flex items-center gap-1 shrink-0">
+              {isWatchLater ? (
+                isUnreleased ? (
+                  <span className="h-7 px-2.5 rounded-full bg-white/[0.06] text-[var(--rx-text-muted)] text-[11px] font-semibold flex items-center whitespace-nowrap">
+                    Soon
+                  </span>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => onOpenMenu(entry)}
-                    aria-label={`Actions for ${entry.title}`}
-                    className="h-7 w-7 rounded-lg bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] flex items-center justify-center"
+                    onClick={() => {
+                      triggerHaptic(HAPTIC_INCREMENT_MS, hapticsEnabled);
+                      onStartWatching(entry);
+                    }}
+                    className="h-8 px-3 rounded-full bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-[var(--rx-accent-ink,#FFFFFF)] text-[11.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors active:scale-[0.97]"
                   >
-                    <MoreVertical className="w-3.5 h-3.5" />
+                    <Play className="w-2.5 h-2.5 fill-current shrink-0" />
+                    <span>Start</span>
                   </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 w-full max-w-full min-w-0">
-                <div className="flex items-center gap-2 flex-1 min-w-0">
-                  <div className="h-1.5 flex-1 min-w-0 rounded-full bg-[var(--rx-bg)] overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-200"
-                      style={{
-                        width: `${pct}%`,
-                        background:
-                          'linear-gradient(90deg, var(--rx-accent) 0%, var(--rx-secondary) 100%)',
-                      }}
-                    />
-                  </div>
-                  <span className="text-[10.5px] font-mono text-[var(--rx-text-muted)] tabular-nums shrink-0 whitespace-nowrap">
-                    {!isMovie && (!total || total <= 0)
-                      ? isBook
-                        ? `Pg ${watchedCount}`
-                        : isManga
-                        ? `Ch ${watchedCount}`
-                        : `Ep ${watchedCount}`
-                      : progressLabel}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  {isUnreleased ? (
-                    <span className="h-7 px-2 rounded-lg bg-violet-500/12 border border-violet-400/25 text-violet-300 text-[10.5px] font-semibold flex items-center whitespace-nowrap">
-                      Upcoming
-                    </span>
-                  ) : !isDone ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic(HAPTIC_INCREMENT_MS, hapticsEnabled);
-                        onIncrement(entry, isOngoing);
-                      }}
-                      className="h-7 px-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.13] border border-white/[0.14] text-white text-[11px] font-semibold flex items-center gap-0.5 whitespace-nowrap cursor-pointer transition-colors"
-                    >
-                      {isMovie ? (
-                        <>
-                          <Check className="w-3 h-3 text-[var(--rx-accent-bright)]" />
-                          <span>Done</span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-[var(--rx-accent-bright)]">+</span>
-                          <span>{isBook ? '1 Pg' : isManga ? '1 Ch' : '1 Ep'}</span>
-                        </>
-                      )}
-                    </button>
-                  ) : (
-                    <div className="h-7 px-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-medium flex items-center gap-1">
+                )
+              ) : isUnreleased ? (
+                <span className="h-7 px-2.5 rounded-full bg-white/[0.06] text-[var(--rx-text-muted)] text-[11px] font-semibold flex items-center whitespace-nowrap">
+                  Soon
+                </span>
+              ) : !isDone ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(HAPTIC_INCREMENT_MS, hapticsEnabled);
+                    onIncrement(entry, isOngoing);
+                  }}
+                  className="h-8 px-3 rounded-full bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-[var(--rx-accent-ink,#FFFFFF)] text-[11.5px] font-semibold inline-flex items-center gap-0.5 whitespace-nowrap cursor-pointer transition-colors active:scale-[0.97]"
+                >
+                  {isMovie ? (
+                    <>
                       <Check className="w-3 h-3" />
                       <span>Done</span>
-                    </div>
+                    </>
+                  ) : (
+                    <span>+1 {unitShort}</span>
                   )}
+                </button>
+              ) : (
+                <span className="h-8 px-2.5 rounded-full bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap">
+                  <Check className="w-3 h-3" />
+                  <span>Done</span>
+                </span>
+              )}
 
-                  <button
-                    type="button"
-                    onClick={() => onOpenMenu(entry)}
-                    aria-label={`Actions for ${entry.title}`}
-                    className="h-7 w-7 rounded-lg bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] flex items-center justify-center"
-                  >
-                    <MoreVertical className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {(selectedCustomList || tags.length > 0) && (
-          <div className="pt-2 mt-2 border-t border-[var(--rx-border)]/70 flex items-center gap-1.5 w-full max-w-full min-w-0 overflow-x-auto no-scrollbar">
-            {selectedCustomList && (
               <button
                 type="button"
-                onClick={() => onToggleCustomList(selectedCustomList.id, entry.anilistId)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-400/30 text-[10.5px] text-rose-400 hover:bg-rose-500/25 whitespace-nowrap shrink-0"
+                onClick={() => onOpenMenu(entry)}
+                aria-label={`Actions for ${entry.title}${selectedCustomList ? ` in ${selectedCustomList.name}` : ''}`}
+                className="h-8 w-8 rounded-full hover:bg-white/[0.08] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] flex items-center justify-center transition-colors cursor-pointer"
               >
-                <X className="w-3 h-3" />
-                <span>Remove</span>
+                <MoreHorizontal className="w-4 h-4" />
               </button>
-            )}
-            {tags.slice(0, 3).map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => onSelectTag(tag)}
-                className="inline-flex items-center px-2 py-0.5 rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] text-[10.5px] text-[var(--rx-text-muted)] hover:text-[var(--rx-accent-text)] whitespace-nowrap shrink-0"
-              >
-                {tag}
-              </button>
-            ))}
-            {tags.length > 3 && (
-              <span className="text-[10px] font-mono text-[var(--rx-text-muted)] shrink-0">
-                +{tags.length - 3}
-              </span>
-            )}
+            </div>
           </div>
-        )}
         </div>
       </div>
     );
   }
 );
 
-export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoExplore}) => {
+export const MyListsView: React.FC<MyListsViewProps> = ({
+  onSelectAnimeId,
+  onGoExplore,
+  initialTarget,
+  onBackToHub,
+}) => {
   const {
     user,
     authReady,
@@ -736,31 +571,16 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
 
   useEffect(() => acquireScope('lists'), [acquireScope]);
 
+  const [listViewMode, setListViewMode] = useState<'hub' | 'detail'>('hub');
   const [activeTab, setActiveTab] = useState<WatchStatus>('watching');
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');
   const [audioFilter, setAudioFilter] = useState<AudioFilterMode>('all');
-  const [audioFiltersOpen, setAudioFiltersOpen] = useState(false);
-  const audioFiltersRef = useRef<HTMLDivElement | null>(null);
+  const [filtersSheetOpen, setFiltersSheetOpen] = useState(false);
+  const [selectedGenreFilter, setSelectedGenreFilter] = useState('');
+  const [releaseStatusFilter, setReleaseStatusFilter] = useState<string>('ALL');
   const dubCacheVersion = useDubCacheVersion();
   const [sortBy, setSortBy] = useState<'recent' | 'az' | 'rating'>('recent');
 
-  useEffect(() => {
-    if (!audioFiltersOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (audioFiltersRef.current && !audioFiltersRef.current.contains(e.target as Node)) {
-        setAudioFiltersOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAudioFiltersOpen(false);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [audioFiltersOpen]);
   const [franchiseView, setFranchiseView] = useState(false);
   const [expandedFranchises, setExpandedFranchises] = useState<Record<string, boolean>>({});
   const [mergingDuplicates, setMergingDuplicates] = useState(false);
@@ -769,8 +589,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const [visibleLimit, setVisibleLimit] = useState(36);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const [newEpsOnly, setNewEpsOnly] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchFocused, setSearchFocused] = useState(false);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [selectedTag, setSelectedTag] = useState<string>('');
   const [selectedCustomListId, setSelectedCustomListId] = useState<string>('');
   const [tagInput, setTagInput] = useState('');
@@ -783,7 +602,6 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
-  const blurTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const [shareUrlModal, setShareUrlModal] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
@@ -804,7 +622,6 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
       if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current);
     };
   }, []);
 
@@ -819,6 +636,38 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     () => customLists.find((l) => l.id === selectedCustomListId) ?? null,
     [customLists, selectedCustomListId]
   );
+
+  useEffect(() => {
+    if (!initialTarget) return;
+    setSelectedGenreFilter('');
+    setReleaseStatusFilter('ALL');
+    setAudioFilter('all');
+    setNewEpsOnly(false);
+    setSelectedTag('');
+    if (initialTarget.kind === 'create') {
+      setShowCreateList(true);
+      setListViewMode('hub');
+      return;
+    }
+    if (initialTarget.kind === 'favorites') {
+      setFavoritesOnly(true);
+      setSelectedCustomListId('');
+      setListViewMode('detail');
+      return;
+    }
+    if (initialTarget.kind === 'custom' && initialTarget.customListId) {
+      setFavoritesOnly(false);
+      setSelectedCustomListId(initialTarget.customListId);
+      setListViewMode('detail');
+      return;
+    }
+    if (initialTarget.kind === 'status' && initialTarget.status) {
+      setFavoritesOnly(false);
+      setSelectedCustomListId('');
+      setActiveTab(initialTarget.status);
+      setListViewMode('detail');
+    }
+  }, [initialTarget]);
 
   useEffect(() => {
     if (selectedCustomListId && !selectedCustomList) {
@@ -837,8 +686,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     activeTab,
     mediaFilter,
     audioFilter,
+    selectedGenreFilter,
+    releaseStatusFilter,
     sortBy,
-    searchQuery,
     selectedTag,
     selectedCustomListId,
     franchiseView,
@@ -864,21 +714,37 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   }, [watchlistArray]);
 
   const scopedList = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     return watchlistArray.filter((item) => {
       if (isEntryBook(item)) return false;
-      if (q && !item.title.toLowerCase().includes(q)) return false;
       if (mediaFilter === 'ALL') return true;
       if (mediaFilter === 'MANGA') return isEntryManga(item);
       if (mediaFilter === 'CINEMA') return isEntryCinema(item);
       return !isEntryManga(item) && !isEntryCinema(item);
     });
-  }, [watchlistArray, mediaFilter, searchQuery]);
+  }, [watchlistArray, mediaFilter]);
+
+  const allNonBookEntries = useMemo(
+    () => watchlistArray.filter((item) => !isEntryBook(item)),
+    [watchlistArray]
+  );
+
+  const availableGenresInList = useMemo(() => {
+    const genreSet = new Set<string>();
+    const source = selectedCustomList
+      ? allNonBookEntries.filter((it) => selectedCustomList.anilistIds.includes(it.anilistId))
+      : scopedList.filter((it) => it.status === activeTab);
+    for (const item of source) {
+      for (const g of item.genres ?? []) {
+        if (g && g.trim()) genreSet.add(g.trim());
+      }
+    }
+    return Array.from(genreSet).sort((a, b) => a.localeCompare(b));
+  }, [allNonBookEntries, scopedList, selectedCustomList, activeTab]);
 
   const availableTags = useMemo(() => {
     const tagSet = new Set<string>();
     for (const item of scopedList) {
-      for (const t of item.customTags ?? []) {
+      for (const t of filterVisibleCustomTags(item.customTags)) {
         if (t.trim()) tagSet.add(t.trim());
       }
     }
@@ -987,19 +853,28 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   );
 
   const filtered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     let list: WatchlistEntry[];
-    if (selectedCustomList) {
+    if (favoritesOnly) {
+      list = scopedList.filter((item) => {
+        if (!isWatchlistFavorite(item)) return false;
+        if (selectedTag && !(item.customTags ?? []).includes(selectedTag)) return false;
+        if (selectedGenreFilter && !(item.genres ?? []).includes(selectedGenreFilter)) return false;
+        if (releaseStatusFilter !== 'ALL' && item.mediaStatus !== releaseStatusFilter) return false;
+        if (!entryMatchesAudio(item)) return false;
+        return true;
+      });
+    } else if (selectedCustomList) {
       const idSet = new Set(selectedCustomList.anilistIds);
       list = watchlistArray.filter((item) => {
         if (isEntryBook(item)) return false;
         if (!idSet.has(item.anilistId)) return false;
-        if (q && !item.title.toLowerCase().includes(q)) return false;
         if (mediaFilter === 'MANGA' && !isEntryManga(item)) return false;
         if (mediaFilter === 'CINEMA' && !isEntryCinema(item)) return false;
         if (mediaFilter === 'ANIME' && (isEntryManga(item) || isEntryCinema(item))) {
           return false;
         }
+        if (selectedGenreFilter && !(item.genres ?? []).includes(selectedGenreFilter)) return false;
+        if (releaseStatusFilter !== 'ALL' && item.mediaStatus !== releaseStatusFilter) return false;
         if (!entryMatchesAudio(item)) return false;
         return true;
       });
@@ -1007,6 +882,8 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       list = scopedList.filter((item) => {
         if (item.status !== activeTab) return false;
         if (selectedTag && !(item.customTags ?? []).includes(selectedTag)) return false;
+        if (selectedGenreFilter && !(item.genres ?? []).includes(selectedGenreFilter)) return false;
+        if (releaseStatusFilter !== 'ALL' && item.mediaStatus !== releaseStatusFilter) return false;
         if (!entryMatchesAudio(item)) return false;
         if (newEpsOnly && activeTab === 'watching') {
           const cap = getKnownAiredCap(item);
@@ -1031,13 +908,15 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     }
     return list;
   }, [
+    favoritesOnly,
     selectedCustomList,
     watchlistArray,
     scopedList,
     activeTab,
     selectedTag,
+    selectedGenreFilter,
+    releaseStatusFilter,
     mediaFilter,
-    searchQuery,
     sortBy,
     newEpsOnly,
     getKnownAiredCap,
@@ -1292,13 +1171,18 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     const nextCount = Math.max(0, entry.episodesWatched - 1);
     const sortedWatched = [...(entry.watchedEpisodeNumbers ?? [])].sort((a, b) => a - b);
     const nextWatched = sortedWatched.slice(0, -1);
+    const nextStatus = resolveWatchStatusOnProgressChange({
+      currentStatus: entry.status,
+      mediaStatus: entry.mediaStatus,
+      nextProgress: nextCount,
+      totalUnits: entry.totalEpisodes,
+      format: entry.format,
+      mediaType: entry.mediaType,
+    });
     await upsertWatchlist(entryToMedia(entry), {
       episodesWatched: nextCount,
       watchedEpisodeNumbers: nextWatched,
-      status:
-        entry.status === 'completed' && entry.totalEpisodes && nextCount < entry.totalEpisodes
-          ? 'watching'
-          : entry.status,
+      status: nextStatus,
     });
   };
 
@@ -1313,29 +1197,30 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         setEditingProgressId(null);
         return;
       }
-      const isMovie = entry.format === 'MOVIE';
       const isOngoing = entry.mediaStatus === 'RELEASING';
-      const cap =
-        computeAvailableEpisodeCap({
-          type: entry.mediaType,
-          mediaType: entry.mediaType,
-          format: entry.format,
-          totalEpisodes: entry.totalEpisodes,
-          mediaStatus: entry.mediaStatus,
-        }) ?? (isMovie ? 1 : null);
+      const cap = computeAvailableEpisodeCap({
+        type: entry.mediaType,
+        mediaType: entry.mediaType,
+        format: entry.format,
+        totalEpisodes: entry.totalEpisodes,
+        mediaStatus: entry.mediaStatus,
+      });
       const clamped = isOngoing
         ? Math.min(20000, Math.max(0, num))
         : cap !== null && cap > 0
         ? Math.min(cap, num)
         : num;
+      const nextStatus = resolveWatchStatusOnProgressChange({
+        currentStatus: entry.status,
+        mediaStatus: entry.mediaStatus,
+        nextProgress: clamped,
+        totalUnits: cap ?? entry.totalEpisodes,
+        format: entry.format,
+        mediaType: entry.mediaType,
+      });
       await upsertWatchlist(entryToMedia(entry), {
         episodesWatched: clamped,
-        status:
-          !isOngoing && cap && cap > 0 && clamped >= cap
-            ? 'completed'
-            : clamped > 0 && (entry.status === 'watch_later' || (isOngoing && entry.status === 'completed'))
-            ? 'watching'
-            : entry.status,
+        status: nextStatus,
       });
       if (mountedRef.current) {
         setEditingProgressId(null);
@@ -1415,386 +1300,525 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   return (
     <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-2 pb-[calc(9.5rem+env(safe-area-inset-bottom,0px))] lg:pb-12">
       {authReady && !user && (
-        <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border border-b border-white/[0.06] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <h2 className="font-display text-base font-semibold text-[var(--rx-text)]">
-              Sign in to back up your watchlist across devices
-            </h2>
-            <p className="text-xs text-[var(--rx-text-muted)]">
-              Your anime, manga &amp; cinema progress, shelves, and custom lists sync automatically to Cloud Firestore and cache offline.
-            </p>
-          </div>
+        <div
+          data-testid="mylists-guest-strip"
+          className="w-full max-w-full min-w-0 box-border flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)]"
+        >
+          <p className="text-xs text-[var(--rx-text-muted)] truncate min-w-0">
+            Sign in to sync your lists across devices
+          </p>
           <button
+            type="button"
             onClick={() =>
               requestSignIn('Sign in to access and sync your personal lists.')
             }
-            className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-white text-sm font-semibold whitespace-nowrap shrink-0"
+            className="rx-pill-cta h-[32px] px-3.5 rounded-full text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.97]"
           >
             Sign In
           </button>
         </div>
       )}
 
-      {/* Row 1: Full-width Smoked-Glass Segmented Pill Category Tabs (All | Anime | Manga | Cinema) */}
-      <div className="w-full max-w-full min-w-0 box-border">
-        <div
-          role="tablist"
-          aria-label="List media categories"
-          className="w-full grid grid-cols-4 items-center gap-0.5 bg-[#0B0C10]/90 border border-white/[0.08] rounded-full p-1 box-border"
-        >
-          {(['ALL', 'ANIME', 'MANGA', 'CINEMA'] as MediaFilter[]).map((key) => {
-            const isSelected = mediaFilter === key;
-            const label =
-              key === 'ALL'
-                ? 'All'
-                : key === 'ANIME'
-                ? 'Anime'
-                : key === 'MANGA'
-                ? 'Manga'
-                : 'Cinema';
-            return (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                onClick={() => setMediaFilter(key)}
-                className={`rx-press-spring min-h-[34px] px-2 rounded-full text-[12.5px] sm:text-[13px] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer border ${
-                  isSelected
-                    ? 'bg-white/[0.14] border-white/[0.18] text-white font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]'
-                    : 'bg-transparent border-transparent text-zinc-400 hover:text-zinc-200 font-medium'
-                }`}
-              >
-                {isSelected && (
-                  <span
-                    aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] shrink-0"
-                  />
-                )}
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {listViewMode === 'hub' ? (
+        /* ===== MY LISTS HUB (Stacked Single-Column Rows: Left Icon Orb + Right 3-Poster Collage) ===== */
+        <div className="space-y-5 pt-1 rx-view-enter">
+          <section className="space-y-2.5">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--rx-text-muted)] px-0.5">
+              Smart Lists
+            </h2>
+            <div data-testid="mylists-smart-rows" className="flex flex-col gap-2.5">
+              {(
+                [
+                  {
+                    key: 'favorites' as const,
+                    label: 'Favorites',
+                    entries: allNonBookEntries.filter((e) => isWatchlistFavorite(e)),
+                    onOpen: () => {
+                      setSelectedCustomListId('');
+                      setNewEpsOnly(false);
+                      setFavoritesOnly(true);
+                      setMediaFilter('ALL');
+                      setSelectedGenreFilter('');
+                      setReleaseStatusFilter('ALL');
+                      setAudioFilter('all');
+                      setListViewMode('detail');
+                    },
+                  },
+                  {
+                    key: 'watching' as const,
+                    label: 'Active',
+                    entries: allNonBookEntries.filter((e) => e.status === 'watching'),
+                    onOpen: () => {
+                      setSelectedCustomListId('');
+                      setNewEpsOnly(false);
+                      setFavoritesOnly(false);
+                      setActiveTab('watching');
+                      setMediaFilter('ALL');
+                      setSelectedGenreFilter('');
+                      setReleaseStatusFilter('ALL');
+                      setAudioFilter('all');
+                      setListViewMode('detail');
+                    },
+                  },
+                  ...(allNonBookEntries.filter((e) => {
+                    if (e.status !== 'watching') return false;
+                    const cap = getKnownAiredCap(e);
+                    return cap !== null && cap > (e.episodesWatched || 0);
+                  }).length > 0
+                    ? [
+                        {
+                          key: 'new_eps' as const,
+                          label: 'New Episodes',
+                          entries: allNonBookEntries.filter((e) => {
+                            if (e.status !== 'watching') return false;
+                            const cap = getKnownAiredCap(e);
+                            return cap !== null && cap > (e.episodesWatched || 0);
+                          }),
+                          accent: true,
+                          onOpen: () => {
+                            setSelectedCustomListId('');
+                            setFavoritesOnly(false);
+                            setActiveTab('watching');
+                            setNewEpsOnly(true);
+                            setMediaFilter('ALL');
+                            setSelectedGenreFilter('');
+                            setReleaseStatusFilter('ALL');
+                            setAudioFilter('all');
+                            setListViewMode('detail');
+                          },
+                        },
+                      ]
+                    : []),
+                  {
+                    key: 'watch_later' as const,
+                    label: 'Watch Later',
+                    entries: allNonBookEntries.filter((e) => e.status === 'watch_later'),
+                    onOpen: () => {
+                      setSelectedCustomListId('');
+                      setNewEpsOnly(false);
+                      setFavoritesOnly(false);
+                      setActiveTab('watch_later');
+                      setMediaFilter('ALL');
+                      setSelectedGenreFilter('');
+                      setReleaseStatusFilter('ALL');
+                      setAudioFilter('all');
+                      setListViewMode('detail');
+                    },
+                  },
+                  {
+                    key: 'completed' as const,
+                    label: 'Completed',
+                    entries: allNonBookEntries.filter((e) => e.status === 'completed'),
+                    onOpen: () => {
+                      setSelectedCustomListId('');
+                      setNewEpsOnly(false);
+                      setFavoritesOnly(false);
+                      setActiveTab('completed');
+                      setMediaFilter('ALL');
+                      setSelectedGenreFilter('');
+                      setReleaseStatusFilter('ALL');
+                      setAudioFilter('all');
+                      setListViewMode('detail');
+                    },
+                  },
+                  {
+                    key: 'dropped' as const,
+                    label: 'Dropped',
+                    entries: allNonBookEntries.filter((e) => e.status === 'dropped'),
+                    onOpen: () => {
+                      setSelectedCustomListId('');
+                      setNewEpsOnly(false);
+                      setFavoritesOnly(false);
+                      setActiveTab('dropped');
+                      setMediaFilter('ALL');
+                      setSelectedGenreFilter('');
+                      setReleaseStatusFilter('ALL');
+                      setAudioFilter('all');
+                      setListViewMode('detail');
+                    },
+                  },
+                ] as {
+                  key: string;
+                  label: string;
+                  entries: WatchlistEntry[];
+                  accent?: boolean;
+                  onOpen: () => void;
+                }[]
+              ).map((card) => {
+                const posters = card.entries
+                  .map((e) => e.coverImage)
+                  .filter((u): u is string => Boolean(u))
+                  .slice(0, 3);
+                const RowIcon =
+                  card.key === 'favorites'
+                    ? Heart
+                    : card.key === 'watching'
+                    ? Play
+                    : card.key === 'new_eps'
+                    ? Bell
+                    : card.key === 'watch_later'
+                    ? Clock
+                    : card.key === 'completed'
+                    ? Check
+                    : Pause;
+                const orbClass =
+                  card.key === 'favorites'
+                    ? 'bg-rose-500/12 text-rose-400 border-[var(--rx-border)]'
+                    : card.key === 'watching' || card.key === 'new_eps'
+                    ? 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] border-[var(--rx-border)]'
+                    : card.key === 'completed'
+                    ? 'bg-emerald-500/12 text-emerald-400 border-[var(--rx-border)]'
+                    : card.key === 'watch_later'
+                    ? 'bg-amber-500/12 text-amber-400 border-[var(--rx-border)]'
+                    : 'bg-white/[0.06] text-[var(--rx-text-muted)] border-[var(--rx-border)]';
+                return (
+                  <button
+                    key={card.key}
+                    type="button"
+                    onClick={card.onOpen}
+                    className="w-full flex items-center gap-3 p-3 rounded-[18px] bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-left transition-colors cursor-pointer active:scale-[0.985]"
+                  >
+                    <div
+                      className={`w-10 h-10 rounded-full border flex items-center justify-center shrink-0 ${orbClass}`}
+                    >
+                      <RowIcon
+                        className={`w-4 h-4 ${
+                          card.key === 'watching'
+                            ? 'fill-current ml-0.5'
+                            : card.key === 'favorites'
+                            ? 'fill-current'
+                            : ''
+                        }`}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        {card.accent && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent)] shrink-0" />
+                        )}
+                        <span className="font-display text-[15px] font-semibold text-[var(--rx-text)] truncate">
+                          {card.label}
+                        </span>
+                      </div>
+                      <span className="text-[12px] font-mono text-[var(--rx-text-muted)] tabular-nums">
+                        {card.entries.length} {card.entries.length === 1 ? 'title' : 'titles'}
+                      </span>
+                    </div>
+                    {posters.length > 0 && (
+                      <div
+                        className="relative h-[48px] shrink-0 flex items-center"
+                        style={{width: `${34 + (posters.length - 1) * 14}px`}}
+                      >
+                        {posters.map((src, idx) => (
+                          <img
+                            key={`${card.key}-p-${idx}`}
+                            src={src}
+                            alt=""
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            className="w-[34px] h-[48px] rounded-[7px] object-cover border border-black/45 shadow-md absolute top-0"
+                            style={{
+                              right: `${(posters.length - 1 - idx) * 14}px`,
+                              zIndex: 3 - idx,
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
+                    <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
 
-      {/* Row 2: Compact Search + Filters + Sort + Collections + Share & Single Horizontal Shelf Strip */}
-      <div className="w-full max-w-full min-w-0 box-border space-y-2">
-        <div className="w-full max-w-full min-w-0 box-border flex flex-row items-center gap-1.5">
-          <div className="relative flex-1 min-w-0 max-w-full box-border">
-            <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onFocus={() => setSearchFocused(true)}
-              onBlur={() => {
-                if (searchQuery.trim().length >= 2) {
-                  addRecentSearch(searchQuery);
-                }
-                if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current);
-                blurTimerRef.current = window.setTimeout(() => {
-                  setSearchFocused(false);
-                  blurTimerRef.current = null;
-                }, 120);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && searchQuery.trim().length >= 2) {
-                  addRecentSearch(searchQuery);
-                  setSearchFocused(false);
-                }
-              }}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter your lists..."
-              className="liquid-glass-input w-full min-h-[36px] rounded-full pl-9 pr-8 text-[13px] text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-            <RecentSearchesDropdown
-              query={searchQuery}
-              focused={searchFocused}
-              onSelect={(term) => {
-                setSearchQuery(term);
-                addRecentSearch(term);
-                setSearchFocused(false);
-              }}
-            />
-          </div>
-          <div className="flex items-center gap-1 shrink-0">
-            {showAudioFilterStrip && (
-              <div ref={audioFiltersRef} className="relative">
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--rx-text-muted)]">
+                Your Collections
+              </h2>
+              {duplicateGroups.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setAudioFiltersOpen((v) => !v)}
-                  aria-expanded={audioFiltersOpen}
-                  aria-haspopup="menu"
-                  aria-label="Filter list by audio language"
-                  className={`liquid-glass-pill w-9 h-9 sm:w-auto sm:px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                    audioFilter !== 'all' || audioFiltersOpen ? 'is-active' : ''
+                  disabled={mergingDuplicates}
+                  onClick={() => {
+                    setMergingDuplicates(true);
+                    void mergeWatchlistDuplicates()
+                      .then((removed) => {
+                        if (removed > 0) {
+                          showToast(
+                            `Merged ${removed} duplicate watchlist ${removed === 1 ? 'entry' : 'entries'} cleanly.`,
+                            'success'
+                          );
+                        }
+                      })
+                      .finally(() => setMergingDuplicates(false));
+                  }}
+                  className="text-[11px] font-semibold text-[var(--rx-accent-text)] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  {mergingDuplicates ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3 h-3" />
+                  )}
+                  <span>Merge {duplicateGroups.length} Duplicates</span>
+                </button>
+              )}
+            </div>
+
+            <div data-testid="mylists-collection-rows" className="flex flex-col gap-2.5">
+              {customLists.map((list) => {
+                const listEntries = allNonBookEntries.filter((e) =>
+                  list.anilistIds.includes(e.anilistId)
+                );
+                const posters = listEntries
+                  .map((e) => e.coverImage)
+                  .filter((u): u is string => Boolean(u))
+                  .slice(0, 3);
+                return (
+                  <div
+                    key={list.id}
+                    className="flex items-center gap-2.5 p-3 rounded-[18px] bg-[var(--rx-surface)] border border-[var(--rx-border)]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCustomListId(list.id);
+                        setNewEpsOnly(false);
+                        setMediaFilter('ALL');
+                        setSelectedGenreFilter('');
+                        setReleaseStatusFilter('ALL');
+                        setAudioFilter('all');
+                        setListViewMode('detail');
+                      }}
+                      className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer active:scale-[0.985]"
+                    >
+                      <div
+                        className="w-10 h-10 rounded-full flex items-center justify-center text-base border border-[var(--rx-border)] shrink-0"
+                        style={{background: `${list.accentColor}22`}}
+                      >
+                        {list.emoji}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-display text-[15px] font-semibold text-[var(--rx-text)] truncate">
+                          {list.name}
+                        </div>
+                        <span className="text-[12px] font-mono text-[var(--rx-text-muted)] tabular-nums">
+                          {list.anilistIds.length} {list.anilistIds.length === 1 ? 'title' : 'titles'}
+                        </span>
+                      </div>
+                      {posters.length > 0 && (
+                        <div
+                          className="relative h-[48px] shrink-0 flex items-center"
+                          style={{width: `${34 + (posters.length - 1) * 14}px`}}
+                        >
+                          {posters.map((src, idx) => (
+                            <img
+                              key={`${list.id}-p-${idx}`}
+                              src={src}
+                              alt=""
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              className="w-[34px] h-[48px] rounded-[7px] object-cover border border-black/45 shadow-md absolute top-0"
+                              style={{
+                                right: `${(posters.length - 1 - idx) * 14}px`,
+                                zIndex: 3 - idx,
+                              }}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </button>
+                    <HoldToDeleteButton
+                      title={`Hold to delete list ${list.name}`}
+                      ariaLabel={`Hold to delete custom list ${list.name}`}
+                      onConfirm={() => {
+                        if (selectedCustomListId === list.id) setSelectedCustomListId('');
+                        void deleteCustomList(list.id);
+                      }}
+                      className="h-8 w-8 rounded-full text-[var(--rx-text-muted)] hover:text-rose-400 flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </HoldToDeleteButton>
+                  </div>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => setShowCreateList(true)}
+                className="w-full min-h-[58px] flex items-center justify-center gap-2 p-3 rounded-[18px] border border-dashed border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-accent-text)] font-semibold text-[13.5px] transition-colors cursor-pointer active:scale-[0.985]"
+              >
+                <Plus className="w-4 h-4" />
+                <span>New List</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : (
+        /* ===== OPENED LIST DETAIL VIEW ===== */
+        <div className="space-y-3 pt-1 rx-drill-enter">
+          {/* Header: <- List Name + Share & Collections icon orbs */}
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setListViewMode('hub');
+                  setNewEpsOnly(false);
+                  setFavoritesOnly(false);
+                  setSelectedCustomListId('');
+                  setSelectedGenreFilter('');
+                  setReleaseStatusFilter('ALL');
+                  setAudioFilter('all');
+                  onBackToHub?.();
+                }}
+                aria-label={onBackToHub ? 'Back to Profile & Lists' : 'Back to My Lists'}
+                className="w-9 h-9 rounded-full bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] flex items-center justify-center shrink-0 cursor-pointer active:scale-[0.96]"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <div className="min-w-0">
+                <h2 className="font-display text-[17px] font-bold text-[var(--rx-text)] truncate leading-tight">
+                  {selectedCustomList
+                    ? `${selectedCustomList.emoji} ${selectedCustomList.name}`
+                    : favoritesOnly
+                    ? 'Favorites'
+                    : newEpsOnly
+                    ? 'New Episodes'
+                    : listTabs.find((t) => t.value === activeTab)?.label ?? 'My List'}
+                </h2>
+                <span className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums">
+                  {filtered.length} {filtered.length === 1 ? 'title' : 'titles'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setFranchiseView((v) => !v)}
+                title="Group seasons, movies & sequels by franchise"
+                aria-label="Toggle Collections view"
+                aria-pressed={franchiseView}
+                className={`w-9 h-9 rounded-full border inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                  franchiseView
+                    ? 'bg-[var(--rx-accent)] border-transparent text-[var(--rx-accent-ink,#FFFFFF)]'
+                    : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleShareCurrentShelf}
+                disabled={filtered.length === 0}
+                aria-label="Share current shelf"
+                title="Share current shelf"
+                className="w-9 h-9 rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] inline-flex items-center justify-center disabled:opacity-45 shrink-0 cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Single Compact Control Row: All | Anime | Manga | Cinema + Filter sheet + Sort */}
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="rx-momentum-x flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {(['ALL', 'ANIME', 'MANGA', 'CINEMA'] as MediaFilter[]).map((key) => {
+                const isSelected = mediaFilter === key;
+                const label =
+                  key === 'ALL'
+                    ? 'All'
+                    : key === 'ANIME'
+                    ? 'Anime'
+                    : key === 'MANGA'
+                    ? 'Manga'
+                    : 'Cinema';
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setMediaFilter(key)}
+                    className={`min-h-[32px] px-3 rounded-full text-[12px] font-semibold shrink-0 whitespace-nowrap transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)]'
+                        : 'bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setFiltersSheetOpen(true)}
+                aria-label="Open list filters"
+                className={`relative w-9 h-9 rounded-full border inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                  selectedGenreFilter || releaseStatusFilter !== 'ALL' || audioFilter !== 'all'
+                    ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)]'
+                    : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                {(selectedGenreFilter || releaseStatusFilter !== 'ALL' || audioFilter !== 'all') && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent)] absolute top-1.5 right-1.5" />
+                )}
+              </button>
+              <ObsidianSortSelect
+                value={sortBy}
+                options={[
+                  {value: 'recent', label: 'Recent'},
+                  {value: 'az', label: 'A–Z'},
+                  {value: 'rating', label: 'Rating'},
+                ]}
+                ariaLabel="Sort my list"
+                align="right"
+                className="min-h-[34px]"
+                onChange={(val) => setSortBy(val)}
+              />
+            </div>
+          </div>
+
+          {!selectedCustomList && availableTags.length > 0 && (
+            <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+              <button
+                type="button"
+                onClick={() => setSelectedTag('')}
+                className={`min-h-[28px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors cursor-pointer ${
+                  selectedTag === ''
+                    ? 'bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)]'
+                    : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
+                }`}
+              >
+                All
+              </button>
+              {availableTags.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setSelectedTag(selectedTag === tag ? '' : tag)}
+                  className={`min-h-[28px] px-2.5 rounded-full text-[11px] font-semibold shrink-0 transition-colors cursor-pointer ${
+                    selectedTag === tag
+                      ? 'bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)]'
+                      : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
                   }`}
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">
-                    {audioFilter === 'all'
-                      ? 'Filters'
-                      : audioFilter === 'sub'
-                      ? 'Sub'
-                      : audioFilter === 'eng_dub'
-                      ? 'Eng Dub'
-                      : 'Hindi Dub'}
-                  </span>
-                  {audioFilter !== 'all' && (
-                    <span
-                      aria-hidden="true"
-                      className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] shrink-0 sm:hidden absolute top-1.5 right-1.5"
-                    />
-                  )}
+                  {tag}
                 </button>
-                {audioFiltersOpen && (
-                  <div
-                    role="menu"
-                    aria-label="Audio language filter"
-                    className="absolute right-0 top-[calc(100%+8px)] z-50 w-[264px] rounded-2xl bg-[#14161F]/90 backdrop-blur-2xl border border-white/[0.18] shadow-2xl p-3 space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                        Audio / Language
-                      </span>
-                      {audioFilter !== 'all' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAudioFilter('all');
-                            setAudioFiltersOpen(false);
-                          }}
-                          className="text-[11px] font-medium text-zinc-300 hover:text-white"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
-                    <AudioFilterPills
-                      value={audioFilter}
-                      onChange={(mode) => {
-                        setAudioFilter(mode);
-                        setAudioFiltersOpen(false);
-                      }}
-                      compact
-                      ariaLabel="Filter list by verified audio language"
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-            <ObsidianSortSelect
-              value={sortBy}
-              options={[
-                {value: 'recent', label: 'Recent'},
-                {value: 'az', label: 'A–Z'},
-                {value: 'rating', label: 'Rating'},
-              ]}
-              ariaLabel="Sort my list"
-              align="right"
-              className="min-h-[36px]"
-              onChange={(val) => setSortBy(val)}
-            />
-            <button
-              type="button"
-              onClick={() => setFranchiseView((v) => !v)}
-              title="Group seasons, movies & sequels by franchise"
-              aria-label="Toggle Collections view"
-              aria-pressed={franchiseView}
-              className={`liquid-glass-pill w-9 h-9 inline-flex items-center justify-center shrink-0 cursor-pointer relative ${
-                franchiseView ? 'is-active' : ''
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5 shrink-0" />
-              {franchiseView && (
-                <span
-                  aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] absolute top-1.5 right-1.5"
-                />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={handleShareCurrentShelf}
-              disabled={filtered.length === 0}
-              aria-label="Share current shelf"
-              title="Share current shelf"
-              className="liquid-glass-pill w-9 h-9 inline-flex items-center justify-center disabled:opacity-45 shrink-0 cursor-pointer"
-            >
-              <Share2 className="w-3.5 h-3.5 text-white/85 shrink-0" />
-            </button>
-          </div>
-        </div>
-
-        {duplicateGroups.length > 0 && (
-          <div className="flex items-center justify-end">
-            <button
-              type="button"
-              disabled={mergingDuplicates}
-              onClick={() => {
-                setMergingDuplicates(true);
-                void mergeWatchlistDuplicates()
-                  .then((removed) => {
-                    if (removed > 0) {
-                      showToast(
-                        `Merged ${removed} duplicate watchlist ${removed === 1 ? 'entry' : 'entries'} cleanly.`,
-                        'success'
-                      );
-                    }
-                  })
-                  .finally(() => setMergingDuplicates(false));
-              }}
-              title="Merge duplicate entries"
-              className="min-h-[30px] px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.14] text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition whitespace-nowrap cursor-pointer"
-            >
-              {mergingDuplicates ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : (
-                <Sparkles className="w-3 h-3 text-[var(--rx-accent-bright)]" />
-              )}
-              <span>Merge Duplicates ({duplicateGroups.length})</span>
-            </button>
-          </div>
-        )}
-
-        <div className="rx-momentum-x rx-edge-fade-r w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-          {listTabs.map((tab) => {
-            const isActive = !selectedCustomList && activeTab === tab.value;
-            return (
-              <button
-                key={tab.value}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => {
-                  setSelectedCustomListId('');
-                  setActiveTab(tab.value);
-                }}
-                className={`liquid-glass-pill min-h-[32px] px-3 text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer ${
-                  isActive ? 'is-active rx-toggle-squash' : ''
-                }`}
-              >
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] shrink-0"
-                  />
-                )}
-                <span>{tab.label}</span>
-                <span className="font-mono text-[10px] opacity-80 tabular-nums">
-                  {franchiseView ? franchiseStatusCounts[tab.value] : counts[tab.value]}
-                </span>
-              </button>
-            );
-          })}
-
-          {!selectedCustomList && activeTab === 'watching' && newEpsCount > 0 && (
-            <button
-              type="button"
-              onClick={() => setNewEpsOnly((prev) => !prev)}
-              aria-pressed={newEpsOnly}
-              className={`liquid-glass-pill min-h-[32px] px-3 text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer ${
-                newEpsOnly ? 'is-active' : 'text-white/80'
-              }`}
-            >
-              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] shrink-0" />
-              <span>New Eps ({newEpsCount})</span>
-            </button>
+              ))}
+            </div>
           )}
-
-          {customLists.map((list) => {
-            const isSelected = selectedCustomListId === list.id;
-            return (
-              <div
-                key={list.id}
-                className={`liquid-glass-pill inline-flex items-center shrink-0 overflow-hidden ${
-                  isSelected ? 'is-active' : ''
-                }`}
-                style={{
-                  borderColor: isSelected ? list.accentColor : undefined,
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setSelectedCustomListId(isSelected ? '' : list.id)}
-                  className="min-h-[32px] pl-3 pr-2 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <span>{list.emoji}</span>
-                  <span>{list.name}</span>
-                  <span className="font-mono text-[11px] opacity-75">({list.anilistIds.length})</span>
-                </button>
-                <HoldToDeleteButton
-                  title={`Hold to delete list ${list.name}`}
-                  ariaLabel={`Hold to delete custom list ${list.name}`}
-                  onConfirm={() => {
-                    if (selectedCustomListId === list.id) setSelectedCustomListId('');
-                    void deleteCustomList(list.id);
-                  }}
-                  className="min-h-[32px] px-2 text-zinc-400 hover:text-rose-300 border-l border-white/[0.12] cursor-pointer"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </HoldToDeleteButton>
-              </div>
-            );
-          })}
-
-          <button
-            type="button"
-            onClick={() => setShowCreateList(true)}
-            className="liquid-glass-pill min-h-[32px] px-3 text-xs font-semibold text-[var(--rx-accent-text)] inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New List</span>
-          </button>
-        </div>
-
-      </div>
-
-      {!selectedCustomList && availableTags.length > 0 && (
-        <div className="w-full max-w-full min-w-0 box-border flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--rx-text-muted)] shrink-0">
-            <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-            <span>Tags:</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => setSelectedTag('')}
-            className={`min-h-[32px] px-2.5 rounded-xl text-xs font-medium shrink-0 transition-colors ${
-              selectedTag === ''
-                ? 'rx-pill-cta text-white'
-                : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
-            }`}
-          >
-            All
-          </button>
-          {availableTags.map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              onClick={() => setSelectedTag(selectedTag === tag ? '' : tag)}
-              className={`min-h-[32px] px-2.5 rounded-xl text-xs font-medium shrink-0 transition-colors ${
-                selectedTag === tag
-                  ? 'bg-[var(--rx-secondary)] text-white'
-                  : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
-              }`}
-            >
-              {tag}
-            </button>
-          ))}
         </div>
       )}
 
-      {/* List Items */}
-      {!authReady && watchlistArray.length === 0 ? (
+      {/* List Items (only rendered in detail view) */}
+      {listViewMode === 'hub' ? null : !authReady && watchlistArray.length === 0 ? (
         <MiniSkeletonLoader label="Syncing your vault…" size={92} />
       ) : franchiseView ? (
         franchiseGroups.length === 0 ? (
@@ -1816,7 +1840,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           <div className="px-1 pb-2 text-[11px] text-zinc-400 font-mono tabular-nums">
             {franchiseGroups.length} Franchises · {totalGroupedEntries} Entries
           </div>
-          <div className="w-full max-w-full min-w-0 box-border grid grid-cols-1 md:grid-cols-2 md:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
+          <div className="w-full max-w-full min-w-0 box-border grid grid-cols-1 md:grid-cols-2 md:gap-x-6 gap-y-1">
             {visibleFranchiseGroups.map((group) => {
               const expanded = Boolean(expandedFranchises[group.key]);
               const primary = group.primaryEntry;
@@ -1968,13 +1992,26 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                             </button>
                             <button
                               type="button"
+                              disabled={isProgressIncrementDisabled({
+                                mediaStatus: sub.mediaStatus,
+                                currentProgress: sub.episodesWatched,
+                                totalUnits: sub.totalEpisodes,
+                                format: sub.format,
+                              })}
                               onClick={() => {
                                 triggerHaptic(HAPTIC_INCREMENT_MS, preferences.hapticsEnabled !== false);
                                 void incrementEpisode(sub, {isReleasing: subIsOngoing});
                               }}
-                              className="min-h-[28px] px-2 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-[var(--rx-accent-text)] shrink-0"
+                              className="min-h-[28px] px-2 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-[var(--rx-accent-text)] shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
                             >
-                              +1 {subUnit}
+                              {isProgressIncrementDisabled({
+                                mediaStatus: sub.mediaStatus,
+                                currentProgress: sub.episodesWatched,
+                                totalUnits: sub.totalEpisodes,
+                                format: sub.format,
+                              })
+                                ? 'Done'
+                                : `+1 ${subUnit}`}
                             </button>
                           </div>
                         );
@@ -2035,7 +2072,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         </div>
       ) : (
         <>
-          <div className="w-full max-w-full min-w-0 box-border grid grid-cols-1 md:grid-cols-2 md:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
+          <div className="w-full max-w-full min-w-0 box-border grid grid-cols-1 md:grid-cols-2 gap-1 md:gap-x-5">
             {visibleFiltered.map((entry) => (
               <WatchlistEntryCard
                 key={entry.anilistId}
@@ -2073,6 +2110,114 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           )}
         </>
       )}
+
+      {/* Opaque Bottom Sheet Filters for Opened List */}
+      <ObsidianBottomSheet
+        open={filtersSheetOpen}
+        title="Filter List"
+        ariaLabel="Filter list options"
+        onClose={() => setFiltersSheetOpen(false)}
+      >
+        <div className="space-y-5">
+          {showAudioFilterStrip && (
+            <div className="space-y-2">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--rx-text-muted)]">
+                Audio / Language
+              </span>
+              <AudioFilterPills
+                value={audioFilter}
+                onChange={(mode) => setAudioFilter(mode)}
+                compact
+                ariaLabel="Filter list by verified audio language"
+              />
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--rx-text-muted)]">
+              Release Status
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {[
+                {value: 'ALL', label: 'All'},
+                {value: 'RELEASING', label: 'Ongoing'},
+                {value: 'FINISHED', label: 'Finished'},
+                {value: 'NOT_YET_RELEASED', label: 'Upcoming'},
+                {value: 'HIATUS', label: 'Hiatus'},
+              ].map((st) => (
+                <button
+                  key={st.value}
+                  type="button"
+                  onClick={() => setReleaseStatusFilter(st.value)}
+                  className={`min-h-[34px] px-3 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
+                    releaseStatusFilter === st.value
+                      ? 'bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)]'
+                      : 'bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text-muted)]'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {availableGenresInList.length > 0 && (
+            <div className="space-y-2">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--rx-text-muted)]">
+                Genres in this List
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedGenreFilter('')}
+                  className={`min-h-[32px] px-3 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
+                    selectedGenreFilter === ''
+                      ? 'bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)]'
+                      : 'bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text-muted)]'
+                  }`}
+                >
+                  All Genres
+                </button>
+                {availableGenresInList.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setSelectedGenreFilter(selectedGenreFilter === g ? '' : g)}
+                    className={`min-h-[32px] px-3 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
+                      selectedGenreFilter === g
+                        ? 'bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)]'
+                        : 'bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text-muted)]'
+                    }`}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setAudioFilter('all');
+                setReleaseStatusFilter('ALL');
+                setSelectedGenreFilter('');
+              }}
+              className="flex-1 min-h-[42px] rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[13px] font-semibold text-[var(--rx-text)] cursor-pointer"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => setFiltersSheetOpen(false)}
+              className="flex-1 min-h-[42px] rounded-full bg-[var(--rx-accent)] text-[13px] font-semibold text-[var(--rx-accent-ink,#FFFFFF)] cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </ObsidianBottomSheet>
 
       {/* Card Action Menu Sheet (Portal z-[100]) */}
       {menuEntry &&
@@ -2211,9 +2356,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               {/* Personal Tags Manager */}
               <div className="space-y-2 pt-2 border-t border-[var(--rx-border)]">
                 <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Personal Tags</div>
-                {(menuEntry.customTags ?? []).length > 0 && (
+                {filterVisibleCustomTags(menuEntry.customTags).length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
-                    {(menuEntry.customTags ?? []).map((tag) => (
+                    {filterVisibleCustomTags(menuEntry.customTags).map((tag) => (
                       <span
                         key={tag}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] text-[11px] text-[var(--rx-text)]"
@@ -2296,16 +2441,18 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                         onClick={() => {
                           if (lockedTab) return;
                           const fillCount =
-                            tab.value === 'completed' &&
-                            menuEntry.totalEpisodes &&
-                            menuEntry.totalEpisodes > 0
-                              ? menuEntry.totalEpisodes
-                              : menuEntry.format === 'MOVIE' && tab.value === 'completed'
-                              ? 1
+                            tab.value === 'completed'
+                              ? resolveProgressOnManualStatusChange({
+                                  nextStatus: tab.value,
+                                  mediaStatus: menuEntry.mediaStatus,
+                                  currentProgress: menuEntry.episodesWatched,
+                                  totalUnits: menuEntry.totalEpisodes,
+                                  format: menuEntry.format,
+                                })
                               : undefined;
                           void upsertWatchlist(entryToMedia(menuEntry), {
                             status: tab.value,
-                            ...(fillCount !== undefined ? {episodesWatched: fillCount} : {}),
+                            ...(fillCount && fillCount > 0 ? {episodesWatched: fillCount} : {}),
                           });
                           setMenuEntry(null);
                         }}

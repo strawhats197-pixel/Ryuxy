@@ -61,11 +61,11 @@ const RAW_APP_VERSION = (import.meta.env?.VITE_APP_VERSION || 'v3.3.3').trim();
 const CLEAN_APP_VERSION = RAW_APP_VERSION.replace(/^v/i, '');
 export const APP_VERSION = CLEAN_APP_VERSION ? `v${CLEAN_APP_VERSION}` : 'v3.3.3';
 export const BUILD_DATE = (import.meta.env?.VITE_BUILD_DATE || '2026-12-09').trim();
-const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_MODEL = 'gemini-2.5-flash';
 const GEMINI_FALLBACK_MODELS = [
-  'gemini-3.5-flash-lite',
-  'gemini-3.5-flash',
+  'gemini-2.5-flash',
   'gemini-2.5-flash-lite',
+  'gemini-3.5-flash-lite',
 ] as const;
 
 export function getGeminiFallbackCandidates(preferred?: string): string[] {
@@ -94,11 +94,11 @@ export const AI_PROVIDER_CONFIGS: Record<Exclude<AIProviderId, 'auto'>, AIProvid
     id: 'gemini',
     label: 'Google Gemini',
     placeholder: 'AIza...',
-    defaultModel: 'gemini-3.5-flash-lite',
+    defaultModel: 'gemini-2.5-flash',
     models: [
-      {id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (Fast)'},
-      {id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash'},
-      {id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite'},
+      {id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Recommended)'},
+      {id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite (Fast)'},
+      {id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite'},
       {id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro'},
     ],
   },
@@ -196,10 +196,9 @@ export interface DisplayScaleOption {
 }
 
 export const DISPLAY_SCALE_OPTIONS: DisplayScaleOption[] = [
-  {id: 'compact', label: 'Compact', percentLabel: '85%', fontSizePx: '13.5px', hint: 'Denser view'},
-  {id: 'cozy', label: 'Cozy', percentLabel: '92%', fontSizePx: '14.5px', hint: 'Mobile default'},
-  {id: 'standard', label: 'Standard', percentLabel: '100%', fontSizePx: '16px', hint: 'Default'},
-  {id: 'large', label: 'Large', percentLabel: '108%', fontSizePx: '17.2px', hint: 'Easier reading'},
+  {id: 'compact', label: 'Compact', percentLabel: '75%', fontSizePx: '12px', hint: 'Maximum density'},
+  {id: 'cozy', label: 'Cozy', percentLabel: '85%', fontSizePx: '13.6px', hint: 'Balanced mobile'},
+  {id: 'standard', label: 'Default', percentLabel: '100%', fontSizePx: '16px', hint: 'Full scale'},
 ];
 
 export function getDefaultDisplayScale(): DisplayScalePreset {
@@ -210,6 +209,7 @@ export function getDefaultDisplayScale(): DisplayScalePreset {
 }
 
 export function normalizeDisplayScale(raw: unknown): DisplayScalePreset {
+  if (raw === 'large') return 'standard';
   if (typeof raw === 'string' && DISPLAY_SCALE_OPTIONS.some((o) => o.id === raw)) {
     return raw as DisplayScalePreset;
   }
@@ -220,12 +220,14 @@ export function getStoredDisplayScale(): DisplayScalePreset {
   if (typeof window === 'undefined') return 'standard';
   try {
     const direct = localStorage.getItem(DISPLAY_SCALE_STORAGE_KEY);
+    if (direct === 'large') return 'standard';
     if (direct && DISPLAY_SCALE_OPTIONS.some((o) => o.id === direct)) {
       return direct as DisplayScalePreset;
     }
     const rawPrefs = localStorage.getItem('ryuxy_preferences_v1');
     if (rawPrefs) {
       const parsed = JSON.parse(rawPrefs) as {displayScale?: unknown};
+      if (parsed?.displayScale === 'large') return 'standard';
       if (typeof parsed?.displayScale === 'string' && DISPLAY_SCALE_OPTIONS.some((o) => o.id === parsed.displayScale)) {
         return parsed.displayScale as DisplayScalePreset;
       }
@@ -242,6 +244,10 @@ export function applyDisplayScaleToDocument(scale?: DisplayScalePreset): Display
     const opt = DISPLAY_SCALE_OPTIONS.find((o) => o.id === normalized) ?? DISPLAY_SCALE_OPTIONS[2];
     document.documentElement.dataset.displayScale = opt.id;
     document.documentElement.style.fontSize = opt.fontSizePx;
+    document.documentElement.style.setProperty(
+      '--rx-density-scale',
+      opt.id === 'compact' ? '0.82' : opt.id === 'cozy' ? '0.91' : '1'
+    );
   }
   return normalized;
 }
@@ -467,7 +473,7 @@ async function fetchJsonWithWakeRetry<T>(
       const res = await fetch(apiUrl(path), {
         ...init,
         headers,
-        signal: AbortSignal.timeout(22000),
+        signal: AbortSignal.timeout(30000),
       });
       const isColdStartStatus = res.status === 502 || res.status === 503 || res.status === 504;
       const text = await res.text();
@@ -654,106 +660,6 @@ export function getContrastInkForHex(hex: string): '#0A0C12' | '#FFFFFF' {
 }
 
 export const THEME_OPTIONS: ThemeOption[] = [
-  // ===== DEFAULT DARK (7) =====
-  buildThemeOption({
-    id: 'obsidian_ruby',
-    mode: 'slate',
-    name: 'Obsidian Ruby',
-    subtitle: 'Velvet obsidian, ruby & rose',
-    bgHex: '#07080F',
-    sidebarHex: '#0B0C15',
-    surfaceHex: '#10121E',
-    surfaceHoverHex: '#191C2E',
-    accentHex: '#E11D48',
-    accentHoverHex: '#BE123C',
-    secondaryHex: '#FB7185',
-    accentInkHex: '#FFFFFF',
-  }),
-  buildThemeOption({
-    id: 'midnight_sapphire',
-    mode: 'slate',
-    name: 'Midnight Sapphire',
-    subtitle: 'Deep navy, sapphire & sky',
-    bgHex: '#050914',
-    sidebarHex: '#080E1E',
-    surfaceHex: '#0D152B',
-    surfaceHoverHex: '#142042',
-    accentHex: '#3B82F6',
-    accentHoverHex: '#2563EB',
-    secondaryHex: '#38BDF8',
-    accentInkHex: '#FFFFFF',
-  }),
-  buildThemeOption({
-    id: 'royal_amethyst',
-    mode: 'slate',
-    name: 'Royal Amethyst',
-    subtitle: 'Night plum, amethyst & lilac',
-    bgHex: '#090613',
-    sidebarHex: '#0E091C',
-    surfaceHex: '#140E27',
-    surfaceHoverHex: '#1F153B',
-    accentHex: '#9333EA',
-    accentHoverHex: '#7E22CE',
-    secondaryHex: '#C084FC',
-    accentInkHex: '#FFFFFF',
-  }),
-  buildThemeOption({
-    id: 'solar_amber',
-    mode: 'slate',
-    name: 'Solar Amber',
-    subtitle: 'Espresso dark, amber & gold',
-    bgHex: '#0D0906',
-    sidebarHex: '#130D08',
-    surfaceHex: '#18110B',
-    surfaceHoverHex: '#241910',
-    accentHex: '#F59E0B',
-    accentHoverHex: '#D97706',
-    secondaryHex: '#FBBF24',
-    accentInkHex: '#0A0C12',
-  }),
-  buildThemeOption({
-    id: 'imperial_emerald',
-    mode: 'slate',
-    name: 'Imperial Emerald',
-    subtitle: 'Forest night, emerald & mint',
-    bgHex: '#050C09',
-    sidebarHex: '#08120E',
-    surfaceHex: '#0D1A14',
-    surfaceHoverHex: '#13271E',
-    accentHex: '#10B981',
-    accentHoverHex: '#059669',
-    secondaryHex: '#34D399',
-    accentInkHex: '#FFFFFF',
-  }),
-  buildThemeOption({
-    id: 'celestial_indigo',
-    mode: 'slate',
-    name: 'Celestial Indigo',
-    subtitle: 'Twilight slate, indigo & periwinkle',
-    bgHex: '#070917',
-    sidebarHex: '#0B0E22',
-    surfaceHex: '#111530',
-    surfaceHoverHex: '#192046',
-    accentHex: '#6366F1',
-    accentHoverHex: '#4F46E5',
-    secondaryHex: '#818CF8',
-    accentInkHex: '#FFFFFF',
-  }),
-  buildThemeOption({
-    id: 'scorched_vermilion',
-    mode: 'slate',
-    name: 'Scorched Vermilion',
-    subtitle: 'Basalt dark, vermilion & ember',
-    bgHex: '#0C0605',
-    sidebarHex: '#120907',
-    surfaceHex: '#190D0A',
-    surfaceHoverHex: '#26140F',
-    accentHex: '#EF4444',
-    accentHoverHex: '#DC2626',
-    secondaryHex: '#F97316',
-    accentInkHex: '#FFFFFF',
-  }),
-
   // ===== AMOLED BLACK (7) =====
   buildThemeOption({
     id: 'platinum_noir',
@@ -957,54 +863,70 @@ export const THEME_OPTIONS: ThemeOption[] = [
 ];
 
 export const DEFAULT_THEME_BY_MODE: Record<BgMode, ThemeId> = {
-  slate: 'obsidian_ruby',
   amoled: 'platinum_noir',
   light: 'porcelain_rose',
 };
 
 export const THEME_BY_MODE_STORAGE_KEY = 'ryuxy_theme_by_mode_v1';
 
+/** Coerces legacy bg modes ('slate', 'midnight', 'obsidian', etc.) into the 2-mode system. */
+export function normalizeBgMode(mode: unknown): BgMode {
+  return mode === 'light' ? 'light' : 'amoled';
+}
+
 const LEGACY_THEME_MAP: Record<string, Record<BgMode, ThemeId>> = {
-  crimson: {slate: 'obsidian_ruby', amoled: 'blood_crimson', light: 'porcelain_rose'},
-  shadow_monarch: {slate: 'midnight_sapphire', amoled: 'arctic_ice', light: 'glacial_sapphire'},
-  neon_blue: {slate: 'midnight_sapphire', amoled: 'arctic_ice', light: 'glacial_sapphire'},
-  hollow_purple: {slate: 'royal_amethyst', amoled: 'monarch_violet', light: 'wisteria_violet'},
-  violet: {slate: 'royal_amethyst', amoled: 'monarch_violet', light: 'wisteria_violet'},
-  sun_breathing: {slate: 'solar_amber', amoled: 'molten_gold', light: 'burnished_amber'},
-  cursed_sukuna: {slate: 'solar_amber', amoled: 'molten_gold', light: 'burnished_amber'},
-  gold: {slate: 'solar_amber', amoled: 'molten_gold', light: 'burnished_amber'},
-  zoro_enma: {slate: 'imperial_emerald', amoled: 'neon_jade', light: 'forest_emerald'},
-  emerald: {slate: 'imperial_emerald', amoled: 'neon_jade', light: 'forest_emerald'},
-  jade_pulse: {slate: 'imperial_emerald', amoled: 'neon_jade', light: 'forest_emerald'},
-  arctic_harbor: {slate: 'imperial_emerald', amoled: 'electric_cyan', light: 'glacial_sapphire'},
-  gear_5_dawn: {slate: 'celestial_indigo', amoled: 'arctic_ice', light: 'glacial_sapphire'},
-  midnight_fern: {slate: 'celestial_indigo', amoled: 'monarch_violet', light: 'wisteria_violet'},
-  gear_5: {slate: 'celestial_indigo', amoled: 'arctic_ice', light: 'glacial_sapphire'},
-  sukuna_shrine: {slate: 'scorched_vermilion', amoled: 'blood_crimson', light: 'scarlet_coral'},
-  aizen_eclipse: {slate: 'scorched_vermilion', amoled: 'monarch_violet', light: 'wisteria_violet'},
-  astral_lavender: {slate: 'royal_amethyst', amoled: 'monarch_violet', light: 'wisteria_violet'},
-  lavender_fog: {slate: 'royal_amethyst', amoled: 'monarch_violet', light: 'wisteria_violet'},
-  'obsidian-noir': {slate: 'obsidian_ruby', amoled: 'platinum_noir', light: 'architectural_ink'},
-  obsidian_noir: {slate: 'obsidian_ruby', amoled: 'platinum_noir', light: 'architectural_ink'},
-  sakura: {slate: 'obsidian_ruby', amoled: 'platinum_noir', light: 'architectural_ink'},
+  // Former Default Dark ("slate") IDs migrated cleanly into AMOLED / Light
+  obsidian_ruby: {amoled: 'blood_crimson', light: 'porcelain_rose'},
+  midnight_sapphire: {amoled: 'arctic_ice', light: 'glacial_sapphire'},
+  royal_amethyst: {amoled: 'monarch_violet', light: 'wisteria_violet'},
+  solar_amber: {amoled: 'molten_gold', light: 'burnished_amber'},
+  imperial_emerald: {amoled: 'neon_jade', light: 'forest_emerald'},
+  celestial_indigo: {amoled: 'arctic_ice', light: 'glacial_sapphire'},
+  scorched_vermilion: {amoled: 'blood_crimson', light: 'scarlet_coral'},
+  // Older legacy IDs
+  crimson: {amoled: 'blood_crimson', light: 'porcelain_rose'},
+  shadow_monarch: {amoled: 'arctic_ice', light: 'glacial_sapphire'},
+  neon_blue: {amoled: 'arctic_ice', light: 'glacial_sapphire'},
+  hollow_purple: {amoled: 'monarch_violet', light: 'wisteria_violet'},
+  violet: {amoled: 'monarch_violet', light: 'wisteria_violet'},
+  sun_breathing: {amoled: 'molten_gold', light: 'burnished_amber'},
+  cursed_sukuna: {amoled: 'molten_gold', light: 'burnished_amber'},
+  gold: {amoled: 'molten_gold', light: 'burnished_amber'},
+  zoro_enma: {amoled: 'neon_jade', light: 'forest_emerald'},
+  emerald: {amoled: 'neon_jade', light: 'forest_emerald'},
+  jade_pulse: {amoled: 'neon_jade', light: 'forest_emerald'},
+  arctic_harbor: {amoled: 'electric_cyan', light: 'glacial_sapphire'},
+  gear_5_dawn: {amoled: 'arctic_ice', light: 'glacial_sapphire'},
+  midnight_fern: {amoled: 'monarch_violet', light: 'wisteria_violet'},
+  gear_5: {amoled: 'arctic_ice', light: 'glacial_sapphire'},
+  sukuna_shrine: {amoled: 'blood_crimson', light: 'scarlet_coral'},
+  aizen_eclipse: {amoled: 'monarch_violet', light: 'wisteria_violet'},
+  astral_lavender: {amoled: 'monarch_violet', light: 'wisteria_violet'},
+  lavender_fog: {amoled: 'monarch_violet', light: 'wisteria_violet'},
+  'obsidian-noir': {amoled: 'platinum_noir', light: 'architectural_ink'},
+  obsidian_noir: {amoled: 'platinum_noir', light: 'architectural_ink'},
+  sakura: {amoled: 'platinum_noir', light: 'architectural_ink'},
 };
 
 export function getThemesForMode(bgMode: BgMode): ThemeOption[] {
-  return THEME_OPTIONS.filter((t) => t.mode === bgMode);
+  const mode = normalizeBgMode(bgMode);
+  return THEME_OPTIONS.filter((t) => t.mode === mode);
 }
 
 export function getDefaultThemeForMode(bgMode: BgMode): ThemeId {
-  return DEFAULT_THEME_BY_MODE[bgMode] ?? 'obsidian_ruby';
+  const mode = normalizeBgMode(bgMode);
+  return DEFAULT_THEME_BY_MODE[mode] ?? 'platinum_noir';
 }
 
-export function normalizeThemeId(id: string | undefined, bgMode: BgMode = 'slate'): ThemeId {
-  if (!id) return getDefaultThemeForMode(bgMode);
+export function normalizeThemeId(id: string | undefined, bgMode: BgMode = 'amoled'): ThemeId {
+  const mode = normalizeBgMode(bgMode);
+  if (!id) return getDefaultThemeForMode(mode);
   if (id === 'custom') return 'custom';
   const exact = THEME_OPTIONS.find((t) => t.id === id);
   if (exact) return exact.id;
   const legacy = LEGACY_THEME_MAP[id];
-  if (legacy) return legacy[bgMode] ?? legacy.slate;
-  return getDefaultThemeForMode(bgMode);
+  if (legacy) return legacy[mode] ?? legacy.amoled;
+  return getDefaultThemeForMode(mode);
 }
 
 export function readRememberedThemeMap(): Partial<Record<BgMode, ThemeId>> {
@@ -1012,10 +934,10 @@ export function readRememberedThemeMap(): Partial<Record<BgMode, ThemeId>> {
     if (typeof localStorage === 'undefined') return {};
     const raw = localStorage.getItem(THEME_BY_MODE_STORAGE_KEY);
     if (!raw) return {};
-    const parsed = JSON.parse(raw) as Partial<Record<BgMode, string>>;
+    const parsed = JSON.parse(raw) as Partial<Record<string, string>>;
     const out: Partial<Record<BgMode, ThemeId>> = {};
-    for (const mode of ['slate', 'amoled', 'light'] as BgMode[]) {
-      const val = parsed?.[mode];
+    for (const mode of ['amoled', 'light'] as BgMode[]) {
+      const val = parsed?.[mode] ?? (mode === 'amoled' ? parsed?.slate : undefined);
       if (!val) continue;
       const norm = normalizeThemeId(val, mode);
       if (norm === 'custom' || THEME_OPTIONS.some((t) => t.id === norm && t.mode === mode)) {
@@ -1029,22 +951,24 @@ export function readRememberedThemeMap(): Partial<Record<BgMode, ThemeId>> {
 }
 
 export function getRememberedThemeForMode(bgMode: BgMode): ThemeId {
+  const mode = normalizeBgMode(bgMode);
   const map = readRememberedThemeMap();
-  const saved = map[bgMode];
-  if (saved && (saved === 'custom' || THEME_OPTIONS.some((t) => t.id === saved && t.mode === bgMode))) {
+  const saved = map[mode];
+  if (saved && (saved === 'custom' || THEME_OPTIONS.some((t) => t.id === saved && t.mode === mode))) {
     return saved;
   }
-  return getDefaultThemeForMode(bgMode);
+  return getDefaultThemeForMode(mode);
 }
 
 export function rememberThemeForMode(bgMode: BgMode, themeId: ThemeId): void {
   try {
     if (typeof localStorage === 'undefined') return;
-    const norm = normalizeThemeId(themeId, bgMode);
-    if (norm !== 'custom' && !THEME_OPTIONS.some((t) => t.id === norm && t.mode === bgMode)) {
+    const mode = normalizeBgMode(bgMode);
+    const norm = normalizeThemeId(themeId, mode);
+    if (norm !== 'custom' && !THEME_OPTIONS.some((t) => t.id === norm && t.mode === mode)) {
       return;
     }
-    const next = {...readRememberedThemeMap(), [bgMode]: norm};
+    const next = {...readRememberedThemeMap(), [mode]: norm};
     localStorage.setItem(THEME_BY_MODE_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // ignore storage failures
@@ -1054,7 +978,7 @@ export function rememberThemeForMode(bgMode: BgMode, themeId: ThemeId): void {
 export function getThemeMeta(id: ThemeId, bgMode?: BgMode): ThemeOption {
   const exact = THEME_OPTIONS.find((t) => t.id === id);
   if (exact) return exact;
-  const resolvedMode: BgMode = bgMode ?? 'slate';
+  const resolvedMode: BgMode = normalizeBgMode(bgMode);
   const normalized = normalizeThemeId(id, resolvedMode);
   return (
     THEME_OPTIONS.find((t) => t.id === normalized) ??
@@ -1141,31 +1065,19 @@ export function applyThemeToDocument(
   const accentInk =
     normalized === 'custom' ? getContrastInkForHex(accent) : preset.accentInkHex;
 
-  // Pure neutral #FFFFFF canvas in Light Mode (zero per-theme tinting)
-  const baseBg = isLight
-    ? '#FFFFFF'
-    : isAmoled
-    ? '#000000'
-    : modePalette?.bgHex ??
-      (normalized === 'custom' && customHex?.bgPrimary ? customHex.bgPrimary : '#07080E');
-  const sidebar = isLight
-    ? '#FFFFFF'
-    : modePalette?.sidebarHex ?? (isAmoled ? '#030305' : '#0B0C14');
-  const surface = isLight
-    ? '#F6F7F9'
-    : modePalette?.surfaceHex ?? (isAmoled ? '#08090C' : '#0F111C');
-  const surfaceHover = isLight
-    ? '#EEF1F5'
-    : modePalette?.surfaceHoverHex ?? (isAmoled ? '#12141A' : '#181B2C');
+  // Pure neutral #FFFFFF canvas in Light Mode, pure #000000 in AMOLED Dark
+  const baseBg = isLight ? '#FFFFFF' : '#000000';
+  const sidebar = isLight ? '#FFFFFF' : '#050507';
+  const surface = isLight ? '#F6F7F9' : '#0B0B0F';
+  const surfaceHover = isLight ? '#EEF1F5' : '#14141A';
   const borderCol = isLight
     ? 'rgba(15, 23, 42, 0.08)'
-    : modePalette?.borderHex ?? 'rgba(255, 255, 255, 0.09)';
+    : 'rgba(255, 255, 255, 0.08)';
   const textCol = isLight ? '#0F172A' : modePalette?.textHex ?? preset.textHex;
   const mutedTextCol = isLight ? '#475569' : modePalette?.mutedTextHex ?? '#94A3B8';
   const dockBg = isLight
-    ? 'rgba(255, 255, 255, 0.90)'
-    : modePalette?.dockBg ??
-      (isAmoled ? 'rgba(6, 7, 10, 0.95)' : 'rgba(11, 12, 20, 0.90)');
+    ? 'rgba(255, 255, 255, 0.78)'
+    : 'rgba(14, 15, 20, 0.68)';
   const accentSoft = modePalette?.softBgHex ?? hexToRgba(accent, isLight ? 0.1 : 0.16);
   const headerGlow = isLight
     ? 'transparent'
@@ -2468,6 +2380,7 @@ export interface RyuxyUpdaterPluginInterface {
     expectedSize?: number;
     expectedSha256?: string;
   }): Promise<ApkDownloadResult>;
+  cancelDownload?(): Promise<{cancelled: boolean}>;
   canRequestPackageInstalls(): Promise<{granted: boolean}>;
   openInstallPermissionSettings(): Promise<{granted: boolean}>;
   installApk(options: {filePath: string}): Promise<{
@@ -2971,8 +2884,8 @@ export async function askRaphaelAi(params: {
           imageBase64: params.imageBase64 || '',
           imageMimeType: params.imageMimeType || 'image/jpeg',
           history: recentHistory,
-          watchlistSummary: params.watchlist.slice(0, 20).map((w) => ({
-            title: w.title,
+          watchlistSummary: params.watchlist.slice(0, 15).map((w) => ({
+            title: w.title.slice(0, 60),
             format: w.format,
             status: w.status,
             rating: w.rating ?? null,
@@ -3068,7 +2981,7 @@ export async function streamRaphaelAi(params: {
     );
     const compactWatchlist = needsListContext
       ? params.watchlist.slice(0, 15).map((w) => ({
-          title: w.title,
+          title: w.title.slice(0, 60),
           format: w.format,
           status: w.status,
           rating: w.rating ?? null,
@@ -3076,7 +2989,11 @@ export async function streamRaphaelAi(params: {
       : [];
 
     const firstByteAbort = new AbortController();
-    const firstByteTimer = setTimeout(() => firstByteAbort.abort(new Error('timeout')), 8500);
+    const firstByteTimer = setTimeout(() => {
+      const timeoutErr = new Error('Request timed out after 30s');
+      timeoutErr.name = 'TimeoutError';
+      firstByteAbort.abort(timeoutErr);
+    }, 30000);
     const onParentAbort = () => firstByteAbort.abort(params.signal?.reason);
     params.signal?.addEventListener('abort', onParentAbort, {once: true});
 

@@ -9,9 +9,10 @@ import {
   ChevronRight,
   ExternalLink,
   HardDrive,
+  List,
   Loader2,
   Minus,
-  RotateCcw,
+  Plus,
   Star,
   Trash2,
   Upload,
@@ -22,10 +23,11 @@ import {
   RxDownloadIcon as Download,
   RxExtensionsIcon as Puzzle,
   RxFiltersIcon as Filter,
-  RxFiltersIcon as SlidersHorizontal,
+  RxGridIcon as LayoutGrid,
   RxSearchIcon as Search,
 } from '../components/icons/RyuxyIcons';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
+import {MediaPosterImage} from '../components/MediaPosterImage';
 import {MiniSkeletonLoader} from '../components/MiniSkeletonLoader';
 import {LiquidGlassLoader} from '../components/LiquidGlassLoader';
 import {ObsidianBottomSheet, ObsidianSortSelect} from '../components/ObsidianPopovers';
@@ -47,12 +49,34 @@ import {
   isMangaCtaReRead,
 } from '../services/mediaUtils';
 import {
+  computeProgressBarPercent,
+  isOngoingReleaseStatus,
+  isProgressIncrementDisabled,
+  resolveProgressOnManualStatusChange,
+  resolveWatchStatusOnProgressChange,
+} from '../utils/watchProgress';
+import {
   deleteOfflineBook,
   getAllOfflineBooks,
   saveOfflineBookFile,
 } from '../services/offlineBooks';
 import {addRecentSearch} from '../services/searchHistory';
 import {isSafeExternalUrl} from '../services/urlSafety';
+import {
+  READ_CATEGORY_OPTIONS,
+  READ_LAYOUT_STORAGE_KEY,
+  READ_SORT_OPTIONS,
+  ReadLayoutMode,
+  ReadSortValue,
+  countActiveReadFilters,
+  formatMangaListMetaLine,
+  formatMangaPosterCountBadge,
+  formatMangaPosterMeta,
+  formatReadCategoryTriggerLabel,
+  formatReadFiltersButtonLabel,
+  resolveReadLayoutMode,
+  selectContinueReadingEntries,
+} from '../utils/readTab';
 
 const LazyMangaReaderOverlay = React.lazy(() =>
   import('../components/MangaReaderOverlay').then((m) => ({default: m.MangaReaderOverlay}))
@@ -171,14 +195,9 @@ const STATUS_OPTIONS: {value: MediaStatus | ''; label: string}[] = [
 ];
 
 const SORT_OPTIONS: {
-  value: 'TRENDING_DESC' | 'POPULARITY_DESC' | 'SCORE_DESC' | 'START_DATE_DESC';
+  value: ReadSortValue;
   label: string;
-}[] = [
-  {value: 'TRENDING_DESC', label: 'Trending'},
-  {value: 'POPULARITY_DESC', label: 'Most Popular'},
-  {value: 'SCORE_DESC', label: 'Top Rated'},
-  {value: 'START_DATE_DESC', label: 'Newest'},
-];
+}[] = [...READ_SORT_OPTIONS];
 
 const LIBRARY_SORT_OPTIONS: {value: LibrarySort; label: string}[] = [
   {value: 'recent', label: 'Recently Updated'},
@@ -288,156 +307,169 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = React.memo(({
 
   const chaptersRead = tracked?.episodesWatched ?? 0;
   const totalChapters = media.chapters ?? tracked?.totalEpisodes ?? null;
-  const isAtMax = totalChapters !== null && totalChapters > 0 && chaptersRead >= totalChapters;
-  const pct = totalChapters
-    ? Math.min(100, Math.round((chaptersRead / totalChapters) * 100))
-    : Math.min(100, chaptersRead * 4);
+  const isOngoing = isOngoingReleaseStatus(media.status ?? tracked?.mediaStatus);
+  const isAtMax = isProgressIncrementDisabled({
+    mediaStatus: media.status ?? tracked?.mediaStatus,
+    currentProgress: chaptersRead,
+    totalUnits: totalChapters,
+    format: media.format,
+  });
+  const pct = computeProgressBarPercent(chaptersRead, totalChapters, tracked?.status);
 
   const originLabel = getOriginLabel(media.countryOfOrigin, media.format);
-  const formatBadge = `${originLabel}${media.countryOfOrigin ? ` · ${media.countryOfOrigin}` : ''}`;
+  const metaLine = formatMangaListMetaLine(originLabel, {
+    format: media.format,
+    status: media.status ?? tracked?.mediaStatus,
+    chapters: totalChapters,
+    volumes: media.volumes ?? null,
+    progress: chaptersRead,
+  });
   const scoreText = media.averageScore ? (media.averageScore / 10).toFixed(1) : null;
   const activeStatusLabel = tracked ? MANGA_STATUS_LABELS[tracked.status] : 'Status';
   const nextChapter = chaptersRead + 1;
 
   const isCompletedCta = isMangaCtaReRead(chaptersRead, totalChapters, tracked?.status);
-  const sourceSummary = tracked?.lastUsedSiteName || activeExtensionLabel;
+  void activeExtensionLabel;
 
   return (
-    <article className="w-full max-w-full min-w-0 box-border py-2.5 px-1 flex flex-col justify-between gap-2 transition-colors hover:bg-white/[0.02] relative">
-      <div className="flex gap-3 w-full max-w-full min-w-0 overflow-x-hidden">
-        <button
-          type="button"
-          onClick={() => onSelect(media)}
-          className="relative w-18 sm:w-20 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] border border-white/[0.09] shrink-0 group focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)]"
-        >
-          {!imgError && coverUrl ? (
-            <img
-              src={coverUrl}
-              alt={title}
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              onError={() => setImgError(true)}
-              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
-            />
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center">
-              <BookOpen className="w-5 h-5 text-[var(--rx-accent)] mb-1" />
-              <span className="text-[10px] text-[var(--rx-text-muted)] line-clamp-2">{title}</span>
-            </div>
-          )}
-        </button>
+    <article
+      data-testid="read-list-card"
+      className="w-full max-w-full min-w-0 box-border py-2.5 px-1 flex gap-3 items-start transition-colors hover:bg-[var(--rx-surface)]/50 relative"
+    >
+      <button
+        type="button"
+        onClick={() => onSelect(media)}
+        className="relative w-[64px] h-[92px] rounded-lg overflow-hidden bg-[var(--rx-surface)] border border-[var(--rx-border)] shrink-0 group focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] cursor-pointer"
+      >
+        {!imgError && coverUrl ? (
+          <img
+            src={coverUrl}
+            alt={title}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setImgError(true)}
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+          />
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center p-1.5 text-center">
+            <BookOpen className="w-4 h-4 text-[var(--rx-accent)] mb-0.5" />
+            <span className="text-[9px] text-[var(--rx-text-muted)] line-clamp-2">{title}</span>
+          </div>
+        )}
+      </button>
 
-        <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5">
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              <span className="text-[11px] font-medium text-zinc-400 truncate">
-                {formatBadge} · {sourceSummary}
-              </span>
-              {scoreText && (
-                <span className="inline-flex items-center gap-0.5 text-[11px] font-mono text-zinc-300 shrink-0 tabular-nums">
-                  <Star className="w-3 h-3 fill-amber-300/90 text-amber-300/90" />
-                  {scoreText}
-                </span>
-              )}
-            </div>
-
+      <div className="flex-1 min-w-0 flex flex-col justify-between min-h-[92px] gap-1.5">
+        <div className="space-y-0.5 min-w-0">
+          {/* Line 1: Bold title on left + crisp amber rating on right */}
+          <div className="flex items-start justify-between gap-2 min-w-0">
             <button
               type="button"
               onClick={() => onSelect(media)}
-              className="text-left block w-full focus:outline-none"
+              className="text-left min-w-0 flex-1 focus:outline-none cursor-pointer"
             >
-              <h3 className="font-display text-sm sm:text-[15px] font-semibold text-white leading-snug line-clamp-2 hover:text-[var(--rx-accent-text)] transition-colors">
+              <h3 className="font-display text-[13.5px] sm:text-[14px] font-bold text-[var(--rx-text)] leading-snug truncate hover:text-[var(--rx-accent-text)] transition-colors">
                 {title}
               </h3>
             </button>
+            {scoreText && (
+              <span className="inline-flex items-center gap-0.5 text-[11px] font-mono font-semibold text-amber-400 shrink-0 tabular-nums mt-0.5">
+                <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                {scoreText}
+              </span>
+            )}
           </div>
 
+          {/* Line 2: Clean compact Type · Total Chapters/Volumes · Status */}
+          <p className="text-[11.5px] font-medium text-[var(--rx-text-muted)] truncate tabular-nums">
+            {metaLine}
+          </p>
+
           {chaptersRead > 0 && (
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
-                <span className="text-zinc-400">Progress</span>
-                <span className="text-zinc-100 font-semibold flex items-center gap-1">
-                  {isAtMax && <Check className="w-3 h-3 text-emerald-400" />}
-                  <span>
-                    {totalChapters
-                      ? `${chaptersRead} / ${totalChapters}${media.status === 'RELEASING' ? '+' : ''} Ch`
-                      : `${chaptersRead} Ch · Ongoing`}
-                  </span>
-                </span>
-              </div>
-              <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
+            <div className="flex items-center gap-2 pt-0.5">
+              <div className="h-1 flex-1 rounded-full bg-[var(--rx-border)] overflow-hidden">
                 <div
-                  className="h-full rounded-full transition-all duration-200"
+                  className={`h-full rounded-full transition-all duration-200 ${
+                    tracked?.status === 'completed' ? 'bg-emerald-500' : ''
+                  }`}
                   style={{
                     width: `${pct}%`,
-                    background:
-                      'linear-gradient(90deg, var(--rx-accent) 0%, var(--rx-secondary) 100%)',
+                    ...(tracked?.status === 'completed'
+                      ? {}
+                      : {
+                          background:
+                            'linear-gradient(90deg, var(--rx-accent) 0%, var(--rx-secondary) 100%)',
+                        }),
                   }}
                 />
               </div>
+              <span className="text-[10px] font-mono font-semibold text-[var(--rx-text-muted)] shrink-0 tabular-nums flex items-center gap-0.5">
+                {isAtMax && <Check className="w-2.5 h-2.5 text-emerald-400" />}
+                {totalChapters
+                  ? `${chaptersRead}/${totalChapters}${media.status === 'RELEASING' ? '+' : ''}`
+                  : `${chaptersRead} Ch`}
+              </span>
             </div>
           )}
         </div>
-      </div>
 
-      {/* Clean Action Row: Read + Download + Status */}
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => onOpenReaderSheet(media)}
-          className="bg-white/[0.07] hover:bg-white/[0.11] border border-white/[0.12] text-white font-medium flex-1 min-h-[38px] px-3 rounded-full text-xs flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
-        >
-          <BookOpen className="w-3.5 h-3.5 shrink-0 text-[var(--rx-accent-bright)]" />
-          <span>
-            {isCompletedCta
-              ? 'Re-read Ch. 1'
-              : chaptersRead > 0
-              ? `Continue Ch. ${nextChapter}`
-              : 'Read Ch. 1'}
-          </span>
-        </button>
-
-        {/* Compact Offline Download Button & Popover */}
-        <div className="relative shrink-0">
+        {/* Line 3: Compact inline action row tucked directly below metadata beside cover */}
+        <div className="flex items-center gap-1.5 pt-0.5">
           <button
             type="button"
-            disabled={Boolean(downloadProgress)}
-            onClick={() => {
-              setStatusMenuOpen(false);
-              setDownloadMenuOpen((v) => !v);
-            }}
-            aria-label={`Download chapters for ${title}`}
-            title={
-              downloadProgress
-                ? `Downloading ${downloadProgress.done}/${downloadProgress.total}`
-                : offlineCount > 0
-                ? `${offlineCount} chapter${offlineCount === 1 ? '' : 's'} cached offline`
-                : 'Download chapters for offline reading'
-            }
-            className={`liquid-glass-pill min-h-[40px] w-[40px] flex items-center justify-center relative ${
-              downloadProgress
-                ? 'is-active'
-                : offlineCount > 0
-                ? 'border-emerald-400/45 text-emerald-300'
-                : ''
-            }`}
+            onClick={() => onOpenReaderSheet(media)}
+            className="flex-1 min-w-0 h-[32px] px-2.5 rounded-full bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] font-semibold text-[11.5px] flex items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer"
           >
-            {downloadProgress ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : offlineCount > 0 ? (
-              <Check className="w-4 h-4" />
-            ) : (
-              <Download className="w-4 h-4" />
-            )}
-            {(downloadProgress || offlineCount > 0) && (
-              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[16px] px-1 rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[9px] font-mono font-bold text-[var(--rx-text)] flex items-center justify-center tabular-nums">
-                {downloadProgress
-                  ? `${downloadProgress.done}/${downloadProgress.total}`
-                  : offlineCount}
-              </span>
-            )}
+            <BookOpen className="w-3 h-3 shrink-0 text-[var(--rx-accent-bright)]" />
+            <span className="truncate">
+              {isCompletedCta
+                ? 'Re-read Ch. 1'
+                : chaptersRead > 0
+                ? `Continue Ch. ${nextChapter}`
+                : 'Read Ch. 1'}
+            </span>
           </button>
+
+          {/* Compact Offline Download Button & Popover */}
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              disabled={Boolean(downloadProgress)}
+              onClick={() => {
+                setStatusMenuOpen(false);
+                setDownloadMenuOpen((v) => !v);
+              }}
+              aria-label={`Download chapters for ${title}`}
+              title={
+                downloadProgress
+                  ? `Downloading ${downloadProgress.done}/${downloadProgress.total}`
+                  : offlineCount > 0
+                  ? `${offlineCount} chapter${offlineCount === 1 ? '' : 's'} cached offline`
+                  : 'Download chapters for offline reading'
+              }
+              className={`liquid-glass-pill h-[32px] w-[32px] flex items-center justify-center relative cursor-pointer ${
+                downloadProgress
+                  ? 'is-active'
+                  : offlineCount > 0
+                  ? 'border-emerald-400/45 text-emerald-300'
+                  : ''
+              }`}
+            >
+              {downloadProgress ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : offlineCount > 0 ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              {(downloadProgress || offlineCount > 0) && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[14px] px-1 rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[8.5px] font-mono font-bold text-[var(--rx-text)] flex items-center justify-center tabular-nums">
+                  {downloadProgress
+                    ? `${downloadProgress.done}/${downloadProgress.total}`
+                    : offlineCount}
+                </span>
+              )}
+            </button>
 
           {downloadMenuOpen && (
             <div className="liquid-glass-surface absolute right-0 bottom-full mb-2 w-48 rounded-2xl p-2 space-y-1 z-30">
@@ -499,13 +531,13 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = React.memo(({
               setDownloadMenuOpen(false);
               setStatusMenuOpen((v) => !v);
             }}
-            className={`liquid-glass-pill min-h-[40px] px-3.5 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap ${
+            className={`liquid-glass-pill h-[32px] px-2.5 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${
               tracked ? 'is-active' : ''
             }`}
           >
-            {tracked && <BookmarkCheck className="w-3.5 h-3.5 shrink-0" />}
+            {tracked && <BookmarkCheck className="w-3 h-3 shrink-0" />}
             <span>{activeStatusLabel}</span>
-            <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+            <ChevronDown className="w-3 h-3 opacity-80" />
           </button>
 
           {statusMenuOpen && (
@@ -526,9 +558,9 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = React.memo(({
                   type="button"
                   disabled={busy || isAtMax}
                   onClick={() => void onIncrementChapter(media, tracked)}
-                  className="rx-pill-cta flex-1 min-h-[34px] px-2.5 rounded-lg text-white text-xs font-semibold disabled:opacity-45"
+                  className="rx-pill-cta flex-1 min-h-[34px] px-2.5 rounded-lg text-white text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed"
                 >
-                  {isAtMax ? 'Completed' : '+1 Ch'}
+                  {isAtMax && !isOngoing ? 'Completed' : '+1 Ch'}
                 </button>
               </div>
 
@@ -607,10 +639,108 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = React.memo(({
             </div>
           )}
         </div>
+        </div>
       </div>
     </article>
   );
 });
+
+interface MangaPosterCardProps {
+  media: AnimeMedia;
+  tracked?: WatchlistEntry;
+  dataSaver: boolean;
+  onSelect: (media: AnimeMedia) => void;
+  onQuickToggle: (media: AnimeMedia, tracked?: WatchlistEntry) => void;
+}
+
+const MangaPosterCard: React.FC<MangaPosterCardProps> = React.memo(
+  ({media, tracked, dataSaver, onSelect, onQuickToggle}) => {
+    const title = getPreferredTitle(media.title);
+    const coverUrl = dataSaver
+      ? media.coverImage?.large || media.coverImage?.extraLarge || ''
+      : media.coverImage?.extraLarge || media.coverImage?.large || '';
+    const originLabel = getOriginLabel(media.countryOfOrigin, media.format);
+    const metaText = formatMangaPosterMeta(originLabel, media.averageScore);
+    const countBadge = formatMangaPosterCountBadge({
+      format: media.format,
+      status: media.status ?? tracked?.mediaStatus,
+      chapters: media.chapters ?? tracked?.totalEpisodes ?? null,
+      volumes: media.volumes ?? null,
+      progress: tracked?.episodesWatched ?? null,
+    });
+    const isSaved = Boolean(tracked);
+
+    return (
+      <article className="rx-cv-card group flex flex-col gap-1.5 min-w-0">
+        <div className="relative w-full aspect-[2/3] rounded-2xl overflow-hidden bg-[var(--rx-surface)] border border-[var(--rx-border)] transition-colors group-hover:border-[var(--rx-accent)]/50">
+          <button
+            type="button"
+            onClick={() => onSelect(media)}
+            aria-label={`Open ${title}`}
+            className="absolute inset-0 block w-full h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] cursor-pointer"
+          >
+            <MediaPosterImage
+              src={coverUrl}
+              alt={title}
+              mediaType="MANGA"
+              isManga
+              className="absolute inset-0"
+              imgClassName="absolute inset-0 block w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            />
+          </button>
+
+          {countBadge && (
+            <span
+              data-testid="read-poster-count-badge"
+              className="rx-keep-white pointer-events-none absolute bottom-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded-md bg-black/72 backdrop-blur-sm border border-white/15 text-[10px] font-semibold text-white leading-none tabular-nums"
+            >
+              {countBadge}
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onQuickToggle(media, tracked);
+            }}
+            aria-label={isSaved ? `${title} saved in your list` : `Add ${title} to Read Later`}
+            title={isSaved ? 'Saved — tap to remove' : 'Quick add to Read Later'}
+            className={`rx-keep-white rx-press-spring absolute top-2 right-2 z-10 w-7 h-7 rounded-full border flex items-center justify-center shadow-sm transition-colors cursor-pointer touch-manipulation ${
+              isSaved
+                ? 'bg-black/78 border-white/25 text-[var(--rx-accent-bright)]'
+                : 'bg-black/68 hover:bg-black/82 border-white/18 text-white'
+            }`}
+          >
+            <span
+              key={isSaved ? 'saved' : 'unsaved'}
+              className="rx-icon-pop inline-flex items-center justify-center"
+            >
+              {isSaved ? (
+                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+              ) : (
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+              )}
+            </span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onSelect(media)}
+          className="text-left block w-full px-0.5 min-w-0 cursor-pointer space-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded"
+        >
+          <h3 className="font-display text-[12px] sm:text-[13px] font-semibold text-[var(--rx-text)] line-clamp-2 leading-snug group-hover:text-[var(--rx-accent-text)] transition-colors">
+            {title}
+          </h3>
+          <p className="text-[11px] font-medium text-[var(--rx-text-muted)] truncate tabular-nums">
+            {metaText}
+          </p>
+        </button>
+      </article>
+    );
+  }
+);
 
 export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   const {
@@ -642,11 +772,16 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('ALL');
   const [librarySort, setLibrarySort] = useState<LibrarySort>('recent');
   const [categoryKey, setCategoryKey] = useState<MangaCategoryKey>('all');
+  const [layoutMode, setLayoutMode] = useState<ReadLayoutMode>(() => {
+    try {
+      return resolveReadLayoutMode(localStorage.getItem(READ_LAYOUT_STORAGE_KEY));
+    } catch {
+      return 'grid';
+    }
+  });
   const [status, setStatus] = useState<MediaStatus | ''>('');
   const [genre, setGenre] = useState('');
-  const [sort, setSort] = useState<
-    'TRENDING_DESC' | 'POPULARITY_DESC' | 'SCORE_DESC' | 'START_DATE_DESC'
-  >('POPULARITY_DESC');
+  const [sort, setSort] = useState<ReadSortValue>('POPULARITY_DESC');
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -1086,8 +1221,14 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           await incrementEpisode(tracked);
         } else {
           const total = media.chapters ?? null;
-          const initialStatus: WatchStatus =
-            total && total > 0 && 1 >= total ? 'completed' : 'watching';
+          const initialStatus: WatchStatus = resolveWatchStatusOnProgressChange({
+            currentStatus: 'watching',
+            mediaStatus: media.status,
+            nextProgress: 1,
+            totalUnits: total,
+            format: media.format,
+            mediaType: media.type,
+          });
           await upsertWatchlist(
             media,
             {status: initialStatus, episodesWatched: 1, watchedEpisodeNumbers: [1]},
@@ -1109,17 +1250,20 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       }
       const nextCount = Math.max(0, tracked.episodesWatched - 1);
       const nextWatchedNums = (tracked.watchedEpisodeNumbers ?? []).filter((n) => n <= nextCount);
+      const nextStatus = resolveWatchStatusOnProgressChange({
+        currentStatus: tracked.status,
+        mediaStatus: media.status ?? tracked.mediaStatus,
+        nextProgress: nextCount,
+        totalUnits: media.chapters ?? tracked.totalEpisodes,
+        format: media.format ?? tracked.format,
+        mediaType: media.type ?? tracked.mediaType,
+      });
       setCardBusy(media.id, true);
       try {
         await upsertWatchlist(media, {
           episodesWatched: nextCount,
           watchedEpisodeNumbers: nextWatchedNums,
-          status:
-            tracked.status === 'completed' &&
-            tracked.totalEpisodes &&
-            nextCount < tracked.totalEpisodes
-              ? 'watching'
-              : tracked.status,
+          status: nextStatus,
         });
       } finally {
         setCardBusy(media.id, false);
@@ -1135,7 +1279,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         return;
       }
       if (!Number.isFinite(chapterNum)) return;
-      const isOngoing = media.status === 'RELEASING';
+      const isOngoing = isOngoingReleaseStatus(media.status ?? watchlist[media.id]?.mediaStatus);
       const total = media.chapters ?? watchlist[media.id]?.totalEpisodes ?? null;
       const normalized = Math.max(0, Math.floor(chapterNum));
       const clamped =
@@ -1146,17 +1290,23 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         {length: Math.min(clamped, 2000)},
         (_, idx) => idx + 1
       );
+      const nextStatus =
+        clamped <= 0
+          ? 'watch_later'
+          : resolveWatchStatusOnProgressChange({
+              currentStatus: watchlist[media.id]?.status ?? 'watching',
+              mediaStatus: media.status ?? watchlist[media.id]?.mediaStatus,
+              nextProgress: clamped,
+              totalUnits: total,
+              format: media.format,
+              mediaType: media.type,
+            });
       setCardBusy(media.id, true);
       try {
         await upsertWatchlist(media, {
           episodesWatched: clamped,
           watchedEpisodeNumbers: nextWatchedNums,
-          status:
-            !isOngoing && total && total > 0 && clamped >= total
-              ? 'completed'
-              : clamped > 0
-              ? 'watching'
-              : 'watch_later',
+          status: nextStatus,
         });
       } finally {
         setCardBusy(media.id, false);
@@ -1171,21 +1321,27 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         requestSignIn('Sign in with Google to save manga statuses to Firestore.');
         return;
       }
-      if (nextStatus === 'completed' && media.status === 'RELEASING') {
+      if (nextStatus === 'completed' && isOngoingReleaseStatus(media.status ?? tracked?.mediaStatus)) {
         return;
       }
       if (tracked?.status === nextStatus) {
         void removeFromWatchlist(media.id);
       } else {
         const fillChapters =
-          nextStatus === 'completed' && (media.chapters || tracked?.totalEpisodes)
-            ? media.chapters || tracked?.totalEpisodes || undefined
+          nextStatus === 'completed'
+            ? resolveProgressOnManualStatusChange({
+                nextStatus,
+                mediaStatus: media.status ?? tracked?.mediaStatus,
+                currentProgress: tracked?.episodesWatched ?? 0,
+                totalUnits: media.chapters ?? tracked?.totalEpisodes,
+                format: media.format,
+              })
             : undefined;
         void upsertWatchlist(
           media,
           {
             status: nextStatus,
-            ...(fillChapters ? {episodesWatched: fillChapters} : {}),
+            ...(fillChapters && fillChapters > 0 ? {episodesWatched: fillChapters} : {}),
           },
           !tracked
         );
@@ -1193,6 +1349,35 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
     },
     [user, requestSignIn, removeFromWatchlist, upsertWatchlist]
   );
+
+  const handleQuickTogglePoster = useCallback(
+    (media: AnimeMedia, tracked?: WatchlistEntry) => {
+      if (!user) {
+        requestSignIn('Sign in with Google to save titles to your reading list.');
+        return;
+      }
+      if (tracked) {
+        void removeFromWatchlist(media.id);
+      } else {
+        void upsertWatchlist(media, {status: 'watch_later'}, true);
+      }
+    },
+    [user, requestSignIn, removeFromWatchlist, upsertWatchlist]
+  );
+
+  const handleToggleLayoutMode = useCallback(() => {
+    setLayoutMode((prev) => {
+      const next: ReadLayoutMode = prev === 'grid' ? 'list' : 'grid';
+      try {
+        localStorage.setItem(READ_LAYOUT_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage write errors in private contexts
+      }
+      return next;
+    });
+  }, []);
+
+  const categoryTriggerLabel = formatReadCategoryTriggerLabel(categoryKey);
 
   const shelfCounts = useMemo(() => {
     const counts: Record<WatchStatus, number> = {
@@ -1500,10 +1685,17 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   const isExploreMode = mainSection === 'explore';
 
   const activeFilterCount = isExploreMode
-    ? [status, genre].filter(Boolean).length
+    ? countActiveReadFilters({status, genre})
     : mainSection === 'library' && libraryFilter !== 'ALL'
     ? 1
     : 0;
+
+  const filtersButtonLabel = formatReadFiltersButtonLabel(activeFilterCount);
+
+  const continueReadingEntries = useMemo(
+    () => selectContinueReadingEntries(mangaEntries, Boolean(user), 10),
+    [mangaEntries, user]
+  );
 
   const totalOfflineCount = offlineGroups.length + offlineBooks.length;
 
@@ -1716,23 +1908,27 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             role="dialog"
             aria-modal="true"
             aria-label="Manga Extensions & Repositories"
-            className="fixed inset-0 z-50 bg-[#09090d] text-white flex flex-col"
+            className="rx-detail-sheet-shell fixed inset-0 z-[60] bg-[var(--bg-base)] text-[var(--rx-text)] flex flex-col"
+            style={{ backgroundColor: 'var(--bg-base)' }}
           >
-            <header className="shrink-0 border-b border-white/10 bg-[#09090d] pt-[calc(env(safe-area-inset-top)+0.75rem)] px-4 pb-3">
+            <header
+              className="shrink-0 border-b border-[var(--rx-border)] pt-[calc(env(safe-area-inset-top)+0.75rem)] px-4 pb-3"
+              style={{ backgroundColor: 'var(--bg-base)' }}
+            >
               <div className="max-w-4xl mx-auto w-full flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
                     onClick={() => setShowExtensions(false)}
                     aria-label="Back to Manga"
-                    className="min-h-10 px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 shrink-0 transition"
+                    className="min-h-10 px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
                     <span>Back</span>
                   </button>
                   <div className="flex items-center gap-2 min-w-0">
                     <Puzzle className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                    <h2 className="font-display text-sm sm:text-base font-bold text-white truncate">
+                    <h2 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)] truncate">
                       Manga Extensions &amp; Repositories
                     </h2>
                   </div>
@@ -1749,237 +1945,218 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         )}
 
       <>
-      {!user && (
-        <div className="py-3.5 border-b border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <h2 className="font-display text-sm font-semibold text-[var(--rx-text)]">
-              Sync chapters &amp; reading lists with Firestore
-            </h2>
-            <p className="text-xs text-[var(--rx-text-muted)]">
-              Sign in to save +1 Ch progress and toggle Reading, Read Later, Completed, or Dropped across devices.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => requestSignIn('Sign in to save manga progress to Firestore.')}
-            className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-white text-xs font-semibold whitespace-nowrap shrink-0"
-          >
-            Sign In
-          </button>
-        </div>
-      )}
-
-      {/* Row 1: Compact Search Bar + Downloads & Extensions 38px Smoked-Glass Orbs */}
-      <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5">
-        <div className="relative flex-1 min-w-0">
-          <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={query}
-            onFocus={() => setSearchFocused(true)}
-            onBlur={() => setSearchFocused(false)}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && query.trim().length >= 2) {
-                addRecentSearch(query);
-                setDebouncedQuery(query.trim());
-                setSearchFocused(false);
-              }
-            }}
-            placeholder={
-              isExploreMode
-                ? 'Search manga, manhwa, manhua…'
-                : mainSection === 'downloads'
-                ? 'Filter offline downloads…'
-                : 'Filter your manga library…'
-            }
-            className="liquid-glass-input w-full min-h-[38px] rounded-full pl-9 pr-9 text-[13px] text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none"
-          />
-          <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
-            {loading && query.trim().length >= 2 && (
-              <Loader2
-                aria-label="Searching manga"
-                className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)] mr-1"
-              />
-            )}
-            {query && (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery('');
-                  setDebouncedQuery('');
-                }}
-                aria-label="Clear manga search"
-                className="min-h-[30px] min-w-[30px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-          <RecentSearchesDropdown
-            query={query}
-            focused={searchFocused}
-            onSelect={(term) => {
-              setQuery(term);
-              setDebouncedQuery(term);
-              setPage(1);
-              addRecentSearch(term);
-              setSearchFocused(false);
-            }}
-          />
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setMainSection((prev) => (prev === 'downloads' ? 'explore' : 'downloads'))}
-          aria-label="Offline Downloads"
-          aria-pressed={mainSection === 'downloads'}
-          title={totalOfflineCount > 0 ? `Offline Downloads (${totalOfflineCount})` : 'Offline Downloads'}
-          className={`liquid-glass-pill relative h-[38px] w-[38px] flex items-center justify-center shrink-0 cursor-pointer ${
-            mainSection === 'downloads' ? 'is-active rx-toggle-squash' : ''
-          }`}
-        >
-          <Download className={`w-4 h-4 ${mainSection === 'downloads' ? 'text-[var(--rx-accent-bright)]' : ''}`} />
-          {totalOfflineCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#0B0D12]/95 border border-white/[0.2] text-[9px] font-mono font-bold text-[var(--rx-accent-bright)] flex items-center justify-center tabular-nums shadow">
-              {totalOfflineCount > 99 ? '99+' : totalOfflineCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowExtensions((v) => !v)}
-          aria-label="Manga Extensions & Repositories"
-          aria-pressed={showExtensions}
-          title={`Extensions (${enabledExtensions.length} active)`}
-          className={`liquid-glass-pill relative h-[38px] w-[38px] flex items-center justify-center shrink-0 cursor-pointer ${
-            showExtensions ? 'is-active rx-toggle-squash' : ''
-          }`}
-        >
-          <Puzzle className={`w-4 h-4 ${showExtensions ? 'text-[var(--rx-accent-bright)]' : ''}`} />
-          {enabledExtensions.length > 0 && (
-            <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)]" />
-          )}
-        </button>
-      </div>
-
-      {/* Row 2: Merged Single Horizontal Filter Chips Strip with Soft Right-Edge Fade Mask */}
-      {mainSection !== 'downloads' ? (
-        <div className="rx-momentum-x rx-edge-fade-r w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-nowrap">
-          <button
-            type="button"
-            aria-pressed={mainSection === 'library'}
-            onClick={() => setMainSection((prev) => (prev === 'library' ? 'explore' : 'library'))}
-            className={`liquid-glass-pill min-h-[34px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              mainSection === 'library' ? 'is-active rx-toggle-squash' : ''
-            }`}
-          >
-            <span key={mainSection === 'library' ? 'lib-on' : 'lib-off'} className="rx-icon-pop">
-              <BookOpen className={`w-3.5 h-3.5 shrink-0 ${mainSection === 'library' ? 'text-[var(--rx-accent-bright)]' : ''}`} />
-            </span>
-            <span>My Manga</span>
-            {mangaEntries.length > 0 && (
-              <span
-                className={`text-[10.5px] font-mono tabular-nums ${
-                  mainSection === 'library' ? 'text-white/80' : 'text-zinc-400'
-                }`}
-              >
-                {mangaEntries.length}
-              </span>
-            )}
-          </button>
-
-          {isExploreMode ? (
-            <ObsidianSortSelect
-              value={sort}
-              options={SORT_OPTIONS.map((opt) => ({value: opt.value, label: opt.label}))}
-              ariaLabel="Sort manga"
-              align="left"
-              prefixIcon={<SlidersHorizontal className="w-3.5 h-3.5 text-zinc-400 shrink-0" />}
-              onChange={(val) => setSort(val as typeof sort)}
-            />
-          ) : (
-            <ObsidianSortSelect
-              value={librarySort}
-              options={LIBRARY_SORT_OPTIONS.map((opt) => ({value: opt.value, label: opt.label}))}
-              ariaLabel="Sort manga library"
-              align="left"
-              prefixIcon={<SlidersHorizontal className="w-3.5 h-3.5 text-zinc-400 shrink-0" />}
-              onChange={(val) => setLibrarySort(val as LibrarySort)}
-            />
-          )}
-
-          <button
-            type="button"
-            onClick={() => setFiltersOpen(true)}
-            aria-pressed={activeFilterCount > 0}
-            className={`liquid-glass-pill min-h-[34px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeFilterCount > 0 ? 'is-active' : ''
-            }`}
-          >
-            <Filter className="w-3.5 h-3.5" />
-            <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
-          </button>
-
-          {(query ||
-            categoryKey !== 'all' ||
-            status ||
-            genre ||
-            libraryFilter !== 'ALL' ||
-            librarySort !== 'recent' ||
-            sort !== 'POPULARITY_DESC') && (
-            <button
-              type="button"
-              onClick={() => {
-                setQuery('');
-                setDebouncedQuery('');
-                setCategoryKey('all');
-                setLibraryFilter('ALL');
-                setLibrarySort('recent');
-                setStatus('');
-                setGenre('');
-                setSort('POPULARITY_DESC');
-                setPage(1);
-              }}
-              className="liquid-glass-pill min-h-[34px] px-3 text-xs font-medium text-zinc-300 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset</span>
-            </button>
-          )}
-
-          {MANGA_CATEGORY_TABS.map((tab) => {
-            const active = categoryKey === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setCategoryKey(tab.key)}
-                className={`liquid-glass-pill min-h-[34px] px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                  active ? 'is-active rx-toggle-squash' : ''
-                }`}
-              >
-                {active && (
-                  <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)] shrink-0" />
-                )}
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="flex items-center">
+      {/* Single clean horizontal toolbar row directly under "Read" */}
+      <div
+        data-testid="read-single-toolbar"
+        className="w-full max-w-full min-w-0 box-border flex items-center justify-between gap-1.5 pb-1"
+      >
+        {mainSection === 'downloads' ? (
           <button
             type="button"
             onClick={() => setMainSection('explore')}
-            className="liquid-glass-pill min-h-[32px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="liquid-glass-pill min-h-[34px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
             <span>Back to Catalog</span>
           </button>
+        ) : isExploreMode ? (
+          <div className="flex items-center gap-1.5 min-w-0">
+            <ObsidianSortSelect
+              dataTestId="read-category-select"
+              value={
+                READ_CATEGORY_OPTIONS.some((o) => o.key === categoryKey)
+                  ? categoryKey
+                  : 'all'
+              }
+              triggerLabel={categoryTriggerLabel}
+              options={READ_CATEGORY_OPTIONS.map((opt) => ({
+                value: opt.key,
+                label: opt.label,
+              }))}
+              ariaLabel="Filter by category"
+              align="left"
+              className="!min-h-[32px] sm:!min-h-[34px] !px-2.5 sm:!px-3 !text-[11.5px] sm:!text-xs"
+              onChange={(val) => {
+                setCategoryKey(val as MangaCategoryKey);
+                setPage(1);
+              }}
+            />
+            <ObsidianSortSelect
+              dataTestId="read-sort-select"
+              value={sort}
+              options={SORT_OPTIONS.map((opt) => ({value: opt.value, label: opt.label}))}
+              ariaLabel="Sort manga"
+              align="left"
+              className="!min-h-[32px] sm:!min-h-[34px] !px-2.5 sm:!px-3 !text-[11.5px] sm:!text-xs"
+              onChange={(val) => {
+                setSort(val as ReadSortValue);
+                setPage(1);
+              }}
+            />
+          </div>
+        ) : (
+          <ObsidianSortSelect
+            value={librarySort}
+            options={LIBRARY_SORT_OPTIONS.map((opt) => ({value: opt.value, label: opt.label}))}
+            ariaLabel="Sort manga library"
+            align="left"
+            onChange={(val) => setLibrarySort(val as LibrarySort)}
+          />
+        )}
+
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-testid="read-extensions-btn"
+            onClick={() => setShowExtensions(true)}
+            aria-label="Extensions & Repositories"
+            title={
+              enabledExtensions.length > 0
+                ? `Extensions (${enabledExtensions.length} active)`
+                : 'Extensions & Repositories'
+            }
+            className="liquid-glass-pill relative w-[32px] h-[32px] sm:w-[34px] sm:h-[34px] rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer active:scale-[0.95] transition-transform"
+          >
+            <Puzzle className="w-3.5 h-3.5 shrink-0" />
+            {enabledExtensions.length > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--rx-accent)]"
+              />
+            )}
+          </button>
+
+          <button
+            type="button"
+            data-testid="read-filters-btn"
+            onClick={() => setFiltersOpen(true)}
+            aria-label={filtersButtonLabel}
+            aria-pressed={activeFilterCount > 0}
+            title={filtersButtonLabel}
+            className={`liquid-glass-pill relative w-[32px] h-[32px] sm:w-auto sm:h-[34px] sm:px-3 rounded-full inline-flex items-center justify-center gap-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.95] transition-transform ${
+              activeFilterCount > 0 ? 'is-active' : ''
+            }`}
+          >
+            <Filter className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">{filtersButtonLabel}</span>
+            {activeFilterCount > 0 && (
+              <span className="sm:hidden absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--rx-accent)] text-[9px] font-mono font-bold text-[var(--rx-accent-ink,#FFFFFF)] flex items-center justify-center tabular-nums shadow">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setMainSection((prev) => (prev === 'downloads' ? 'explore' : 'downloads'))
+            }
+            aria-label="Offline Downloads"
+            aria-pressed={mainSection === 'downloads'}
+            title={
+              totalOfflineCount > 0
+                ? `Offline Downloads (${totalOfflineCount})`
+                : 'Offline Downloads'
+            }
+            className={`liquid-glass-pill relative w-[32px] h-[32px] sm:w-[34px] sm:h-[34px] rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer active:scale-[0.95] transition-transform ${
+              mainSection === 'downloads' ? 'is-active' : ''
+            }`}
+          >
+            <Download
+              className={`w-3.5 h-3.5 ${
+                mainSection === 'downloads' ? 'text-[var(--rx-accent-bright)]' : ''
+              }`}
+            />
+            {totalOfflineCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[#0B0D12]/95 border border-white/[0.2] text-[9px] font-mono font-bold text-[var(--rx-accent-bright)] flex items-center justify-center tabular-nums shadow">
+                {totalOfflineCount > 99 ? '99+' : totalOfflineCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            data-testid="read-layout-toggle"
+            onClick={handleToggleLayoutMode}
+            aria-label={layoutMode === 'grid' ? 'Switch to list view' : 'Switch to grid view'}
+            aria-pressed={layoutMode === 'list'}
+            title={layoutMode === 'grid' ? 'List view' : 'Grid view'}
+            className="liquid-glass-pill w-[32px] h-[32px] sm:w-[34px] sm:h-[34px] rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer active:scale-[0.95] transition-transform"
+          >
+            {layoutMode === 'grid' ? (
+              <List className="w-3.5 h-3.5" />
+            ) : (
+              <LayoutGrid className="w-3.5 h-3.5" />
+            )}
+          </button>
         </div>
+      </div>
+
+      {/* Optional compact Continue Reading strip (hidden in Guest Mode or when empty) */}
+      {isExploreMode && continueReadingEntries.length > 0 && (
+        <section
+          data-testid="read-continue-strip"
+          aria-label="Continue Reading"
+          className="w-full max-w-full min-w-0 space-y-2 pb-1"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--rx-text-muted)]">
+              Continue Reading
+            </h2>
+          </div>
+          <div className="rx-momentum-x flex items-stretch gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            {continueReadingEntries.map((entry) => {
+              const entryMedia = entryToAnimeMedia(entry);
+              const total = entry.totalEpisodes ?? null;
+              const pct = computeProgressBarPercent(
+                entry.episodesWatched,
+                total,
+                entry.status
+              );
+              return (
+                <button
+                  key={`cont-${entry.anilistId}`}
+                  type="button"
+                  onClick={() => handleOpenReaderSheet(entryMedia)}
+                  className="rx-press-spring w-[212px] shrink-0 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/40 p-2 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+                >
+                  <div className="relative w-11 h-16 rounded-lg overflow-hidden bg-[var(--rx-bg)] shrink-0">
+                    <MediaPosterImage
+                      src={entry.coverImage}
+                      alt={entry.title}
+                      mediaType="MANGA"
+                      isManga
+                      compact
+                      className="absolute inset-0"
+                      imgClassName="absolute inset-0 block w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 flex flex-col justify-between gap-1.5">
+                    <div className="font-display text-xs font-semibold text-[var(--rx-text)] line-clamp-2 leading-tight">
+                      {entry.title}
+                    </div>
+                    <div className="space-y-1">
+                      <div className="text-[10.5px] font-mono text-[var(--rx-text-muted)] truncate tabular-nums">
+                        {total && total > 0
+                          ? `Ch. ${entry.episodesWatched} / ${total}`
+                          : `Ch. ${entry.episodesWatched}`}
+                      </div>
+                      <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${pct}%`,
+                            background: 'var(--rx-accent)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* Content Grid / Offline Downloads View */}
@@ -2246,27 +2423,42 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                   {instantLocalMangaHits.length} in your vault
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
-                {instantLocalMangaHits.map((item) => (
-                  <MangaTrackerCard
-                    key={`local-manga-${item.id}`}
-                    media={item}
-                    tracked={watchlist[item.id]}
-                    dataSaver={preferences.dataSaver}
-                    busy={Boolean(busyIds[item.id])}
-                    offlineCount={offlineCountMap[item.id] ?? 0}
-                    downloadProgress={cardDownloadProgress[item.id]}
-                    activeExtensionLabel={activeExtensionLabel}
-                    onSelect={onSelectMedia}
-                    onOpenReaderSheet={handleOpenReaderSheet}
-                    onBatchDownload={handleCardBatchDownload}
-                    onIncrementChapter={handleIncrementChapter}
-                    onDecrementChapter={handleDecrementChapter}
-                    onSetChapterNumber={handleSetChapterNumber}
-                    onToggleStatus={handleToggleStatus}
-                  />
-                ))}
-              </div>
+              {layoutMode === 'grid' ? (
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2 sm:gap-3">
+                  {instantLocalMangaHits.map((item) => (
+                    <MangaPosterCard
+                      key={`local-manga-${item.id}`}
+                      media={item}
+                      tracked={watchlist[item.id]}
+                      dataSaver={preferences.dataSaver}
+                      onSelect={onSelectMedia}
+                      onQuickToggle={handleQuickTogglePoster}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-[var(--rx-border)] [&>*]:border-b [&>*]:border-[var(--rx-border)]">
+                  {instantLocalMangaHits.map((item) => (
+                    <MangaTrackerCard
+                      key={`local-manga-${item.id}`}
+                      media={item}
+                      tracked={watchlist[item.id]}
+                      dataSaver={preferences.dataSaver}
+                      busy={Boolean(busyIds[item.id])}
+                      offlineCount={offlineCountMap[item.id] ?? 0}
+                      downloadProgress={cardDownloadProgress[item.id]}
+                      activeExtensionLabel={activeExtensionLabel}
+                      onSelect={onSelectMedia}
+                      onOpenReaderSheet={handleOpenReaderSheet}
+                      onBatchDownload={handleCardBatchDownload}
+                      onIncrementChapter={handleIncrementChapter}
+                      onDecrementChapter={handleDecrementChapter}
+                      onSetChapterNumber={handleSetChapterNumber}
+                      onToggleStatus={handleToggleStatus}
+                    />
+                  ))}
+                </div>
+              )}
             </>
           )}
           <MiniSkeletonLoader
@@ -2299,27 +2491,48 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-white/[0.06] [&>*]:border-b [&>*]:border-white/[0.06]">
-            {dedupedExploreResults.map((item) => (
-              <MangaTrackerCard
-                key={item.id}
-                media={item}
-                tracked={watchlist[item.id]}
-                dataSaver={preferences.dataSaver}
-                busy={Boolean(busyIds[item.id])}
-                offlineCount={offlineCountMap[item.id] ?? 0}
-                downloadProgress={cardDownloadProgress[item.id]}
-                activeExtensionLabel={activeExtensionLabel}
-                onSelect={onSelectMedia}
-                onOpenReaderSheet={handleOpenReaderSheet}
-                onBatchDownload={handleCardBatchDownload}
-                onIncrementChapter={handleIncrementChapter}
-                onDecrementChapter={handleDecrementChapter}
-                onSetChapterNumber={handleSetChapterNumber}
-                onToggleStatus={handleToggleStatus}
-              />
-            ))}
-          </div>
+          {layoutMode === 'grid' ? (
+            <div
+              data-testid="read-poster-grid"
+              className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2 sm:gap-3"
+            >
+              {dedupedExploreResults.map((item) => (
+                <MangaPosterCard
+                  key={item.id}
+                  media={item}
+                  tracked={watchlist[item.id]}
+                  dataSaver={preferences.dataSaver}
+                  onSelect={onSelectMedia}
+                  onQuickToggle={handleQuickTogglePoster}
+                />
+              ))}
+            </div>
+          ) : (
+            <div
+              data-testid="read-list-view"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 sm:gap-x-6 border-t border-[var(--rx-border)] [&>*]:border-b [&>*]:border-[var(--rx-border)]"
+            >
+              {dedupedExploreResults.map((item) => (
+                <MangaTrackerCard
+                  key={item.id}
+                  media={item}
+                  tracked={watchlist[item.id]}
+                  dataSaver={preferences.dataSaver}
+                  busy={Boolean(busyIds[item.id])}
+                  offlineCount={offlineCountMap[item.id] ?? 0}
+                  downloadProgress={cardDownloadProgress[item.id]}
+                  activeExtensionLabel={activeExtensionLabel}
+                  onSelect={onSelectMedia}
+                  onOpenReaderSheet={handleOpenReaderSheet}
+                  onBatchDownload={handleCardBatchDownload}
+                  onIncrementChapter={handleIncrementChapter}
+                  onDecrementChapter={handleDecrementChapter}
+                  onSetChapterNumber={handleSetChapterNumber}
+                  onToggleStatus={handleToggleStatus}
+                />
+              ))}
+            </div>
+          )}
 
           {hasMore && (
             <div className="flex justify-center pt-2">
@@ -2342,18 +2555,39 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         title={
           <>
             <Filter className="w-4 h-4 text-zinc-300 shrink-0" />
-            <span>{mainSection === 'library' ? 'Library Shelf Filter' : 'Manga Filters'}</span>
+            <span>{mainSection === 'library' ? 'Library Shelf Filter' : 'Read Filters'}</span>
           </>
         }
-        ariaLabel="Manga filters"
+        ariaLabel="Read filters"
         footer={
-          <button
-            type="button"
-            onClick={() => setFiltersOpen(false)}
-            className="w-full min-h-[42px] px-5 rounded-full rx-theme-active-pill text-xs font-bold"
-          >
-            Done
-          </button>
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                if (mainSection === 'library') {
+                  setLibraryFilter('ALL');
+                } else {
+                  setStatus('');
+                  setGenre('');
+                  setPage(1);
+                }
+              }}
+              className="min-h-[42px] px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.10] text-xs font-semibold text-zinc-300 cursor-pointer"
+            >
+              Clear All
+            </button>
+            <button
+              type="button"
+              onClick={() => setFiltersOpen(false)}
+              className="flex-1 min-h-[42px] px-5 rounded-full text-xs font-bold bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-[var(--rx-accent-ink,#FFFFFF)] transition-colors shadow-sm cursor-pointer active:scale-[0.98]"
+              style={{
+                backgroundColor: 'var(--rx-accent)',
+                color: 'var(--rx-accent-ink, #FFFFFF)',
+              }}
+            >
+              Apply Filters
+            </button>
+          </div>
         }
       >
         {mainSection === 'library' ? (
@@ -2391,6 +2625,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           </div>
         ) : (
           <>
+
             <div className="space-y-2.5">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                 Status
@@ -2401,7 +2636,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                     key={opt.label}
                     type="button"
                     onClick={() => setStatus(opt.value)}
-                    className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold transition-colors ${
+                    className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                       status === opt.value
                         ? 'rx-theme-active-pill'
                         : 'bg-white/[0.06] hover:bg-white/[0.10] text-zinc-200'

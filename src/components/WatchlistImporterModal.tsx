@@ -82,10 +82,23 @@ export const WatchlistImporterModal: React.FC<WatchlistImporterModalProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    setImageMime(file.type || 'image/jpeg');
+    const allowedImageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+    if (!allowedImageTypes.has(file.type.toLowerCase())) {
+      setErrorMsg('Please select a PNG, JPEG, WebP, or GIF image.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMsg('Image is too large. Please pick a screenshot under 5 MB.');
+      return;
+    }
+    setErrorMsg('');
+    setImageMime(file.type.toLowerCase());
     const reader = new FileReader();
     reader.onload = () => {
       if (mountedRef.current && typeof reader.result === 'string') setImageBase64(reader.result);
+    };
+    reader.onerror = () => {
+      if (mountedRef.current) setErrorMsg('Could not read the selected image.');
     };
     reader.readAsDataURL(file);
   };
@@ -94,9 +107,28 @@ export const WatchlistImporterModal: React.FC<WatchlistImporterModalProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setErrorMsg('Import file is too large. Please use a file under 2 MB.');
+      return;
+    }
+    const lowerName = file.name.toLowerCase();
+    const allowedExt = ['.xml', '.csv', '.json', '.txt'].some((ext) => lowerName.endsWith(ext));
+    const allowedMime =
+      !file.type ||
+      file.type.startsWith('text/') ||
+      file.type === 'application/json' ||
+      file.type === 'application/xml';
+    if (!allowedExt && !allowedMime) {
+      setErrorMsg('Please select a .xml, .csv, .json, or .txt watchlist export.');
+      return;
+    }
+    setErrorMsg('');
     const reader = new FileReader();
     reader.onload = () => {
       if (mountedRef.current && typeof reader.result === 'string') setRawText(reader.result);
+    };
+    reader.onerror = () => {
+      if (mountedRef.current) setErrorMsg('Could not read the selected import file.');
     };
     reader.readAsText(file);
   };

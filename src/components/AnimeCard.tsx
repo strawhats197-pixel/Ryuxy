@@ -534,7 +534,7 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
           </div>
         )}
 
-        {/* Top-Right Status Pill (when tracked) or + Add Pill (when untracked) */}
+        {/* Top-Right Minimal Translucent Quick-Add / Tracked Check Circle */}
         <div
           ref={menuRef}
           onPointerDown={stopBubble}
@@ -555,31 +555,29 @@ const AnimeCardInner: React.FC<AnimeCardProps> = ({
                 ? `${title} added`
                 : `Quick add ${title}`
             }
-            title={tracked ? `Change shelf (${statusText})` : 'Quick add to Watch Later'}
-            className={`px-2 py-1 rounded-lg border flex items-center gap-1 shadow-sm text-[10px] font-bold leading-none transition touch-manipulation ${
+            title={
               tracked
-                ? STATUS_PILL_STYLE[tracked.status]
-                : optimisticAdded
-                ? 'bg-amber-500/90 border-amber-300/60 text-black'
-                : 'bg-black/85 hover:bg-[var(--rx-accent)] border-white/25 text-white'
+                ? `${statusText} — tap to change shelf`
+                : isManga || isBook
+                ? 'Quick add to Read Later'
+                : 'Quick add to Watch Later'
+            }
+            className={`rx-keep-white rx-press-spring w-7 h-7 rounded-full border flex items-center justify-center shadow-sm transition-colors touch-manipulation ${
+              tracked || optimisticAdded
+                ? 'bg-black/78 border-white/25 text-[var(--rx-accent-bright)]'
+                : 'bg-black/68 hover:bg-black/82 border-white/18 text-white'
             }`}
           >
-            {tracked ? (
-              <>
-                <span className="max-w-[74px] truncate">{statusText}</span>
-                <ChevronDown className="w-2.5 h-2.5 shrink-0 opacity-90" />
-              </>
-            ) : optimisticAdded ? (
-              <>
-                <Check className="w-3 h-3 shrink-0" />
-                <span>{isManga || isBook ? 'Read Later' : 'Watch Later'}</span>
-              </>
-            ) : (
-              <>
-                <Plus className="w-3 h-3 shrink-0" />
-                <span>Add</span>
-              </>
-            )}
+            <span
+              key={tracked || optimisticAdded ? 'saved' : 'unsaved'}
+              className="rx-icon-pop inline-flex items-center justify-center"
+            >
+              {tracked || optimisticAdded ? (
+                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+              ) : (
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+              )}
+            </span>
           </button>
 
           {statusMenuOpen && tracked && (

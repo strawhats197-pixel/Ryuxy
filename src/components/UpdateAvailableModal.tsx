@@ -1,5 +1,7 @@
 import React from 'react';
 import {createPortal} from 'react-dom';
+import {Browser} from '@capacitor/browser';
+import {Capacitor} from '@capacitor/core';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -24,6 +26,11 @@ function formatBytesMb(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function formatSpeedMb(bps: number): string {
+  if (!bps || bps <= 0) return '';
+  return `${(bps / (1024 * 1024)).toFixed(1)} MB/s`;
+}
+
 export const UpdateAvailableModal: React.FC = () => {
   const {
     installedVersion,
@@ -35,10 +42,12 @@ export const UpdateAvailableModal: React.FC = () => {
     downloadPercent,
     bytesDownloaded,
     totalBytes,
+    downloadSpeedBps,
     downloadError,
     closeModal,
     skipThisVersion,
     startDownloadUpdate,
+    cancelDownloadUpdate,
     installDownloadedApk,
     grantInstallPermissionAndInstall,
     applySwUpdate,
@@ -51,6 +60,21 @@ export const UpdateAvailableModal: React.FC = () => {
   const nativeInstallerReady = isNativeAndroid && isNativeAndroidUpdaterAvailable();
   const downloadedMb = formatBytesMb(bytesDownloaded);
   const totalMb = formatBytesMb(totalBytes || release?.apkAsset?.sizeBytes || 0);
+  const speedMb = formatSpeedMb(downloadSpeedBps);
+  const openApkInBrowser = () => {
+    const url = release?.apkAsset?.downloadUrl || RYUXY_WEBSITE_URL;
+    if (Capacitor.isNativePlatform()) {
+      void Browser.open({url}).catch(() => undefined);
+    } else {
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+  };
   const structuredNotes = release?.hasUpdate
     ? parseStructuredReleaseNotes(release.body, release.tagName, release.publishedAt)
     : null;
@@ -195,10 +219,13 @@ export const UpdateAvailableModal: React.FC = () => {
                   }}
                 />
               </div>
-              {(downloadedMb || totalMb) && (
-                <div className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums">
-                  {downloadedMb || '0.0 MB'}
-                  {totalMb ? ` / ${totalMb}` : ''}
+              {(downloadedMb || totalMb || speedMb) && (
+                <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums">
+                  <span>
+                    {downloadedMb || '0.0 MB'}
+                    {totalMb ? ` / ${totalMb}` : ''}
+                  </span>
+                  {speedMb && <span className="text-[var(--rx-accent-text)] font-semibold">{speedMb}</span>}
                 </div>
               )}
             </div>
@@ -232,13 +259,23 @@ export const UpdateAvailableModal: React.FC = () => {
           )}
 
           <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
-            <button
-              type="button"
-              onClick={() => closeModal(true)}
-              className="liquid-glass-pill min-h-[42px] px-4 text-xs font-semibold whitespace-nowrap"
-            >
-              Later
-            </button>
+            {downloadPhase === 'downloading' ? (
+              <button
+                type="button"
+                onClick={() => void cancelDownloadUpdate()}
+                className="liquid-glass-pill min-h-[42px] px-4 text-xs font-semibold whitespace-nowrap active:scale-[0.98]"
+              >
+                Cancel
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => closeModal(true)}
+                className="liquid-glass-pill min-h-[42px] px-4 text-xs font-semibold whitespace-nowrap active:scale-[0.98]"
+              >
+                Later
+              </button>
+            )}
 
             {swUpdateAvailable && !isNativeAndroid && (
               <button
@@ -319,9 +356,18 @@ export const UpdateAvailableModal: React.FC = () => {
           </div>
 
           {release?.hasUpdate &&
-            downloadPhase !== 'downloading' &&
             downloadPhase !== 'installing' && (
               <div className="pt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+                {hasApk && (
+                  <button
+                    type="button"
+                    onClick={openApkInBrowser}
+                    className="text-[11px] font-semibold text-[var(--rx-accent-text)] hover:opacity-90 underline underline-offset-4 transition-opacity py-1 px-2 inline-flex items-center gap-1"
+                  >
+                    <span>Download in Browser</span>
+                    <ExternalLink className="w-3 h-3 opacity-80" />
+                  </button>
+                )}
                 <a
                   href={RYUXY_WEBSITE_URL}
                   target="_blank"
@@ -331,13 +377,15 @@ export const UpdateAvailableModal: React.FC = () => {
                   <span>ryuxyapp.vercel.app</span>
                   <ExternalLink className="w-3 h-3 opacity-70" />
                 </a>
-                <button
-                  type="button"
-                  onClick={skipThisVersion}
-                  className="text-[11px] font-medium text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] underline underline-offset-4 decoration-white/20 hover:decoration-white/50 transition-colors py-1 px-2"
-                >
-                  Skip {release.tagName}
-                </button>
+                {downloadPhase !== 'downloading' && (
+                  <button
+                    type="button"
+                    onClick={skipThisVersion}
+                    className="text-[11px] font-medium text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] underline underline-offset-4 decoration-white/20 hover:decoration-white/50 transition-colors py-1 px-2"
+                  >
+                    Skip {release.tagName}
+                  </button>
+                )}
               </div>
             )}
         </div>

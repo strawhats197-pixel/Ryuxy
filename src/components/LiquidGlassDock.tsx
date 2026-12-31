@@ -1,36 +1,37 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, ChevronUp, Image as ImageIcon, Shield } from 'lucide-react';
 import {
-  RxAiKeyIcon,
-  RxAnimeIcon,
-  RxBackupIcon,
-  RxCinemaIcon,
+  ChevronRight,
+  Gamepad2,
+  Image as ImageIcon,
+  Settings,
+  Shield,
+  Trophy,
+} from 'lucide-react';
+import {
   RxCloseIcon,
-  RxExploreIcon,
-  RxExtensionsIcon,
   RxFriendsIcon,
-  RxHomeIcon,
-  RxListsIcon,
-  RxMangaIcon,
-  RxThemesIcon,
-  RxUserBadgeIcon,
 } from './icons/RyuxyIcons';
 import {
+  DockExploreIcon,
+  DockHomeIcon,
+  DockIconProps,
+  DockMoreIcon,
+  DockProfileIcon,
+  DockReadIcon,
+} from './DockIcons';
+import { ThemeModeToggle } from './ThemeModeToggle';
+import type { TransitionOrigin } from '../utils/themeTransition';
+import {
+  DiscoveryPillTab,
   ExploreMode,
   PROFILE_MENU_ITEMS,
   ProfileMenuKey,
   SYSTEM_CONSOLE_MENU_ITEM,
-  resolveActiveDockGroup,
-  resolveCoreTabIndex,
-  resolveExploreTabIndex,
-  resolveProfileFooterState,
-  resolveProfileIdentityDisplay,
-  shouldShowProfileAura,
+  resolveDiscoveryTabIndex,
+  resolveDockElementLayout,
+  resolveLastDiscoveryTab,
+  resolveProfilePillLabel,
 } from '../utils/liquidGlassDock';
-import {
-  computeFollowThroughDelayMs,
-  computeStaggerDelayMs,
-} from '../utils/motionPhysics';
 
 export interface LiquidGlassDockProps {
   activeTab: string;
@@ -39,6 +40,9 @@ export interface LiquidGlassDockProps {
   onSelectExploreMode: (mode: ExploreMode) => void;
   onSelectProfileSection: (section: ProfileMenuKey) => void;
   activeProfileSection?: string;
+  bgMode?: 'amoled' | 'light';
+  onToggleBgMode?: (next: 'amoled' | 'light', origin?: TransitionOrigin) => void;
+  onRequestSignIn?: () => void;
   isSignedIn?: boolean;
   avatarUrl?: string;
   userName?: string;
@@ -52,99 +56,126 @@ export interface LiquidGlassDockProps {
 }
 
 const MENU_ICONS: Record<
-  ProfileMenuKey,
+  string,
   React.FC<{ className?: string; strokeWidth?: number }>
 > = {
-  account: RxUserBadgeIcon,
-  appearance: RxThemesIcon,
+  friends: RxFriendsIcon,
+  leaderboard: Trophy,
+  arena: Gamepad2,
   wallpapers: ImageIcon,
-  extensions: RxExtensionsIcon,
-  ai: RxAiKeyIcon,
-  updates: RxBackupIcon,
+  settings: Settings,
   admin: Shield,
 };
 
+const DISCOVERY_TABS: readonly {
+  id: DiscoveryPillTab;
+  label: string;
+  Icon: React.FC<DockIconProps>;
+}[] = [
+  { id: 'anime', label: 'Home', Icon: DockHomeIcon },
+  { id: 'explore', label: 'Explore', Icon: DockExploreIcon },
+  { id: 'manga', label: 'Read', Icon: DockReadIcon },
+];
+
 export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   activeTab,
-  exploreMode,
   onSelectTab,
-  onSelectExploreMode,
   onSelectProfileSection,
   activeProfileSection = 'account',
+  bgMode = 'amoled',
+  onToggleBgMode,
+  onRequestSignIn,
   isSignedIn = false,
   avatarUrl,
   userName = '',
-  roleColor = '#60a5fa',
-  sequenceNumber = 9,
-  sequenceTitle = 'Initiate',
-  sequenceEmblemSrc,
   pendingFriendsCount = 0,
   canAccessAdmin = false,
   profileAvatarSlot,
 }) => {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [isClosingMenu, setIsClosingMenu] = useState(false);
-  const [sheenPulse, setSheenPulse] = useState(false);
+  const [popupPhase, setPopupPhase] = useState<'closed' | 'extending' | 'open' | 'collapsing'>('closed');
+  const [lastDiscoveryTab, setLastDiscoveryTab] = useState<DiscoveryPillTab>(() =>
+    resolveLastDiscoveryTab(activeTab, 'anime')
+  );
 
   const dockRef = useRef<HTMLDivElement>(null);
-  const closeTimerRef = useRef<number | null>(null);
-  const openRafRef = useRef<number | null>(null);
-  const prevActiveGroupRef = useRef(resolveActiveDockGroup(activeTab, false));
+  const phaseTimerRef = useRef<number | null>(null);
 
-  const menuEngaged = menuOpen || isClosingMenu;
-  const activeGroup = resolveActiveDockGroup(activeTab, menuEngaged);
-  const coreIdx = resolveCoreTabIndex(activeTab);
-  resolveExploreTabIndex(activeTab, exploreMode);
-  const showAura = shouldShowProfileAura(activeGroup, menuOpen);
-  resolveProfileFooterState(isSignedIn);
+  const menuOpen = popupPhase !== 'closed';
 
-  const identity = resolveProfileIdentityDisplay({
-    isSignedIn,
-    displayName: userName,
-    sequenceNumber,
-    sequenceTitle,
-  });
-
-  const cancelPendingMenuTimers = () => {
-    if (closeTimerRef.current !== null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
+  const clearPhaseTimer = () => {
+    if (phaseTimerRef.current !== null) {
+      window.clearTimeout(phaseTimerRef.current);
+      phaseTimerRef.current = null;
     }
-    if (openRafRef.current !== null) {
-      window.cancelAnimationFrame(openRafRef.current);
-      openRafRef.current = null;
+  };
+
+  const prefersReducedMotion = () => {
+    try {
+      return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch {
+      return false;
     }
   };
 
   const openMenu = () => {
-    cancelPendingMenuTimers();
-    setIsClosingMenu(false);
-    setMenuOpen(true);
-    openRafRef.current = window.requestAnimationFrame(() => {
-      openRafRef.current = window.requestAnimationFrame(() => {
-        openRafRef.current = null;
-        setDrawerOpen(true);
-      });
-    });
-  };
-
-  const closeMenu = (immediate = false) => {
-    cancelPendingMenuTimers();
-    setDrawerOpen(false);
-    setMenuOpen(false);
-    if (immediate) {
-      setIsClosingMenu(false);
+    clearPhaseTimer();
+    if (prefersReducedMotion()) {
+      setPopupPhase('open');
       return;
     }
-    setIsClosingMenu(true);
-    closeTimerRef.current = window.setTimeout(() => {
-      closeTimerRef.current = null;
-      setIsClosingMenu(false);
-    }, 290);
+    setPopupPhase('extending');
+    // Stage 1 (0ms -> ~160ms): More pill extends horizontally while [Home User] compacts on the left.
+    // Stage 2 (~110ms -> ~340ms): frosted popup grows strictly UPWARD (scaleY 0.18 -> 1) out of it.
+    phaseTimerRef.current = window.setTimeout(() => {
+      phaseTimerRef.current = null;
+      setPopupPhase('open');
+    }, 110);
   };
 
-  // Broadcast menu visibility so floating Ryu companion fades smoothly out of the way
+  const closeMenu = () => {
+    clearPhaseTimer();
+    if (popupPhase === 'closed') return;
+    if (prefersReducedMotion()) {
+      setPopupPhase('closed');
+      return;
+    }
+    setPopupPhase('collapsing');
+    phaseTimerRef.current = window.setTimeout(() => {
+      phaseTimerRef.current = null;
+      setPopupPhase('closed');
+    }, 190);
+  };
+
+  useEffect(() => {
+    return () => {
+      clearPhaseTimer();
+    };
+  }, []);
+
+  useEffect(() => {
+    setLastDiscoveryTab((prev) => resolveLastDiscoveryTab(activeTab, prev));
+  }, [activeTab]);
+
+  const layout = resolveDockElementLayout(activeTab, activeProfileSection, menuOpen);
+  const isMenuOpen = layout.state === 'D';
+  const isMainExpanded = layout.leftMode === 'tabs';
+  const isLeftPaired = layout.leftMode === 'paired-capsule';
+  const isLeftOrb = layout.leftMode === 'orb';
+  const isProfileExpanded = layout.profile === 'pill';
+  const isMoreExpanded = layout.more === 'pill';
+  const showMorePill = layout.more !== 'hidden';
+  const discoveryIdx = resolveDiscoveryTabIndex(activeTab);
+
+  const lastDiscoveryMeta =
+    DISCOVERY_TABS.find((t) => t.id === lastDiscoveryTab) ?? DISCOVERY_TABS[0];
+  const LastDiscoveryIcon = lastDiscoveryMeta.Icon;
+
+  const profilePillLabel = resolveProfilePillLabel(isSignedIn, userName);
+  const activeMenuDest = layout.state === 'C' ? layout.destination : null;
+  const ActiveMenuDestIcon = activeMenuDest
+    ? MENU_ICONS[activeMenuDest.key] || Settings
+    : null;
+
   useEffect(() => {
     try {
       window.dispatchEvent(
@@ -157,7 +188,6 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
   useEffect(() => {
     return () => {
-      cancelPendingMenuTimers();
       try {
         window.dispatchEvent(
           new CustomEvent('ryuxy:profile-popover', { detail: { open: false } })
@@ -167,16 +197,6 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       }
     };
   }, []);
-
-  // Trigger subtle specular rim-light sweep when morphing between groups
-  useEffect(() => {
-    if (prevActiveGroupRef.current !== activeGroup) {
-      prevActiveGroupRef.current = activeGroup;
-      setSheenPulse(true);
-      const t = window.setTimeout(() => setSheenPulse(false), 450);
-      return () => window.clearTimeout(t);
-    }
-  }, [activeGroup]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -196,510 +216,566 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     };
   }, [menuOpen]);
 
-  const handleCoreTap = (tab: 'anime' | 'lists' | 'friends') => {
-    closeMenu(true);
+  const handleDiscoveryTap = (tab: DiscoveryPillTab) => {
+    closeMenu();
+    setLastDiscoveryTab(tab);
     onSelectTab(tab);
   };
 
-  const handleExploreOpen = () => {
-    closeMenu(true);
-    if (activeTab === 'manga') {
-      onSelectTab('manga');
-    } else {
-      onSelectExploreMode(exploreMode);
-      onSelectTab('explore');
-    }
+  const handleProfileHubTap = () => {
+    closeMenu();
+    onSelectProfileSection('account');
   };
 
-  const handleExploreSubTap = (itemId: 'anime' | 'manga' | 'cinema') => {
-    closeMenu(true);
-    if (itemId === 'manga') {
-      onSelectTab('manga');
-    } else {
-      onSelectExploreMode(itemId);
-      onSelectTab('explore');
-    }
-  };
-
-  const handleProfileToggle = () => {
-    if (menuOpen) {
-      closeMenu();
-    } else {
+  const handleMenuToggle = () => {
+    if (popupPhase === 'closed' || popupPhase === 'collapsing') {
       openMenu();
+    } else {
+      closeMenu();
     }
   };
 
   const handleMenuRowTap = (key: ProfileMenuKey) => {
-    closeMenu(true);
+    closeMenu();
     onSelectProfileSection(key);
   };
 
-  const CoreActiveIcon = coreIdx === 1 ? RxListsIcon : coreIdx === 2 ? RxFriendsIcon : RxHomeIcon;
-  const isCoreExpanded = activeGroup === 'core';
-  const isExploreExpanded = activeGroup === 'explore';
-  const isProfileExpanded = activeGroup === 'profile';
+  const menuRows = canAccessAdmin
+    ? [...PROFILE_MENU_ITEMS, SYSTEM_CONSOLE_MENU_ITEM]
+    : PROFILE_MENU_ITEMS;
 
-  const barHeightClass = 'h-[54px]';
-  const orbSizeClass = 'w-[54px] h-[54px]';
-  const innerOrbSizeClass = 'w-[clamp(38px,10.5vw,44px)] h-[clamp(38px,10.5vw,44px)]';
+  const isRowHighlighted = (key: ProfileMenuKey) => {
+    if (key === 'friends') return activeTab === 'friends';
+    if (key === 'leaderboard') return activeTab === 'leaderboard';
+    if (key === 'arena') return activeTab === 'trivia';
+    if (key === 'wallpapers') return activeTab === 'wallpapers';
+    if (key === 'settings') {
+      return (
+        activeTab === 'profile' &&
+        ['settings', 'appearance', 'extensions', 'ai', 'updates'].includes(
+          activeProfileSection
+        )
+      );
+    }
+    return activeTab === 'profile' && activeProfileSection === key;
+  };
 
-  const renderCalmAvatar = (sizeClass: string, showMonogram = false) => (
-    <div
-      className={`relative ${sizeClass} rounded-full overflow-hidden flex items-center justify-center shrink-0 transition-all duration-300`}
-      style={
-        avatarUrl
-          ? { backgroundColor: 'rgba(255,255,255,0.06)' }
-          : {
-              background: `radial-gradient(circle at 30% 25%, ${roleColor}55 0%, ${roleColor}22 52%, rgba(12,12,16,0.82) 100%)`,
-              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.28), inset 0 0 0 1px ${roleColor}44`,
-            }
-      }
-    >
-      {avatarUrl ? (
+  const renderProfileAvatar = (active: boolean) => {
+    const dimCls = active ? 'w-[24px] h-[24px]' : 'w-[28px] h-[28px]';
+    const ringCls = active
+      ? 'ring-1 ring-white/35'
+      : bgMode === 'light'
+      ? 'ring-1 ring-slate-900/12'
+      : 'ring-1 ring-white/18';
+
+    if (isSignedIn && avatarUrl) {
+      return (
         <img
           src={avatarUrl}
-          alt={identity.displayName}
-          className="w-full h-full object-cover"
+          alt={userName || 'Profile'}
+          className={`${dimCls} rounded-full object-cover shrink-0 ${ringCls}`}
           draggable={false}
         />
-      ) : showMonogram ? (
+      );
+    }
+    if (isSignedIn && profileAvatarSlot) {
+      return (
         <span
-          className="font-display text-sm font-bold tracking-tight"
-          style={{ color: '#FFFFFF' }}
+          className={`${dimCls} rounded-full flex items-center justify-center shrink-0 overflow-visible ${
+            active ? 'scale-[0.60]' : 'scale-[0.72]'
+          }`}
         >
-          {identity.monogram}
+          {profileAvatarSlot}
         </span>
-      ) : (
-        <RxUserBadgeIcon className="w-[46%] h-[46%] text-white/90" strokeWidth={1.9} />
-      )}
-    </div>
-  );
+      );
+    }
+    return (
+      <span className="inline-flex items-center justify-center shrink-0">
+        <DockProfileIcon
+          className="w-[20px] h-[20px] shrink-0"
+          active={active}
+        />
+      </span>
+    );
+  };
+
+  const pillSpringTransition =
+    popupPhase === 'extending'
+      ? 'flex-grow 160ms cubic-bezier(0.22, 1, 0.36, 1), width 160ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 160ms cubic-bezier(0.22, 1, 0.36, 1)'
+      : 'flex-grow 260ms cubic-bezier(0.22, 1, 0.36, 1), width 260ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+
+  const leftPillSizeCls = isMainExpanded
+    ? 'flex-1 min-w-0'
+    : isLeftPaired
+    ? 'w-[96px] min-w-[96px] shrink-0'
+    : 'w-[52px] min-w-[52px] shrink-0';
+
+  const popupSurfaceClass =
+    popupPhase === 'open'
+      ? 'is-popup-open'
+      : popupPhase === 'collapsing'
+      ? 'is-popup-collapsing'
+      : '';
+
+  const areRowsInteractive = popupPhase === 'open';
 
   return (
     <div ref={dockRef} className="lg:hidden">
-      {/* Smooth Bottom Gradient Scrim fading bright posters behind the floating dock */}
+      {/* Subtle Bottom Fade Scrim */}
       <div
         aria-hidden="true"
-        className="fixed inset-x-0 bottom-0 z-40 pointer-events-none h-[118px] opacity-100"
-        style={{
-          background: 'var(--glass-dock-scrim)',
-        }}
+        className="fixed inset-x-0 bottom-0 z-40 pointer-events-none h-[108px]"
+        style={{ background: 'var(--glass-dock-scrim)' }}
       />
 
-      {/* Light Dim Scrim behind dock when Pill 3 menu is grown — keeps Home/Explore orbs & Pill 3 sharp */}
+      {/* Dim Scrim when frosted popup menu is open */}
       <div
         aria-hidden="true"
-        onClick={() => closeMenu()}
-        className={`rx-lg-backdrop fixed inset-0 z-40 ${
-          menuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        onClick={closeMenu}
+        className={`rx-dock-scrim fixed inset-0 z-40 transition-opacity duration-200 ${
+          popupPhase === 'open' || popupPhase === 'extending'
+            ? 'opacity-100 pointer-events-auto'
+            : 'opacity-0 pointer-events-none'
         }`}
       />
 
-      {/* Floating Obsidian Liquid-Glass Bottom Dock (fluid edge-to-edge, low bottom anchor) */}
+      {/*
+        STATE A (Main tab active): 2 floating pills separated by 10px
+          [ Home · Explore · Read (flex-1) ] --10px-- [ User/PFP  LayoutGrid (96px capsule) ]
+        STATE B (Profile active): 3 floating pieces separated by 10px
+          ( Last main tab 52px ) --10px-- [ User/PFP · Profile (flex-1) ] --10px-- ( LayoutGrid 52px )
+        STATE C (Menu page active): 2 symmetric floating pills separated by 10px
+          [ Last main tab  User/PFP (96px capsule) ] --10px-- [ Icon · Page Name (flex-1) ]
+        STATE D (Popup menu open): 2 symmetric floating pills separated by 10px
+          [ Last main tab  User/PFP (96px capsule) ] --10px-- [ Extended More / Upward Frosted Popup (flex-1) ]
+      */}
       <nav
         aria-label="Mobile Navigation"
-        className="fixed left-2.5 right-2.5 z-50 flex items-end gap-1.5 pointer-events-none"
-        style={{
-          bottom: 'calc(6px + env(safe-area-inset-bottom, 0px))',
-          transitionTimingFunction: 'cubic-bezier(0.32, 1.18, 0.36, 1)',
-        }}
+        data-dock-state={layout.state}
+        data-dock-pill-count={layout.pillCount}
+        data-dock-popup-phase={popupPhase}
+        className="fixed left-3 right-3 z-50 flex items-end gap-[10px] pointer-events-none bg-transparent border-0 max-w-[calc(100vw-24px)]"
+        style={{ bottom: 'calc(8px + env(safe-area-inset-bottom, 0px))' }}
       >
-        {/* PILL 1 (LEFT — CORE GROUP: Home · My Lists · Friends / 54px Home Orb / Merged [Home | Explore] Companion Pill) */}
+        {/* ═══ LEFT PILL — Tabs (A: flex-1) OR Return Orb (B: 52px) OR Paired Capsule [Last tab | User] (C/D: 96px) ═══ */}
         <div
-          className={`rx-lg-pill relative overflow-hidden flex items-center pointer-events-auto ${
-            isCoreExpanded
-              ? `flex-1 min-w-0 ${barHeightClass} p-[5px]`
-              : isProfileExpanded
-              ? `${barHeightClass} w-fit px-[5px] gap-1 shrink-0`
-              : `${orbSizeClass} justify-center shrink-0`
-          }`}
+          data-testid={isLeftPaired ? 'dock-paired-left-pill' : 'dock-main-pill'}
+          data-left-mode={layout.leftMode}
+          className={`rx-dock-pill relative h-[52px] min-h-[52px] box-border flex items-center pointer-events-auto ${leftPillSizeCls}`}
+          style={{ transition: pillSpringTransition }}
         >
-          <div
-            aria-hidden="true"
-            className={`rx-lg-sheen-layer ${sheenPulse && isCoreExpanded ? 'is-sweeping' : ''}`}
-          />
+          <div aria-hidden="true" className="rx-dock-blur-back" />
 
-          {/* MODE A: Core expanded -> horizontal active-orb + side-label capsule row */}
-          {isCoreExpanded && (
-            <div className="relative z-10 w-full min-w-0 flex items-center justify-between gap-1 px-0.5">
-              {[
-                { id: 'anime' as const, label: 'Home', Icon: RxHomeIcon },
-                { id: 'lists' as const, label: 'My Lists', Icon: RxListsIcon },
-                { id: 'friends' as const, label: 'Friends', Icon: RxFriendsIcon },
-              ].map(({ id, label, Icon }) => {
-                const selected = activeTab === id;
-                const showLabel = selected;
+          <div className="relative z-10 w-full h-full rounded-full overflow-hidden">
+            {/* State A: 3 evenly spaced icon-over-label tabs */}
+            <div
+              className={`rx-dock-pane-fade absolute inset-[3px] grid grid-cols-3 items-stretch ${
+                isMainExpanded ? 'is-active' : 'is-hidden'
+              }`}
+              aria-hidden={!isMainExpanded}
+            >
+              {discoveryIdx >= 0 && isMainExpanded && (
+                <span
+                  aria-hidden="true"
+                  className="rx-dock-slide-highlight pointer-events-none w-1/3 rounded-full"
+                  style={{
+                    transform: `translate3d(${discoveryIdx * 100}%, 0, 0)`,
+                  }}
+                />
+              )}
+
+              {DISCOVERY_TABS.map(({ id, label, Icon }) => {
+                const selected = activeTab === id && isMainExpanded;
                 return (
                   <button
                     key={id}
                     type="button"
-                    onClick={() => handleCoreTap(id)}
+                    tabIndex={isMainExpanded ? 0 : -1}
+                    onClick={() => handleDiscoveryTap(id)}
                     aria-current={selected ? 'page' : undefined}
                     aria-label={label}
-                    tabIndex={!menuOpen ? 0 : -1}
-                    className={`rx-lg-tab-capsule cursor-pointer ${
+                    className={`relative z-10 flex flex-col items-center justify-center gap-[2.5px] rounded-full cursor-pointer active:scale-[0.94] transition-[transform,color] duration-200 ${
                       selected
-                        ? `is-active ${showLabel ? `is-expanded w-fit shrink-0 ${innerOrbSizeClass.split(' ')[1]} pr-3.5` : 'is-compact'}`
-                        : `${innerOrbSizeClass} shrink-0 justify-center`
+                        ? 'text-[var(--rx-accent-ink,#FFFFFF)]'
+                        : 'rx-dock-tab-idle'
                     }`}
                   >
-                    <span className="rx-lg-orb-slot">
-                      <Icon
-                        filled={selected}
-                        className="w-[20px] h-[20px]"
-                        strokeWidth={1.85}
-                      />
-                      {id === 'friends' && pendingFriendsCount > 0 && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-white shadow-[0_0_6px_rgba(255,255,255,0.85)]"
-                        />
-                      )}
-                    </span>
                     <span
-                      aria-hidden={!showLabel}
-                      className={`rx-lg-tab-label-wrap ${showLabel ? 'is-open' : ''}`}
+                      key={selected ? 'active' : 'idle'}
+                      className={`inline-flex items-center justify-center ${
+                        selected ? 'rx-dock-icon-pop' : ''
+                      }`}
                     >
-                      <span className="rx-lg-tab-label-inner text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--glass-text)] leading-none whitespace-nowrap">
-                        {label}
-                      </span>
+                      <Icon
+                        className="w-[20px] h-[20px] shrink-0"
+                        active={selected}
+                      />
+                    </span>
+                    <span className="rx-dock-tab-label text-[10px] font-semibold leading-none tracking-[0.01em] whitespace-nowrap">
+                      {label}
                     </span>
                   </button>
                 );
               })}
             </div>
-          )}
 
-          {/* MODE B: Explore expanded -> Collapsed Core Icon Orb */}
-          {isExploreExpanded && (
-            <button
-              type="button"
-              onClick={() =>
-                handleCoreTap(coreIdx === 1 ? 'lists' : coreIdx === 2 ? 'friends' : 'anime')
-              }
-              aria-label="Core navigation"
-              className="w-full h-full flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 transition-transform duration-200 active:scale-[0.92] cursor-pointer"
+            {/* State B: Single calm neutral 52px return circle */}
+            <div
+              className={`rx-dock-pane-fade absolute inset-0 flex items-center justify-center ${
+                isLeftOrb ? 'is-active' : 'is-hidden'
+              }`}
+              aria-hidden={!isLeftOrb}
             >
-              <span className={`${innerOrbSizeClass} rounded-full flex items-center justify-center`}>
-                <CoreActiveIcon className="w-[20px] h-[20px]" strokeWidth={1.9} />
-              </span>
-            </button>
-          )}
-
-          {/* MODE C: Profile active / menu open -> Symmetrical merged [Home | Explore] Companion Pill */}
-          {isProfileExpanded && (
-            <div className="relative z-10 flex items-center justify-between gap-1">
               <button
                 type="button"
-                onClick={() =>
-                  handleCoreTap(coreIdx === 1 ? 'lists' : coreIdx === 2 ? 'friends' : 'anime')
-                }
-                aria-label={menuOpen ? 'Close menu and go to Home' : 'Core navigation'}
-                className={`${innerOrbSizeClass} rounded-full bg-[var(--glass-pill-bg)] hover:bg-[var(--glass-border)] flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 transition-all duration-200 active:scale-[0.92] cursor-pointer shrink-0`}
+                data-testid={isLeftOrb ? 'dock-left-return-orb' : undefined}
+                tabIndex={isLeftOrb ? 0 : -1}
+                onClick={() => handleDiscoveryTap(lastDiscoveryTab)}
+                aria-label={`Return to ${lastDiscoveryMeta.label}`}
+                className="w-full h-full rounded-full flex items-center justify-center rx-dock-tab-idle active:scale-[0.92] transition-transform duration-150 cursor-pointer"
               >
-                <CoreActiveIcon className="w-[20px] h-[20px]" strokeWidth={1.9} />
-              </button>
-              <button
-                type="button"
-                onClick={handleExploreOpen}
-                aria-label={menuOpen ? 'Close menu and open Explore' : 'Open Explore'}
-                className={`${innerOrbSizeClass} rounded-full bg-[var(--glass-pill-bg)] hover:bg-[var(--glass-border)] flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 transition-all duration-200 active:scale-[0.92] cursor-pointer shrink-0`}
-              >
-                <RxExploreIcon className="w-[20px] h-[20px]" strokeWidth={1.9} />
+                <LastDiscoveryIcon
+                  className="w-[20px] h-[20px] shrink-0"
+                  active={false}
+                />
               </button>
             </div>
-          )}
+
+            {/* States C & D: Symmetric paired 96px left capsule [ Last main tab  User/PFP ] */}
+            <div
+              className={`rx-dock-pane-fade absolute inset-0 px-[3px] grid grid-cols-2 items-center ${
+                isLeftPaired ? 'is-active' : 'is-hidden'
+              }`}
+              aria-hidden={!isLeftPaired}
+            >
+              <button
+                type="button"
+                data-testid={isLeftPaired ? 'dock-left-return-orb' : undefined}
+                tabIndex={isLeftPaired ? 0 : -1}
+                onClick={() => handleDiscoveryTap(lastDiscoveryTab)}
+                aria-label={`Return to ${lastDiscoveryMeta.label}`}
+                className="w-full h-[46px] rounded-full flex items-center justify-center rx-dock-tab-idle active:scale-[0.94] transition-transform duration-150 cursor-pointer"
+              >
+                <LastDiscoveryIcon
+                  className="w-[20px] h-[20px] shrink-0"
+                  active={false}
+                />
+              </button>
+
+              <button
+                type="button"
+                data-testid={isLeftPaired ? 'dock-profile-btn' : undefined}
+                tabIndex={isLeftPaired ? 0 : -1}
+                onClick={handleProfileHubTap}
+                aria-label="Open Profile and Lists"
+                className="w-full h-[46px] rounded-full flex items-center justify-center rx-dock-tab-idle active:scale-[0.94] transition-transform duration-150 cursor-pointer"
+              >
+                {renderProfileAvatar(false)}
+              </button>
+            </div>
+          </div>
         </div>
 
-        {/* PILL 2 (MIDDLE — EXPLORE GROUP: Anime · Manga · Cinema / [Explore | Profile] Companion Pill) */}
-        {!isProfileExpanded && (
+        {/* ═══ STATE A: ONE compact rounded-full paired capsule [ User/PFP  LayoutGrid ] ═══ */}
+        {layout.rightMode === 'paired-capsule' && (
           <div
-            className={`rx-lg-pill relative overflow-hidden flex items-center pointer-events-auto ${
-              isCoreExpanded
-                ? `${barHeightClass} w-fit px-[5px] gap-1 shrink-0`
-                : `flex-1 min-w-0 ${barHeightClass} p-[5px]`
-            }`}
+            data-testid="dock-paired-right-pill"
+            className="rx-dock-pill relative h-[52px] min-h-[52px] w-[96px] min-w-[96px] shrink-0 box-border flex items-center pointer-events-auto"
+            style={{ transition: pillSpringTransition }}
           >
-            <div
-              aria-hidden="true"
-              className={`rx-lg-sheen-layer ${sheenPulse && isExploreExpanded ? 'is-sweeping' : ''}`}
-            />
+            <div aria-hidden="true" className="rx-dock-blur-back" />
 
-            {/* MODE A: Core expanded -> Companion Pill (Compass + monochrome Profile icon) */}
-            {isCoreExpanded && (
-              <div className="relative z-10 flex items-center justify-between gap-1">
+            <div className="relative z-10 w-full h-full rounded-full px-[3px] grid grid-cols-2 items-center overflow-hidden">
+              <button
+                type="button"
+                data-testid="dock-profile-btn"
+                onClick={handleProfileHubTap}
+                aria-label="Open Profile and Lists"
+                className="w-full h-[46px] rounded-full flex items-center justify-center rx-dock-tab-idle active:scale-[0.94] transition-transform duration-150 cursor-pointer"
+              >
+                {renderProfileAvatar(false)}
+              </button>
+
+              <button
+                type="button"
+                data-testid="dock-menu-btn"
+                onClick={handleMenuToggle}
+                aria-label="Open quick menu"
+                aria-expanded={menuOpen}
+                className="relative w-full h-[46px] rounded-full flex items-center justify-center rx-dock-tab-idle active:scale-[0.94] transition-transform duration-150 cursor-pointer"
+              >
+                <DockMoreIcon
+                  className="w-[20px] h-[20px] shrink-0"
+                  active={menuOpen}
+                />
+                {pendingFriendsCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[var(--rx-accent)] ring-2 ring-[var(--bg-base)]"
+                  />
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ═══ STATE B: Independent Stretched Profile Pill (flex-1) ═══ */}
+        {layout.state === 'B' && (
+          <div
+            data-testid="dock-profile-pill"
+            className="rx-dock-pill relative h-[52px] min-h-[52px] box-border flex items-center pointer-events-auto flex-1 min-w-0 is-accent-rim"
+            style={{ transition: pillSpringTransition }}
+          >
+            <div aria-hidden="true" className="rx-dock-blur-back" />
+
+            <div className="relative z-10 w-full h-full rounded-full p-[3px] flex items-center justify-center overflow-hidden">
+              <button
+                type="button"
+                data-testid="dock-profile-btn"
+                onClick={handleProfileHubTap}
+                aria-label={`${profilePillLabel} (active)`}
+                aria-current="page"
+                className="w-full h-full rounded-full flex items-center justify-center active:scale-[0.94] transition-[background-color,color,gap,padding,box-shadow] duration-240 cursor-pointer rx-dock-active-pill gap-2 px-3.5"
+              >
+                <span
+                  key="profile-on"
+                  className="inline-flex items-center justify-center shrink-0 rx-dock-icon-pop"
+                >
+                  {renderProfileAvatar(true)}
+                </span>
+                <span className="text-[12px] font-semibold leading-none tracking-[0.005em] truncate">
+                  {profilePillLabel}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ═══ STATES B & C: Independent More Circle (B: 52px) OR Active Menu Page Pill (C: flex-1) ═══ */}
+        {showMorePill && layout.state !== 'A' && (
+          <div
+            data-testid="dock-more-pill"
+            className={`rx-dock-pill relative h-[52px] min-h-[52px] box-border flex items-center pointer-events-auto ${
+              isMoreExpanded
+                ? 'flex-1 min-w-0 is-accent-rim'
+                : 'w-[52px] min-w-[52px] shrink-0'
+            }`}
+            style={{ transition: pillSpringTransition }}
+          >
+            <div aria-hidden="true" className="rx-dock-blur-back" />
+
+            <div className="relative z-10 w-full h-full rounded-full p-[3px] flex items-center justify-center overflow-hidden">
+              <button
+                type="button"
+                data-testid="dock-menu-btn"
+                onClick={handleMenuToggle}
+                aria-label={
+                  isMoreExpanded && activeMenuDest
+                    ? `${activeMenuDest.label} — tap to open menu`
+                    : 'Open quick menu'
+                }
+                aria-expanded={menuOpen}
+                aria-current={isMoreExpanded ? 'page' : undefined}
+                className={`relative w-full h-full rounded-full flex items-center justify-center active:scale-[0.94] transition-[background-color,color,gap,padding,box-shadow] duration-240 cursor-pointer ${
+                  isMoreExpanded
+                    ? 'rx-dock-active-pill gap-2 px-3.5'
+                    : 'rx-dock-tab-idle gap-0 px-0'
+                }`}
+              >
+                <span
+                  key={activeMenuDest ? `more-${activeMenuDest.key}` : 'more-grid'}
+                  className={`inline-flex items-center justify-center shrink-0 ${
+                    isMoreExpanded ? 'rx-dock-icon-pop' : ''
+                  }`}
+                >
+                  {isMoreExpanded && ActiveMenuDestIcon ? (
+                    <ActiveMenuDestIcon
+                      className="w-[20px] h-[20px] shrink-0"
+                      strokeWidth={1.85}
+                    />
+                  ) : (
+                    <DockMoreIcon
+                      className="w-[20px] h-[20px] shrink-0"
+                      active={menuOpen}
+                    />
+                  )}
+                </span>
+                {isMoreExpanded && activeMenuDest && (
+                  <span className="text-[12px] font-semibold leading-none tracking-[0.005em] truncate">
+                    {activeMenuDest.label}
+                  </span>
+                )}
+                {!isMoreExpanded && pendingFriendsCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[var(--rx-accent)] ring-2 ring-[var(--bg-base)]"
+                  />
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ═══ STATE D — Stage 1 Extended Active More Pill (anchored flush) + Stage 2 Frosted Popup Menu (8px above) ═══ */}
+        {isMenuOpen && (
+          <div
+            data-testid="dock-more-extend-slot"
+            className="relative flex-1 min-w-0 h-[52px] min-h-[52px] pointer-events-auto"
+            style={{ transition: pillSpringTransition }}
+          >
+            {/* Stage 1 + Persistent Anchor: crisp 52px expanded active More pill anchored flush to dock baseline */}
+            <div
+              data-testid="dock-more-anchor-pill"
+              className="rx-dock-pill rx-dock-extend-pill is-accent-rim relative h-[52px] min-h-[52px] w-full box-border flex items-center pointer-events-auto"
+              style={{ zIndex: 54 }}
+            >
+              <div aria-hidden="true" className="rx-dock-blur-back" />
+              <div className="relative z-10 w-full h-full rounded-full p-[3px] flex items-center justify-center overflow-hidden">
                 <button
                   type="button"
-                  onClick={handleExploreOpen}
-                  aria-label="Open Explore"
-                  tabIndex={!menuOpen ? 0 : -1}
-                  className={`${innerOrbSizeClass} rounded-full bg-[var(--glass-pill-bg)] hover:bg-[var(--glass-border)] flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 transition-all duration-200 active:scale-[0.92] cursor-pointer shrink-0`}
+                  data-testid="dock-menu-btn"
+                  onClick={closeMenu}
+                  aria-label="Close quick menu"
+                  aria-expanded={true}
+                  className="rx-dock-active-pill w-full h-full rounded-full flex items-center justify-center gap-2 px-3.5 active:scale-[0.95] transition-transform duration-150 cursor-pointer"
                 >
-                  <RxExploreIcon className="w-[20px] h-[20px]" strokeWidth={1.9} />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleProfileToggle}
-                  aria-label="Open Profile menu"
-                  aria-expanded={menuOpen}
-                  tabIndex={!menuOpen ? 0 : -1}
-                  className={`${innerOrbSizeClass} rounded-full bg-[var(--glass-pill-bg)] hover:bg-[var(--glass-border)] flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 transition-all duration-200 active:scale-[0.92] cursor-pointer shrink-0`}
-                >
-                  <RxUserBadgeIcon className="w-[20px] h-[20px]" strokeWidth={1.9} />
+                  <span
+                    key="more-anchor-active"
+                    className="inline-flex items-center justify-center shrink-0 rx-dock-icon-pop"
+                  >
+                    <DockMoreIcon
+                      className="w-[20px] h-[20px] shrink-0"
+                      active={true}
+                    />
+                  </span>
+                  <span className="text-[12px] font-semibold leading-none tracking-[0.005em] whitespace-nowrap">
+                    More
+                  </span>
                 </button>
               </div>
-            )}
+            </div>
 
-            {/* MODE B: Explore expanded -> Full-width balanced horizontal active-orb + side-label pill (Anime · Manga · Cinema) */}
-            {isExploreExpanded && (
-              <div className="relative z-10 w-full min-w-0 flex items-center justify-between gap-1 px-0.5">
-                {[
-                  { id: 'anime' as const, label: 'Anime', Icon: RxAnimeIcon },
-                  { id: 'manga' as const, label: 'Manga', Icon: RxMangaIcon },
-                  { id: 'cinema' as const, label: 'Cinema', Icon: RxCinemaIcon },
-                ].map(({ id, label, Icon }) => {
-                  const selected =
-                    (id === 'manga' && activeTab === 'manga') ||
-                    (id !== 'manga' && activeTab === 'explore' && exploreMode === id);
-                  const showLabel = selected;
+            {/* Stage 2: Frosted popup card positioned cleanly 8px ABOVE the expanded 52px More pill */}
+            <div
+              data-testid="dock-menu-popup"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Quick navigation menu"
+              aria-hidden={popupPhase !== 'open'}
+              className={`rx-dock-pill is-menu-open rx-dock-popup-surface ${popupSurfaceClass} flex flex-col justify-end overflow-hidden ${
+                areRowsInteractive ? 'pointer-events-auto' : 'pointer-events-none'
+              }`}
+              style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                bottom: '60px',
+                maxHeight: 'calc(100dvh - 140px - env(safe-area-inset-bottom, 0px))',
+                zIndex: 55,
+                transformOrigin: 'bottom center',
+              }}
+            >
+              <div aria-hidden="true" className="rx-dock-blur-back" />
+
+              {/* Staggered 5 Menu Rows */}
+              <div
+                className="relative z-10 p-2 border-b border-[var(--glass-border)] flex flex-col gap-1 overflow-y-auto min-h-0"
+                style={{ maxHeight: 'calc(100dvh - 196px - env(safe-area-inset-bottom, 0px))' }}
+                role="menu"
+              >
+                {menuRows.map((item, idx) => {
+                  const Icon = MENU_ICONS[item.key] || Settings;
+                  const active = isRowHighlighted(item.key);
                   return (
                     <button
-                      key={id}
+                      key={item.key}
                       type="button"
-                      onClick={() => handleExploreSubTap(id)}
-                      aria-current={selected ? 'page' : undefined}
-                      aria-label={label}
-                      tabIndex={!menuOpen ? 0 : -1}
-                      className={`rx-lg-tab-capsule cursor-pointer ${
-                        selected
-                          ? `is-active ${showLabel ? `is-expanded w-fit shrink-0 ${innerOrbSizeClass.split(' ')[1]} pr-3.5` : 'is-compact'}`
-                          : `${innerOrbSizeClass} shrink-0 justify-center`
+                      role="menuitem"
+                      tabIndex={areRowsInteractive ? 0 : -1}
+                      onClick={() => handleMenuRowTap(item.key)}
+                      style={
+                        popupPhase === 'open'
+                          ? { animationDelay: `${36 + idx * 30}ms` }
+                          : undefined
+                      }
+                      className={`rx-dock-menu-row w-full flex items-center justify-between gap-2 p-2 rounded-2xl text-left active:scale-[0.98] transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[var(--glass-active-lens-bg)] border border-[var(--glass-border)] text-[var(--glass-text)]'
+                          : 'bg-transparent hover:bg-[var(--glass-pill-bg)] border border-transparent text-[var(--glass-text)]'
                       }`}
                     >
-                      <span className="rx-lg-orb-slot">
-                        <Icon
-                          filled={selected}
-                          className="w-[20px] h-[20px]"
-                          strokeWidth={1.85}
-                        />
-                      </span>
-                      <span
-                        aria-hidden={!showLabel}
-                        className={`rx-lg-tab-label-wrap ${showLabel ? 'is-open' : ''}`}
-                      >
-                        <span className="rx-lg-tab-label-inner text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--glass-text)] leading-none whitespace-nowrap">
-                          {label}
+                      <span className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <span
+                          className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border border-white/[0.08] bg-white/[0.06]"
+                          style={
+                            active
+                              ? { color: 'var(--rx-accent-text, var(--glass-text))' }
+                              : undefined
+                          }
+                        >
+                          <Icon className="w-[15px] h-[15px]" strokeWidth={1.85} />
+                        </span>
+                        <span className="min-w-0 flex flex-col leading-tight">
+                          <span className="flex items-center gap-1.5">
+                            <span className="text-[12.5px] font-semibold text-[var(--glass-text)] tracking-[-0.01em] truncate">
+                              {item.label}
+                            </span>
+                            {item.key === 'friends' && pendingFriendsCount > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold leading-none bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)]">
+                                {pendingFriendsCount}
+                              </span>
+                            )}
+                          </span>
+                          <span className="text-[10px] text-[var(--glass-text-muted)] truncate mt-0.5">
+                            {item.subtitle}
+                          </span>
                         </span>
                       </span>
+                      <ChevronRight
+                        className="w-3.5 h-3.5 shrink-0 text-[var(--glass-text-muted)] opacity-60"
+                        strokeWidth={2}
+                      />
                     </button>
                   );
                 })}
               </div>
-            )}
-          </div>
-        )}
 
-        {/* PILL 3 (RIGHT — PROFILE ORB / EXPANDED PROFILE PILL THAT GROWS SEAMLESSLY UPWARD AT EXACT SAME WIDTH) */}
-        {!isCoreExpanded && (
-          <div
-            role={menuOpen ? 'dialog' : undefined}
-            aria-modal={menuOpen || undefined}
-            aria-label={menuOpen ? 'Profile navigation menu' : undefined}
-            className={`rx-lg-pill rx-lg-pill3-shell relative overflow-hidden flex flex-col justify-end pointer-events-auto ${
-              isProfileExpanded ? 'flex-1 min-w-0' : `${orbSizeClass} shrink-0`
-            } ${menuEngaged ? 'is-menu-open' : ''}`}
-            style={
-              showAura && !menuOpen
-                ? {
-                    boxShadow: `0 14px 34px rgba(0,0,0,0.7), 0 0 20px ${roleColor}40, inset 0 1px 0 rgba(255,255,255,0.28), inset 0 0 0 1px ${roleColor}66`,
-                  }
-                : undefined
-            }
-          >
-            <div
-              aria-hidden="true"
-              className={`rx-lg-sheen-layer ${menuOpen ? 'is-sweeping' : ''}`}
-            />
-
-            {/* UPWARD-GROWING MENU DRAWER — 6 Menu Rows cleanly at top above subtle hairline divider */}
-            {isProfileExpanded && (
-              <div
-                aria-hidden={!menuOpen}
-                className={`rx-lg-menu-drawer relative z-10 w-full ${
-                  drawerOpen ? 'is-open' : 'is-closed'
-                }`}
-              >
-                <div className="rx-lg-menu-drawer-inner">
-                  <div className="px-2 pt-2.5 pb-2 border-b border-[var(--glass-border)]">
-                    {/* 6 Plush Menu Rows with Staggered Entrance & Follow-Through Chevrons */}
-                    <div className="flex flex-col gap-1" role="menu">
-                      {(canAccessAdmin
-                        ? [...PROFILE_MENU_ITEMS, SYSTEM_CONSOLE_MENU_ITEM]
-                        : PROFILE_MENU_ITEMS
-                      ).map((item, idx) => {
-                        const Icon = MENU_ICONS[item.key];
-                        const isActive =
-                          activeTab === 'profile' && activeProfileSection === item.key;
-                        return (
-                          <button
-                            key={item.key}
-                            type="button"
-                            role="menuitem"
-                            tabIndex={menuOpen ? 0 : -1}
-                            onClick={() => handleMenuRowTap(item.key)}
-                            style={{
-                              transitionDelay: drawerOpen
-                                ? `${computeStaggerDelayMs(idx)}ms`
-                                : '0ms',
-                            }}
-                            className={`rx-lg-menu-row w-full flex items-center justify-between gap-1.5 py-2.5 px-2 rounded-2xl text-left active:scale-[0.97] cursor-pointer ${
-                              isActive
-                                ? 'rx-lg-menu-row-active text-[var(--glass-text)]'
-                                : 'bg-transparent hover:bg-[var(--glass-pill-bg)] border border-transparent text-[var(--glass-text)]'
-                            }`}
-                          >
-                            <span className="flex items-center gap-2 min-w-0 flex-1">
-                              <span
-                                className={`w-[32px] h-[32px] rounded-xl flex items-center justify-center shrink-0 border transition-colors ${
-                                  isActive
-                                    ? 'border-[var(--glass-border)] bg-[var(--glass-pill-bg)]'
-                                    : 'bg-[var(--glass-pill-bg)] border-[var(--glass-border)]'
-                                }`}
-                                style={
-                                  isActive
-                                    ? { color: 'var(--rx-accent-text, var(--glass-text))' }
-                                    : undefined
-                                }
-                              >
-                                <Icon className="w-[16px] h-[16px]" strokeWidth={1.85} />
-                              </span>
-                              <span className="min-w-0 flex flex-col leading-tight">
-                                <span className="text-[13.5px] font-semibold text-[var(--glass-text)] tracking-[-0.01em] truncate">
-                                  {item.label}
-                                </span>
-                                <span className="text-[10px] tracking-[-0.015em] text-[var(--glass-text-muted)] truncate mt-0.5">
-                                  {item.subtitle}
-                                </span>
-                              </span>
-                            </span>
-                            <ChevronRight
-                              style={{
-                                transitionDelay: drawerOpen
-                                  ? `${computeFollowThroughDelayMs(idx)}ms`
-                                  : '0ms',
-                              }}
-                              className={`rx-lg-row-chevron w-3.5 h-3.5 shrink-0 text-[var(--glass-text-muted)] ${
-                                isActive ? 'opacity-90' : 'opacity-50'
-                              }`}
-                              strokeWidth={2}
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+              {/* Popup Footer: anchored flush with the bottom of the left [Home User] capsule */}
+              <div className="relative z-10 h-[52px] min-h-[52px] px-2.5 flex items-center justify-between gap-1.5 min-w-0 shrink-0">
+                <div className="flex items-center min-w-0 shrink-0">
+                  <ThemeModeToggle
+                    compact
+                    mode={bgMode}
+                    onChange={(next, origin) => onToggleBgMode?.(next, origin)}
+                  />
                 </div>
-              </div>
-            )}
 
-            {/* BOTTOM EXTENDED TAB BAR OF PILL 3: [PFP + Name & Sequence] ... [ChevronUp / X] aligned flush with 54px companion pill */}
-            {isProfileExpanded ? (
-              <div className="relative z-10 w-full shrink-0 h-[54px] flex items-center justify-between gap-2 pl-2 pr-2">
-                {/* Persistent thumb-level identity button (tapping toggles menu open/closed) */}
+                {!isSignedIn && onRequestSignIn && (
+                  <button
+                    type="button"
+                    tabIndex={areRowsInteractive ? 0 : -1}
+                    onClick={() => {
+                      closeMenu();
+                      onRequestSignIn();
+                    }}
+                    className="rx-pill-cta min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold text-white whitespace-nowrap active:scale-95 transition-transform cursor-pointer shrink-0"
+                  >
+                    Sign In
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={handleProfileToggle}
-                  aria-label={menuOpen ? 'Close Profile menu' : 'Open Profile menu'}
-                  aria-expanded={menuOpen}
-                  className="flex items-center gap-2 min-w-0 flex-1 h-full text-left active:scale-[0.97] transition-transform duration-150 cursor-pointer"
+                  data-testid="dock-menu-close"
+                  tabIndex={areRowsInteractive ? 0 : -1}
+                  onClick={closeMenu}
+                  aria-label="Close quick menu"
+                  className="rx-lg-close-orb w-9 h-9 rounded-full flex items-center justify-center shrink-0 active:scale-[0.92] cursor-pointer"
                 >
-                  <div className="relative w-[36px] h-[36px] flex items-center justify-center shrink-0">
-                    {showAura && profileAvatarSlot && isSignedIn ? (
-                      <div className="w-[36px] h-[36px] scale-[0.95] flex items-center justify-center">
-                        {profileAvatarSlot}
-                      </div>
-                    ) : (
-                      <div
-                        className="w-full h-full rounded-full flex items-center justify-center p-[1.5px]"
-                        style={{
-                          background: `linear-gradient(135deg, ${roleColor}AA 0%, rgba(255,255,255,0.24) 50%, ${roleColor}66 100%)`,
-                          boxShadow: menuOpen ? `0 0 14px ${roleColor}44` : undefined,
-                        }}
-                      >
-                        {renderCalmAvatar('w-full h-full', true)}
-                      </div>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex flex-col items-start justify-center leading-tight overflow-hidden">
-                    <span className="text-[13px] font-semibold text-[var(--glass-text)] tracking-[-0.015em] truncate max-w-full whitespace-nowrap">
-                      {identity.displayName}
-                    </span>
-                    <span className="flex items-center gap-1 min-w-0 max-w-full mt-0.5">
-                      {sequenceEmblemSrc && (
-                        <img
-                          src={sequenceEmblemSrc}
-                          alt=""
-                          aria-hidden="true"
-                          className="w-3 h-3 object-contain shrink-0"
-                        />
-                      )}
-                      <span
-                        className="text-[10px] font-semibold truncate max-w-full whitespace-nowrap"
-                        style={{ color: roleColor }}
-                      >
-                        {identity.sequenceLine}
-                      </span>
-                    </span>
-                  </div>
+                  <RxCloseIcon className="w-4 h-4" strokeWidth={2.25} />
                 </button>
-
-                {/* Right-side action orb: smoothly swaps ChevronUp ↔ theme-accented circular X close orb */}
-                <div className="relative shrink-0 w-9 h-9 flex items-center justify-center">
-                  <button
-                    type="button"
-                    onClick={handleProfileToggle}
-                    aria-hidden={menuOpen}
-                    aria-label="Open Profile menu"
-                    tabIndex={!menuOpen ? 0 : -1}
-                    className={`absolute inset-0 rounded-full bg-[var(--glass-pill-bg)] border border-[var(--glass-border)] flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 active:scale-[0.90] transition-all duration-200 cursor-pointer ${
-                      menuOpen
-                        ? 'opacity-0 scale-75 rotate-90 pointer-events-none'
-                        : 'opacity-100 scale-100 rotate-0 pointer-events-auto'
-                    }`}
-                  >
-                    <ChevronUp className="w-[15px] h-[15px]" strokeWidth={1.9} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => closeMenu()}
-                    aria-hidden={!menuOpen}
-                    tabIndex={menuOpen ? 0 : -1}
-                    aria-label="Close Profile menu"
-                    className={`rx-lg-close-orb absolute inset-0 rounded-full flex items-center justify-center active:scale-[0.90] transition-all duration-200 cursor-pointer ${
-                      menuOpen
-                        ? 'opacity-100 scale-100 rotate-0 pointer-events-auto'
-                        : 'opacity-0 scale-75 -rotate-90 pointer-events-none'
-                    }`}
-                  >
-                    <RxCloseIcon className="w-[16px] h-[16px]" strokeWidth={2.25} />
-                  </button>
-                </div>
               </div>
-            ) : (
-              /* Explore active -> Compact 54px monochrome Profile icon orb (no PFP when collapsed) */
-              <button
-                type="button"
-                onClick={handleProfileToggle}
-                aria-label="Open Profile menu"
-                aria-expanded={menuOpen}
-                tabIndex={!menuOpen ? 0 : -1}
-                className="w-full h-full flex items-center justify-center text-[var(--glass-text)] opacity-88 hover:opacity-100 active:scale-[0.92] transition-transform duration-200 cursor-pointer"
-              >
-                <span className={`${innerOrbSizeClass} rounded-full flex items-center justify-center`}>
-                  <RxUserBadgeIcon className="w-[20px] h-[20px]" strokeWidth={1.9} />
-                </span>
-              </button>
-            )}
+            </div>
           </div>
         )}
       </nav>

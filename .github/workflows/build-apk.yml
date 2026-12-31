@@ -17,12 +17,12 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      startsWith(github.ref, 'refs/tags/v') ||
-      contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-latest
 
     steps:
@@ -812,7 +812,7 @@ jobs:
 
           if not (whats_new or improvements or bug_fixes or important_notes):
               whats_new = [
-                  "- 9-Emblem Astral Rank Showcase, Engraved Cosmic Glass Prestige Plaques & Interactive 3D Coverflow.",
+                  "- 10-Sequence Rank Showcase, Engraved Cosmic Glass Prestige Plaques & Interactive 3D Coverflow.",
                   "- Studio-grade Named Level, Role & Seasonal Dynamic Android Launcher Icons with bespoke assembly animations.",
               ]
               improvements = [

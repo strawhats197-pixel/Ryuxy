@@ -35,6 +35,12 @@ import {HAPTIC_COMPLETE_PATTERN, triggerHaptic} from '../services/haptics';
 import {scheduleLocalStorageWrite} from '../services/debouncedStorage';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {
+  isOngoingReleaseStatus,
+  resolveEffectiveTotalUnits,
+  resolveProgressOnManualStatusChange,
+  resolveWatchStatusOnProgressChange,
+} from '../utils/watchProgress';
+import {
   ADMIN_OWNER_EMAIL,
   LinkedProviderStatus,
   OperationType,
@@ -325,7 +331,6 @@ export function computeAvailableEpisodeCap(
   fallbackTotal?: number | null
 ): number | null {
   const mType = media.type ?? media.mediaType;
-  if (media.format === 'MOVIE') return 1;
   const isBook =
     mType === 'BOOK' ||
     media.format === 'EPUB' ||
@@ -342,10 +347,13 @@ export function computeAvailableEpisodeCap(
     media.totalEpisodes ??
     fallbackTotal ??
     null;
-  const cleanTotal =
-    typeof rawTotal === 'number' && Number.isFinite(rawTotal) && rawTotal > 0
-      ? Math.min(20000, Math.round(rawTotal))
-      : null;
+  const cleanTotal = resolveEffectiveTotalUnits({
+    format: media.format,
+    totalUnits: rawTotal,
+  });
+  if (media.format === 'MOVIE') {
+    return cleanTotal !== null && cleanTotal > 1 ? cleanTotal : 1;
+  }
 
   const status = media.status ?? media.mediaStatus ?? null;
   const nextAirEp =
@@ -954,8 +962,8 @@ function computeContentMix(entries: WatchlistEntry[]): ContentMix {
 }
 
 const DEFAULT_PREFERENCES: UserPreferences = {
-  theme: 'obsidian_ruby',
-  bgMode: 'slate',
+  theme: 'platinum_noir',
+  bgMode: 'amoled',
   fontFamily: 'montserrat',
   displayScale: getStoredDisplayScale(),
   customHex: {
@@ -1439,10 +1447,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const raw = localStorage.getItem(PREFERENCES_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<UserPreferences>;
-        const resolvedBgMode =
-          parsed.bgMode === 'amoled' || parsed.bgMode === 'light'
-            ? parsed.bgMode
-            : 'slate';
+        const resolvedBgMode: UserPreferences['bgMode'] =
+          parsed.bgMode === 'light' ? 'light' : 'amoled';
         return {
           ...DEFAULT_PREFERENCES,
           ...parsed,
@@ -8127,8 +8133,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const effectiveCap = isReleasing ? null : capFromMedia;
 
       let nextEps = patch.episodesWatched ?? existing?.episodesWatched ?? 0;
-      if (nextStatus === 'completed' && rawTotal && nextEps < rawTotal && !isReleasing) {
-        nextEps = rawTotal;
+      if (nextStatus === 'completed' && !isReleasing) {
+        nextEps = resolveProgressOnManualStatusChange({
+          nextStatus,
+          mediaStatus: resolvedMediaStatus,
+          currentProgress: nextEps,
+          totalUnits: rawTotal,
+          format,
+        });
       }
       if (effectiveCap !== null && nextEps > effectiveCap) nextEps = effectiveCap;
       nextEps = Math.max(0, Math.min(20000, Math.round(nextEps)));
@@ -8579,17 +8591,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             })
           : currentEntry.totalEpisodes;
 
-      const nextStatus: WatchStatus = isReleasing
-        ? currentEntry.status === 'completed' ||
-          currentEntry.status === 'watch_later' ||
-          currentEntry.status === 'dropped'
-          ? 'watching'
-          : currentEntry.status
-        : currentEntry.totalEpisodes && nextCount >= currentEntry.totalEpisodes
-        ? 'completed'
-        : currentEntry.status === 'watch_later' || currentEntry.status === 'dropped'
-        ? 'watching'
-        : currentEntry.status;
+      const nextStatus: WatchStatus = resolveWatchStatusOnProgressChange({
+        currentStatus: currentEntry.status,
+        mediaStatus: isReleasing ? 'RELEASING' : resolvedMediaStatus,
+        nextProgress: nextCount,
+        totalUnits: nextTotalEpisodes ?? currentEntry.totalEpisodes,
+        format: currentEntry.format,
+        mediaType: currentEntry.mediaType,
+      });
+      // Keep releasing helper in sync if upstream status resolved as ongoing
+      if (isOngoingReleaseStatus(resolvedMediaStatus)) {
+        releasingIdsRef.current.add(currentEntry.anilistId);
+      }
 
       const watchedSet = new Set(currentEntry.watchedEpisodeNumbers ?? []);
       if (nextCount > 0) watchedSet.add(nextCount);

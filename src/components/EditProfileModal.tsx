@@ -502,6 +502,15 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    const allowedImageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+    if (!allowedImageTypes.has(file.type.toLowerCase())) {
+      setErrorMsg('Please select a PNG, JPEG, WebP, or GIF photo.');
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setErrorMsg('Photo is too large. Please pick an image under 8 MB.');
+      return;
+    }
     try {
       const dataUrl = await readFileAsDataUrl(file);
       openCropperWithSrc(dataUrl);

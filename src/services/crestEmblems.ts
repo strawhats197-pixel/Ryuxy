@@ -69,7 +69,7 @@ export function normalizeSovereignCrestKey(roleOrKey?: string | null): Sovereign
 
 export function getCrestImagePath(roleOrKey?: string | null): string | null {
   const key = normalizeSovereignCrestKey(roleOrKey);
-  return key ? `/crests/${key}.png` : null;
+  return key ? `/crests/${key}.png?v=2` : null;
 }
 
 export function getCrestThemePalette(roleOrKey?: string | null): CrestThemePalette {

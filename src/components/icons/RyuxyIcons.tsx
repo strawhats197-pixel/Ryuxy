@@ -12,15 +12,17 @@ export interface RxIconProps {
 export const RxHomeIcon: React.FC<RxIconProps> = ({
   className = 'w-5 h-5',
   filled = false,
-  strokeWidth = 1.9,
+  strokeWidth = 1.75,
   style,
 }) =>
   filled ? (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className} style={style}>
-      <path d="M12.97 2.59a1.5 1.5 0 0 0-1.94 0l-7.5 6.363A1.5 1.5 0 0 0 3 10.097V19a2.5 2.5 0 0 0 2.5 2.5H9a1 1 0 0 0 1-1v-4.25a2 2 0 0 1 4 0V20.5a1 1 0 0 0 1 1h3.5A2.5 2.5 0 0 0 21 19v-8.903a1.5 1.5 0 0 0-.53-1.144l-7.5-6.363Z" />
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className} style={style}>
+      <path fillRule="evenodd" clipRule="evenodd" d="M10.788 3.21c.448-.377 1.076-.58 1.212-.58s.764.203 1.212.58l7.5 6.322c.5.421.788 1.04.788 1.693V19a2.5 2.5 0 0 1-2.5 2.5h-14A2.5 2.5 0 0 1 2.5 19v-7.775c0-.653.288-1.272.788-1.693l7.5-6.322ZM10 19v-4a2 2 0 1 1 4 0v4h-4Z" />
     </svg>
   ) : (
     <svg
+      width="20"
+      height="20"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -31,7 +33,8 @@ export const RxHomeIcon: React.FC<RxIconProps> = ({
       className={className}
       style={style}
     >
-      <path d="M4 10.2 11.1 4.1a1.4 1.4 0 0 1 1.8 0L20 10.2V19a2 2 0 0 1-2 2h-3.6v-4.5a2.4 2.4 0 0 0-4.8 0V21H6a2 2 0 0 1-2-2v-8.8Z" />
+      <path d="M3 10.75L12 3.25l9 7.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8.25Z" />
+      <path d="M9.5 21v-5.25a2.5 2.5 0 0 1 5 0V21" />
     </svg>
   );
 
@@ -104,7 +107,7 @@ export const RxFriendsIcon: React.FC<RxIconProps> = ({
 export const RxExploreIcon: React.FC<RxIconProps> = ({
   className = 'w-5 h-5',
   filled = false,
-  strokeWidth = 1.9,
+  strokeWidth = 1.75,
   style,
 }) =>
   filled ? (
@@ -112,7 +115,7 @@ export const RxExploreIcon: React.FC<RxIconProps> = ({
       <path
         fillRule="evenodd"
         clipRule="evenodd"
-        d="M12 2.25C6.615 2.25 2.25 6.615 2.25 12S6.615 21.75 12 21.75 21.75 17.385 21.75 12 17.385 2.25 12 2.25Zm4.17 5.58a.85.85 0 0 1 .21.84l-1.92 5.4a1.5 1.5 0 0 1-.91.91l-5.4 1.92a.85.85 0 0 1-1.05-1.05l1.92-5.4a1.5 1.5 0 0 1 .91-.91l5.4-1.92a.85.85 0 0 1 .84.21ZM12 13.15a1.15 1.15 0 1 0 0-2.3 1.15 1.15 0 0 0 0 2.3Z"
+        d="M12 3.15a8.85 8.85 0 1 0 0 17.7 8.85 8.85 0 0 0 0-17.7Zm3.82 5.03a.7.7 0 0 1 .17.72l-1.82 4.82a1.2 1.2 0 0 1-.69.69l-4.82 1.82a.7.7 0 0 1-.87-.87l1.82-4.82a1.2 1.2 0 0 1 .69-.69l4.82-1.82a.7.7 0 0 1 .7.15ZM12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"
       />
     </svg>
   ) : (
@@ -127,12 +130,8 @@ export const RxExploreIcon: React.FC<RxIconProps> = ({
       className={className}
       style={style}
     >
-      <circle cx="12" cy="12" r="9" />
-      <path
-        d="m15.7 8.3-1.85 5.1-5.55 2.3 2.3-5.55 5.1-1.85Z"
-        fill="currentColor"
-        fillOpacity="0.2"
-      />
+      <circle cx="12" cy="12" r="8.65" />
+      <path d="m15.6 8.4-1.88 4.98-5.32 2.22 2.22-5.32L15.6 8.4Z" />
     </svg>
   );
 
@@ -174,16 +173,13 @@ export const RxAnimeIcon: React.FC<RxIconProps> = ({
 export const RxMangaIcon: React.FC<RxIconProps> = ({
   className = 'w-5 h-5',
   filled = false,
-  strokeWidth = 1.9,
+  strokeWidth = 1.75,
   style,
 }) =>
   filled ? (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className} style={style}>
-      <path d="M11.25 6.45C9.55 5.15 7.1 4.6 4.25 4.72A1.75 1.75 0 0 0 2.5 6.47v11.06c0 .93.74 1.7 1.67 1.74 2.64.11 5.03.52 7.08 1.73V6.45Z" />
-      <path
-        opacity="0.72"
-        d="M12.75 6.45c1.7-1.3 4.15-1.85 7-1.73a1.75 1.75 0 0 1 1.75 1.75v11.06a1.75 1.75 0 0 1-1.67 1.74c-2.64.11-5.03.52-7.08 1.73V6.45Z"
-      />
+      <path d="M2.65 7A1.95 1.95 0 0 1 4.6 5.1c2.32-.08 4.4.57 6.38 1.95v12.4c-1.88-1.12-4-1.64-6.38-1.52A1.95 1.95 0 0 1 2.65 16Z" />
+      <path d="M21.35 7A1.95 1.95 0 0 0 19.4 5.1c-2.32-.08-4.4.57-6.38 1.95v12.4c1.88-1.12 4-1.64 6.38-1.52A1.95 1.95 0 0 0 21.35 16Z" />
     </svg>
   ) : (
     <svg
@@ -197,8 +193,8 @@ export const RxMangaIcon: React.FC<RxIconProps> = ({
       className={className}
       style={style}
     >
-      <path d="M12 6.8C10.2 5.45 7.6 4.9 4.5 5a1.5 1.5 0 0 0-1.5 1.5v10.6c0 .8.62 1.46 1.42 1.5 2.9.12 5.46.6 7.58 1.9 2.12-1.3 4.68-1.78 7.58-1.9.8-.04 1.42-.7 1.42-1.5V6.5A1.5 1.5 0 0 0 19.5 5c-3.1-.1-5.7.45-7.5 1.8Z" />
-      <path d="M12 6.8v13.7" opacity="0.65" />
+      <path d="M12 6.95C10.12 5.65 7.6 5.1 4.65 5.2A1.85 1.85 0 0 0 2.85 7.05V16a1.85 1.85 0 0 0 1.75 1.85c2.9.12 5.38.6 7.4 1.8 2.02-1.2 4.5-1.68 7.4-1.8a1.85 1.85 0 0 0 1.75-1.85V7.05a1.85 1.85 0 0 0-1.8-1.85c-2.95-.1-5.47.45-7.35 1.75Z" />
+      <path d="M12 6.95v12.7" />
     </svg>
   );
 
@@ -228,6 +224,68 @@ export const RxCinemaIcon: React.FC<RxIconProps> = ({
       <rect x="3" y="4.75" width="18" height="14.5" rx="3" />
       <path d="M3 9.5h18" />
       <path d="m7.5 4.75 2 4.75M13.5 4.75l2 4.75" opacity="0.65" />
+    </svg>
+  );
+
+export const RxProfileIcon: React.FC<RxIconProps> = ({
+  className = 'w-5 h-5',
+  filled = false,
+  strokeWidth = 1.75,
+  style,
+}) =>
+  filled ? (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className} style={style}>
+      <path d="M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" />
+      <path d="M12 13.5c-4.2 0-7.5 2.3-7.5 5.25 0 .97.78 1.75 1.75 1.75h11.5c.97 0 1.75-.78 1.75-1.75 0-2.95-3.3-5.25-7.5-5.25Z" />
+    </svg>
+  ) : (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+      style={style}
+    >
+      <circle cx="12" cy="7.5" r="3.75" />
+      <path d="M4.75 19.25c.75-3.3 3.7-5.5 7.25-5.5s6.5 2.2 7.25 5.5" />
+    </svg>
+  );
+
+export const RxLayoutGridIcon: React.FC<RxIconProps> = ({
+  className = 'w-5 h-5',
+  filled = false,
+  strokeWidth = 1.75,
+  style,
+}) =>
+  filled ? (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className} style={style}>
+      <rect x="4" y="4" width="6.75" height="6.75" rx="2.15" />
+      <rect x="13.25" y="4" width="6.75" height="6.75" rx="2.15" />
+      <rect x="4" y="13.25" width="6.75" height="6.75" rx="2.15" />
+      <rect x="13.25" y="13.25" width="6.75" height="6.75" rx="2.15" />
+    </svg>
+  ) : (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+      style={style}
+    >
+      <rect x="4.1" y="4.1" width="6.5" height="6.5" rx="2.05" />
+      <rect x="13.4" y="4.1" width="6.5" height="6.5" rx="2.05" />
+      <rect x="4.1" y="13.4" width="6.5" height="6.5" rx="2.05" />
+      <rect x="13.4" y="13.4" width="6.5" height="6.5" rx="2.05" />
     </svg>
   );
 

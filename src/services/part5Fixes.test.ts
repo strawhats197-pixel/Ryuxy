@@ -206,17 +206,17 @@ test('Bug #9: One Piece Anime (1999) and One Piece Live-Action (2023) remain str
 });
 
 test('Bug #12: resolveEquippedRyuStage allows switching to any unlocked stage while clamping locked forms', () => {
-  assert.equal(resolveEquippedRyuStage(10, null), 1);
-  assert.equal(resolveEquippedRyuStage(10, 2), 1);
-  assert.equal(resolveEquippedRyuStage(10, 3), 1);
+  assert.equal(resolveEquippedRyuStage(1, null), 1); // Seq 9 Initiate
+  assert.equal(resolveEquippedRyuStage(1, 2), 1);
+  assert.equal(resolveEquippedRyuStage(1, 3), 1);
 
-  assert.equal(resolveEquippedRyuStage(30, null), 2);
-  assert.equal(resolveEquippedRyuStage(30, 1), 1);
-  assert.equal(resolveEquippedRyuStage(30, 2), 2);
-  assert.equal(resolveEquippedRyuStage(30, 3), 2);
+  assert.equal(resolveEquippedRyuStage(4, null), 2); // Seq 6 Conqueror
+  assert.equal(resolveEquippedRyuStage(4, 1), 1);
+  assert.equal(resolveEquippedRyuStage(4, 2), 2);
+  assert.equal(resolveEquippedRyuStage(4, 3), 2);
 
-  assert.equal(resolveEquippedRyuStage(60, null), 3);
-  assert.equal(resolveEquippedRyuStage(60, 1), 1);
-  assert.equal(resolveEquippedRyuStage(60, 2), 2);
-  assert.equal(resolveEquippedRyuStage(60, 3), 3);
+  assert.equal(resolveEquippedRyuStage(7, null), 3); // Seq 3 Eternal
+  assert.equal(resolveEquippedRyuStage(7, 1), 1);
+  assert.equal(resolveEquippedRyuStage(7, 2), 2);
+  assert.equal(resolveEquippedRyuStage(7, 3), 3);
 });

@@ -924,7 +924,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     accentMotif: 'none',
     accentCount: 0,
     innerPulse: true,
-    effectLabel: 'arctic sapphire pulse',
+    effectLabel: 'arctic sapphire & frost cyan pulse',
   },
   conqueror: {
     tierKey: 'conqueror',
@@ -935,7 +935,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     accentMotif: 'none',
     accentCount: 0,
     innerPulse: true,
-    effectLabel: 'cobalt dual-stream',
+    effectLabel: 'gunmetal & oxblood ruby dual-stream',
   },
   knight: {
     tierKey: 'knight',
@@ -946,7 +946,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     accentMotif: 'none',
     accentCount: 0,
     innerPulse: true,
-    effectLabel: 'cobalt dual-stream',
+    effectLabel: 'gunmetal & oxblood ruby dual-stream',
   },
   mythic: {
     tierKey: 'mythic',
@@ -956,7 +956,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     counterFlow: true,
     accentMotif: 'sparks',
     accentCount: 3,
-    effectLabel: 'molten solar flare',
+    effectLabel: 'pure emerald & obsidian-titanium flow',
   },
   transcended: {
     tierKey: 'transcended',
@@ -967,7 +967,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     accentMotif: 'aurora_stars',
     accentCount: 3,
     innerPulse: true,
-    effectLabel: 'forest emerald surge',
+    effectLabel: 'champagne gold & honey-amber surge',
   },
   elite: {
     tierKey: 'elite',
@@ -977,7 +977,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     counterFlow: true,
     accentMotif: 'glints',
     accentCount: 2,
-    effectLabel: 'amethyst harmonic',
+    effectLabel: 'platinum & padparadscha copper glint',
   },
   seeker: {
     tierKey: 'seeker',
@@ -989,7 +989,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     accentCount: 3,
     auroraShift: true,
     innerPulse: true,
-    effectLabel: 'prismatic opal silk shift',
+    effectLabel: 'ivory-gold & opal diamond orbit',
   },
   emperor: {
     tierKey: 'emperor',
@@ -999,7 +999,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     counterFlow: true,
     accentMotif: 'sparks',
     accentCount: 3,
-    effectLabel: 'abyssal monarch violet shimmer',
+    effectLabel: 'obsidian & royal violet monarch shimmer',
   },
   transcended_apex: {
     tierKey: 'transcended_apex',
@@ -1010,7 +1010,7 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
     accentMotif: 'aurora_stars',
     accentCount: 4,
     innerPulse: true,
-    effectLabel: 'rose-gold & ruby aurora',
+    effectLabel: 'champagne gold & deep crimson aura',
   },
   default: {
     tierKey: 'default',
@@ -1078,6 +1078,9 @@ export function serializeFullVaultBackup(data: FullVaultBackupData): string {
 export function parseAndValidateVaultBackup(
   rawJson: string
 ): {ok: true; data: FullVaultBackupData} | {ok: false; error: string} {
+  if (typeof rawJson !== 'string' || rawJson.length > 5 * 1024 * 1024) {
+    return {ok: false, error: 'Backup file exceeds the 5 MB safety limit.'};
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
@@ -1094,7 +1097,17 @@ export function parseAndValidateVaultBackup(
     return {ok: false, error: 'Backup is missing a valid watchlist array.'};
   }
 
+  const stripDangerousKeys = <T extends object>(record: T): T => {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(record as Record<string, unknown>)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      clean[k] = v;
+    }
+    return clean as T;
+  };
+
   const validWatchlist = obj.watchlist
+    .slice(0, 5000)
     .filter((item): item is WatchlistEntry => {
       if (!item || typeof item !== 'object') return false;
       const rec = item as Record<string, unknown>;
@@ -1103,7 +1116,7 @@ export function parseAndValidateVaultBackup(
     .map((item) => {
       const safeCover = sanitizeBackupUrl(item.coverImage, false);
       const safeLastUsedSiteUrl = sanitizeBackupUrl(item.lastUsedSiteUrl, false);
-      const copy: WatchlistEntry = {...item};
+      const copy: WatchlistEntry = stripDangerousKeys(item);
       if (safeCover) {
         copy.coverImage = safeCover;
       } else {
@@ -1122,14 +1135,18 @@ export function parseAndValidateVaultBackup(
   }
 
   const customLists = Array.isArray(obj.customLists)
-    ? obj.customLists.filter(
-        (list): list is CustomList =>
-          Boolean(list && typeof list === 'object' && typeof (list as CustomList).name === 'string')
-      )
+    ? obj.customLists
+        .slice(0, 100)
+        .filter(
+          (list): list is CustomList =>
+            Boolean(list && typeof list === 'object' && typeof (list as CustomList).name === 'string')
+        )
+        .map((list) => stripDangerousKeys(list))
     : [];
 
   const customLinks = Array.isArray(obj.customLinks)
     ? obj.customLinks
+        .slice(0, 500)
         .filter(
           (link): link is DirectLink =>
             Boolean(
@@ -1141,7 +1158,7 @@ export function parseAndValidateVaultBackup(
         .map((link) => {
           const safeCover = sanitizeBackupUrl(link.coverImage, false);
           const copy: DirectLink = {
-            ...link,
+            ...stripDangerousKeys(link),
             url: String(link.url).trim(),
           };
           if (safeCover) {
@@ -1174,7 +1191,9 @@ export function parseAndValidateVaultBackup(
     : undefined;
 
   const hiddenSiteNames = Array.isArray(obj.hiddenSiteNames)
-    ? obj.hiddenSiteNames.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+    ? obj.hiddenSiteNames
+        .slice(0, 200)
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
     : [];
 
   const bookProgress: NonNullable<FullVaultBackupData['bookProgress']> = {};
@@ -1243,14 +1262,15 @@ export function parseAndValidateVaultBackup(
 
     const theme = safeToken(rawPrefs.theme, 40);
     if (theme) sanitizedPrefs.theme = theme as UserPreferences['theme'];
-    if (
+    if (rawPrefs.bgMode === 'light') {
+      sanitizedPrefs.bgMode = 'light';
+    } else if (
       rawPrefs.bgMode === 'amoled' ||
       rawPrefs.bgMode === 'slate' ||
       rawPrefs.bgMode === 'midnight' ||
-      rawPrefs.bgMode === 'obsidian' ||
-      rawPrefs.bgMode === 'light'
+      rawPrefs.bgMode === 'obsidian'
     ) {
-      sanitizedPrefs.bgMode = rawPrefs.bgMode as UserPreferences['bgMode'];
+      sanitizedPrefs.bgMode = 'amoled';
     }
     const fontFamily = safeToken(rawPrefs.fontFamily, 40);
     if (fontFamily) sanitizedPrefs.fontFamily = fontFamily as UserPreferences['fontFamily'];
@@ -1382,7 +1402,7 @@ export function parseAndValidateVaultBackup(
   }
 
   const friendIds = Array.isArray(obj.friendIds)
-    ? obj.friendIds.filter((s): s is string => typeof s === 'string')
+    ? obj.friendIds.slice(0, 500).filter((s): s is string => typeof s === 'string')
     : [];
 
   return {

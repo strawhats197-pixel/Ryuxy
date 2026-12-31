@@ -39,10 +39,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class RyuxyUpdaterPlugin extends Plugin {
     private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final AtomicBoolean DOWNLOAD_IN_PROGRESS = new AtomicBoolean(false);
+    private static final AtomicBoolean CANCEL_REQUESTED = new AtomicBoolean(false);
     private static final String OFFICIAL_REPO_PATH_PREFIX = "/strawhats197-pixel/ryuxy-releases/";
     private static final String RENDER_PROXY_HOST = "ryuxy.onrender.com";
     private static final String RENDER_PROXY_PATH = "/api/releases/latest-apk";
-    private static final int CONNECT_TIMEOUT_MS = 15000;
+    private static final int CONNECT_TIMEOUT_MS = 8000;
+    private static final int READ_TIMEOUT_MS = 15000;
+    private static final int DOWNLOAD_BUFFER_SIZE = 65536;
     private static final int MAX_REDIRECTS = 8;
 
     private boolean isAllowedDownloadUrl(String rawUrl) {
@@ -191,6 +194,9 @@ public class RyuxyUpdaterPlugin extends Plugin {
             int redirects = 0;
             boolean redirectedFromOfficialRepo = false;
             while (true) {
+                if (CANCEL_REQUESTED.get()) {
+                    throw new IllegalStateException("Download cancelled.");
+                }
                 if (!isAllowedDownloadUrl(currentUrl, redirectedFromOfficialRepo)) {
                     throw new SecurityException("Blocked redirect to untrusted host.");
                 }
@@ -198,8 +204,9 @@ public class RyuxyUpdaterPlugin extends Plugin {
                 conn = (HttpURLConnection) parsed.openConnection();
                 conn.setInstanceFollowRedirects(false);
                 conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                conn.setReadTimeout(60000);
+                conn.setReadTimeout(READ_TIMEOUT_MS);
                 conn.setRequestProperty("User-Agent", "Ryuxy-Android-Updater");
+                conn.setRequestProperty("Accept-Encoding", "identity");
                 conn.setRequestProperty(
                         "Accept",
                         "application/vnd.android.package-archive, application/octet-stream, */*"
@@ -253,11 +260,16 @@ public class RyuxyUpdaterPlugin extends Plugin {
             byte[] headerBytes = new byte[4];
             int headerLen = 0;
 
-            try (InputStream in = new BufferedInputStream(conn.getInputStream());
+            try (InputStream in = new BufferedInputStream(conn.getInputStream(), DOWNLOAD_BUFFER_SIZE);
                  FileOutputStream out = new FileOutputStream(partFile)) {
-                byte[] buffer = new byte[16384];
+                byte[] buffer = new byte[DOWNLOAD_BUFFER_SIZE];
                 int read;
                 while ((read = in.read(buffer)) != -1) {
+                    if (CANCEL_REQUESTED.get()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        partFile.delete();
+                        throw new IllegalStateException("Download cancelled.");
+                    }
                     if (headerLen < 2) {
                         int copyCount = Math.min(2 - headerLen, read);
                         System.arraycopy(buffer, 0, headerBytes, headerLen, copyCount);
@@ -324,8 +336,8 @@ public class RyuxyUpdaterPlugin extends Plugin {
         final String expectedSha256 = rawExpectedSha256 != null
                 ? rawExpectedSha256.trim().toLowerCase(Locale.US)
                 : "";
-        if (!expectedSha256.matches("^[0-9a-f]{64}$")) {
-            call.reject("Missing or invalid APK SHA-256 checksum configuration.");
+        if (!expectedSha256.isEmpty() && !expectedSha256.matches("^[0-9a-f]{64}$")) {
+            call.reject("Invalid APK SHA-256 checksum configuration.");
             return;
         }
 
@@ -340,6 +352,7 @@ public class RyuxyUpdaterPlugin extends Plugin {
             call.reject("An update download is already in progress.");
             return;
         }
+        CANCEL_REQUESTED.set(false);
 
         final String fileName = sanitizeApkName(call.getString("fileName", "Ryuxy-update.apk"));
         final long expectedSize = call.getData() != null
@@ -384,6 +397,9 @@ public class RyuxyUpdaterPlugin extends Plugin {
                     }
 
                     if (downloaded <= 0) {
+                        if (CANCEL_REQUESTED.get()) {
+                            throw new IllegalStateException("Download cancelled.");
+                        }
                         if (fallbackAllowed && !fallbackUrl.equals(primaryUrl)) {
                             JSObject resetProgress = new JSObject();
                             resetProgress.put("percent", 0);
@@ -430,13 +446,23 @@ public class RyuxyUpdaterPlugin extends Plugin {
                     }
                     call.reject(e.getMessage() != null ? e.getMessage() : "APK download failed.");
                 } finally {
+                    CANCEL_REQUESTED.set(false);
                     DOWNLOAD_IN_PROGRESS.set(false);
                 }
             });
         } catch (Exception submitErr) {
+            CANCEL_REQUESTED.set(false);
             DOWNLOAD_IN_PROGRESS.set(false);
             call.reject("Unable to start APK download: " + submitErr.getMessage());
         }
+    }
+
+    @PluginMethod
+    public void cancelDownload(PluginCall call) {
+        CANCEL_REQUESTED.set(true);
+        JSObject ret = new JSObject();
+        ret.put("cancelled", true);
+        call.resolve(ret);
     }
 
     @SuppressWarnings("deprecation")

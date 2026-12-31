@@ -1,5 +1,6 @@
 import {isMangaMedia} from './anilist';
 import {isBookMedia} from './mediaUtils';
+import {computeProgressBarPercent} from '../utils/watchProgress';
 import {isCinemaMedia} from './tmdb';
 import type {
   AnimeMedia,
@@ -98,7 +99,7 @@ export function buildContinueMediaItems(
           ? entry.totalEpisodes
           : null;
       const progressPct = total
-        ? Math.min(100, Math.max(0, Math.round((watched / total) * 100)))
+        ? computeProgressBarPercent(watched, total, entry.status)
         : watched > 0
         ? 35
         : 8;

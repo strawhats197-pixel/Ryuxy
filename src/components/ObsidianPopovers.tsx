@@ -204,6 +204,8 @@ interface ObsidianSortSelectProps<T extends string> {
   align?: 'left' | 'right';
   className?: string;
   prefixIcon?: React.ReactNode;
+  triggerLabel?: string;
+  dataTestId?: string;
 }
 
 /**
@@ -218,6 +220,8 @@ export function ObsidianSortSelect<T extends string>({
   align = 'left',
   className = '',
   prefixIcon,
+  triggerLabel,
+  dataTestId,
 }: ObsidianSortSelectProps<T>) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -228,6 +232,7 @@ export function ObsidianSortSelect<T extends string>({
       <button
         ref={triggerRef}
         type="button"
+        data-testid={dataTestId}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
@@ -235,11 +240,11 @@ export function ObsidianSortSelect<T extends string>({
           e.stopPropagation();
           setOpen((prev) => !prev);
         }}
-        className={`liquid-glass-pill rx-press-spring inline-flex items-center justify-between gap-1.5 min-h-[34px] px-3 text-xs font-medium whitespace-nowrap shrink-0 ${className}`}
+        className={`liquid-glass-pill rx-press-spring inline-flex items-center justify-between gap-1.5 min-h-[34px] px-3 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${className}`}
       >
         <span className="inline-flex items-center gap-1.5 truncate">
           {prefixIcon}
-          <span className="truncate">{activeOption?.label ?? value}</span>
+          <span className="truncate">{triggerLabel ?? activeOption?.label ?? value}</span>
         </span>
         <ChevronDown
           className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-200 ${
@@ -355,53 +360,77 @@ export const ObsidianBottomSheet: React.FC<ObsidianBottomSheetProps> = ({
       aria-label={ariaLabel}
       data-ryu-hide="true"
       onClick={onClose}
-      className={`rx-sheet-backdrop liquid-glass-scrim fixed inset-0 z-[120] flex items-end justify-center p-0 ${
+      className={`rx-sheet-backdrop fixed inset-0 z-[140] isolate flex items-end justify-center p-0 bg-black/60 transition-opacity duration-200 ${
         visible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
       }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`rx-sheet-panel liquid-glass-surface ${
+        className={`rx-sheet-panel ${
           visible ? 'is-open' : 'is-closed'
-        } w-full sm:max-w-lg ${maxHeightClass} rounded-t-[28px] border-b-0 text-white flex flex-col overflow-hidden`}
+        } relative z-10 w-full sm:max-w-lg ${maxHeightClass} rounded-t-[28px] bg-[var(--bg-base)] border-t border-x border-[var(--rx-border)] text-[var(--rx-text)] shadow-[0_-18px_50px_rgba(0,0,0,0.55)] flex flex-col overflow-hidden`}
+        style={{backgroundColor: 'var(--bg-base)'}}
       >
         {/* Drag handle */}
-        <div className="pt-2.5 pb-1 flex justify-center shrink-0">
-          <div className="w-9 h-1 rounded-full bg-white/[0.20]" aria-hidden="true" />
+        <div
+          className="pt-2.5 pb-1 flex justify-center shrink-0"
+          style={{backgroundColor: 'var(--bg-base)'}}
+        >
+          <div className="w-9 h-1 rounded-full bg-[var(--rx-text-muted)]/35" aria-hidden="true" />
         </div>
 
         {/* Header */}
-        <div className="px-5 pt-1.5 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
+        <div
+          className="px-5 pt-1.5 pb-3 border-b border-[var(--rx-border)] flex items-center justify-between gap-3 shrink-0"
+          style={{backgroundColor: 'var(--bg-base)'}}
+        >
           <div className="min-w-0">
-            <h2 className="font-display text-[15px] font-bold text-white truncate flex items-center gap-2">
+            <h2 className="font-display text-[15px] font-bold text-[var(--rx-text)] truncate flex items-center gap-2">
               {title}
             </h2>
             {subtitle && (
-              <p className="text-[11.5px] text-zinc-400 truncate mt-0.5">{subtitle}</p>
+              <p className="text-[11.5px] text-[var(--rx-text-muted)] truncate mt-0.5">{subtitle}</p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="liquid-glass-close-orb w-9 h-9 -mr-1.5 flex items-center justify-center shrink-0"
+            className="w-9 h-9 -mr-1.5 rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text)] flex items-center justify-center shrink-0 active:scale-[0.94] cursor-pointer"
           >
             <RxCloseIcon className="w-4 h-4" strokeWidth={2.2} />
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 space-y-5">
+        <div
+          className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 space-y-5"
+          style={{backgroundColor: 'var(--bg-base)'}}
+        >
           {children}
         </div>
 
         {/* Footer */}
         {footer && (
-          <div className="px-5 pt-3 pb-[calc(0.9rem+env(safe-area-inset-bottom,0px))] border-t border-white/[0.08] bg-black/25 shrink-0">
+          <div
+            className="relative z-10 px-5 pt-3 border-t border-[var(--rx-border)] shrink-0"
+            style={{
+              backgroundColor: 'var(--bg-base)',
+              paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)',
+            }}
+          >
             {footer}
           </div>
         )}
-        {!footer && <div className="h-[env(safe-area-inset-bottom,0px)] shrink-0" />}
+        {!footer && (
+          <div
+            className="shrink-0"
+            style={{
+              backgroundColor: 'var(--bg-base)',
+              height: 'calc(env(safe-area-inset-bottom, 0px) + 20px)',
+            }}
+          />
+        )}
       </div>
     </div>,
     document.body

@@ -10,6 +10,7 @@ import {
   BarChart3,
   Bell,
   BellRing,
+  Bookmark,
   BookOpen,
   BookOpenCheck,
   Bug,
@@ -32,10 +33,12 @@ import {
   Film,
   Flag,
   Flame,
+  FolderPlus,
   Github,
   Globe,
   HardDriveDownload,
   Headphones,
+  Heart,
   HelpCircle,
   History,
   Image as ImageIcon,
@@ -52,6 +55,7 @@ import {
   Palette,
   Pencil,
   Phone,
+  Play,
   Plus,
   Puzzle,
   RefreshCw,
@@ -63,6 +67,7 @@ import {
   Share2,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Smartphone,
   Snowflake,
@@ -88,6 +93,7 @@ import {
 } from '../components/SovereignRoleBadge';
 import {CollectorAvatarMedallion} from '../components/CollectorAvatarMedallion';
 import {CollectorEmblem} from '../components/CollectorEmblem';
+import {ObsidianBottomSheet} from '../components/ObsidianPopovers';
 import {DirectLinkModal, DirectLinkSubmissionPreset} from '../components/DirectLinkModal';
 import type {EditProfilePayload} from '../components/EditProfileModal';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
@@ -97,6 +103,12 @@ import {
 } from '../components/NavEnergyWave';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {LauncherMonogramIcon} from '../components/LauncherMonogramIcon';
+import {ThemeModeToggle} from '../components/ThemeModeToggle';
+import {PrivacyPolicyModal} from '../components/PrivacyPolicyModal';
+import {runModeSwitchTransition} from '../utils/themeTransition';
+import {isWatchlistFavorite} from '../utils/favorites';
+import {buildWatchlistLookupMap, resolveCollectionCardSummary} from '../utils/profileHub';
+import type {MyListsTarget} from './MyListsView';
 import {getRyuEvolutionStage} from '../components/RyuCompanion';
 import {HAPTIC_INCREMENT_MS, triggerHaptic} from '../services/haptics';
 import {RyuSpiritAvatar} from '../components/RyuSpiritAvatar';
@@ -243,7 +255,7 @@ import {
   SearchSiteTemplate,
 } from '../types/anime';
 
-type ProfileSection = 'account' | 'appearance' | 'extensions' | 'ai' | 'updates' | 'admin';
+type ProfileSection = 'account' | 'settings' | 'appearance' | 'extensions' | 'ai' | 'updates' | 'admin';
 type ConsoleDrawer =
   | null
   | 'links'
@@ -283,6 +295,7 @@ interface ProfileAdminViewProps {
   onSelectMedia?: (media: AnimeMedia) => void;
   onBack?: () => void;
   requestedSection?: {section: ProfileSection; seq: number} | null;
+  onOpenListTarget?: (target: Omit<MyListsTarget, 'seq'>) => void;
 }
 
 function resolveMemberMatch<
@@ -336,6 +349,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   onSelectMedia,
   onBack,
   requestedSection,
+  onOpenListTarget,
 }) => {
   const {
     user,
@@ -347,6 +361,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     xpStats,
     currentUserProfile,
     watchlistArray,
+    customLists,
     brokenLinkReports,
     profileReports,
     friendProfiles,
@@ -432,6 +447,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       const detail = (ev as CustomEvent<string>).detail;
       if (
         detail === 'account' ||
+        detail === 'settings' ||
         detail === 'appearance' ||
         detail === 'extensions' ||
         detail === 'ai' ||
@@ -466,7 +482,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [copiedDiagnostics, setCopiedDiagnostics] = useState(false);
   const [communityLinksExpanded, setCommunityLinksExpanded] = useState(false);
   const [signInMethodsExpanded, setSignInMethodsExpanded] = useState(false);
-  const [securitySectionExpanded, setSecuritySectionExpanded] = useState(false);
 
   const filteredGuideFeatures = useMemo(() => {
     const q = guideQuery.trim().toLowerCase();
@@ -506,6 +521,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [copiedSpotifyRedirect, setCopiedSpotifyRedirect] = useState(false);
   const [spotifyMsg, setSpotifyMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [openPrefRow, setOpenPrefRow] = useState<null | 'font' | 'scale' | 'icon' | 'wave'>(null);
+  const [settingsDrawer, setSettingsDrawer] = useState<
+    null | 'playback' | 'preferences' | 'security' | 'about'
+  >(null);
 
   useEffect(() => {
     const resolved = spotifyClientId || getSpotifyClientId();
@@ -531,6 +549,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [syncDoneFlash, setSyncDoneFlash] = useState(false);
 
   // Delete Account modal & re-authentication state
+  const [privacyPolicyOpen, setPrivacyPolicyOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
@@ -1591,6 +1610,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setBackupMsg(null);
+    if (file.size > 5 * 1024 * 1024) {
+      setBackupMsg({
+        ok: false,
+        text: 'Backup file is too large (maximum 5 MB).',
+      });
+      e.target.value = '';
+      return;
+    }
     try {
       const raw = await file.text();
       const {importedCount} = await importBackupJson(raw);
@@ -2053,7 +2080,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     badge?: boolean;
   }[] = [
     {key: 'account', label: 'Account', icon: UserCircle2},
-    {key: 'appearance', label: 'Themes & Playback', icon: Palette},
+    {key: 'appearance', label: 'Themes', icon: Palette},
     {key: 'extensions', label: 'Extensions', icon: Puzzle},
     {key: 'ai', label: 'AI & Key', icon: KeyRound},
     {
@@ -2085,6 +2112,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const anyOverlayOpen =
     fullGuideOpen ||
     helpModalOpen ||
+    privacyPolicyOpen ||
     ranksGuideOpen ||
     editingProfile ||
     Boolean(activeConsoleDrawer) ||
@@ -2225,26 +2253,1556 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   return (
     <div
       ref={sectionContainerRef}
-      className="rx-profile-enter w-full max-w-full min-w-0 overflow-x-clip box-border space-y-4 sm:space-y-5 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-10"
+      className={`rx-profile-enter w-full max-w-full min-w-0 ${
+        section === 'account' ? '' : 'overflow-x-clip'
+      } box-border space-y-4 sm:space-y-5 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] lg:pb-10`}
     >
+      {/* UNIFIED SETTINGS HUB — Apple Settings / Linear-style Inset Grouped Layout */}
+      {section === 'settings' && (() => {
+        const modeThemes = getThemesForMode(preferences.bgMode);
+        const activeThemeObj =
+          modeThemes.find((t) => t.id === preferences.theme) ??
+          THEME_OPTIONS.find((t) => t.id === preferences.theme) ??
+          modeThemes[0];
+        const isLightThemeAccent =
+          (activeThemeObj.accentInkHex ?? getContrastInkForHex(activeThemeObj.accentHex)) ===
+          '#0A0C12';
+
+        const switchTrackStyle = (on: boolean): React.CSSProperties => ({
+          backgroundColor: on ? activeThemeObj.accentHex : '#CBD5E1',
+          border: on ? `1px solid ${activeThemeObj.accentHex}` : '1px solid #94A3B8',
+        });
+        const switchKnobCls = (on: boolean) =>
+          `rx-switch-knob block w-[18px] h-[18px] rounded-full shadow-sm ${
+            on
+              ? `rx-switch-knob-on ${isLightThemeAccent ? 'bg-[#09090B]' : 'bg-white'}`
+              : 'rx-switch-knob-off bg-white'
+          }`;
+        const segBtnCls = (active: boolean) =>
+          `flex-1 min-w-0 min-h-[30px] px-2 rounded-lg text-[11.5px] transition-all whitespace-nowrap flex items-center justify-center cursor-pointer ${
+            active
+              ? 'bg-[var(--glass-active-lens-bg)] text-[var(--glass-text)] border border-[var(--glass-active-lens-border)] shadow-sm font-semibold'
+              : 'bg-transparent text-[var(--glass-text-muted)] font-medium hover:text-[var(--glass-text)] border border-transparent'
+          }`;
+        const groupLabelCls =
+          'px-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-[var(--rx-text-muted)]';
+        const groupCardCls =
+          'rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] divide-y divide-[var(--rx-border)] overflow-hidden';
+
+        const toggleRow = (key: 'font' | 'scale' | 'icon' | 'wave') =>
+          setOpenPrefRow((prev) => (prev === key ? null : key));
+        const activeFontObj =
+          FONT_OPTIONS.find((f) => f.id === (preferences.fontFamily || 'montserrat')) ??
+          FONT_OPTIONS[0];
+        const shortFontName = (label: string) => label.replace(/\s*\(Default\)\s*/i, '');
+        const activeScaleOpt =
+          DISPLAY_SCALE_OPTIONS.find(
+            (o) => o.id === normalizeDisplayScale(preferences.displayScale)
+          ) ?? DISPLAY_SCALE_OPTIONS[1];
+        const activeIconId = getIconVariantByIndex(iconRotationState.currentIconIndex);
+        const activeIconNumber = iconRotationState.currentIconIndex + 1;
+        const slotInfo = getRotationSlotInfo(new Date(), iconRotationState.rotationsPerDay);
+        const cadenceOptions: readonly IconRotationsPerDay[] = [3, 4];
+        const pillCls = (active: boolean) =>
+          `min-h-[32px] px-3 rounded-full text-[12px] transition-colors whitespace-nowrap cursor-pointer ${
+            active
+              ? 'rx-theme-active-pill font-semibold'
+              : 'bg-[var(--glass-pill-bg)] text-[var(--glass-text-muted)] font-medium hover:text-[var(--glass-text)]'
+          }`;
+
+        return (
+          <div data-testid="settings-hub" className="space-y-6">
+            {/* LOOK & FEEL (Unified Mode Toggle, Themes link, Font, Display Scale, Dynamic App Icon, Aura & Motion) */}
+            <section className="space-y-2">
+              <h2 className={groupLabelCls}>Look &amp; Feel</h2>
+              <div className={groupCardCls}>
+                {/* AMOLED Dark / Light squash toggle switch */}
+                <div className="px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold text-[var(--rx-text)]">
+                      Appearance
+                    </div>
+                    <div className="text-[11px] text-[var(--rx-text-muted)] truncate">
+                      {preferences.bgMode === 'light' ? 'Pure White canvas' : 'True AMOLED Black'}
+                    </div>
+                  </div>
+                  <ThemeModeToggle
+                    mode={preferences.bgMode === 'light' ? 'light' : 'amoled'}
+                    onChange={(next, origin) =>
+                      runModeSwitchTransition(next, () => updatePreferences({bgMode: next}), origin)
+                    }
+                  />
+                </div>
+
+                {/* Dedicated Themes page link */}
+                <button
+                  type="button"
+                  onClick={() => setSection('appearance')}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--rx-surface-hover)] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Palette className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                        Themes
+                      </span>
+                      <span className="block text-[11px] text-[var(--rx-text-muted)] truncate">
+                        {activeThemeObj.name} · 7 curated palettes
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                </button>
+
+                {/* Font Family */}
+                <div>
+                  <button
+                    type="button"
+                    aria-expanded={openPrefRow === 'font'}
+                    onClick={() => toggleRow('font')}
+                    className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--rx-surface-hover)] transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      <Type className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                      <span className="text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                        Font Family
+                      </span>
+                    </span>
+                    <span className="inline-flex items-center gap-2 shrink-0">
+                      <span className="text-[12px] text-[var(--rx-text-muted)] whitespace-nowrap">
+                        {shortFontName(activeFontObj.label)}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[var(--rx-text-muted)] transition-transform duration-200 ${
+                          openPrefRow === 'font' ? 'rotate-180 text-[var(--rx-text)]' : ''
+                        }`}
+                      />
+                    </span>
+                  </button>
+                  {openPrefRow === 'font' && (
+                    <div className="px-4 pb-3 pt-1 flex flex-wrap gap-2">
+                      {FONT_OPTIONS.map((f) => {
+                        const active = (preferences.fontFamily || 'montserrat') === f.id;
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => updatePreferences({fontFamily: f.id})}
+                            style={{fontFamily: f.stack}}
+                            className={pillCls(active)}
+                          >
+                            {shortFontName(f.label)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Display Scale */}
+                <div>
+                  <button
+                    type="button"
+                    aria-expanded={openPrefRow === 'scale'}
+                    onClick={() => toggleRow('scale')}
+                    className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--rx-surface-hover)] transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      <SlidersHorizontal className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                      <span className="text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                        Display Scale
+                      </span>
+                    </span>
+                    <span className="inline-flex items-center gap-2 shrink-0">
+                      <span className="text-[12px] text-[var(--rx-text-muted)] whitespace-nowrap tabular-nums">
+                        {activeScaleOpt.percentLabel} {activeScaleOpt.label}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[var(--rx-text-muted)] transition-transform duration-200 ${
+                          openPrefRow === 'scale' ? 'rotate-180 text-[var(--rx-text)]' : ''
+                        }`}
+                      />
+                    </span>
+                  </button>
+                  {openPrefRow === 'scale' && (
+                    <div className="px-4 pb-3 pt-1 flex flex-wrap gap-2">
+                      {DISPLAY_SCALE_OPTIONS.map((opt) => {
+                        const active = normalizeDisplayScale(preferences.displayScale) === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updatePreferences({displayScale: opt.id})}
+                            className={pillCls(active)}
+                          >
+                            {opt.percentLabel} {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Dynamic App Icon — Automatic 12-Icon Rotation */}
+                <div>
+                  <div className="px-4 py-3 flex items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      aria-expanded={openPrefRow === 'icon'}
+                      onClick={() => toggleRow('icon')}
+                      className="flex-1 min-w-0 flex items-center justify-between gap-3 text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <LauncherMonogramIcon
+                          variantId={activeIconId}
+                          sizePx={32}
+                          roundedClass="rounded-[8px]"
+                          eager
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                            Dynamic App Icon
+                          </div>
+                          <p className="text-[11px] text-[var(--rx-text-muted)] truncate">
+                            {iconRotationState.autoRotateEnabled
+                              ? `Icon ${activeIconNumber} of 12 · Next at ${slotInfo.nextChangeLabel}`
+                              : `Icon ${activeIconNumber} of 12 · Paused`}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[var(--rx-text-muted)] shrink-0 transition-transform duration-200 ${
+                          openPrefRow === 'icon' ? 'rotate-180 text-[var(--rx-text)]' : ''
+                        }`}
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={iconRotationState.autoRotateEnabled}
+                      aria-label="Auto-Rotate Icons"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const next = setIconRotationEnabled(!iconRotationState.autoRotateEnabled);
+                        setIconRotationState(next);
+                      }}
+                      style={switchTrackStyle(iconRotationState.autoRotateEnabled)}
+                      className="relative box-border w-[42px] h-[24px] rounded-full transition-colors p-[2px] shrink-0 cursor-pointer"
+                    >
+                      <span className={switchKnobCls(iconRotationState.autoRotateEnabled)} />
+                    </button>
+                  </div>
+
+                  {openPrefRow === 'icon' && (
+                    <div className="px-4 pb-4 pt-1 space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[12px] text-[var(--rx-text-muted)] whitespace-nowrap">
+                          Rotation schedule
+                        </span>
+                        <div
+                          role="radiogroup"
+                          aria-label="Daily icon rotation schedule"
+                          className="inline-flex items-center gap-2"
+                        >
+                          {cadenceOptions.map((count) => {
+                            const selected = iconRotationState.rotationsPerDay === count;
+                            return (
+                              <button
+                                key={count}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                disabled={!iconRotationState.autoRotateEnabled}
+                                onClick={() => {
+                                  const next = setIconRotationsPerDay(count);
+                                  setIconRotationState(next);
+                                }}
+                                className={`${pillCls(selected)} min-h-[28px] px-3 text-[11px] ${
+                                  !iconRotationState.autoRotateEnabled
+                                    ? 'opacity-40 cursor-not-allowed'
+                                    : ''
+                                }`}
+                              >
+                                {count}× Daily
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div
+                        aria-label="12 rotating Ryuxy dragon icons preview"
+                        className="grid grid-cols-6 gap-2 justify-items-center py-1"
+                      >
+                        {ANDROID_APP_ICON_VARIANTS.map((variant) => {
+                          const isActive = variant.index === iconRotationState.currentIconIndex;
+                          return (
+                            <div
+                              key={variant.id}
+                              aria-current={isActive ? 'true' : undefined}
+                              title={`${variant.label} · ${variant.subtitle}`}
+                              className={`relative shrink-0 rounded-[8px] transition-all pointer-events-none select-none ${
+                                isActive
+                                  ? 'opacity-100 scale-105 ring-[1.5px] ring-[var(--rx-text)] ring-offset-2 ring-offset-[var(--rx-surface)]'
+                                  : 'opacity-50'
+                              }`}
+                            >
+                              <LauncherMonogramIcon
+                                variantId={variant.id}
+                                sizePx={36}
+                                roundedClass="rounded-[8px]"
+                                showGlow={false}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Energy-Wave Aura */}
+                <div className="px-4 py-3 space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-[13.5px] font-semibold text-[var(--rx-text)]">
+                        Energy-Wave Aura
+                      </div>
+                      <div className="text-[11px] text-[var(--rx-text-muted)] truncate">
+                        {energyWaveEnabled
+                          ? `Sequence · ${activeWaveQuality === 'ultra' ? '60fps' : '30fps'}`
+                          : 'Off'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label="Toggle Energy-Wave Aura"
+                      aria-checked={energyWaveEnabled}
+                      onClick={() => updatePreferences({navCoatEnabled: !energyWaveEnabled})}
+                      style={switchTrackStyle(energyWaveEnabled)}
+                      className="relative box-border w-[42px] h-[24px] rounded-full transition-colors p-[2px] shrink-0 cursor-pointer"
+                    >
+                      <span className={switchKnobCls(energyWaveEnabled)} />
+                    </button>
+                  </div>
+                  {energyWaveEnabled && (
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="text-[11.5px] text-[var(--rx-text-muted)]">Sequence Speed</span>
+                      <div className="inline-flex p-0.5 rounded-lg bg-[var(--glass-pill-bg)] border border-[var(--glass-border)] gap-0.5">
+                        {(['balanced', 'ultra'] as const).map((q) => (
+                          <button
+                            key={q}
+                            type="button"
+                            onClick={() => updatePreferences({navWaveQuality: q})}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                              activeWaveQuality === q
+                                ? 'bg-[var(--glass-active-lens-bg)] text-[var(--glass-text)]'
+                                : 'text-[var(--glass-text-muted)]'
+                            }`}
+                          >
+                            {q === 'ultra' ? '60fps' : '30fps'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Premium Animations */}
+                <div className="px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold text-[var(--rx-text)]">
+                      Premium Animations
+                    </div>
+                    <div className="text-[11px] text-[var(--rx-text-muted)] truncate">
+                      Springs, shimmers &amp; frosted glass blur
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Toggle Premium Animations"
+                    aria-checked={preferences.premiumAnimations !== false}
+                    onClick={() =>
+                      updatePreferences({
+                        premiumAnimations: preferences.premiumAnimations === false,
+                      })
+                    }
+                    style={switchTrackStyle(preferences.premiumAnimations !== false)}
+                    className="relative box-border w-[42px] h-[24px] rounded-full transition-colors p-[2px] shrink-0 cursor-pointer"
+                  >
+                    <span className={switchKnobCls(preferences.premiumAnimations !== false)} />
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* CONTROLS (100% Opaque Drawers) */}
+            <section className="space-y-2">
+              <h2 className={groupLabelCls}>Controls</h2>
+              <div className={groupCardCls}>
+                <button
+                  type="button"
+                  onClick={() => setSettingsDrawer('playback')}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--rx-surface-hover)] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Headphones className="w-4 h-4 text-[var(--rx-accent-text)] shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                        Playback &amp; Audio
+                      </span>
+                      <span className="block text-[11px] text-[var(--rx-text-muted)] truncate">
+                        Default audio, music app &amp; Spotify
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSettingsDrawer('preferences')}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--rx-surface-hover)] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <SlidersHorizontal className="w-4 h-4 text-[var(--rx-accent-text)] shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                        Preferences &amp; Alerts
+                      </span>
+                      <span className="block text-[11px] text-[var(--rx-text-muted)] truncate">
+                        Alerts, haptics, sound, spoilers &amp; data saver
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSettingsDrawer('security')}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--rx-surface-hover)] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Lock className="w-4 h-4 text-[var(--rx-accent-text)] shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                        Security
+                      </span>
+                      <span className="block text-[11px] text-[var(--rx-text-muted)] truncate">
+                        {appLockEnabled ? 'App Lock PIN active' : 'App Lock & startup PIN'}
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                </button>
+              </div>
+            </section>
+
+            {/* SOURCES & AI */}
+            <section className="space-y-2">
+              <h2 className={groupLabelCls}>Sources &amp; AI</h2>
+              <div className={groupCardCls}>
+                <button
+                  type="button"
+                  onClick={() => setSection('extensions')}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--rx-surface-hover)] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Puzzle className="w-4 h-4 text-[var(--rx-accent-text)] shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                        Extensions
+                      </span>
+                      <span className="block text-[11px] text-[var(--rx-text-muted)] truncate">
+                        Stream &amp; manga sources
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSection('ai')}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--rx-surface-hover)] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <KeyRound className="w-4 h-4 text-[var(--rx-accent-text)] shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                        AI &amp; Keys
+                      </span>
+                      <span className="block text-[11px] text-[var(--rx-text-muted)] truncate">
+                        Raphael &amp; Gemini API key
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                </button>
+              </div>
+            </section>
+
+            {/* DATA & APP */}
+            <section className="space-y-2">
+              <h2 className={groupLabelCls}>Data &amp; App</h2>
+              <div className={groupCardCls}>
+                <button
+                  type="button"
+                  onClick={() => setSection('updates')}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--rx-surface-hover)] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <RefreshCw className="w-4 h-4 text-[var(--rx-accent-text)] shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                        Backup &amp; Updates
+                      </span>
+                      <span className="block text-[11px] text-[var(--rx-text-muted)] truncate">
+                        Cloud sync, JSON restore &amp; app updates
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                </button>
+
+                <div className="px-3.5 py-3 grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setImporterOpen(true)}
+                    className="min-h-[38px] px-3 rounded-xl bg-[var(--bg-base)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <FileCode2 className="w-3.5 h-3.5 text-[var(--rx-text-muted)] shrink-0" />
+                    <span className="truncate">Import Watchlist</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportJson}
+                    title="Export Watchlist Backup (.json)"
+                    aria-label="Export Watchlist Backup (.json)"
+                    className="min-h-[38px] px-3 rounded-xl bg-[var(--bg-base)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[var(--rx-text-muted)] shrink-0" />
+                    <span className="truncate">Export Backup</span>
+                  </button>
+                </div>
+                {backupMsg && (
+                  <div className="px-3.5 py-2 text-[11.5px] flex items-center gap-1.5 text-emerald-400">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{backupMsg.text}</span>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setSettingsDrawer('about')}
+                  className="w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--rx-surface-hover)] transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <HelpCircle className="w-4 h-4 text-[var(--rx-accent-text)] shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                        About &amp; Support
+                      </span>
+                      <span className="block text-[11px] text-[var(--rx-text-muted)] truncate">
+                        Version {installedVersion || APP_VERSION}, FAQs &amp; community
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                </button>
+              </div>
+            </section>
+
+            {isStaff && (
+              <button
+                type="button"
+                onClick={() => setSection('admin')}
+                className="w-full px-3.5 py-3 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] flex items-center justify-between gap-3 text-left hover:bg-[var(--rx-surface-hover)] active:scale-[0.99] transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <span className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center shrink-0">
+                    <Shield className="w-4 h-4" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                      System Console
+                    </span>
+                    <span className="block text-[11px] text-[var(--rx-text-muted)] truncate">
+                      Moderation, links &amp; release approvals
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+              </button>
+            )}
+
+            {/* 100% Opaque Settings Drawers */}
+            <ObsidianBottomSheet
+              open={settingsDrawer === 'playback'}
+              onClose={() => setSettingsDrawer(null)}
+              ariaLabel="Playback and Audio settings"
+              title={
+                <>
+                  <Headphones className="w-4 h-4 text-[var(--rx-accent-text)] shrink-0" />
+                  <span>Playback &amp; Audio</span>
+                </>
+              }
+            >
+              <div className="space-y-5">
+                <div className="space-y-2">
+                  <div className="text-[13px] font-semibold text-[var(--rx-text)]">Default Audio</div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Default Audio"
+                    className="bg-[var(--glass-pill-bg)] border border-[var(--glass-border)] rounded-xl p-1 flex items-center gap-0.5"
+                  >
+                    {(['sub', 'multi', 'eng_dub', 'hindi_dub'] as const).map((cat) => {
+                      const active = preferences.defaultAudio === cat;
+                      const label =
+                        cat === 'eng_dub'
+                          ? 'Eng Dub'
+                          : cat === 'hindi_dub'
+                          ? 'Hindi Dub'
+                          : LANGUAGE_CATEGORY_LABEL[cat];
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => updatePreferences({defaultAudio: cat})}
+                          className={segBtnCls(active)}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-[13px] font-semibold text-[var(--rx-text)]">Preferred Music App</div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Preferred Music App"
+                    className="bg-[var(--glass-pill-bg)] border border-[var(--glass-border)] rounded-xl p-1 flex items-center gap-0.5"
+                  >
+                    {MUSIC_APP_OPTIONS.map((opt) => {
+                      const active =
+                        normalizePreferredMusicApp(preferences.preferredMusicApp) === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => updatePreferences({preferredMusicApp: opt.id})}
+                          className={segBtnCls(active)}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-[var(--rx-border)] space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[13px] font-semibold text-[var(--rx-text)] truncate">
+                          Connect Spotify
+                        </span>
+                        {spotifySession && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-[10px] font-semibold text-emerald-400 shrink-0">
+                            Connected{spotifySession.product ? ` · ${spotifySession.product}` : ''}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11.5px] text-[var(--rx-text-muted)] truncate">
+                        {spotifySession
+                          ? `Signed in as ${spotifySession.displayName || 'Spotify Listener'}`
+                          : 'Background playback integration'}
+                      </p>
+                    </div>
+                    {spotifySession ? (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={spotifyLoadingDevices}
+                          onClick={() => void handleRefreshSpotifyDevices()}
+                          className="min-h-[32px] px-2.5 rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[11.5px] font-semibold text-[var(--rx-text)] inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                        >
+                          <RefreshCw className={`w-3 h-3 ${spotifyLoadingDevices ? 'animate-spin' : ''}`} />
+                          <span>Refresh</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            disconnectSpotify();
+                            setSpotifySession(null);
+                            setSpotifyDevices([]);
+                            setSpotifyMsg({ok: true, text: 'Spotify account disconnected.'});
+                          }}
+                          className="min-h-[32px] px-2.5 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-[11.5px] font-semibold text-rose-400 cursor-pointer"
+                        >
+                          Disconnect
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={spotifyConnecting}
+                        onClick={() => void handleConnectSpotify()}
+                        className="rx-theme-active-pill min-h-[34px] px-3.5 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 cursor-pointer"
+                      >
+                        {spotifyConnecting ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Headphones className="w-3.5 h-3.5" />
+                        )}
+                        <span>{spotifyConnecting ? 'Connecting...' : 'Connect'}</span>
+                      </button>
+                    )}
+                  </div>
+                  {spotifySession && spotifyDevices.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {spotifyDevices.map((dev) => (
+                        <span
+                          key={dev.id}
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                            dev.is_active
+                              ? 'bg-emerald-500/15 text-emerald-400'
+                              : 'bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text-muted)]'
+                          }`}
+                        >
+                          {dev.name} · {dev.type}
+                          {dev.is_active ? ' (Active)' : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {spotifyMsg && (
+                    <p
+                      className={`text-[11.5px] flex items-center gap-1.5 ${
+                        spotifyMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
+                      }`}
+                    >
+                      {spotifyMsg.ok ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>{spotifyMsg.text}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+            </ObsidianBottomSheet>
+
+            <ObsidianBottomSheet
+              open={settingsDrawer === 'preferences'}
+              onClose={() => setSettingsDrawer(null)}
+              ariaLabel="Preferences and Alerts settings"
+              title={
+                <>
+                  <SlidersHorizontal className="w-4 h-4 text-[var(--rx-accent-text)] shrink-0" />
+                  <span>Preferences &amp; Alerts</span>
+                </>
+              }
+            >
+              <div className="divide-y divide-[var(--rx-border)]">
+                <div className="py-3.5 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold text-[var(--rx-text)]">
+                      Spoiler Protection
+                    </div>
+                    <p className="text-[11.5px] text-[var(--rx-text-muted)]">
+                      Blur synopses and notes until tapped
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Toggle Spoiler Protection"
+                    aria-checked={preferences.spoilerProtection}
+                    onClick={() =>
+                      updatePreferences({spoilerProtection: !preferences.spoilerProtection})
+                    }
+                    style={switchTrackStyle(preferences.spoilerProtection)}
+                    className="relative box-border w-[42px] h-[24px] rounded-full transition-colors p-[2px] shrink-0 cursor-pointer"
+                  >
+                    <span className={switchKnobCls(preferences.spoilerProtection)} />
+                  </button>
+                </div>
+
+                <div className="py-3.5 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold text-[var(--rx-text)]">
+                      Data Saver
+                    </div>
+                    <p className="text-[11.5px] text-[var(--rx-text-muted)]">
+                      Load lighter artwork and skip wide banners
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Toggle Data Saver"
+                    aria-checked={preferences.dataSaver}
+                    onClick={() => updatePreferences({dataSaver: !preferences.dataSaver})}
+                    style={switchTrackStyle(preferences.dataSaver)}
+                    className="relative box-border w-[42px] h-[24px] rounded-full transition-colors p-[2px] shrink-0 cursor-pointer"
+                  >
+                    <span className={switchKnobCls(preferences.dataSaver)} />
+                  </button>
+                </div>
+
+                {/* Airing Episode Alerts */}
+                <div className="py-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className="text-[13.5px] font-semibold text-[var(--rx-text)]">
+                        Airing Episode Alerts
+                      </div>
+                      <p className="text-[11.5px] text-[var(--rx-text-muted)]">
+                        Local notifications when new episodes drop
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(preferences.airingAlertsEnabled)}
+                      aria-label="Toggle Airing Episode Alerts"
+                      onClick={() => void handleToggleAiringAlerts()}
+                      style={switchTrackStyle(Boolean(preferences.airingAlertsEnabled))}
+                      className="relative box-border w-[42px] h-[24px] rounded-full transition-colors p-[2px] shrink-0 cursor-pointer"
+                    >
+                      <span className={switchKnobCls(Boolean(preferences.airingAlertsEnabled))} />
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleSendTestNotification()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[11.5px] font-semibold text-[var(--rx-text)] transition cursor-pointer"
+                    >
+                      <BellRing className="w-3.5 h-3.5 text-[var(--rx-accent-text)]" />
+                      <span>Send Test Notification</span>
+                    </button>
+                  </div>
+                  {alertsStatusMsg && (
+                    <p className="text-[11.5px] text-emerald-400">{alertsStatusMsg}</p>
+                  )}
+                </div>
+
+                {/* Haptic Feedback */}
+                <div className="py-3.5 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold text-[var(--rx-text)]">
+                      Haptic Feedback
+                    </div>
+                    <p className="text-[11.5px] text-[var(--rx-text-muted)]">
+                      Subtle vibrations on taps, swipes &amp; completions
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={preferences.hapticsEnabled !== false}
+                    aria-label="Toggle Haptic Feedback"
+                    onClick={() => {
+                      const next = preferences.hapticsEnabled === false;
+                      updatePreferences({hapticsEnabled: next});
+                      if (next) triggerHaptic(HAPTIC_INCREMENT_MS, true);
+                    }}
+                    style={switchTrackStyle(preferences.hapticsEnabled !== false)}
+                    className="relative box-border w-[42px] h-[24px] rounded-full transition-colors p-[2px] shrink-0 cursor-pointer"
+                  >
+                    <span className={switchKnobCls(preferences.hapticsEnabled !== false)} />
+                  </button>
+                </div>
+
+                {/* Sound Effects */}
+                <div className="py-3.5 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold text-[var(--rx-text)]">
+                      Sound Effects
+                    </div>
+                    <p className="text-[11.5px] text-[var(--rx-text-muted)]">
+                      Subtle chimes for Sequence ascensions &amp; Altar selection
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={preferences.soundEffectsEnabled !== false}
+                    aria-label="Toggle Sound Effects"
+                    onClick={() => {
+                      const next = preferences.soundEffectsEnabled === false;
+                      updatePreferences({soundEffectsEnabled: next});
+                    }}
+                    style={switchTrackStyle(preferences.soundEffectsEnabled !== false)}
+                    className="relative box-border w-[42px] h-[24px] rounded-full transition-colors p-[2px] shrink-0 cursor-pointer"
+                  >
+                    <span className={switchKnobCls(preferences.soundEffectsEnabled !== false)} />
+                  </button>
+                </div>
+              </div>
+            </ObsidianBottomSheet>
+
+            <ObsidianBottomSheet
+              open={settingsDrawer === 'security'}
+              onClose={() => setSettingsDrawer(null)}
+              ariaLabel="Security settings"
+              title={
+                <>
+                  <Lock className="w-4 h-4 text-[var(--rx-accent-text)] shrink-0" />
+                  <span>Security</span>
+                </>
+              }
+            >
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold text-[var(--rx-text)]">
+                      App Lock on Startup
+                    </div>
+                    <p className="text-[11.5px] text-[var(--rx-text-muted)]">
+                      Require a 6-digit PIN before opening your vault.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={appLockEnabled}
+                    aria-label="Toggle App Lock on Startup"
+                    onClick={() => void handleToggleAppLock()}
+                    style={switchTrackStyle(appLockEnabled)}
+                    className="relative box-border w-[42px] h-[24px] rounded-full transition-colors p-[2px] shrink-0 cursor-pointer"
+                  >
+                    <span className={switchKnobCls(appLockEnabled)} />
+                  </button>
+                </div>
+
+                {appLockSetupOpen && !appLockEnabled && (
+                  <form
+                    onSubmit={(e) => void handleSaveAppLockPin(e)}
+                    className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--rx-border)]"
+                  >
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={appLockPinDraft}
+                      onChange={(e) =>
+                        setAppLockPinDraft(e.target.value.replace(/\D/g, '').slice(0, 6))
+                      }
+                      placeholder="Set 6-digit App Lock PIN"
+                      required
+                      className="flex-1 min-w-[180px] min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3 text-xs font-mono text-[var(--rx-text)] focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                    <button
+                      type="submit"
+                      className="rx-pill-cta min-h-[38px] px-4 rounded-xl text-xs font-semibold text-white cursor-pointer"
+                    >
+                      Enable Lock
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAppLockSetupOpen(false);
+                        setAppLockPinDraft('');
+                      }}
+                      className="min-h-[38px] px-3 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] text-xs text-[var(--rx-text-muted)] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                )}
+
+                {securityMsg && (
+                  <p
+                    className={`text-[11.5px] px-3 py-2 rounded-xl border border-[var(--rx-border)] bg-[var(--rx-surface)] ${
+                      securityMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    {securityMsg.text}
+                  </p>
+                )}
+
+                {/* Password & PIN Controls */}
+                <div className="pt-3 border-t border-[var(--rx-border)] space-y-2.5">
+                  <div className="flex flex-wrap gap-2">
+                    {linkedProviderStatus.phonePinLinked && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowChangePinForm((v) => !v);
+                          setShowChangePasswordForm(false);
+                        }}
+                        className="min-h-[36px] px-3.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] cursor-pointer"
+                      >
+                        Change 6-Digit PIN
+                      </button>
+                    )}
+                    {linkedProviderStatus.emailPasswordLinked && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowChangePasswordForm((v) => !v);
+                          setShowChangePinForm(false);
+                        }}
+                        className="min-h-[36px] px-3.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] cursor-pointer"
+                      >
+                        Change Password
+                      </button>
+                    )}
+                  </div>
+
+                  {showChangePinForm && (
+                    <form
+                      onSubmit={(e) => void handleChangePin(e)}
+                      className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-3 space-y-2"
+                    >
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={pinCountryCode}
+                          onChange={(e) => setPinCountryCode(e.target.value)}
+                          placeholder="+91"
+                          className="w-16 min-h-[36px] rounded-lg bg-[var(--bg-base)] border border-[var(--rx-border)] px-2 text-xs font-mono text-[var(--rx-text)]"
+                        />
+                        <input
+                          type="tel"
+                          value={pinPhone}
+                          onChange={(e) => setPinPhone(e.target.value)}
+                          placeholder="Mobile number"
+                          required
+                          className="flex-1 min-w-0 min-h-[36px] rounded-lg bg-[var(--bg-base)] border border-[var(--rx-border)] px-3 text-xs text-[var(--rx-text)]"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={currentPinDraft}
+                          onChange={(e) =>
+                            setCurrentPinDraft(e.target.value.replace(/\D/g, '').slice(0, 6))
+                          }
+                          placeholder="Current PIN"
+                          required
+                          className="min-h-[36px] rounded-lg bg-[var(--bg-base)] border border-[var(--rx-border)] px-3 text-xs font-mono text-[var(--rx-text)]"
+                        />
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={newPinDraft}
+                          onChange={(e) =>
+                            setNewPinDraft(e.target.value.replace(/\D/g, '').slice(0, 6))
+                          }
+                          placeholder="New 6-digit PIN"
+                          required
+                          className="min-h-[36px] rounded-lg bg-[var(--bg-base)] border border-[var(--rx-border)] px-3 text-xs font-mono text-[var(--rx-text)]"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={savingPin}
+                        className="rx-pill-cta min-h-[36px] px-4 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                      >
+                        {savingPin ? 'Updating…' : 'Update PIN'}
+                      </button>
+                    </form>
+                  )}
+
+                  {showChangePasswordForm && (
+                    <form
+                      onSubmit={(e) => void handleChangePassword(e)}
+                      className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-3 space-y-2"
+                    >
+                      <input
+                        type="password"
+                        value={currentPasswordDraft}
+                        onChange={(e) => setCurrentPasswordDraft(e.target.value)}
+                        placeholder="Current password"
+                        required
+                        className="w-full min-h-[36px] rounded-lg bg-[var(--bg-base)] border border-[var(--rx-border)] px-3 text-xs text-[var(--rx-text)]"
+                      />
+                      <input
+                        type="password"
+                        value={newPasswordDraft}
+                        onChange={(e) => setNewPasswordDraft(e.target.value)}
+                        placeholder="New password"
+                        required
+                        className="w-full min-h-[36px] rounded-lg bg-[var(--bg-base)] border border-[var(--rx-border)] px-3 text-xs text-[var(--rx-text)]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingPassword}
+                        className="rx-pill-cta min-h-[36px] px-4 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                      >
+                        {savingPassword ? 'Updating…' : 'Update Password'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+
+                {/* Linked Sign-In Methods */}
+                <div className="pt-3 border-t border-[var(--rx-border)] space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSignInMethodsExpanded((v) => !v)}
+                    className="w-full flex items-center justify-between text-left cursor-pointer"
+                  >
+                    <div>
+                      <div className="text-[13.5px] font-semibold text-[var(--rx-text)]">
+                        Linked Sign-In Methods
+                      </div>
+                      <p className="text-[11.5px] text-[var(--rx-text-muted)]">
+                        Manage Google, Email &amp; Mobile + PIN access
+                      </p>
+                    </div>
+                    <ChevronDown
+                      className={`w-4 h-4 text-[var(--rx-text-muted)] transition-transform ${
+                        signInMethodsExpanded ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {signInMethodsExpanded && (
+                    <div className="space-y-3 pt-1">
+                      <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                        <span className="px-2.5 py-1 rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text)]">
+                          Google: {linkedProviderStatus.googleConnected ? 'Linked' : 'Not linked'}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text)]">
+                          Email: {linkedProviderStatus.emailPasswordLinked ? 'Linked' : 'Not linked'}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text)]">
+                          Mobile + PIN: {linkedProviderStatus.phonePinLinked ? 'Linked' : 'Not linked'}
+                        </span>
+                      </div>
+
+                      {!linkedProviderStatus.emailPasswordLinked && (
+                        <form
+                          onSubmit={(e) => void handleLinkEmail(e)}
+                          className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-3 space-y-2"
+                        >
+                          <div className="text-[12px] font-semibold text-[var(--rx-text)]">
+                            Link Email &amp; Password
+                          </div>
+                          <input
+                            type="email"
+                            value={linkEmail}
+                            onChange={(e) => setLinkEmail(e.target.value)}
+                            placeholder="Email address"
+                            required
+                            className="w-full min-h-[36px] rounded-lg bg-[var(--bg-base)] border border-[var(--rx-border)] px-3 text-xs text-[var(--rx-text)]"
+                          />
+                          <input
+                            type="password"
+                            value={linkPassword}
+                            onChange={(e) => setLinkPassword(e.target.value)}
+                            placeholder="Create password"
+                            required
+                            className="w-full min-h-[36px] rounded-lg bg-[var(--bg-base)] border border-[var(--rx-border)] px-3 text-xs text-[var(--rx-text)]"
+                          />
+                          <button
+                            type="submit"
+                            disabled={linkingEmail}
+                            className="rx-pill-cta min-h-[36px] px-4 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                          >
+                            {linkingEmail ? 'Linking…' : 'Link Email'}
+                          </button>
+                        </form>
+                      )}
+
+                      {!linkedProviderStatus.phonePinLinked ? (
+                        <form
+                          onSubmit={(e) => void handleLinkPhonePin(e)}
+                          className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-3 space-y-2"
+                        >
+                          <div className="text-[12px] font-semibold text-[var(--rx-text)]">
+                            Link Mobile + 6-Digit PIN
+                          </div>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={linkCountryCode}
+                              onChange={(e) => setLinkCountryCode(e.target.value)}
+                              placeholder="+91"
+                              className="w-16 min-h-[36px] rounded-lg bg-[var(--bg-base)] border border-[var(--rx-border)] px-2 text-xs font-mono text-[var(--rx-text)]"
+                            />
+                            <input
+                              type="tel"
+                              value={linkPhone}
+                              onChange={(e) => setLinkPhone(e.target.value)}
+                              placeholder="Mobile number"
+                              required
+                              className="flex-1 min-w-0 min-h-[36px] rounded-lg bg-[var(--bg-base)] border border-[var(--rx-border)] px-3 text-xs text-[var(--rx-text)]"
+                            />
+                          </div>
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={linkPhonePin}
+                            onChange={(e) =>
+                              setLinkPhonePin(e.target.value.replace(/\D/g, '').slice(0, 6))
+                            }
+                            placeholder="6-digit login PIN"
+                            required
+                            className="w-full min-h-[36px] rounded-lg bg-[var(--bg-base)] border border-[var(--rx-border)] px-3 text-xs font-mono text-[var(--rx-text)]"
+                          />
+                          <button
+                            type="submit"
+                            disabled={linkingPhone}
+                            className="rx-pill-cta min-h-[36px] px-4 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                          >
+                            {linkingPhone ? 'Linking…' : 'Link Mobile + PIN'}
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          {confirmUnlinkPhone ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={unlinkingPhone}
+                                onClick={() => void handleUnlinkPhonePin()}
+                                className="min-h-[34px] px-3 rounded-lg bg-rose-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                {unlinkingPhone ? 'Removing…' : 'Confirm Unlink'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmUnlinkPhone(false)}
+                                className="min-h-[34px] px-3 rounded-lg bg-[var(--rx-surface)] border border-[var(--rx-border)] text-xs text-[var(--rx-text-muted)] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmUnlinkPhone(true)}
+                              className="min-h-[34px] px-3 rounded-lg bg-[var(--rx-surface)] border border-[var(--rx-border)] text-xs font-semibold text-rose-400 cursor-pointer"
+                            >
+                              Unlink Mobile + PIN
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {linkStatusMsg && (
+                        <p
+                          className={`text-[11.5px] ${
+                            linkStatusMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {linkStatusMsg.text}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {user && (
+                  <div className="pt-3 border-t border-[var(--rx-border)] space-y-2">
+                    <button
+                      type="button"
+                      data-testid="settings-delete-account-btn"
+                      onClick={() => {
+                        setSettingsDrawer(null);
+                        openDeleteAccountModal();
+                      }}
+                      className="w-full min-h-[42px] px-4 rounded-xl bg-rose-500/[0.08] hover:bg-rose-500/[0.15] border border-rose-500/25 text-xs font-semibold text-rose-400 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Trash2 className="w-4 h-4 shrink-0" />
+                        <span>Delete Account &amp; Data</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 opacity-80 shrink-0" />
+                    </button>
+                    <p className="text-[11px] text-[var(--rx-text-muted)] px-1">
+                      Permanently removes your Ryuxy account and synced cloud data after confirmation.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </ObsidianBottomSheet>
+
+            <ObsidianBottomSheet
+              open={settingsDrawer === 'about'}
+              onClose={() => setSettingsDrawer(null)}
+              ariaLabel="About and Support"
+              title={
+                <>
+                  <HelpCircle className="w-4 h-4 text-[var(--rx-accent-text)] shrink-0" />
+                  <span>About &amp; Support</span>
+                </>
+              }
+            >
+              <div className="space-y-4">
+                <div className="rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-4 space-y-1">
+                  <div className="text-sm font-bold text-[var(--rx-text)]">Ryuxy</div>
+                  <div className="text-xs text-[var(--rx-text-muted)]">
+                    Version {installedVersion || APP_VERSION} · Build {BUILD_DATE}
+                  </div>
+                </div>
+
+                {/* Moved APP & COMMUNITY Block */}
+                <div className="space-y-2">
+                  <div className="px-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-[var(--rx-text-muted)]">
+                    App &amp; Community
+                  </div>
+                  <div className="rounded-2xl border border-[var(--rx-border)] bg-[var(--rx-surface)] divide-y divide-[var(--rx-border)] overflow-hidden">
+                    {!Capacitor.isNativePlatform() && (
+                      <section className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="w-8 h-8 rounded-xl bg-white/[0.06] border border-[var(--rx-border)] flex items-center justify-center text-[var(--rx-text-muted)] shrink-0">
+                            <Smartphone className="w-4 h-4" />
+                          </div>
+                          <div className="space-y-1 min-w-0">
+                            <h3 className="font-display text-[13.5px] font-semibold text-[var(--rx-text)]">
+                              Ryuxy Native App Experience
+                            </h3>
+                            <p className="text-[11px] text-[var(--rx-text-muted)] leading-relaxed">
+                              Install Ryuxy to your home screen for standalone launch, Android widgets, and offline caching.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="shrink-0">
+                          <PWAInstallButton compact />
+                        </div>
+                      </section>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsDrawer(null);
+                        setFullGuideOpen(true);
+                      }}
+                      className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--rx-surface-hover)] transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <BookOpenCheck className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                        <span className="font-display text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                          Ryuxy App Guide · {APP_GUIDE_FEATURES.length} Features
+                        </span>
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--rx-text-muted)] shrink-0 whitespace-nowrap">
+                        <span>Open</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </span>
+                    </button>
+
+                    <section className="overflow-hidden">
+                      <button
+                        type="button"
+                        data-testid="account-community-toggle"
+                        aria-expanded={communityLinksExpanded}
+                        onClick={() => setCommunityLinksExpanded((v) => !v)}
+                        className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--rx-surface-hover)] transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <Users className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[13.5px] font-semibold text-[var(--rx-text)] truncate">
+                              Community, Links &amp; Help
+                            </div>
+                            <div className="text-[11px] font-medium text-[var(--rx-text-muted)] truncate mt-0.5">
+                              Website · Socials · Support
+                            </div>
+                          </div>
+                        </div>
+                        {communityLinksExpanded ? (
+                          <ChevronUp className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />
+                        )}
+                      </button>
+
+                      {communityLinksExpanded && (() => {
+                        const communityGridItems: Array<{
+                          key: string;
+                          label: string;
+                          icon: React.ReactNode;
+                          onClick: () => void;
+                        }> = [
+                          {
+                            key: 'website',
+                            label: 'Website',
+                            icon: <Globe className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />,
+                            onClick: () => void openExternalReaderUrl('https://ryuxyapp.vercel.app/'),
+                          },
+                          {
+                            key: 'github',
+                            label: 'GitHub',
+                            icon: <Github className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />,
+                            onClick: () =>
+                              void openExternalReaderUrl('https://github.com/strawhats197-pixel/Ryuxy-Releases'),
+                          },
+                          ...(communityLinks.instagram && isSafeExternalUrl(communityLinks.instagram)
+                            ? [
+                                {
+                                  key: 'instagram',
+                                  label: 'Instagram',
+                                  icon: <Camera className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />,
+                                  onClick: () => void openExternalReaderUrl(communityLinks.instagram),
+                                },
+                              ]
+                            : []),
+                          ...(communityLinks.discord && isSafeExternalUrl(communityLinks.discord)
+                            ? [
+                                {
+                                  key: 'discord',
+                                  label: 'Discord',
+                                  icon: <MessageCircle className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />,
+                                  onClick: () => void openExternalReaderUrl(communityLinks.discord),
+                                },
+                              ]
+                            : []),
+                          ...(communityLinks.telegram && isSafeExternalUrl(communityLinks.telegram)
+                            ? [
+                                {
+                                  key: 'telegram',
+                                  label: 'Telegram',
+                                  icon: <Send className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />,
+                                  onClick: () => void openExternalReaderUrl(communityLinks.telegram),
+                                },
+                              ]
+                            : []),
+                          {
+                            key: 'help',
+                            label: 'Help',
+                            icon: <HelpCircle className="w-4 h-4 text-[var(--rx-text-muted)] shrink-0" />,
+                            onClick: () => {
+                              setSettingsDrawer(null);
+                              setHelpFeedbackNotice(null);
+                              setHelpModalOpen(true);
+                            },
+                          },
+                        ];
+                        const totalRows = Math.ceil(communityGridItems.length / 3);
+                        return (
+                          <div
+                            aria-label="Community and Support"
+                            data-testid="account-community-grid"
+                            className="border-t border-[var(--rx-border)] grid grid-cols-3"
+                          >
+                            {communityGridItems.map((item, idx) => {
+                              const col = idx % 3;
+                              const row = Math.floor(idx / 3);
+                              const hasRightBorder = col < 2 && idx !== communityGridItems.length - 1;
+                              const hasBottomBorder = row < totalRows - 1;
+                              return (
+                                <button
+                                  key={item.key}
+                                  type="button"
+                                  onClick={item.onClick}
+                                  className={`py-4 px-2 flex flex-col items-center justify-center gap-2 text-center hover:bg-[var(--rx-surface-hover)] transition-colors cursor-pointer border-[var(--rx-border)] ${
+                                    hasRightBorder ? 'border-r' : ''
+                                  } ${hasBottomBorder ? 'border-b' : ''}`}
+                                >
+                                  {item.icon}
+                                  <span className="text-[11.5px] font-medium text-[var(--rx-text)] leading-tight whitespace-nowrap truncate max-w-full">
+                                    {item.label}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
+                    </section>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="settings-privacy-policy-btn"
+                  onClick={() => {
+                    setSettingsDrawer(null);
+                    setPrivacyPolicyOpen(true);
+                  }}
+                  className="w-full min-h-[44px] px-4 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] flex items-center justify-between text-sm font-semibold text-[var(--rx-text)] cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <ShieldCheck className="w-4 h-4 text-[var(--rx-accent-text)] shrink-0" />
+                    <span>Privacy Policy</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)]" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsDrawer(null);
+                    setHelpModalOpen(true);
+                  }}
+                  className="w-full min-h-[44px] px-4 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] flex items-center justify-between text-sm font-semibold text-[var(--rx-text)] cursor-pointer"
+                >
+                  <span>Help, FAQs &amp; Bug Reports</span>
+                  <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)]" />
+                </button>
+              </div>
+            </ObsidianBottomSheet>
+          </div>
+        );
+      })()}
+
+      {/* Opaque Push Sub-Section Header Bar (Circular Icon-Orb Back Button) */}
+      {(section === 'appearance' ||
+        section === 'extensions' ||
+        section === 'ai' ||
+        section === 'updates') && (
+        <div className="rx-drill-enter sticky top-0 z-20 -mx-3 px-3 py-2 bg-[var(--bg-base)] border-b border-[var(--rx-border)] flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setSection('settings')}
+            aria-label="Back to Settings"
+            className="w-9 h-9 rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text)] inline-flex items-center justify-center shrink-0 active:scale-[0.94] transition-transform cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <span className="text-[15px] font-bold text-[var(--rx-text)] truncate">
+            {section === 'appearance'
+              ? 'Themes'
+              : section === 'extensions'
+              ? 'Extensions'
+              : section === 'ai'
+              ? 'AI & Keys'
+              : 'Backup & Updates'}
+          </span>
+        </div>
+      )}
+
       {/* SECTION 1: ACCOUNT, LIFETIME LEVELS, ACCOUNT LINKING & GUIDE */}
       {section === 'account' && (
         <div
           data-testid="account-obsidian-bento"
-          className="rx-ob-canvas -mx-3 sm:-mx-6 lg:-mx-8 px-3 sm:px-6 lg:px-8 -mt-1 pb-6 w-auto min-w-0 box-border space-y-3.5"
+          className="rx-ob-canvas -mx-3 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 pt-0 pb-6 w-auto min-w-0 box-border"
         >
           <MonarchStagedBuildCard compact />
-          {/* Full-Bleed Edge-to-Edge Cover Hero + Overlapping Identity + Compact Level Card */}
+          {/* ═══ ZONE 1: UNIFIED ROUNDED PROFILE HERO CARD ═══ */}
           {(() => {
             const rawBanner = (currentUserProfile.bannerUrl || '').trim();
             const activeBannerPreset = getProfileBannerPreset(rawBanner);
-            const hasExternalBanner = Boolean(rawBanner) && !activeBannerPreset && /^https?:\/\//i.test(rawBanner);
-            const resolvedBannerPreset = activeBannerPreset ?? DEFAULT_PROFILE_BANNER_PRESET;
+            const hasExternalBanner =
+              Boolean(rawBanner) && !activeBannerPreset && /^https?:\/\//i.test(rawBanner);
             const isSentinelProfile =
               !isMonarchAccount &&
               (userRole === 'admin' || userRole === 'sentinel' || isAdmin);
             const isSovereignHolder = isMonarchAccount || isSentinelProfile;
-            const levelEmblemKey = getLevelEmblemKeyForLevel(lifetimeInfo.level);
             const levelEmblemMeta = getCollectorEmblemForLevel(lifetimeInfo.level);
             const barAccent = levelEmblemMeta.midHex;
             const barGradient = `linear-gradient(90deg, ${levelEmblemMeta.deepHex} 0%, ${levelEmblemMeta.midHex} 55%, ${levelEmblemMeta.lightHex} 100%)`;
@@ -2254,111 +3812,148 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             const progressPct = Math.min(100, Math.max(0, seqProgress.progressPct));
             const xpToNextLevel = seqProgress.xpToNext;
             const displayLevelTitle = activeSequence.title.toUpperCase();
+            const isLightMode = preferences.bgMode === 'light';
+            const fillPct = progressPct > 0 ? Math.max(progressPct, 4) : 0;
 
             return (
               <section
                 data-testid="profile-collector-pass"
-                className="relative w-full max-w-full min-w-0 box-border space-y-4 overflow-visible"
+                className="relative"
               >
-                {/* Full-Bleed Edge-to-Edge Cover Banner fading smoothly into #000000 / Light canvas */}
-                <div className="overflow-visible">
-                  <div className="rx-keep-white relative -mx-3 sm:-mx-6 lg:-mx-8 h-36 sm:h-44 overflow-hidden bg-[#06080f]">
-                    {hasExternalBanner ? (
-                      <img
-                        src={rawBanner}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover object-center opacity-80"
-                      />
-                    ) : (
-                      <>
-                        <div
-                          className="w-full h-full"
-                          style={{background: resolvedBannerPreset.backgroundCss}}
-                        />
-                        {resolvedBannerPreset.overlayCss && (
-                          <div
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-0"
-                            style={{background: resolvedBannerPreset.overlayCss}}
-                          />
-                        )}
-                      </>
-                    )}
-                    {!activeBannerPreset && !hasExternalBanner && (
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0"
-                        style={{
-                          background: `radial-gradient(ellipse 80% 65% at 24% 0%, ${barAccent}22 0%, transparent 70%)`,
-                        }}
-                      />
-                    )}
-                    <div
-                      aria-hidden="true"
-                      className="rx-ob-hero-fade pointer-events-none absolute inset-0"
+                {/* Full-bleed subtle dark gradient banner tinted softly by active theme accent */}
+                <div className="relative -mx-4 sm:-mx-6 lg:-mx-8 h-[116px] overflow-hidden">
+                  {hasExternalBanner ? (
+                    <img
+                      src={rawBanner}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      decoding="async"
+                      className="w-full h-full object-cover object-center"
                     />
+                  ) : (
+                    <div className="rx-profile-silk-banner relative w-full h-full overflow-hidden">
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 420 120"
+                        preserveAspectRatio="none"
+                        className="absolute inset-0 w-full h-full pointer-events-none"
+                      >
+                        <path
+                          d="M-20 84 C65 26, 150 112, 245 58 C318 18, 378 66, 445 28 L445 125 L-20 125 Z"
+                          fill={isLightMode ? 'rgba(15,23,42,0.04)' : 'rgba(255,255,255,0.035)'}
+                        />
+                        <path
+                          d="M-20 74 C70 20, 155 104, 250 50 C320 12, 380 58, 445 22"
+                          fill="none"
+                          stroke={isLightMode ? 'rgba(15,23,42,0.07)' : 'rgba(255,255,255,0.10)'}
+                          strokeWidth="1"
+                        />
+                      </svg>
+                    </div>
+                  )}
+                  <div
+                    aria-hidden="true"
+                    className="rx-profile-banner-fade pointer-events-none absolute inset-0"
+                  />
 
-                    {/* Top-Right Compact Frosted-Glass Edit / Sign-In Pill */}
-                    <div className="absolute top-3 right-3 sm:right-6 lg:right-8 z-20">
-                      {!user ? (
-                        <button
-                          type="button"
-                          disabled={!authReady}
-                          onClick={() =>
-                            requestSignIn(
-                              'Sign in with Google, Email, or Phone + PIN to sync your account.'
-                            )
+                  {/* Top-right Banner Action: Sign In (Guest accent pill) OR Edit (frosted dark pill) */}
+                  <div className="absolute top-3 right-4 sm:right-6 lg:right-8 z-10">
+                    {!user ? (
+                      <button
+                        type="button"
+                        data-testid="profile-banner-signin-btn"
+                        disabled={!authReady}
+                        onClick={() =>
+                          requestSignIn(
+                            'Sign in with Google, Email, or Phone + PIN to sync your account.'
+                          )
+                        }
+                        className="min-h-[32px] px-4 rounded-full text-[12px] font-semibold bg-[var(--rx-accent)] text-[var(--rx-accent-ink,#FFFFFF)] shadow-sm inline-flex items-center justify-center active:scale-95 transition-transform disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                      >
+                        Sign In
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setEditingProfile(true)}
+                        aria-label="Edit Profile"
+                        className={`min-h-[32px] px-3.5 rounded-full backdrop-blur-md text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                          isLightMode
+                            ? 'bg-white/80 hover:bg-white border border-slate-900/12 text-slate-900'
+                            : 'bg-black/55 hover:bg-black/75 border border-white/15 text-white'
+                        }`}
+                      >
+                        <Pencil className="w-3 h-3 opacity-85" />
+                        <span>Edit</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Unboxed Identity Row: 72px overlapping circular PFP + crisp details directly on #000000 / #FFFFFF */}
+                <div
+                  data-testid="profile-identity-card"
+                  className="relative z-10 -mt-[36px] flex items-start gap-3.5 min-w-0"
+                >
+                  <div
+                    className={`shrink-0 rounded-full p-[2px] flex items-center justify-center ${
+                      user
+                        ? isLightMode
+                          ? 'bg-white shadow-sm'
+                          : 'bg-[#000000] shadow-[0_10px_28px_-10px_rgba(0,0,0,0.95)]'
+                        : isLightMode
+                        ? 'bg-white ring-1 ring-slate-900/[0.10] shadow-sm'
+                        : 'bg-[#000000] ring-1 ring-white/[0.14] shadow-[0_10px_28px_-10px_rgba(0,0,0,0.95)]'
+                    }`}
+                    style={
+                      user
+                        ? {
+                            background: `linear-gradient(135deg, ${levelEmblemMeta.lightHex}CC 0%, ${levelEmblemMeta.midHex}99 48%, ${levelEmblemMeta.deepHex}B3 100%)`,
                           }
-                          className="rx-pill-cta min-h-[32px] px-3.5 rounded-full text-xs font-semibold text-white transition-transform active:scale-95 disabled:opacity-60 cursor-pointer"
-                        >
-                          Sign In
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setEditingProfile(true)}
-                          aria-label="Edit Profile"
-                          className="min-h-[32px] px-3 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-md border border-white/15 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                        >
-                          <Pencil className="w-3 h-3 text-slate-200" />
-                          <span>Edit</span>
-                        </button>
-                      )}
+                        : undefined
+                    }
+                  >
+                    <div
+                      className={`rounded-full p-[2px] ${
+                        isLightMode ? 'bg-white' : 'bg-[#000000]'
+                      }`}
+                    >
+                      <CollectorAvatarMedallion
+                        avatarUrl={user ? activeAvatarUrl : null}
+                        displayName={displayName}
+                        sizeClass="w-[72px] h-[72px]"
+                        role={userRole}
+                        isOwner={user ? isMonarchAccount : false}
+                        isAdmin={user ? isAdmin : false}
+                        lifetimeLevel={lifetimeInfo.level}
+                        isSignedIn={Boolean(user)}
+                        coatKey={profileWaveCoatKey}
+                        energyWaveEnabled={Boolean(user) && energyWaveEnabled}
+                        waveSize="sm"
+                        showEmblemBadge={false}
+                        className="overflow-visible"
+                      />
                     </div>
                   </div>
 
-                  {/* Overlapping Collector Medallion + Vertically Balanced Identity Header */}
-                  <div
-                    data-testid="profile-identity-card"
-                    className="relative z-10 -mt-9 sm:-mt-11 w-full max-w-full min-w-0 box-border overflow-visible"
-                  >
-                    <div className="flex items-center gap-3.5 min-w-0 overflow-visible py-0.5">
-                      <div className="pl-2.5 sm:pl-3 shrink-0 overflow-visible flex items-center justify-center">
-                        <CollectorAvatarMedallion
-                          avatarUrl={user ? activeAvatarUrl : null}
-                          displayName={displayName}
-                          sizeClass="w-[74px] h-[74px] sm:w-20 sm:h-20"
-                          role={userRole}
-                          isOwner={user ? isMonarchAccount : false}
-                          isAdmin={user ? isAdmin : false}
-                          lifetimeLevel={lifetimeInfo.level}
-                          isSignedIn={Boolean(user)}
-                          coatKey={profileWaveCoatKey}
-                          energyWaveEnabled={Boolean(user) && energyWaveEnabled}
-                          waveSize="sm"
-                          showEmblemBadge={false}
-                          className="overflow-visible"
-                        />
-                      </div>
-
-                      <div className="min-w-0 flex-1 flex flex-col justify-center gap-1 pr-1">
-                        {/* Line 1: Display Name + Role Pill + @handle */}
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                          <h2 className="font-display text-lg sm:text-xl font-bold text-white truncate max-w-full leading-none">
-                            {user ? displayName : 'Guest Mode'}
+                  <div className="min-w-0 flex-1 pt-[42px] space-y-1">
+                    {!user ? (
+                      <>
+                        <h2 className="font-display text-[19px] font-bold tracking-[-0.015em] text-[var(--rx-text)] truncate max-w-full leading-tight">
+                          Guest Mode
+                        </h2>
+                        <p className="text-[12px] text-[var(--rx-text-muted)] truncate leading-snug">
+                          Local session · Sign in to sync progress
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        {/* Row 1: Display name + subtle Monarch/role pill + @handle */}
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                          <h2 className="font-display text-[19px] font-bold tracking-[-0.015em] text-[var(--rx-text)] truncate max-w-full leading-tight">
+                            {displayName}
                           </h2>
-                          {user && isSovereignHolder && (
+                          {isSovereignHolder && (
                             <StaffRoleBadge
                               role={isMonarchAccount ? 'monarch' : 'sentinel'}
                               isOwnerFlag={isMonarchAccount}
@@ -2367,44 +3962,46 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             />
                           )}
                           {currentUserProfile.username && (
-                            <span className="text-xs font-mono text-slate-400 truncate max-w-full">
+                            <span className="text-[12px] text-[var(--rx-text-muted)] truncate max-w-full leading-tight">
                               @{currentUserProfile.username}
                             </span>
                           )}
                         </div>
 
-                        {/* Line 2: RYX-XXXX · quiet streak */}
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-zinc-400 min-w-0">
-                          {user && friendCode && (
-                            <button
-                              type="button"
-                              onClick={() => void handleCopyFriendId()}
-                              aria-label={`Copy friend code ${friendCode}`}
-                              className="inline-flex items-center gap-1 font-mono text-zinc-300 hover:text-white transition-colors min-w-0 cursor-pointer"
-                            >
-                              <span className="truncate">{friendCode}</span>
-                              {copiedFriendId ? (
-                                <Check className="w-3 h-3 text-emerald-400 shrink-0" />
-                              ) : (
-                                <Copy className="w-3 h-3 text-zinc-500 shrink-0" />
-                              )}
-                            </button>
-                          )}
-                          {user && friendCode && xpStats.dailyStreak > 0 && (
-                            <span aria-hidden="true" className="text-zinc-600 select-none">
-                              ·
-                            </span>
-                          )}
-                          {xpStats.dailyStreak > 0 && (
-                            <span className="text-zinc-400 tabular-nums shrink-0">
-                              {xpStats.dailyStreak}d streak
-                            </span>
-                          )}
-                        </div>
+                        {/* Row 2: Copyable Friend Code + streak */}
+                        {(friendCode || xpStats.dailyStreak > 0) && (
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--rx-text-muted)] min-w-0 leading-snug">
+                            {friendCode && (
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyFriendId()}
+                                aria-label={`Copy friend code ${friendCode}`}
+                                className="inline-flex items-center gap-1 font-mono text-[11.5px] text-[var(--rx-text)]/80 hover:text-[var(--rx-text)] transition-colors min-w-0 cursor-pointer"
+                              >
+                                <span className="truncate">{friendCode}</span>
+                                {copiedFriendId ? (
+                                  <Check className="w-3 h-3 text-emerald-400 shrink-0" />
+                                ) : (
+                                  <Copy className="w-3 h-3 text-[var(--rx-text-muted)] shrink-0" />
+                                )}
+                              </button>
+                            )}
+                            {friendCode && xpStats.dailyStreak > 0 && (
+                              <span aria-hidden="true" className="opacity-40 select-none">
+                                ·
+                              </span>
+                            )}
+                            {xpStats.dailyStreak > 0 && (
+                              <span className="tabular-nums shrink-0 text-[11.5px]">
+                                {xpStats.dailyStreak}d streak
+                              </span>
+                            )}
+                          </div>
+                        )}
 
-                        {/* Line 3: Rank Badges */}
+                        {/* Compact dark rank pills (#1 GLOBAL, #1 ANIME, +) */}
                         {(myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length > 0) && (
-                          <div className="flex flex-wrap items-center gap-1 min-w-0 pt-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1 min-w-0">
                             {myDisplayedTop5Badges.map((badge) => (
                               <button
                                 key={badge.category}
@@ -2432,112 +4029,137 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                 }}
                                 aria-label="Choose displayed badges"
                                 title="Choose displayed badges"
-                                className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-slate-300 hover:text-white transition-colors shrink-0 cursor-pointer"
+                                className={`inline-flex items-center justify-center w-5 h-5 rounded-full border transition-colors shrink-0 cursor-pointer ${
+                                  isLightMode
+                                    ? 'bg-slate-100 hover:bg-slate-200 border-slate-900/10 text-slate-600'
+                                    : 'bg-[#141419] hover:bg-[#1C1C23] border-white/10 text-zinc-400 hover:text-white'
+                                }`}
                               >
                                 <Plus className="w-3 h-3" />
                               </button>
                             )}
                           </div>
                         )}
-                      </div>
-                    </div>
-
-                    {(currentUserProfile.mood || !user) && (
-                      <p className="mt-3 text-xs text-slate-300/80 leading-relaxed line-clamp-2">
-                        {user
-                          ? currentUserProfile.mood
-                          : 'Sign in with Google, Email, or Phone + PIN to sync watchlists & progress.'}
-                      </p>
+                      </>
                     )}
                   </div>
                 </div>
 
-                {/* Luxury Obsidian Sequence / Level Card (neutral top-lit depth, emblem-anchored glow, neutral pills) */}
+                {/* Optional user mood line */}
+                {user && currentUserProfile.mood && (
+                  <p className="pt-2.5 text-[12px] text-[var(--rx-text-muted)] leading-relaxed line-clamp-2">
+                    {currentUserProfile.mood}
+                  </p>
+                )}
+
+                {/* ═══ SEQUENCE CARD (SINGLE CENTERPIECE CARD — #0A0A0D) ═══ */}
                 <div
                   data-testid="profile-rank-card"
-                  className="force-dark-surface relative w-full max-w-full min-w-0 box-border rounded-2xl bg-[#0C0D12] border border-white/[0.09] px-4 py-3.5 space-y-3 overflow-visible"
-                  style={{
-                    boxShadow:
-                      'inset 0 1px 0 rgba(255,255,255,0.08), 0 14px 32px -20px rgba(0,0,0,0.85)',
-                  }}
+                  className="rx-profile-sequence-card relative mt-4 rounded-[20px] p-4 overflow-hidden"
                 >
-                  {/* Top Row: Sequence Emblem (local radial glow) + SEQUENCE X · [TITLE] | Total XP */}
-                  <div className="flex items-center justify-between gap-2.5 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => setRanksGuideOpen(true)}
-                      aria-label={`${activeSequence.fullLabel}. Open Sequence & XP Guide`}
-                      className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
-                    >
-                      <div className="relative w-10 h-10 shrink-0 flex items-center justify-center overflow-visible">
+                  {/* Whisper-soft gemstone ambient wash behind the watch-dial emblem */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-10 -left-8 w-44 h-44 rounded-full blur-2xl opacity-[0.20]"
+                    style={{
+                      background: `radial-gradient(circle, ${levelEmblemMeta.midHex}99 0%, ${levelEmblemMeta.deepHex}33 50%, transparent 74%)`,
+                    }}
+                  />
+
+                  {/* Top Row: 48x48px watch-dial emblem + Sequence title & remaining XP + right-aligned tabular XP */}
+                  <button
+                    type="button"
+                    onClick={() => setRanksGuideOpen(true)}
+                    aria-label={`${activeSequence.fullLabel}. Open Sequence Guide`}
+                    className="relative z-10 group block w-full text-left active:scale-[0.995] transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-xl"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 rounded-full blur-md opacity-45"
+                          className="pointer-events-none absolute inset-[-2px] rounded-full blur-md opacity-45"
                           style={{
-                            background: `radial-gradient(circle, ${levelEmblemMeta.midHex}88 0%, transparent 72%)`,
+                            background: `radial-gradient(circle, ${levelEmblemMeta.midHex}aa 0%, transparent 72%)`,
                           }}
                         />
                         <CollectorEmblem
                           emblemKey={activeSequence.emblemKey}
-                          sizePx={34}
+                          sizePx={48}
                           showAmbientGlow={false}
                           className="relative z-10"
                         />
                       </div>
-                      <div className="min-w-0">
-                        <div className="font-display text-[12.5px] sm:text-[13.5px] font-bold tracking-wide uppercase truncate text-white leading-snug">
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="font-display text-[12px] font-bold tracking-[0.08em] uppercase truncate text-[var(--rx-text)] leading-tight">
                           <span>{activeSequence.label.toUpperCase()}</span>{' '}
-                          <span className="text-white/35">·</span>{' '}
-                          <span style={{color: levelEmblemMeta.lightHex}}>
+                          <span className="text-[var(--rx-text-muted)] opacity-50">·</span>{' '}
+                          <span
+                            className="text-[var(--rx-text-muted)]"
+                            style={!isLightMode ? {color: levelEmblemMeta.lightHex} : undefined}
+                          >
                             {displayLevelTitle}
                           </span>
                         </div>
-                        <div className="text-[11px] font-mono text-slate-400 tabular-nums truncate mt-0.5">
+                        <div className="text-[11.5px] text-[var(--rx-text-muted)] tabular-nums leading-tight truncate">
                           {nextSequence
                             ? `${xpToNextLevel.toLocaleString()} XP to ${nextSequence.label}`
                             : 'Sequence 0 · Pinnacle Achieved'}
                         </div>
                       </div>
-                    </button>
-                    <span className="text-xs sm:text-[13px] font-mono font-bold text-slate-100 tabular-nums shrink-0">
-                      {effectiveXp.lifetimeXp.toLocaleString()} XP
-                    </span>
-                  </div>
 
-                  {/* Middle: Sleek 4.5px progress bar */}
-                  <div className="h-[4.5px] w-full rounded-full bg-white/[0.08] overflow-hidden">
+                      <span className="shrink-0 text-[12.5px] font-semibold font-mono tabular-nums leading-none whitespace-nowrap text-[var(--rx-text)]">
+                        {effectiveXp.lifetimeXp.toLocaleString()}{' '}
+                        <span className="text-[10.5px] font-medium text-[var(--rx-text-muted)]">
+                          XP
+                        </span>
+                      </span>
+                    </div>
+
+                    {/* Middle: Full-width 4px rounded progress bar */}
                     <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{width: `${progressPct}%`, background: barGradient}}
-                    />
-                  </div>
-
-                  {/* Bottom Action Row: Clean Neutral Dark-Smoke & Crisp-White Pills */}
-                  <div
-                    data-testid="collector-pass-footer"
-                    className="flex items-center justify-between gap-2 min-w-0 pt-0.5"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setRanksGuideOpen(true)}
-                      className="rx-seq-guide-btn min-h-[32px] px-3.5 rounded-full text-[11px] font-semibold text-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                      className={`relative mt-3.5 h-1 w-full rounded-full overflow-hidden ${
+                        isLightMode ? 'bg-slate-900/10' : 'bg-white/[0.08]'
+                      }`}
                     >
-                      <Compass className="w-3.5 h-3.5 shrink-0 text-amber-200/90" />
-                      <span>Sequence Guide</span>
-                      <ChevronRight className="w-3 h-3 shrink-0 text-white/50" />
-                    </button>
+                      <div
+                        className="relative h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${fillPct}%`,
+                          background: fillPct > 0 ? barGradient : 'var(--rx-accent)',
+                          boxShadow: fillPct > 0 ? `0 0 8px ${barAccent}66` : undefined,
+                        }}
+                      />
+                    </div>
+                  </button>
+
+                  {/* Bottom Row INSIDE the Card: Two sleek floating pill buttons aligned left & right */}
+                  <div className="relative z-10 mt-4 flex items-center justify-between gap-2">
                     <button
                       type="button"
+                      data-testid="profile-sequence-guide-btn"
+                      onClick={() => setRanksGuideOpen(true)}
+                      className="rx-seq-inner-pill py-2 px-3.5 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 active:scale-[0.97] cursor-pointer whitespace-nowrap min-w-0"
+                    >
+                      <Shield className="w-3.5 h-3.5 opacity-80 shrink-0" strokeWidth={1.75} />
+                      <span className="truncate">Sequence Guide</span>
+                      <ChevronRight className="w-3.5 h-3.5 opacity-60 shrink-0" strokeWidth={1.75} />
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="profile-share-card-btn"
                       disabled={sharingRankCard}
                       onClick={() => void handleShareRankCard()}
-                      className="min-h-[32px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.14] text-[11px] font-semibold text-slate-100 inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
+                      aria-label="Share Sequence Card"
+                      className="rx-seq-inner-pill py-2 px-3.5 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 active:scale-[0.97] disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
                     >
                       {sharingRankCard ? (
-                        <Loader2 className="w-3 h-3 animate-spin shrink-0 text-white/70" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                       ) : (
-                        <Share2 className="w-3 h-3 shrink-0 text-white/75" />
+                        <Share2 className="w-3.5 h-3.5 opacity-80 shrink-0" strokeWidth={1.75} />
                       )}
-                      <span>{sharingRankCard ? 'Rendering…' : 'Share Card'}</span>
+                      <span>Share Card</span>
                     </button>
                   </div>
                 </div>
@@ -2547,7 +4169,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
           {profileMsg && (
             <p
-              className={`text-xs flex items-center gap-1.5 px-1 ${
+              className={`mt-3 text-xs flex items-center gap-1.5 px-1 ${
                 profileMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
               }`}
             >
@@ -2556,7 +4178,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </p>
           )}
 
-          {/* Matching Matte Obsidian Pet Sanctuary Row */}
+          {/* ═══ ZONE 2: TWO OPEN BORDERLESS HAIRLINE ROWS (RYU & WRAPPED — NO BOXES) ═══ */}
           {(() => {
             const ryuEnabled = preferences.ryuCompanionEnabled !== false;
             const ryuEvo = getRyuEvolutionStage(lifetimeInfo.level);
@@ -2569,1761 +4191,446 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               }
             };
             return (
-              <button
-                type="button"
-                data-testid="quick-row-ryu"
-                onClick={openSanctuary}
-                aria-label={`Open ${ryuDisplayName} Sanctuary (Stage ${ryuEvo.stage} ${ryuEvo.title})`}
-                className="group w-full max-w-full min-w-0 box-border border-y border-white/[0.06] py-3 px-1 flex items-center justify-between gap-3 transition-colors cursor-pointer hover:bg-white/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/25"
+              <section
+                data-testid="hub-quick-actions"
+                className="mt-4"
               >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <div className="w-7 h-7 rounded-lg bg-white/[0.04] flex items-center justify-center shrink-0 overflow-hidden">
-                    <RyuSpiritAvatar
-                      pose="idle_happy"
-                      stage={ryuEvo.stage}
-                      size={24}
-                      showParticles={false}
-                      disableMotion
-                    />
-                  </div>
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-[13px] font-medium text-zinc-100 truncate">
-                      {ryuDisplayName}{' '}
-                      <span className="font-normal text-zinc-500">
-                        · {ryuEvo.title}
+                <button
+                  type="button"
+                  data-testid="quick-row-ryu"
+                  onClick={openSanctuary}
+                  aria-label={`Open ${ryuDisplayName} Sanctuary (Stage ${ryuEvo.stage} ${ryuEvo.title})`}
+                  className="rx-hub-hairline-row group w-full min-h-[52px] py-3 px-1 border-b flex items-center justify-between gap-3 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-lg"
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <span className="w-6 h-6 flex items-center justify-center shrink-0">
+                      <RyuSpiritAvatar
+                        pose="idle_happy"
+                        stage={ryuEvo.stage}
+                        size={24}
+                        showParticles={false}
+                        disableMotion
+                      />
+                    </span>
+                    <span className="text-[13.5px] font-medium text-[var(--rx-text)] truncate">
+                      {ryuDisplayName}
+                      <span className="mx-1.5 text-[var(--rx-text-muted)] opacity-50">·</span>
+                      <span className="text-[var(--rx-text-muted)] font-normal">
+                        {ryuEnabled ? ryuEvo.title : `${ryuEvo.title} · Off`}
                       </span>
                     </span>
-                    {!ryuEnabled && (
-                      <span className="text-[10.5px] font-mono text-zinc-500 shrink-0">
-                        Off
-                      </span>
-                    )}
                   </div>
-                </div>
-                <span className="inline-flex items-center gap-0.5 text-xs font-medium text-zinc-400 group-hover:text-white transition-colors shrink-0 whitespace-nowrap">
-                  <span>Sanctuary</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-zinc-500 group-hover:translate-x-0.5 transition-all shrink-0" />
-                </span>
-              </button>
+                  <span className="inline-flex items-center gap-1 text-[12px] text-[var(--rx-text-muted)] group-hover:text-[var(--rx-text)] transition-colors shrink-0">
+                    <span>Sanctuary</span>
+                    <ChevronRight className="w-3.5 h-3.5 opacity-65 group-hover:translate-x-0.5 transition-transform" strokeWidth={1.75} />
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="profile-wrapped-btn"
+                  onClick={() => setAnalyticsPageOpen(true)}
+                  aria-label="Open Wrapped stats, recap and analytics"
+                  className="rx-hub-hairline-row group w-full min-h-[52px] py-3 px-1 border-b flex items-center justify-between gap-3 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-lg"
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <span className="rx-lib-mono-icon w-6 h-6 flex items-center justify-center shrink-0">
+                      <Sparkles className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} />
+                    </span>
+                    <span className="text-[13.5px] font-medium text-[var(--rx-text)] truncate">
+                      Wrapped
+                      <span className="mx-1.5 text-[var(--rx-text-muted)] opacity-50">·</span>
+                      <span className="text-[var(--rx-text-muted)] font-normal">
+                        Stats &amp; Recap
+                      </span>
+                    </span>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[12px] text-[var(--rx-text-muted)] group-hover:text-[var(--rx-text)] transition-colors shrink-0">
+                    <span>Open</span>
+                    <ChevronRight className="w-3.5 h-3.5 opacity-65 group-hover:translate-x-0.5 transition-transform" strokeWidth={1.75} />
+                  </span>
+                </button>
+              </section>
             );
           })()}
 
-          {/* Matte Obsidian Wrapped & Activity Stats Card */}
+          {/* ═══ ZONE 3: MONOCHROME LUXURY "LIBRARY" BENTO SECTION ═══ */}
           {(() => {
-            const activeWrapped =
-              wrappedPeriod === 'all_time'
-                ? allTimeWrappedStats
-                : wrappedPeriod === 'yearly'
-                ? yearlyWrappedStats
-                : monthlyWrappedStats;
-            const wrappedTabIdx =
-              wrappedPeriod === 'monthly' ? 0 : wrappedPeriod === 'yearly' ? 1 : 2;
-            return (
-              <section className="rx-wrapped-bezel-shell force-dark-surface relative w-full max-w-full min-w-0 box-border">
-                <div className="rx-wrapped-bezel-inner relative w-full overflow-hidden">
-                <div className="relative z-10 p-4 space-y-3.5">
-                  {/* Top Header: Dynamic Month Wrapped + Top Genre | Sculpted Champagne-Obsidian Wrapped pill */}
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <div className="min-w-0">
-                      <h3 className="font-display text-sm sm:text-[15px] font-semibold text-white/95 leading-snug truncate">
-                        {activeWrapped.monthLabel} Wrapped
-                      </h3>
-                      <p className="text-[11.5px] text-white/50 leading-snug truncate mt-0.5">
-                        Top Genre: <span className="text-white/80 font-medium">{activeWrapped.topGenre}</span>
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="profile-wrapped-btn"
-                      onClick={() => setWrappedOpen(true)}
-                      className="rx-wrapped-gold-btn px-3.5 py-1.5 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 cursor-pointer"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 shrink-0 text-white/75" />
-                      <span>
-                        <span className="hidden min-[420px]:inline">Ryuxy </span>Wrapped
-                      </span>
-                    </button>
-                  </div>
+            const favCount = watchlistArray.filter(isWatchlistFavorite).length;
+            const activeCount = watchlistArray.filter((e) => e.status === 'watching').length;
+            const laterCount = watchlistArray.filter((e) => e.status === 'watch_later').length;
+            const completedCount = watchlistArray.filter((e) => e.status === 'completed').length;
+            const droppedCount = watchlistArray.filter((e) => e.status === 'dropped').length;
+            const statusTiles = [
+              {
+                key: 'watching' as const,
+                testId: 'hub-list-watching',
+                label: 'Active',
+                count: activeCount,
+                icon: <Play className="w-[17px] h-[17px]" strokeWidth={1.75} />,
+                onClick: () => onOpenListTarget?.({kind: 'status', status: 'watching'}),
+              },
+              {
+                key: 'watch_later' as const,
+                testId: 'hub-list-watch_later',
+                label: 'Watch Later',
+                count: laterCount,
+                icon: <Bookmark className="w-[17px] h-[17px]" strokeWidth={1.75} />,
+                onClick: () => onOpenListTarget?.({kind: 'status', status: 'watch_later'}),
+              },
+              {
+                key: 'completed' as const,
+                testId: 'hub-list-completed',
+                label: 'Completed',
+                count: completedCount,
+                icon: <CheckCircle2 className="w-[17px] h-[17px]" strokeWidth={1.75} />,
+                onClick: () => onOpenListTarget?.({kind: 'status', status: 'completed'}),
+              },
+              {
+                key: 'dropped' as const,
+                testId: 'hub-list-dropped',
+                label: 'Dropped',
+                count: droppedCount,
+                icon: <XCircle className="w-[17px] h-[17px]" strokeWidth={1.75} />,
+                onClick: () => onOpenListTarget?.({kind: 'status', status: 'dropped'}),
+              },
+            ];
 
-                  {/* Frosted Smoked-Glass Segmented Pill Track: Monthly | Yearly | All-Time */}
-                  <div
-                    role="tablist"
-                    aria-label="Stats period"
-                    className="relative grid grid-cols-3 bg-white/[0.04] border border-white/[0.08] rounded-full p-1 shadow-[inset_0_1px_2px_rgba(0,0,0,0.45)]"
+            return (
+              <section data-testid="hub-smart-lists" className="mt-6">
+                <div className="px-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--rx-text-muted)]">
+                  Library
+                </div>
+
+                {/* Full-width Favorites row card (uniform monochrome silver/platinum icon) */}
+                <button
+                  type="button"
+                  data-testid="hub-list-favorites"
+                  onClick={() => onOpenListTarget?.({kind: 'favorites'})}
+                  className="rx-hub-bento-card group mt-2.5 w-full rounded-[16px] px-4 py-3.5 flex items-center justify-between gap-3 text-left active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)]"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="rx-lib-mono-icon w-6 h-6 flex items-center justify-center shrink-0">
+                      <Heart className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[14px] font-semibold text-[var(--rx-text)] leading-tight truncate">
+                        Favorites
+                      </div>
+                      <div className="text-[12px] text-[var(--rx-text-muted)] leading-tight mt-0.5 truncate">
+                        All-time standout titles
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[16px] font-semibold text-[var(--rx-text)] tabular-nums">
+                      {favCount}
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" strokeWidth={1.75} />
+                  </div>
+                </button>
+
+                {/* Compact 2x2 Status Bento Grid (~74px height, monochrome silver/platinum icons) */}
+                <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                  {statusTiles.map((tile) => (
+                    <button
+                      key={tile.key}
+                      type="button"
+                      data-testid={tile.testId}
+                      onClick={tile.onClick}
+                      className="rx-hub-bento-card group h-[74px] min-h-[74px] rounded-[16px] p-3 flex flex-col justify-between text-left active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)]"
+                    >
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="rx-lib-mono-icon inline-flex items-center justify-center shrink-0">
+                          {tile.icon}
+                        </span>
+                        <span className="text-[16px] font-semibold text-[var(--rx-text)] tabular-nums leading-none">
+                          {tile.count}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="text-[13px] font-medium text-[var(--rx-text)] truncate leading-tight">
+                          {tile.label}
+                        </span>
+                        <ChevronRight className="w-3.5 h-3.5 text-[var(--rx-text-muted)] opacity-55 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all shrink-0" strokeWidth={1.75} />
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            );
+          })()}
+
+          {/* ═══ ZONE 4: "COLLECTIONS" SECTION ═══ */}
+          {(() => {
+            const watchlistById = buildWatchlistLookupMap(watchlistArray);
+            return (
+              <section data-testid="hub-collections" className="mt-6">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--rx-text-muted)]">
+                    Collections
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="hub-new-list-btn"
+                    onClick={() => onOpenListTarget?.({kind: 'create'})}
+                    className="rx-hub-bento-card min-h-[30px] px-3 rounded-full text-[11.5px] font-semibold text-[var(--rx-text)] inline-flex items-center gap-1 active:scale-95 cursor-pointer"
                   >
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-full bg-white/[0.14] border border-white/[0.18] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_2px_8px_rgba(0,0,0,0.35)] transition-transform duration-200 ease-out"
-                      style={{
-                        transform: `translate3d(${wrappedTabIdx * 100}%, 0, 0)`,
-                      }}
-                    />
-                    {(
-                      [
-                        {value: 'monthly', label: 'Monthly'},
-                        {value: 'yearly', label: 'Yearly'},
-                        {value: 'all_time', label: 'All-Time'},
-                      ] as const
-                    ).map((opt) => {
-                      const active = wrappedPeriod === opt.value;
+                    <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>New</span>
+                  </button>
+                </div>
+
+                {customLists.length > 0 ? (
+                  <div className="rx-hub-bento-card rx-hub-row-divider mt-2.5 rounded-[16px] overflow-hidden">
+                    {customLists.map((list) => {
+                      const summary = resolveCollectionCardSummary(list, watchlistById, 3);
                       return (
                         <button
-                          key={opt.value}
+                          key={summary.id}
                           type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => setWrappedPeriod(opt.value)}
-                          className={`relative z-10 min-h-[30px] px-2 rounded-full text-[11.5px] whitespace-nowrap transition-colors cursor-pointer ${
-                            active
-                              ? 'text-white font-semibold'
-                              : 'text-white/50 hover:text-white/80 font-medium'
-                          }`}
+                          onClick={() => onOpenListTarget?.({kind: 'custom', customListId: summary.id})}
+                          className="rx-hub-row-hover w-full px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
                         >
-                          {opt.label}
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            {summary.previews.length > 0 ? (
+                              <div className="flex items-center -space-x-2 shrink-0">
+                                {summary.previews.map((item, idx) => (
+                                  <img
+                                    key={item.anilistId}
+                                    src={item.coverImage}
+                                    alt={item.title}
+                                    referrerPolicy="no-referrer"
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="w-7 h-10 rounded-md object-cover border border-[var(--bg-base)] bg-[var(--rx-surface-hover)]"
+                                    style={{zIndex: 3 - idx}}
+                                  />
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="rx-hub-bento-icon w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-base leading-none">
+                                {summary.emoji}
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {summary.previews.length > 0 && (
+                                  <span className="text-xs leading-none shrink-0">{summary.emoji}</span>
+                                )}
+                                <span className="text-[13.5px] font-medium text-[var(--rx-text)] truncate">
+                                  {summary.name}
+                                </span>
+                              </div>
+                              <div className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums mt-0.5">
+                                {summary.countLabel}
+                              </div>
+                            </div>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-[var(--rx-text-muted)] opacity-60 shrink-0" strokeWidth={1.75} />
                         </button>
                       );
                     })}
                   </div>
-
-                  {/* 3 Elevated Obsidian Stat Wells */}
-                  <div className="grid grid-cols-3 gap-2 tabular-nums">
-                    <div className="bg-black/35 border border-white/[0.05] rounded-xl py-3 px-2 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
-                      <div className="text-[20px] font-semibold text-white/95 leading-tight tabular-nums">
-                        {activeWrapped.titlesCompleted.toLocaleString()}
-                      </div>
-                      <div className="text-[11px] text-white/45 tracking-wide mt-0.5">
-                        Completed
-                      </div>
-                    </div>
-                    <div className="bg-black/35 border border-white/[0.05] rounded-xl py-3 px-2 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
-                      <div className="text-[20px] font-semibold text-white/95 leading-tight tabular-nums">
-                        {activeWrapped.episodesLogged.toLocaleString()}
-                      </div>
-                      <div className="text-[11px] text-white/45 tracking-wide mt-0.5">
-                        Episodes
-                      </div>
-                    </div>
-                    <div className="bg-black/35 border border-white/[0.05] rounded-xl py-3 px-2 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
-                      <div className="text-[20px] font-semibold text-white/95 leading-tight tabular-nums">
-                        {activeWrapped.chaptersLogged.toLocaleString()}
-                      </div>
-                      <div className="text-[11px] text-white/45 tracking-wide mt-0.5">
-                        Chapters
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Hairline Footer Row: Analytics & Details */}
-                <button
-                  type="button"
-                  data-testid="open-taste-analytics-btn"
-                  onClick={() => setAnalyticsPageOpen(true)}
-                  className="relative z-10 w-full border-t border-white/[0.06] bg-white/[0.015] hover:bg-white/[0.035] active:bg-white/[0.04] px-4 py-3 flex items-center justify-between gap-2 text-xs font-medium text-white/70 hover:text-white/90 transition-colors cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <BarChart3 className="w-3.5 h-3.5 text-white/55 shrink-0" />
-                    <span>Analytics &amp; Details</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-white/40 shrink-0" />
-                </button>
-                </div>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="hub-collections-empty"
+                    onClick={() => onOpenListTarget?.({kind: 'create'})}
+                    className="rx-hub-bento-card group mt-2.5 w-full rounded-[16px] py-6 px-5 flex flex-col items-center text-center gap-1.5 active:scale-[0.99] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)]"
+                  >
+                    <span className="rx-lib-mono-icon mb-1">
+                      <FolderPlus className="w-5 h-5" strokeWidth={1.75} />
+                    </span>
+                    <span className="text-[13.5px] font-semibold text-[var(--rx-text)] leading-snug">
+                      No collections yet
+                    </span>
+                    <span className="text-[12px] text-[var(--rx-text-muted)] leading-relaxed max-w-[260px]">
+                      Create custom themed lists to organize and share.
+                    </span>
+                  </button>
+                )}
               </section>
             );
           })()}
 
-          {/* APP & COMMUNITY */}
-          <div className="pt-2.5 space-y-2">
-            <div className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-zinc-400 px-1.5">
-              App &amp; Community
-            </div>
 
-            <div className="rounded-[24px] border border-white/[0.08] bg-[#0B0C10]/90 divide-y divide-white/[0.06] overflow-hidden">
-              {/* Native App Experience (Web/PWA only; hidden inside native Capacitor APK/IPA) */}
-              {!Capacitor.isNativePlatform() && (
-                <section className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-full bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-zinc-300 shrink-0">
-                      <Smartphone className="w-4 h-4" />
-                    </div>
-                    <div className="space-y-0.5 min-w-0">
-                      <h2 className="font-display text-[13.5px] font-semibold text-white">
-                        Ryuxy Native App Experience
-                      </h2>
-                      <p className="text-[11.5px] text-zinc-400 leading-relaxed">
-                        Install Ryuxy to your home screen for standalone app launch, 3 Android widgets, and offline caching.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="shrink-0">
-                    <PWAInstallButton compact />
-                  </div>
-                </section>
-              )}
 
+          {/* Account actions kept compact — all controls moved to Settings */}
+          {user && (
+            <div className="grid grid-cols-2 gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => setFullGuideOpen(true)}
-                className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+                onClick={() => void signOut()}
+                className="min-h-[42px] px-4 rounded-full bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <BookOpenCheck className="w-4 h-4 text-zinc-300 shrink-0" />
-                  <span className="font-display text-[13.5px] font-semibold text-white truncate">
-                    Ryuxy App Guide · {APP_GUIDE_FEATURES.length} Features
-                  </span>
-                </div>
-                <span className="inline-flex items-center gap-0.5 text-xs font-medium text-zinc-400 shrink-0 whitespace-nowrap">
-                  <span>Open</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
-                </span>
+                <LogOut className="w-3.5 h-3.5 text-[var(--rx-text-muted)] shrink-0" />
+                <span>Sign Out</span>
               </button>
-
-              <section className="overflow-hidden">
-                <button
-                  type="button"
-                  data-testid="account-community-toggle"
-                  aria-expanded={communityLinksExpanded}
-                  onClick={() => setCommunityLinksExpanded((v) => !v)}
-                  className="w-full min-h-[54px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <Users className="w-4 h-4 text-zinc-300 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[13.5px] font-semibold text-white truncate">
-                        Community, Links &amp; Help
-                      </div>
-                      <div className="text-[11px] font-medium text-zinc-500 truncate mt-0.5">
-                        Website · Socials · Support
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center shrink-0">
-                    {communityLinksExpanded ? (
-                      <ChevronUp className="w-4 h-4 text-zinc-400 shrink-0" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
-                    )}
-                  </div>
-                </button>
-
-                {communityLinksExpanded && (() => {
-                  const communityGridItems: Array<{
-                    key: string;
-                    label: string;
-                    icon: React.ReactNode;
-                    onClick: () => void;
-                  }> = [
-                    {
-                      key: 'website',
-                      label: 'Website',
-                      icon: <Globe className="w-4 h-4 text-zinc-300 shrink-0" />,
-                      onClick: () => void openExternalReaderUrl('https://ryuxyapp.vercel.app/'),
-                    },
-                    {
-                      key: 'github',
-                      label: 'GitHub',
-                      icon: <Github className="w-4 h-4 text-zinc-300 shrink-0" />,
-                      onClick: () =>
-                        void openExternalReaderUrl('https://github.com/strawhats197-pixel/Ryuxy-Releases'),
-                    },
-                    ...(communityLinks.instagram
-                      ? [
-                          {
-                            key: 'instagram',
-                            label: 'Instagram',
-                            icon: <Camera className="w-4 h-4 text-zinc-300 shrink-0" />,
-                            onClick: () => void openExternalReaderUrl(communityLinks.instagram),
-                          },
-                        ]
-                      : []),
-                    ...(communityLinks.discord
-                      ? [
-                          {
-                            key: 'discord',
-                            label: 'Discord',
-                            icon: <MessageCircle className="w-4 h-4 text-zinc-300 shrink-0" />,
-                            onClick: () => void openExternalReaderUrl(communityLinks.discord),
-                          },
-                        ]
-                      : []),
-                    ...(communityLinks.telegram
-                      ? [
-                          {
-                            key: 'telegram',
-                            label: 'Telegram',
-                            icon: <Send className="w-4 h-4 text-zinc-300 shrink-0" />,
-                            onClick: () => void openExternalReaderUrl(communityLinks.telegram),
-                          },
-                        ]
-                      : []),
-                    {
-                      key: 'help',
-                      label: 'Help',
-                      icon: <HelpCircle className="w-4 h-4 text-zinc-300 shrink-0" />,
-                      onClick: () => {
-                        setHelpFeedbackNotice(null);
-                        setHelpModalOpen(true);
-                      },
-                    },
-                  ];
-                  const totalRows = Math.ceil(communityGridItems.length / 3);
-                  return (
-                    <div
-                      aria-label="Community and Support"
-                      data-testid="account-community-grid"
-                      className="border-t border-white/[0.06] grid grid-cols-3"
-                    >
-                      {communityGridItems.map((item, idx) => {
-                        const col = idx % 3;
-                        const row = Math.floor(idx / 3);
-                        const hasRightBorder = col < 2 && idx !== communityGridItems.length - 1;
-                        const hasBottomBorder = row < totalRows - 1;
-                        return (
-                          <button
-                            key={item.key}
-                            type="button"
-                            onClick={item.onClick}
-                            className={`py-4 px-2 flex flex-col items-center justify-center gap-1.5 text-center hover:bg-white/[0.04] active:bg-white/[0.07] transition-colors cursor-pointer border-white/[0.06] ${
-                              hasRightBorder ? 'border-r' : ''
-                            } ${hasBottomBorder ? 'border-b' : ''}`}
-                          >
-                            {item.icon}
-                            <span className="text-[11.5px] font-medium text-zinc-200 leading-tight whitespace-nowrap truncate max-w-full">
-                              {item.label}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })()}
-              </section>
+              <HoldToDeleteButton
+                onConfirm={openDeleteAccountModal}
+                durationMs={650}
+                title="Hold to delete account"
+                ariaLabel="Hold to delete account"
+                className="min-h-[42px] px-4 rounded-full bg-rose-500/[0.08] hover:bg-rose-500/[0.14] border border-rose-500/25 text-xs font-semibold text-rose-400 inline-flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <span className="inline-flex items-center justify-center gap-1.5 w-full">
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Delete Account</span>
+                </span>
+              </HoldToDeleteButton>
             </div>
-          </div>
-
-          {/* ACCOUNT & SECURITY */}
-          <div className="pt-2.5 space-y-2">
-            <div className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-zinc-400 px-1.5">
-              Account &amp; Security
-            </div>
-
-            <div className="rounded-[24px] border border-white/[0.08] bg-[#0B0C10]/90 divide-y divide-white/[0.06] overflow-hidden">
-          {/* Account Linking — Grouped Matte Row */}
-          {user && (() => {
-            const linkedSummaryParts: string[] = [];
-            if (linkedProviderStatus.googleConnected) linkedSummaryParts.push('Google');
-            if (linkedProviderStatus.phonePinLinked) linkedSummaryParts.push('Mobile + PIN');
-            if (linkedProviderStatus.emailPasswordLinked) linkedSummaryParts.push('Email');
-            const linkedPreview =
-              linkedSummaryParts.length > 0 ? linkedSummaryParts.join(' · ') : 'Not Linked';
-            return (
-              <section className="overflow-hidden">
-                <button
-                  type="button"
-                  aria-expanded={signInMethodsExpanded}
-                  onClick={() => setSignInMethodsExpanded((v) => !v)}
-                  className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <Link2 className="w-4 h-4 text-zinc-300 shrink-0" />
-                    <span className="text-[13.5px] font-semibold text-white truncate">
-                      Linked Sign-In Methods
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0 max-w-[48%]">
-                    <span className="text-[11px] font-medium text-zinc-400 truncate">
-                      {linkedPreview}
-                    </span>
-                    {signInMethodsExpanded ? (
-                      <ChevronUp className="w-4 h-4 text-zinc-400 shrink-0" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
-                    )}
-                  </div>
-                </button>
-
-                {signInMethodsExpanded && (
-                  <div className="px-4 pb-4 border-t rx-ob-divider divide-y rx-ob-divider">
-              {linkedProviderStatus.phonePinLinked && (
-                <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                      <Phone className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Mobile + 6-Digit PIN Active</span>
-                    </div>
-                    <p className="text-[11px] text-slate-400">
-                      Your mobile number is hidden from your profile and never shown publicly.
-                    </p>
-                  </div>
-                  {!confirmUnlinkPhone ? (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmUnlinkPhone(true)}
-                      disabled={
-                        unlinkingPhone ||
-                        (!linkedProviderStatus.googleConnected &&
-                          !linkedProviderStatus.emailPasswordLinked)
-                      }
-                      title={
-                        !linkedProviderStatus.googleConnected &&
-                        !linkedProviderStatus.emailPasswordLinked
-                          ? 'Link Google or Email & Password first before unlinking Mobile + PIN'
-                          : 'Unlink Mobile + PIN from this account'
-                      }
-                      className="min-h-[38px] px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-xs font-semibold text-rose-200 disabled:opacity-45 shrink-0"
-                    >
-                      Unlink Mobile + PIN
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => void handleUnlinkPhonePin()}
-                        disabled={unlinkingPhone}
-                        className="min-h-[36px] px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
-                      >
-                        {unlinkingPhone && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                        <span>Confirm Unlink</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmUnlinkPhone(false)}
-                        disabled={unlinkingPhone}
-                        className="min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 text-xs font-semibold text-slate-300"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {!linkedProviderStatus.emailPasswordLinked && (
-                <form
-                  onSubmit={(e) => void handleLinkEmail(e)}
-                  className="py-3.5 space-y-2.5"
-                >
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                    <Mail className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                    <span>Link Email &amp; Password</span>
-                  </div>
-                  {linkedProviderStatus.phonePinLinked ? (
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Mobile + PIN is currently using your backup password slot. Unlink Mobile + PIN above if you prefer Email &amp; Password sign-in.
-                    </p>
-                  ) : (
-                    <>
-                      <input
-                        type="email"
-                        value={linkEmail}
-                        onChange={(e) => setLinkEmail(e.target.value)}
-                        placeholder="you@example.com"
-                        required
-                        className="rx-ob-input w-full min-h-[38px] rounded-xl px-3 text-xs"
-                      />
-                      <input
-                        type="password"
-                        value={linkPassword}
-                        onChange={(e) => setLinkPassword(e.target.value)}
-                        placeholder="New password (6+ chars)"
-                        minLength={6}
-                        required
-                        className="rx-ob-input w-full min-h-[38px] rounded-xl px-3 text-xs"
-                      />
-                      <button
-                        type="submit"
-                        disabled={linkingEmail}
-                        className="w-full min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white disabled:opacity-50"
-                      >
-                        {linkingEmail ? 'Linking...' : 'Link Email'}
-                      </button>
-                    </>
-                  )}
-                </form>
-              )}
-
-              {!linkedProviderStatus.phonePinLinked && (
-                <form
-                  onSubmit={(e) => void handleLinkPhonePin(e)}
-                  className="py-3.5 space-y-2.5"
-                >
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                    <Phone className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                    <span>Link Mobile + 6-Digit PIN</span>
-                  </div>
-                  {linkedProviderStatus.emailPasswordLinked ? (
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Email &amp; Password is already linked as your password-based login method on this UID.
-                    </p>
-                  ) : (
-                    <>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={linkCountryCode}
-                          onChange={(e) => setLinkCountryCode(e.target.value)}
-                          placeholder="+91"
-                          maxLength={5}
-                          required
-                          aria-label="Country code"
-                          className="rx-ob-input w-20 min-h-[38px] rounded-xl px-2.5 text-xs font-mono text-center"
-                        />
-                        <input
-                          type="tel"
-                          value={linkPhone}
-                          onChange={(e) => setLinkPhone(e.target.value)}
-                          placeholder="9876543210"
-                          required
-                          className="rx-ob-input flex-1 min-h-[38px] rounded-xl px-3 text-xs font-mono"
-                        />
-                      </div>
-                      <input
-                        type="password"
-                        inputMode="numeric"
-                        value={linkPhonePin}
-                        onChange={(e) => setLinkPhonePin(e.target.value)}
-                        placeholder="Choose 6-digit PIN"
-                        minLength={6}
-                        required
-                        className="rx-ob-input w-full min-h-[38px] rounded-xl px-3 text-xs font-mono"
-                      />
-                      <button
-                        type="submit"
-                        disabled={linkingPhone}
-                        className="w-full min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white disabled:opacity-50"
-                      >
-                        {linkingPhone ? 'Linking...' : 'Link Mobile + PIN'}
-                      </button>
-                    </>
-                  )}
-                </form>
-              )}
-
-                  {linkStatusMsg && (
-                    <p
-                      className={`py-3 text-xs flex items-center gap-1.5 ${
-                        linkStatusMsg.ok ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {linkStatusMsg.ok ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <XCircle className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span>{linkStatusMsg.text}</span>
-                    </p>
-                  )}
-                  </div>
-                )}
-              </section>
-            );
-          })()}
-
-          {/* Security, Airing Alerts & Backup — Single-Line Expandable Row */}
-          {(() => {
-            const secParts = [
-              appLockEnabled ? 'Lock On' : 'App Lock',
-              preferences.airingAlertsEnabled ? 'Alerts On' : 'Alerts',
-              'Backup',
-            ];
-            return (
-              <section className="overflow-hidden">
-                <button
-                  type="button"
-                  aria-expanded={securitySectionExpanded}
-                  onClick={() => setSecuritySectionExpanded((v) => !v)}
-                  className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <Lock className="w-4 h-4 text-zinc-300 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[13.5px] font-semibold text-white truncate">
-                        Security, Airing Alerts &amp; Backup
-                      </div>
-                      <div className="text-[11px] font-medium text-zinc-500 truncate mt-0.5">
-                        {secParts.join(' · ')}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center shrink-0">
-                    {securitySectionExpanded ? (
-                      <ChevronUp className="w-4 h-4 text-zinc-400 shrink-0" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
-                    )}
-                  </div>
-                </button>
-
-                {securitySectionExpanded && (
-                  <div className="px-4 pb-4 border-t rx-ob-divider space-y-3">
-              {/* Flattened Security & Airing Alert Rows */}
-              <div className="divide-y rx-ob-divider">
-                {/* App Lock on Startup Toggle */}
-                <div className="py-3.5 space-y-3">
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-start gap-3">
-                      <Shield className="w-4.5 h-4.5 text-zinc-300 shrink-0 mt-0.5" />
-                      <div>
-                        <div className="text-sm font-semibold text-white">App Lock on Startup</div>
-                        <p className="text-xs text-slate-400">
-                          Require a 6-digit PIN before opening your Ryuxy vault.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={appLockEnabled}
-                      aria-label="Toggle App Lock on Startup"
-                      onClick={() => void handleToggleAppLock()}
-                      className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
-                        appLockEnabled ? 'bg-emerald-500' : 'bg-white/15'
-                      }`}
-                    >
-                      <span
-                        className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                          appLockEnabled ? 'translate-x-6' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
-                  </div>
-
-                  {appLockSetupOpen && !appLockEnabled && (
-                    <form
-                      onSubmit={(e) => void handleSaveAppLockPin(e)}
-                      className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.06]"
-                    >
-                      <input
-                        type="password"
-                        inputMode="numeric"
-                        maxLength={6}
-                        value={appLockPinDraft}
-                        onChange={(e) => setAppLockPinDraft(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                        placeholder="Set 6-digit App Lock PIN"
-                        required
-                        className="flex-1 min-w-[180px] min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                      />
-                      <button
-                        type="submit"
-                        className="rx-pill-cta min-h-[38px] px-4 rounded-xl text-xs font-semibold text-white"
-                      >
-                        Enable Lock
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAppLockSetupOpen(false);
-                          setAppLockPinDraft('');
-                        }}
-                        className="min-h-[38px] px-3 rounded-xl bg-white/8 text-xs text-slate-300"
-                      >
-                        Cancel
-                      </button>
-                    </form>
-                  )}
-                </div>
-
-                {/* Airing Episode Alerts Toggle */}
-                <div className="py-3.5 space-y-1.5">
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-start gap-3">
-                      {preferences.airingAlertsEnabled ? (
-                        <BellRing className="w-4.5 h-4.5 text-zinc-200 shrink-0 mt-0.5" />
-                      ) : (
-                        <Bell className="w-4.5 h-4.5 text-zinc-400 shrink-0 mt-0.5" />
-                      )}
-                      <div>
-                        <div className="text-sm font-semibold text-white">Airing Episode Alerts</div>
-                        <p className="text-xs text-slate-400">
-                          Get local notifications when a new episode drops for shows you are watching.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={Boolean(preferences.airingAlertsEnabled)}
-                      aria-label="Toggle Airing Episode Alerts"
-                      onClick={() => void handleToggleAiringAlerts()}
-                      className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
-                        preferences.airingAlertsEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
-                      }`}
-                    >
-                      <span
-                        className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                          preferences.airingAlertsEnabled ? 'translate-x-6' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
-                  </div>
-                  <div className="pl-8 pt-0.5 flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleSendTestNotification()}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-[11px] font-semibold text-slate-200 transition"
-                    >
-                      <BellRing className="w-3 h-3 text-[var(--rx-secondary)]" />
-                      <span>Send Test Notification</span>
-                    </button>
-                  </div>
-                  {alertsStatusMsg && (
-                    <p className="text-[11px] text-emerald-300 pl-8">{alertsStatusMsg}</p>
-                  )}
-                </div>
-
-                {/* Haptic Feedback Toggle */}
-                <div className="py-3.5">
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-start gap-3">
-                      <Smartphone
-                        className={`w-4.5 h-4.5 shrink-0 mt-0.5 ${
-                          preferences.hapticsEnabled !== false
-                            ? 'text-zinc-200'
-                            : 'text-zinc-500'
-                        }`}
-                      />
-                      <div>
-                        <div className="text-sm font-semibold text-white">Haptic Feedback</div>
-                        <p className="text-xs text-slate-400">
-                          Subtle vibrations on +1 progress taps, swipes, and series completions.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={preferences.hapticsEnabled !== false}
-                      aria-label="Toggle Haptic Feedback"
-                      onClick={() => {
-                        const next = preferences.hapticsEnabled === false;
-                        updatePreferences({hapticsEnabled: next});
-                        if (next) triggerHaptic(HAPTIC_INCREMENT_MS, true);
-                      }}
-                      className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
-                        preferences.hapticsEnabled !== false ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
-                      }`}
-                    >
-                      <span
-                        className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                          preferences.hapticsEnabled !== false ? 'translate-x-6' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Sound Effects Toggle */}
-                <div className="py-3.5 border-t border-white/[0.06]">
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-start gap-3">
-                      <Volume2
-                        className={`w-4.5 h-4.5 shrink-0 mt-0.5 ${
-                          preferences.soundEffectsEnabled !== false
-                            ? 'text-zinc-200'
-                            : 'text-zinc-500'
-                        }`}
-                      />
-                      <div>
-                        <div className="text-sm font-semibold text-white">Sound Effects</div>
-                        <p className="text-xs text-slate-400">
-                          Subtle celestial chimes for Sequence ascensions and Altar selection.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={preferences.soundEffectsEnabled !== false}
-                      aria-label="Toggle Sound Effects"
-                      onClick={() => {
-                        const next = preferences.soundEffectsEnabled === false;
-                        updatePreferences({soundEffectsEnabled: next});
-                      }}
-                      className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
-                        preferences.soundEffectsEnabled !== false ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
-                      }`}
-                    >
-                      <span
-                        className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                          preferences.soundEffectsEnabled !== false ? 'translate-x-6' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Security Credential Actions + Balanced 2-Column Import/Export Row */}
-              {user &&
-                (linkedProviderStatus.phonePinLinked ||
-                  linkedProviderStatus.emailPasswordLinked) && (
-                  <div className="flex flex-wrap gap-2.5 pt-1">
-                    {linkedProviderStatus.phonePinLinked && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowChangePinForm((v) => !v);
-                          setShowChangePasswordForm(false);
-                        }}
-                        className="min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                      >
-                        <Phone className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                        <span>Change 6-Digit PIN</span>
-                      </button>
-                    )}
-
-                    {linkedProviderStatus.emailPasswordLinked && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowChangePasswordForm((v) => !v);
-                          setShowChangePinForm(false);
-                        }}
-                        className="min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                      >
-                        <KeyRound className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                        <span>Change Password</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setImporterOpen(true)}
-                  className="min-h-[42px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.1] text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                  <FileCode2 className="w-4 h-4 text-zinc-300 shrink-0" />
-                  <span className="truncate">Import Watchlist</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportJson}
-                  title="Export Watchlist Backup (.json)"
-                  aria-label="Export Watchlist Backup (.json)"
-                  className="min-h-[42px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.1] text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                  <Download className="w-4 h-4 text-zinc-300 shrink-0" />
-                  <span className="truncate">Export Backup</span>
-                </button>
-              </div>
-
-              {/* Change 6-Digit PIN Form */}
-              {showChangePinForm && user && linkedProviderStatus.phonePinLinked && (
-                <form
-                  onSubmit={(e) => void handleChangePin(e)}
-                  className="pt-3 border-t rx-ob-divider space-y-2.5"
-                >
-                  <div className="text-xs font-semibold text-white">Change Mobile + 6-Digit PIN</div>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={pinCountryCode}
-                      onChange={(e) => setPinCountryCode(e.target.value)}
-                      placeholder="+91"
-                      maxLength={5}
-                      required
-                      aria-label="Country code"
-                      className="w-20 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-2 text-xs font-mono text-white text-center"
-                    />
-                    <input
-                      type="tel"
-                      value={pinPhone}
-                      onChange={(e) => setPinPhone(e.target.value)}
-                      placeholder="Registered mobile number"
-                      required
-                      className="flex-1 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      value={currentPinDraft}
-                      onChange={(e) => setCurrentPinDraft(e.target.value)}
-                      placeholder="Current 6-digit PIN"
-                      required
-                      className="min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
-                    />
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={newPinDraft}
-                      onChange={(e) => setNewPinDraft(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      placeholder="New 6-digit PIN"
-                      required
-                      className="min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
-                    />
-                  </div>
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowChangePinForm(false)}
-                      className="min-h-[36px] px-3 rounded-xl bg-white/5 text-xs text-slate-300"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={savingPin}
-                      className="rx-pill-cta min-h-[36px] px-4 rounded-xl text-xs font-semibold text-white disabled:opacity-60"
-                    >
-                      {savingPin ? 'Updating...' : 'Update PIN'}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {/* Change Password Form */}
-              {showChangePasswordForm && user && linkedProviderStatus.emailPasswordLinked && (
-                <form
-                  onSubmit={(e) => void handleChangePassword(e)}
-                  className="rounded-xl bg-[var(--rx-bg)]/85 border border-white/10 p-3.5 space-y-2.5"
-                >
-                  <div className="text-xs font-semibold text-white">Change Account Password</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="password"
-                      value={currentPasswordDraft}
-                      onChange={(e) => setCurrentPasswordDraft(e.target.value)}
-                      placeholder="Current password"
-                      required
-                      className="min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
-                    />
-                    <input
-                      type="password"
-                      value={newPasswordDraft}
-                      onChange={(e) => setNewPasswordDraft(e.target.value)}
-                      placeholder="New password (6+ chars)"
-                      minLength={6}
-                      required
-                      className="min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
-                    />
-                  </div>
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowChangePasswordForm(false)}
-                      className="min-h-[36px] px-3 rounded-xl bg-white/5 text-xs text-slate-300"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={savingPassword}
-                      className="rx-pill-cta min-h-[36px] px-4 rounded-xl text-xs font-semibold text-white disabled:opacity-60"
-                    >
-                      {savingPassword ? 'Updating...' : 'Update Password'}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {securityMsg && (
-                <p
-                  className={`text-xs flex items-center gap-1.5 ${
-                    securityMsg.ok ? 'text-emerald-400' : 'text-rose-400'
-                  }`}
-                >
-                  {securityMsg.ok ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <XCircle className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span>{securityMsg.text}</span>
-                </p>
-              )}
-              {backupMsg && (
-                <p
-                  className={`text-xs flex items-center gap-1.5 ${
-                    backupMsg.ok ? 'text-emerald-400' : 'text-rose-400'
-                  }`}
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{backupMsg.text}</span>
-                </p>
-              )}
-                </div>
-                )}
-              </section>
-            );
-          })()}
-
-            </div>
-
-            {/* Side-by-Side Session Pills: Smoked-Glass Sign Out & Hold-to-Delete Crimson-Glass Delete Account */}
-            {user && (
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => void signOut()}
-                  className="min-h-[42px] px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.1] text-xs font-semibold text-slate-100 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
-                  <span>Sign Out</span>
-                </button>
-                <HoldToDeleteButton
-                  onConfirm={openDeleteAccountModal}
-                  durationMs={650}
-                  title="Hold to delete account"
-                  ariaLabel="Hold to delete account"
-                  className="min-h-[42px] px-4 rounded-full bg-rose-500/[0.08] hover:bg-rose-500/[0.14] border border-rose-500/25 text-xs font-semibold text-rose-300 inline-flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <span className="inline-flex items-center justify-center gap-1.5 w-full">
-                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Delete Account</span>
-                  </span>
-                </HoldToDeleteButton>
-              </div>
-            )}
-          </div>
+          )}
         </div>
       )}
 
-      {/* SECTION 2: THEMES, AMOLED MODE, CUSTOM HEX & PLAYBACK PREFERENCES */}
+      {/* SECTION 2: DEDICATED THEMES PAGE (Themes ONLY — Font/Scale/App Icon live in Settings → Look & Feel) */}
       {section === 'appearance' && (() => {
-        const toggleRow = (key: 'font' | 'scale' | 'icon' | 'wave') =>
-          setOpenPrefRow((prev) => (prev === key ? null : key));
-
         const modeThemes = getThemesForMode(preferences.bgMode);
         const isLightCanvas = preferences.bgMode === 'light';
-        const activeThemeObj =
-          modeThemes.find((t) => t.id === preferences.theme) ??
-          THEME_OPTIONS.find((t) => t.id === preferences.theme) ??
-          modeThemes[0];
-
-        const activeFontObj =
-          FONT_OPTIONS.find((f) => f.id === (preferences.fontFamily || 'montserrat')) ??
-          FONT_OPTIONS[0];
-        const shortFontName = (label: string) => label.replace(/\s*\(Default\)\s*/i, '');
-
-        const activeScaleOpt =
-          DISPLAY_SCALE_OPTIONS.find(
-            (o) => o.id === normalizeDisplayScale(preferences.displayScale)
-          ) ?? DISPLAY_SCALE_OPTIONS[1];
-
-        const waveSummary = energyWaveEnabled
-          ? `Sequence · ${activeWaveQuality === 'ultra' ? '60fps' : '30fps'}`
-          : 'Off';
-
-        const activeIconId = getIconVariantByIndex(iconRotationState.currentIconIndex);
-        const activeIconNumber = iconRotationState.currentIconIndex + 1;
-        const slotInfo = getRotationSlotInfo(new Date(), iconRotationState.rotationsPerDay);
-        const cadenceOptions: readonly IconRotationsPerDay[] = [3, 4];
-
-        const isLightThemeAccent =
-          (activeThemeObj.accentInkHex ?? getContrastInkForHex(activeThemeObj.accentHex)) ===
-          '#0A0C12';
-
-        const switchTrackStyle = (on: boolean): React.CSSProperties => ({
-          backgroundColor: on ? activeThemeObj.accentHex : 'var(--glass-border)',
-        });
-
-        const switchKnobCls = (on: boolean) =>
-          `rx-switch-knob block w-[18px] h-[18px] rounded-full shadow-sm ${
-            on
-              ? `rx-switch-knob-on ${isLightThemeAccent ? 'bg-[#09090B]' : 'bg-white'}`
-              : 'rx-switch-knob-off bg-white'
-          }`;
-
-        const pillCls = (active: boolean) =>
-          `min-h-[34px] px-3.5 rounded-full text-[12px] transition-colors whitespace-nowrap cursor-pointer ${
-            active
-              ? 'rx-theme-active-pill font-semibold'
-              : 'bg-[var(--glass-pill-bg)] text-[var(--glass-text-muted)] font-medium hover:text-[var(--glass-text)]'
-          }`;
-
-        const segBtnCls = (active: boolean) =>
-          `flex-1 min-w-0 min-h-[34px] px-2 rounded-lg text-[11.5px] sm:text-[12px] transition-all whitespace-nowrap flex items-center justify-center cursor-pointer ${
-            active
-              ? 'bg-[var(--glass-active-lens-bg)] text-[var(--glass-text)] border border-[var(--glass-active-lens-border)] shadow-sm font-semibold'
-              : 'bg-transparent text-[var(--glass-text-muted)] font-medium hover:text-[var(--glass-text)] border border-transparent'
-          }`;
 
         return (
-          <div className="space-y-6 -mx-0.5 px-0.5">
-            {/* 1. APPEARANCE — OPEN */}
-            <section className="space-y-3">
-              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                Appearance
-              </h2>
+          <div data-testid="themes-page" className="rx-drill-enter bg-[var(--bg-base)] space-y-6 -mx-0.5 px-0.5">
+            {/* Compact Color Mode row with squash toggle */}
+            <div className="rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-4 py-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[13.5px] font-semibold text-[var(--rx-text)]">
+                  Color Mode
+                </div>
+                <div className="text-[11px] text-[var(--rx-text-muted)] truncate">
+                  {isLightCanvas ? 'Pure White canvas' : 'True AMOLED Black'}
+                </div>
+              </div>
+              <ThemeModeToggle
+                mode={isLightCanvas ? 'light' : 'amoled'}
+                onChange={(next, origin) =>
+                  runModeSwitchTransition(next, () => updatePreferences({bgMode: next}), origin)
+                }
+              />
+            </div>
 
-              {/* Unified seamless 3-way Color Mode track */}
-              <div
-                role="radiogroup"
-                aria-label="Color Mode"
-                className="bg-[var(--glass-pill-bg)] border border-[var(--glass-border)] rounded-xl p-1 flex items-center gap-0.5"
-              >
-                {(
-                  [
-                    {id: 'slate', label: 'Default Dark'},
-                    {id: 'amoled', label: 'AMOLED Black'},
-                    {id: 'light', label: 'Light / White'},
-                  ] as const
-                ).map((mode) => {
-                  const active = preferences.bgMode === mode.id;
+            {/* 7 curated luxury color themes tailored for the active mode */}
+            <section className="space-y-3">
+              <h2 className="px-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-[var(--rx-text-muted)]">
+                Curated Palettes
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {modeThemes.map((t) => {
+                  const active = preferences.theme === t.id;
+                  const isPlatinum = t.id === 'platinum_noir';
+                  const checkInk = t.accentInkHex ?? getContrastInkForHex(t.accentHex);
+                  const tileVars = {
+                    '--tile-bg': t.bgHex,
+                    '--tile-surface': t.surfaceHex,
+                    '--tile-accent': t.accentHex,
+                    '--tile-secondary': t.secondaryHex,
+                  } as React.CSSProperties;
+
                   return (
                     <button
-                      key={mode.id}
+                      key={t.id}
                       type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => updatePreferences({bgMode: mode.id})}
-                      className={segBtnCls(active)}
+                      aria-pressed={active}
+                      onClick={() => updatePreferences({theme: t.id})}
+                      style={tileVars}
+                      className={`${
+                        isLightCanvas
+                          ? 'rx-theme-tile-light'
+                          : 'rx-theme-tile rx-keep-white force-dark-surface'
+                      } rounded-2xl p-4 text-left flex items-center justify-between gap-3 cursor-pointer ${
+                        active ? 'rx-theme-tile-active' : ''
+                      }`}
                     >
-                      {mode.label}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`font-display text-[13.5px] font-bold whitespace-nowrap ${
+                              isLightCanvas ? 'text-[#0F172A]' : 'text-white'
+                            }`}
+                          >
+                            {t.name}
+                          </span>
+                          {isPlatinum && (
+                            <>
+                              <span aria-hidden="true" className="text-[11px] text-zinc-500">
+                                ·
+                              </span>
+                              <span className="text-[10px] font-mono font-semibold uppercase tracking-[0.12em] text-zinc-400 shrink-0">
+                                OLED
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <div
+                          className={`text-[11px] leading-snug whitespace-nowrap overflow-hidden text-ellipsis ${
+                            isLightCanvas ? 'text-[#475569]' : 'text-zinc-400'
+                          }`}
+                        >
+                          {t.subtitle}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {/* Refined mini surface & dual-accent preview */}
+                        <div
+                          aria-hidden="true"
+                          className="w-12 h-8 rounded-lg p-1.5 flex flex-col justify-between border"
+                          style={{
+                            backgroundColor: t.surfaceHex,
+                            borderColor: isLightCanvas
+                              ? 'rgba(15,23,42,0.10)'
+                              : 'rgba(255,255,255,0.10)',
+                          }}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span
+                              className="h-1.5 w-5 rounded-full"
+                              style={{
+                                background: `linear-gradient(90deg, ${t.accentHex}, ${t.secondaryHex})`,
+                              }}
+                            />
+                            <span
+                              className="w-1.5 h-1.5 rounded-full"
+                              style={{backgroundColor: t.secondaryHex}}
+                            />
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <span
+                              className={`h-1 flex-1 rounded-full ${
+                                isLightCanvas ? 'bg-slate-900/12' : 'bg-white/12'
+                              }`}
+                            />
+                            <span
+                              className="h-1 w-2.5 rounded-full"
+                              style={{backgroundColor: t.accentHex}}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Active indicator dot */}
+                        <span
+                          className={`w-5 h-5 rounded-full flex items-center justify-center transition-all shrink-0 ${
+                            active
+                              ? 'scale-100 opacity-100'
+                              : isLightCanvas
+                              ? 'scale-90 opacity-60 border border-slate-900/20 bg-slate-900/[0.03]'
+                              : 'scale-90 opacity-40 border border-white/20 bg-white/[0.03]'
+                          }`}
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: t.accentHex,
+                                  color: checkInk,
+                                }
+                              : undefined
+                          }
+                        >
+                          {active && <Check className="w-3 h-3 stroke-[2.75]" />}
+                        </span>
+                      </div>
                     </button>
                   );
                 })}
-              </div>
-
-              {/* 7 curated luxury color themes tailored for the active mode */}
-              <div className="pt-0.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {modeThemes.map((t) => {
-                        const active = preferences.theme === t.id;
-                        const isPlatinum = t.id === 'platinum_noir';
-                        const checkInk =
-                          t.accentInkHex ?? getContrastInkForHex(t.accentHex);
-                        const tileVars = {
-                          '--tile-bg': t.bgHex,
-                          '--tile-surface': t.surfaceHex,
-                          '--tile-accent': t.accentHex,
-                          '--tile-secondary': t.secondaryHex,
-                        } as React.CSSProperties;
-
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => updatePreferences({theme: t.id})}
-                            style={tileVars}
-                            className={`${
-                              isLightCanvas
-                                ? 'rx-theme-tile-light'
-                                : 'rx-theme-tile rx-keep-white force-dark-surface'
-                            } rounded-2xl px-3.5 py-3 text-left flex items-center justify-between gap-3 cursor-pointer ${
-                              active ? 'rx-theme-tile-active' : ''
-                            }`}
-                          >
-                            <div className="min-w-0 flex-1 space-y-0.5">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span
-                                  className={`font-display text-[13px] sm:text-sm font-bold whitespace-nowrap ${
-                                    isLightCanvas ? 'text-[#0F172A]' : 'text-white'
-                                  }`}
-                                >
-                                  {t.name}
-                                </span>
-                                {isPlatinum && (
-                                  <>
-                                    <span aria-hidden="true" className="text-[11px] text-[#94a3b8]">
-                                      ·
-                                    </span>
-                                    <span className="text-[10px] font-mono font-semibold uppercase tracking-[0.12em] text-[#cbd5e1] shrink-0">
-                                      OLED
-                                    </span>
-                                  </>
-                                )}
-                              </div>
-                              <div
-                                className={`text-[11px] leading-snug whitespace-nowrap overflow-hidden text-ellipsis ${
-                                  isLightCanvas ? 'text-[#475569]' : 'text-[#cbd5e1]/80'
-                                }`}
-                              >
-                                {t.subtitle}
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0">
-                              {/* Mini Surface + Jewel Pill/Bar Swatch Preview */}
-                              <div
-                                aria-hidden="true"
-                                className="w-12 h-8 rounded-lg p-1.5 flex flex-col justify-between border"
-                                style={{
-                                  backgroundColor: t.surfaceHex,
-                                  borderColor: isLightCanvas
-                                    ? `${t.accentHex}45`
-                                    : `${t.accentHex}38`,
-                                }}
-                              >
-                                <div className="flex items-center justify-between gap-1">
-                                  <span
-                                    className="h-1.5 w-5 rounded-full"
-                                    style={{
-                                      background: `linear-gradient(90deg, ${t.accentHex}, ${t.secondaryHex})`,
-                                    }}
-                                  />
-                                  <span
-                                    className="w-1.5 h-1.5 rounded-full"
-                                    style={{backgroundColor: t.secondaryHex}}
-                                  />
-                                </div>
-                                <div className="flex items-center gap-1">
-                                  <span
-                                    className={`h-1 flex-1 rounded-full ${
-                                      isLightCanvas ? 'bg-slate-900/15' : 'bg-white/15'
-                                    }`}
-                                  />
-                                  <span
-                                    className="h-1 w-2.5 rounded-full"
-                                    style={{backgroundColor: t.accentHex}}
-                                  />
-                                </div>
-                              </div>
-
-                              {/* Crisp Jewel-Tinted Active Indicator */}
-                              <span
-                                className={`w-5 h-5 rounded-full flex items-center justify-center transition-all shrink-0 ${
-                                  active
-                                    ? 'scale-100 opacity-100'
-                                    : isLightCanvas
-                                    ? 'scale-90 opacity-60 border border-slate-900/20 bg-slate-900/[0.03]'
-                                    : 'scale-90 opacity-40 border border-white/20 bg-white/[0.03]'
-                                }`}
-                                style={
-                                  active
-                                    ? {
-                                        backgroundColor: t.accentHex,
-                                        color: checkInk,
-                                      }
-                                    : undefined
-                                }
-                              >
-                                {active && <Check className="w-3 h-3 stroke-[2.75]" />}
-                              </span>
-                            </div>
-                          </button>
-                        );
-                })}
-              </div>
-            </section>
-
-            {/* 2. TYPOGRAPHY & DISPLAY */}
-            <section>
-              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 pb-1.5">
-                Typography &amp; Display
-              </h2>
-              <div className="divide-y divide-white/[0.07] border-t border-b border-white/[0.07]">
-                {/* Font Family */}
-                <div>
-                  <button
-                    type="button"
-                    aria-expanded={openPrefRow === 'font'}
-                    onClick={() => toggleRow('font')}
-                    className="w-full min-h-[52px] py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
-                  >
-                    <span className="text-[13.5px] font-medium text-white truncate">
-                      Font Family
-                    </span>
-                    <span className="inline-flex items-center gap-2 shrink-0">
-                      <span className="text-[12.5px] text-zinc-400 whitespace-nowrap">
-                        {shortFontName(activeFontObj.label)}
-                      </span>
-                      <ChevronDown
-                        className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
-                          openPrefRow === 'font' ? 'rotate-180 text-white' : ''
-                        }`}
-                      />
-                    </span>
-                  </button>
-                  {openPrefRow === 'font' && (
-                    <div className="pb-3.5 pt-0.5 flex flex-wrap gap-2">
-                      {FONT_OPTIONS.map((f) => {
-                        const active = (preferences.fontFamily || 'montserrat') === f.id;
-                        return (
-                          <button
-                            key={f.id}
-                            type="button"
-                            onClick={() => updatePreferences({fontFamily: f.id})}
-                            style={{fontFamily: f.stack}}
-                            className={pillCls(active)}
-                          >
-                            {shortFontName(f.label)}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Display Scale */}
-                <div>
-                  <button
-                    type="button"
-                    aria-expanded={openPrefRow === 'scale'}
-                    onClick={() => toggleRow('scale')}
-                    className="w-full min-h-[52px] py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
-                  >
-                    <span className="text-[13.5px] font-medium text-white truncate">
-                      Display Scale
-                    </span>
-                    <span className="inline-flex items-center gap-2 shrink-0">
-                      <span className="text-[12.5px] text-zinc-400 whitespace-nowrap tabular-nums">
-                        {activeScaleOpt.percentLabel} {activeScaleOpt.label}
-                      </span>
-                      <ChevronDown
-                        className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
-                          openPrefRow === 'scale' ? 'rotate-180 text-white' : ''
-                        }`}
-                      />
-                    </span>
-                  </button>
-                  {openPrefRow === 'scale' && (
-                    <div className="pb-3.5 pt-0.5 flex flex-wrap gap-2">
-                      {DISPLAY_SCALE_OPTIONS.map((opt) => {
-                        const active = normalizeDisplayScale(preferences.displayScale) === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => updatePreferences({displayScale: opt.id})}
-                            className={pillCls(active)}
-                          >
-                            {opt.percentLabel} {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </section>
-
-            {/* 3. VISUALS & APP ICON */}
-            <section>
-              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 pb-1.5">
-                Visuals &amp; App Icon
-              </h2>
-              <div className="divide-y divide-white/[0.07] border-t border-b border-white/[0.07]">
-                {/* Dynamic App Icon — Automatic 12-Icon Rotation (localStorage-only) */}
-                <div>
-                  <div className="min-h-[58px] py-3 flex items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      aria-expanded={openPrefRow === 'icon'}
-                      onClick={() => toggleRow('icon')}
-                      className="flex-1 min-w-0 flex items-center justify-between gap-3 text-left cursor-pointer"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <LauncherMonogramIcon
-                          variantId={activeIconId}
-                          sizePx={34}
-                          roundedClass="rounded-[9px]"
-                          eager
-                        />
-                        <div className="min-w-0">
-                          <div className="text-[13.5px] font-medium text-white truncate">
-                            Dynamic App Icon
-                          </div>
-                          <p className="text-[11.5px] text-zinc-400 truncate">
-                            {iconRotationState.autoRotateEnabled
-                              ? `Icon ${activeIconNumber} of 12 · Next at ${slotInfo.nextChangeLabel}`
-                              : `Icon ${activeIconNumber} of 12 · Paused`}
-                          </p>
-                        </div>
-                      </div>
-                      <ChevronDown
-                        className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform duration-200 ${
-                          openPrefRow === 'icon' ? 'rotate-180 text-white' : ''
-                        }`}
-                      />
-                    </button>
-
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={iconRotationState.autoRotateEnabled}
-                      aria-label="Auto-Rotate Icons"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const next = setIconRotationEnabled(!iconRotationState.autoRotateEnabled);
-                        setIconRotationState(next);
-                      }}
-                      style={switchTrackStyle(iconRotationState.autoRotateEnabled)}
-                      className="relative w-[42px] h-[24px] rounded-full transition-colors p-[3px] shrink-0 cursor-pointer"
-                    >
-                      <span className={switchKnobCls(iconRotationState.autoRotateEnabled)} />
-                    </button>
-                  </div>
-
-                  {openPrefRow === 'icon' && (
-                    <div className="pb-4 pt-1 space-y-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-[12px] text-zinc-400 whitespace-nowrap">
-                          Rotation schedule
-                        </span>
-                        <div
-                          role="radiogroup"
-                          aria-label="Daily icon rotation schedule"
-                          className="inline-flex items-center gap-1.5"
-                        >
-                          {cadenceOptions.map((count) => {
-                            const selected = iconRotationState.rotationsPerDay === count;
-                            return (
-                              <button
-                                key={count}
-                                type="button"
-                                role="radio"
-                                aria-checked={selected}
-                                disabled={!iconRotationState.autoRotateEnabled}
-                                onClick={() => {
-                                  const next = setIconRotationsPerDay(count);
-                                  setIconRotationState(next);
-                                }}
-                                className={`${pillCls(selected)} min-h-[30px] px-3 text-[11.5px] ${
-                                  !iconRotationState.autoRotateEnabled
-                                    ? 'opacity-40 cursor-not-allowed'
-                                    : ''
-                                }`}
-                              >
-                                {count}× Daily
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Read-only 6x2 preview grid (all 12 dragon icons visible with zero clipping) */}
-                      <div
-                        aria-label="12 rotating Ryuxy dragon icons preview"
-                        className="grid grid-cols-6 gap-2.5 justify-items-center py-1"
-                      >
-                        {ANDROID_APP_ICON_VARIANTS.map((variant) => {
-                          const isActive = variant.index === iconRotationState.currentIconIndex;
-                          return (
-                            <div
-                              key={variant.id}
-                              aria-current={isActive ? 'true' : undefined}
-                              title={`${variant.label} · ${variant.subtitle}`}
-                              className={`relative shrink-0 rounded-[9px] transition-all pointer-events-none select-none ${
-                                isActive
-                                  ? 'opacity-100 scale-105 ring-[1.5px] ring-white/90 ring-offset-2 ring-offset-[#050507]'
-                                  : 'opacity-50'
-                              }`}
-                            >
-                              <LauncherMonogramIcon
-                                variantId={variant.id}
-                                sizePx={36}
-                                roundedClass="rounded-[8px]"
-                                showGlow={false}
-                              />
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Energy-Wave Outline & Avatar Aura */}
-                <div>
-                  <div className="min-h-[58px] py-3 flex items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      aria-expanded={openPrefRow === 'wave'}
-                      onClick={() => toggleRow('wave')}
-                      className="flex-1 min-w-0 flex items-center justify-between gap-3 text-left cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-[13.5px] font-medium text-white leading-snug">
-                          Energy-Wave Outline &amp; Avatar Aura
-                        </div>
-                        <p className="text-[11.5px] text-zinc-400 truncate">
-                          {waveSummary}
-                        </p>
-                      </div>
-                      <ChevronDown
-                        className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform duration-200 ${
-                          openPrefRow === 'wave' ? 'rotate-180 text-white' : ''
-                        }`}
-                      />
-                    </button>
-
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-label="Toggle Energy-Wave Outline and Avatar Aura"
-                      aria-checked={energyWaveEnabled}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        updatePreferences({navCoatEnabled: !energyWaveEnabled});
-                      }}
-                      style={switchTrackStyle(energyWaveEnabled)}
-                      className="relative w-[42px] h-[24px] rounded-full transition-colors p-[3px] shrink-0 cursor-pointer"
-                    >
-                      <span className={switchKnobCls(energyWaveEnabled)} />
-                    </button>
-                  </div>
-
-                  {openPrefRow === 'wave' && (
-                    <div className="pb-4 pt-0.5 space-y-2.5">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-[12px] text-zinc-400 shrink-0">Quality</span>
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            aria-pressed={activeWaveQuality === 'balanced'}
-                            onClick={() => updatePreferences({navWaveQuality: 'balanced'})}
-                            className={`${pillCls(activeWaveQuality === 'balanced')} min-h-[30px] px-3 text-[11.5px]`}
-                          >
-                            30fps
-                          </button>
-                          <button
-                            type="button"
-                            aria-pressed={activeWaveQuality === 'ultra'}
-                            onClick={() => updatePreferences({navWaveQuality: 'ultra'})}
-                            className={`${pillCls(activeWaveQuality === 'ultra')} min-h-[30px] px-3 text-[11.5px]`}
-                          >
-                            60fps Ultra
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </section>
-
-            {/* 4. PLAYBACK & AUDIO — OPEN */}
-            <section>
-              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 pb-1.5">
-                Playback &amp; Audio
-              </h2>
-              <div className="divide-y divide-white/[0.07] border-t border-b border-white/[0.07]">
-                {/* Default Audio — open single-row borderless segmented bar */}
-                <div className="py-3.5 space-y-2.5">
-                  <div className="text-[13.5px] font-medium text-white">Default Audio</div>
-                  <div
-                    role="radiogroup"
-                    aria-label="Default Audio"
-                    className="bg-[var(--glass-pill-bg)] border border-[var(--glass-border)] rounded-xl p-1 flex items-center gap-0.5"
-                  >
-                    {(['sub', 'multi', 'eng_dub', 'hindi_dub'] as const).map((cat) => {
-                      const active = preferences.defaultAudio === cat;
-                      const shortLabel =
-                        cat === 'eng_dub' ? 'Eng Dub' : LANGUAGE_CATEGORY_LABEL[cat];
-                      return (
-                        <button
-                          key={cat}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => updatePreferences({defaultAudio: cat})}
-                          className={segBtnCls(active)}
-                        >
-                          {shortLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Preferred Music App — open single-row borderless segmented bar */}
-                <div className="py-3.5 space-y-2.5">
-                  <div className="text-[13.5px] font-medium text-white">Preferred Music App</div>
-                  <div
-                    role="radiogroup"
-                    aria-label="Preferred Music App"
-                    className="bg-[var(--glass-pill-bg)] border border-[var(--glass-border)] rounded-xl p-1 flex items-center gap-0.5"
-                  >
-                    {MUSIC_APP_OPTIONS.map((opt) => {
-                      const active =
-                        normalizePreferredMusicApp(preferences.preferredMusicApp) === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => updatePreferences({preferredMusicApp: opt.id})}
-                          className={segBtnCls(active)}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Connect Spotify (Single inline row) */}
-                <div className="py-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[13.5px] font-medium text-white truncate">
-                          Connect Spotify
-                        </span>
-                        {spotifySession && (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-[10px] font-semibold text-emerald-300 shrink-0">
-                            Connected{spotifySession.product ? ` · ${spotifySession.product}` : ''}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11.5px] text-zinc-400 truncate">
-                        {spotifySession
-                          ? `Signed in as ${spotifySession.displayName || 'Spotify Listener'}`
-                          : 'Background Playback'}
-                      </p>
-                    </div>
-
-                    {spotifySession ? (
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          disabled={spotifyLoadingDevices}
-                          onClick={() => void handleRefreshSpotifyDevices()}
-                          className="min-h-[32px] px-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[11.5px] font-medium text-white inline-flex items-center gap-1 disabled:opacity-50"
-                        >
-                          <RefreshCw
-                            className={`w-3 h-3 ${spotifyLoadingDevices ? 'animate-spin' : ''}`}
-                          />
-                          <span>Refresh</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            disconnectSpotify();
-                            setSpotifySession(null);
-                            setSpotifyDevices([]);
-                            setSpotifyMsg({ok: true, text: 'Spotify account disconnected.'});
-                          }}
-                          className="min-h-[32px] px-2.5 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-[11.5px] font-medium text-rose-300"
-                        >
-                          Disconnect
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={spotifyConnecting}
-                        onClick={() => void handleConnectSpotify()}
-                        className="rx-theme-active-pill min-h-[34px] px-3.5 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 transition-colors cursor-pointer"
-                      >
-                        {spotifyConnecting ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Headphones className="w-3.5 h-3.5" />
-                        )}
-                        <span>{spotifyConnecting ? 'Connecting...' : 'Connect Spotify'}</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {spotifySession && spotifyDevices.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {spotifyDevices.map((dev) => (
-                        <span
-                          key={dev.id}
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                            dev.is_active
-                              ? 'bg-emerald-500/15 text-emerald-200'
-                              : 'bg-white/[0.05] text-zinc-300'
-                          }`}
-                        >
-                          {dev.name} · {dev.type}
-                          {dev.is_active ? ' (Active)' : ''}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  {spotifyMsg && (
-                    <p
-                      className={`text-[11.5px] flex items-center gap-1.5 ${
-                        spotifyMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
-                      }`}
-                    >
-                      {spotifyMsg.ok ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <XCircle className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span>{spotifyMsg.text}</span>
-                    </p>
-                  )}
-                </div>
-              </div>
-            </section>
-
-            {/* 5. VIEWING PREFERENCES */}
-            <section>
-              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 pb-1.5">
-                Viewing Preferences
-              </h2>
-              <div className="divide-y divide-white/[0.07] border-t border-b border-white/[0.07]">
-                {/* Spoiler Protection Toggle */}
-                <div className="min-h-[54px] py-3 flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <div className="text-[13.5px] font-medium text-white">
-                      Spoiler Protection
-                    </div>
-                    <p className="text-[11.5px] text-zinc-400 truncate">
-                      Blur synopses and review notes until tapped
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label="Spoiler Protection"
-                    aria-checked={preferences.spoilerProtection}
-                    onClick={() =>
-                      updatePreferences({spoilerProtection: !preferences.spoilerProtection})
-                    }
-                    style={switchTrackStyle(preferences.spoilerProtection)}
-                    className="relative w-[42px] h-[24px] rounded-full transition-colors p-[3px] shrink-0 cursor-pointer"
-                  >
-                    <span className={switchKnobCls(preferences.spoilerProtection)} />
-                  </button>
-                </div>
-
-                {/* Data Saver Mode Toggle */}
-                <div className="min-h-[54px] py-3 flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <div className="text-[13.5px] font-medium text-white">Data Saver Mode</div>
-                    <p className="text-[11.5px] text-zinc-400 truncate">
-                      Skip wide banners and load lighter cover art
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label="Data Saver Mode"
-                    aria-checked={preferences.dataSaver}
-                    onClick={() => updatePreferences({dataSaver: !preferences.dataSaver})}
-                    style={switchTrackStyle(preferences.dataSaver)}
-                    className="relative w-[42px] h-[24px] rounded-full transition-colors p-[3px] shrink-0 cursor-pointer"
-                  >
-                    <span className={switchKnobCls(preferences.dataSaver)} />
-                  </button>
-                </div>
-
-                {/* Premium Animations Toggle */}
-                <div className="min-h-[54px] py-3 flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <div className="text-[13.5px] font-medium text-white">Premium Animations</div>
-                    <p className="text-[11.5px] text-zinc-400 truncate">
-                      Springs, shimmers, micro-interactions &amp; frosted glass blur
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label="Premium Animations"
-                    aria-checked={preferences.premiumAnimations !== false}
-                    onClick={() =>
-                      updatePreferences({
-                        premiumAnimations: preferences.premiumAnimations === false,
-                      })
-                    }
-                    style={switchTrackStyle(preferences.premiumAnimations !== false)}
-                    className="relative w-[42px] h-[24px] rounded-full transition-colors p-[3px] shrink-0 cursor-pointer"
-                  >
-                    <span className={switchKnobCls(preferences.premiumAnimations !== false)} />
-                  </button>
-                </div>
               </div>
             </section>
           </div>
@@ -4331,11 +4638,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       })()}
 
       {/* SECTION 3: MANGA EXTENSIONS */}
-      {section === 'extensions' && <MangaExtensionsManager />}
+      {section === 'extensions' && (
+        <div className="rx-drill-enter bg-[var(--bg-base)]">
+          <MangaExtensionsManager />
+        </div>
+      )}
 
       {/* SECTION 4: AI API KEY & RECOMMENDER */}
       {section === 'ai' && (
-        <div className="space-y-6">
+        <div className="rx-drill-enter bg-[var(--bg-base)] space-y-6">
           <section className="space-y-4 px-0.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -4542,7 +4853,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
       {/* SECTION 5: VERSION DETAILS, PWA UPDATES & BACKUP */}
       {section === 'updates' && (
-        <div className="space-y-6">
+        <div className="rx-drill-enter bg-[var(--bg-base)] space-y-6">
           <section className="space-y-5 px-0.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -5598,6 +5909,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                       src={group.coverImage}
                                       alt={group.animeTitle}
                                       referrerPolicy="no-referrer"
+                                      loading="lazy"
+                                      decoding="async"
                                       className="w-8 h-11 rounded-lg object-cover border border-white/10 shrink-0"
                                     />
                                   ) : (
@@ -6144,6 +6457,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                           src={assignedAvatar}
                                           alt={assignedProfile.displayName}
                                           referrerPolicy="no-referrer"
+                                          loading="lazy"
+                                          decoding="async"
                                           className="w-9 h-9 rounded-full object-cover border border-cyan-400/40 shrink-0"
                                         />
                                       ) : (
@@ -6346,6 +6661,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                         src={banAvatar}
                                         alt={matchedBanMember.displayName}
                                         referrerPolicy="no-referrer"
+                                        loading="lazy"
+                                        decoding="async"
                                         className="w-8 h-8 rounded-full object-cover border border-rose-400/40 shrink-0"
                                       />
                                   ) : (
@@ -6460,6 +6777,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                         src={delAvatar}
                                         alt={matchedDeleteMember.displayName}
                                         referrerPolicy="no-referrer"
+                                        loading="lazy"
+                                        decoding="async"
                                         className="w-8 h-8 rounded-full object-cover border border-rose-400/40 shrink-0"
                                       />
                                   ) : (
@@ -6637,6 +6956,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                         src={safeMemberPhoto}
                                         alt={member.displayName}
                                         referrerPolicy="no-referrer"
+                                        loading="lazy"
+                                        decoding="async"
                                         className="w-7 h-7 rounded-full object-cover shrink-0 border border-white/10"
                                       />
                                     ) : (
@@ -7003,6 +7324,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                 src={m.coverImage.large}
                                 alt={getPreferredTitle(m.title)}
                                 referrerPolicy="no-referrer"
+                                loading="lazy"
+                                decoding="async"
                                 className="w-7 h-10 rounded object-cover shrink-0"
                               />
                             )}
@@ -7183,10 +7506,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           document.body
         )}
 
-      {/* Creator Credit Footer */}
-      <footer className="pt-4 border-t border-white/8 text-center">
-        <p className="text-xs font-medium text-slate-400">Created by: Nilesh Parmar</p>
-      </footer>
+      {/* Creator Credit Footer — strictly inside Settings only */}
+      {section === 'settings' && (
+        <footer
+          className={`mt-8 pt-4 border-t text-center ${
+            preferences.bgMode === 'light' ? 'border-slate-900/8' : 'border-white/8'
+          }`}
+        >
+          <p className="text-xs font-medium text-slate-400">Created by: Nilesh Parmar</p>
+        </footer>
+      )}
 
       {isStaff && linkModalOpen && (
         <DirectLinkModal
@@ -7267,7 +7596,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             contentMix={contentMix}
             entries={watchlistArray}
             streakDays={monthlyWrappedStats.streak}
-            onOpenWrapped={() => setWrappedOpen(true)}
+            initialPeriod={wrappedPeriod}
+            onPeriodChange={setWrappedPeriod}
+            monthlyWrappedStats={monthlyWrappedStats}
+            yearlyWrappedStats={yearlyWrappedStats}
+            allTimeWrappedStats={allTimeWrappedStats}
+            onOpenWrapped={(nextPeriod) => {
+              if (nextPeriod) setWrappedPeriod(nextPeriod);
+              setWrappedOpen(true);
+            }}
           />
         </Suspense>
       )}
@@ -8210,6 +8547,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           </button>
         </div>
       )}
+      <PrivacyPolicyModal
+        open={privacyPolicyOpen}
+        onClose={() => setPrivacyPolicyOpen(false)}
+      />
     </div>
   );
 };

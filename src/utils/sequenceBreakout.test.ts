@@ -92,48 +92,84 @@ test('perimeter sparkle seeds stay strictly clear of N/E/S/W cardinal diamond sp
 });
 
 test('updated emblem titles, swap mappings, and descriptions match the artwork with zero stale text', () => {
-  assert.equal(COLLECTOR_EMBLEMS.otaku.materialName, 'Arctic Sapphire & Brushed Titanium');
-  assert.equal(COLLECTOR_EMBLEMS.otaku.insigniaLabel, 'Sculpted Aegis Shield & Sapphire Core');
-  assert.equal(
-    COLLECTOR_EMBLEMS.otaku.description,
-    'A layered brushed-titanium aegis guarding a razor-cut arctic sapphire star.'
-  );
-  assert.equal(COLLECTOR_EMBLEMS.conqueror.materialName, 'Midnight Cobalt');
-  assert.equal(COLLECTOR_EMBLEMS.conqueror.insigniaLabel, 'Sculpted War-Crown & Cobalt Core');
-  assert.equal(
-    COLLECTOR_EMBLEMS.conqueror.description,
-    'A forged brushed-platinum war-crown enthroned around a blazing midnight-cobalt sapphire.'
-  );
-  assert.equal(COLLECTOR_EMBLEMS.transcended.materialName, 'Imperial Emerald & Obsidian');
-  assert.equal(COLLECTOR_EMBLEMS.transcended.insigniaLabel, 'Imperial Emerald Filigree Compass');
-  assert.equal(
-    COLLECTOR_EMBLEMS.transcended.description,
-    'Ascending through uncharted tiers beneath a radiant imperial-emerald compass star.'
-  );
-  assert.equal(COLLECTOR_EMBLEMS.emperor.materialName, 'Monarch Violet & Void Obsidian');
-  assert.equal(COLLECTOR_EMBLEMS.emperor.insigniaLabel, 'Obsidian Astrolabe & Monarch Violet Prism');
-  assert.equal(
-    COLLECTOR_EMBLEMS.emperor.description,
-    'Forged in primordial shadow — pitch-black obsidian arcs cradling an abyssal monarch-violet prism.'
-  );
+  assert.equal(COLLECTOR_EMBLEMS.newbie.title, 'Initiate');
+  assert.equal(COLLECTOR_EMBLEMS.newbie.imageSrc, '/crests/initiate.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.wanderer.imageSrc, '/crests/wanderer.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.otaku.imageSrc, '/crests/awakened.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.conqueror.imageSrc, '/crests/conqueror.png?v=2');
   assert.equal(COLLECTOR_EMBLEMS.elite.title, 'Saint');
   assert.equal(COLLECTOR_EMBLEMS.elite.sequenceNumber, 5);
-  assert.equal(COLLECTOR_EMBLEMS.elite.imageSrc, '/crests/elite.png');
-  assert.equal(COLLECTOR_EMBLEMS.mythic.title, 'Beyonder');
+  assert.equal(COLLECTOR_EMBLEMS.elite.imageSrc, '/crests/saint.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.transcended.title, 'Ascendant');
+  assert.equal(COLLECTOR_EMBLEMS.transcended.imageSrc, '/crests/ascendant.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.mythic.title, 'Eternal');
   assert.equal(COLLECTOR_EMBLEMS.mythic.sequenceNumber, 3);
-  assert.equal(COLLECTOR_EMBLEMS.mythic.imageSrc, '/crests/emperor.png');
+  assert.equal(COLLECTOR_EMBLEMS.mythic.imageSrc, '/crests/eternal.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.seeker.title, 'Beyonder');
+  assert.equal(COLLECTOR_EMBLEMS.seeker.sequenceNumber, 2);
+  assert.equal(COLLECTOR_EMBLEMS.seeker.imageSrc, '/crests/beyonder.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.emperor.title, 'Primordial');
+  assert.equal(COLLECTOR_EMBLEMS.emperor.imageSrc, '/crests/primordial.png?v=2');
+  assert.equal(COLLECTOR_EMBLEMS.transcended_apex.title, 'Transcended');
+  assert.equal(COLLECTOR_EMBLEMS.transcended_apex.imageSrc, '/crests/transcended.png?v=2');
+
+  assert.equal(
+    COLLECTOR_EMBLEMS.newbie.description,
+    'Enhanced minimalist 4-point faceted clear quartz star on a smooth steel-platinum dial.'
+  );
+  assert.equal(
+    COLLECTOR_EMBLEMS.wanderer.description,
+    'Eight-point glacial teal star crest.'
+  );
+  assert.equal(
+    COLLECTOR_EMBLEMS.otaku.description,
+    'Sculpted awakening eye with arctic sapphire brow inlays.'
+  );
+  assert.equal(
+    COLLECTOR_EMBLEMS.conqueror.description,
+    'Bold three-peak crown with crimson accents and a diamond-cut ruby core.'
+  );
+  assert.equal(
+    COLLECTOR_EMBLEMS.elite.description,
+    'Hexagonal step-cut sunrise coral-copper sapphire with a soft inner glow.'
+  );
+  assert.equal(
+    COLLECTOR_EMBLEMS.transcended.description,
+    'Sovereign golden eagle with a honey-amber core.'
+  );
+  assert.equal(
+    COLLECTOR_EMBLEMS.mythic.description,
+    'Flowing emerald crystal infinity ribbon.'
+  );
+  assert.equal(
+    COLLECTOR_EMBLEMS.seeker.description,
+    'White moonstone-diamond eight-point star framed by golden orbital ellipses.'
+  );
+  assert.equal(
+    COLLECTOR_EMBLEMS.emperor.description,
+    'Five fanning obsidian swords with an electric royal-violet crystal core.'
+  );
+  assert.equal(
+    COLLECTOR_EMBLEMS.transcended_apex.description,
+    'Sovereign wings, floating crown, and ruby four-point star shield.'
+  );
+
+  // Zero red/orange/gold bleed into Seq 3 Eternal (Pure Emerald & Obsidian-Titanium)
+  const eternalPalette = `${COLLECTOR_EMBLEMS.mythic.lightHex} ${COLLECTOR_EMBLEMS.mythic.midHex} ${COLLECTOR_EMBLEMS.mythic.deepHex} ${getBreakoutFrameSpec('mythic').particleColors.join(' ')}`;
+  assert.ok(!/DC2626|E11D48|9F1239|991B1B|EA580C|C2410C|FB923C/i.test(eternalPalette));
+  assert.ok(getBreakoutFrameSpec('mythic').particleColors.includes('#10B981'));
+  assert.ok(getBreakoutFrameSpec('mythic').particleColors.includes('#374151'));
 
   assert.equal(COLLECTOR_EMBLEMS.emperor.midHex, '#7C3AED');
-  assert.equal(COLLECTOR_EMBLEMS.emperor.lightHex, '#C084FC');
-  assert.equal(COLLECTOR_EMBLEMS.emperor.deepHex, '#2E1065');
-  assert.ok(getBreakoutFrameSpec('emperor').particleColors.includes('#9333EA'));
-  assert.ok(!/D4AF37|FDE68A|F59E0B|451A03/i.test(`${COLLECTOR_EMBLEMS.emperor.lightHex} ${COLLECTOR_EMBLEMS.emperor.midHex} ${COLLECTOR_EMBLEMS.emperor.deepHex} ${getBreakoutFrameSpec('emperor').particleColors.join(' ')}`));
-  assert.equal(COLLECTOR_EMBLEMS.transcended.midHex, '#059669');
-  assert.equal(COLLECTOR_EMBLEMS.conqueror.midHex, '#6366F1');
-  assert.equal(COLLECTOR_EMBLEMS.otaku.midHex, '#38BDF8');
+  assert.ok(getBreakoutFrameSpec('emperor').particleColors.includes('#A855F7'));
+  assert.ok(getBreakoutFrameSpec('emperor').particleColors.includes('#0F0C29'));
+  assert.deepEqual(getBreakoutFrameSpec('conqueror').particleColors, ['#991B1B', '#71717A', '#52525B']);
+  assert.deepEqual(getBreakoutFrameSpec('transcended_apex').particleColors, ['#D9BA78', '#FDE68A', '#9F1239']);
 
-  assert.equal(getWaveEvolutionProfile('otaku').effectLabel, 'arctic sapphire pulse');
-  assert.equal(getWaveEvolutionProfile('conqueror').effectLabel, 'cobalt dual-stream');
-  assert.equal(getWaveEvolutionProfile('transcended').effectLabel, 'forest emerald surge');
-  assert.equal(getWaveEvolutionProfile('emperor').effectLabel, 'abyssal monarch violet shimmer');
+  assert.equal(getWaveEvolutionProfile('otaku').effectLabel, 'arctic sapphire & frost cyan pulse');
+  assert.equal(getWaveEvolutionProfile('conqueror').effectLabel, 'gunmetal & oxblood ruby dual-stream');
+  assert.equal(getWaveEvolutionProfile('mythic').effectLabel, 'pure emerald & obsidian-titanium flow');
+  assert.equal(getWaveEvolutionProfile('seeker').effectLabel, 'ivory-gold & opal diamond orbit');
+  assert.equal(getWaveEvolutionProfile('emperor').effectLabel, 'obsidian & royal violet monarch shimmer');
+  assert.equal(getWaveEvolutionProfile('transcended_apex').effectLabel, 'champagne gold & deep crimson aura');
 });

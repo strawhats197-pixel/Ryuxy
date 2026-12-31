@@ -32,6 +32,7 @@ import {
   type RaphaelVisualState,
 } from '../services/raphaelLogoEngine';
 import {formatFirestoreErrorMessage} from '../lib/firebase';
+import {classifyRaphaelErrorMessage} from '../utils/raphaelErrors';
 import {getPreferredTitle, isMangaMedia, searchAnime, searchManga} from '../services/anilist';
 import {RaphaelHistoryTurn, streamRaphaelAi} from '../services/appMeta';
 import {
@@ -235,6 +236,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [lastFailedPrompt, setLastFailedPrompt] = useState('');
+  const [lastFailedImage, setLastFailedImage] = useState<{dataUrl: string; mime: string} | null>(null);
   const [chatMessages, setChatMessages] = useState<RaphaelChatMessage[]>(() =>
     loadStoredChatMessages()
   );
@@ -363,12 +365,25 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    setImageMime(file.type || 'image/jpeg');
+    const allowedTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+    if (!allowedTypes.has(file.type.toLowerCase())) {
+      setErrorMsg('Please select a PNG, JPEG, WebP, or GIF screenshot.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMsg('Screenshot is too large. Please upload an image under 5 MB.');
+      return;
+    }
+    setErrorMsg('');
+    setImageMime(file.type.toLowerCase());
     const reader = new FileReader();
     reader.onload = () => {
       if (mountedRef.current && typeof reader.result === 'string') {
         setImageDataUrl(reader.result);
       }
+    };
+    reader.onerror = () => {
+      if (mountedRef.current) setErrorMsg('Could not read the selected screenshot.');
     };
     reader.readAsDataURL(file);
   };
@@ -528,31 +543,48 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     }
   };
 
-  const handleAsk = async (presetPrompt?: string) => {
+  const handleAsk = async (
+    presetPrompt?: string,
+    options?: {retryInPlace?: boolean; retryImage?: {dataUrl: string; mime: string} | null}
+  ) => {
     if (loading) return;
+    const retryInPlace = Boolean(options?.retryInPlace);
     const activePrompt = (presetPrompt ?? queryText).trim();
-    if (!activePrompt && !imageDataUrl) {
+    const attachedImage = retryInPlace ? options?.retryImage?.dataUrl || '' : imageDataUrl;
+    const attachedMime = retryInPlace ? options?.retryImage?.mime || 'image/jpeg' : imageMime;
+
+    if (!activePrompt && !attachedImage) {
       setErrorMsg('Ask Raphael a question or upload an anime screenshot first.');
       return;
     }
 
-    const attachedImage = imageDataUrl;
-    const attachedMime = imageMime;
+    if (!retryInPlace) {
+      // Clear composer input cleanly after submitting a new message
+      setQueryText('');
+      setImageDataUrl('');
+    }
 
-    // Clear composer input cleanly after submitting
-    setQueryText('');
-    setImageDataUrl('');
+    // When retrying in place, reuse the existing trailing user bubble instead of duplicating it
+    const existingTrailingUserIdx = retryInPlace
+      ? chatMessages.length > 0 && chatMessages[chatMessages.length - 1]?.role === 'user'
+        ? chatMessages.length - 1
+        : -1
+      : -1;
+    const priorMessagesSnapshot =
+      existingTrailingUserIdx >= 0
+        ? chatMessages.slice(0, existingTrailingUserIdx)
+        : [...chatMessages];
 
-    const priorMessagesSnapshot = [...chatMessages];
-    const userMessage: RaphaelChatMessage = {
-      id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      role: 'user',
-      text: activePrompt || 'Identify this anime screenshot.',
-      hasScreenshot: Boolean(attachedImage),
-      createdAt: Date.now(),
-    };
-
-    setChatMessages((prev) => [...prev, userMessage].slice(-MAX_STORED_TURNS));
+    if (!retryInPlace || existingTrailingUserIdx < 0) {
+      const userMessage: RaphaelChatMessage = {
+        id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        role: 'user',
+        text: activePrompt || 'Identify this anime screenshot.',
+        hasScreenshot: Boolean(attachedImage),
+        createdAt: Date.now(),
+      };
+      setChatMessages((prev) => [...prev, userMessage].slice(-MAX_STORED_TURNS));
+    }
 
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -561,6 +593,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     setLoading(true);
     setErrorMsg('');
     setLastFailedPrompt('');
+    setLastFailedImage(null);
     setStreamingReply('');
 
     const priorContexts = buildConversationTurnContexts(priorMessagesSnapshot);
@@ -716,17 +749,21 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
 
       if (controller.signal.aborted || !mountedRef.current) return;
 
+      const sanitizeActionTitle = (raw: string) =>
+        raw.replace(/[\r\n\t\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 140);
       const aiActions: ParsedListAction[] = (res.listActions ?? [])
-        .filter((a) => Boolean(a?.title?.trim()))
+        .slice(0, 10)
+        .filter((a) => Boolean(a?.title && sanitizeActionTitle(a.title)))
         .map((a) => {
+          const cleanTitle = sanitizeActionTitle(a.title);
           const matchedDeterministic = deterministicActions.find(
-            (d) => d.title.toLowerCase() === a.title.trim().toLowerCase()
+            (d) => d.title.toLowerCase() === cleanTitle.toLowerCase()
           );
           const watchStatus = matchedDeterministic
             ? matchedDeterministic.watchStatus
             : mapCanonicalToWatchStatus(a.status);
           return {
-            title: a.title.trim(),
+            title: cleanTitle,
             canonicalStatus: mapWatchToCanonicalStatus(watchStatus),
             watchStatus,
             mediaHint: a.mediaType ?? matchedDeterministic?.mediaHint ?? 'AUTO',
@@ -815,12 +852,12 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         }
         if (mountedRef.current) {
           setStreamingReply('');
-          const rawMsg = err instanceof Error ? err.message : '';
-          const friendly = /timed?\s*out|timeout|aborted/i.test(rawMsg)
-            ? 'Raphael took too long to respond. Tap Retry to try again.'
-            : formatFirestoreErrorMessage(err, 'Raphael could not process that request right now.');
+          const friendly = classifyRaphaelErrorMessage(err);
           setErrorMsg(friendly);
-          if (activePrompt) setLastFailedPrompt(activePrompt);
+          if (activePrompt || attachedImage) {
+            setLastFailedPrompt(activePrompt || 'Identify this anime screenshot.');
+            setLastFailedImage(attachedImage ? {dataUrl: attachedImage, mime: attachedMime} : null);
+          }
         }
       }
       if (mountedRef.current) {
@@ -1465,9 +1502,11 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                   type="button"
                   onClick={() => {
                     const retryPrompt = lastFailedPrompt;
+                    const retryImage = lastFailedImage;
                     setErrorMsg('');
                     setLastFailedPrompt('');
-                    void handleAsk(retryPrompt);
+                    setLastFailedImage(null);
+                    void handleAsk(retryPrompt, {retryInPlace: true, retryImage});
                   }}
                   className="shrink-0 min-h-[30px] px-3 rounded-lg bg-white text-[#08080A] text-[11px] font-semibold hover:bg-zinc-200 transition-colors"
                 >

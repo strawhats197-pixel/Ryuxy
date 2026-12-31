@@ -3,23 +3,22 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 export interface RyuxyLaunchSplashProps {
   /** Whether app local state / auth hydration is ready behind the splash. */
   ready?: boolean;
-  /** Minimum display duration to avoid harsh flash (retained for compatibility). */
+  /** Minimum display duration to avoid harsh flash (fast, non-blocking). */
   minDurationMs?: number;
-  /** Hard fallback timeout so slow networks never trap the user (default 1360ms). */
+  /** Hard fallback timeout so slow networks never trap the user. */
   maxWaitMs?: number;
   /** Called once the exit dissolve finishes and the splash unmounts. */
   onFinished?: () => void;
 }
 
-export const DEFAULT_SPLASH_MIN_MS = 1050;
-export const DEFAULT_SPLASH_MAX_MS = 1360;
-const REDUCED_MOTION_TOTAL_MS = 240;
-const DISSOLVE_DURATION_MS = 220;
-const COLD_START_SESSION_KEY = 'ryuxy_cold_start_played_v6';
+export const DEFAULT_SPLASH_MIN_MS = 260;
+export const DEFAULT_SPLASH_MAX_MS = 900;
+const REDUCED_MOTION_TOTAL_MS = 180;
+const DISSOLVE_DURATION_MS = 250;
+const COLD_START_SESSION_KEY = 'ryuxy_cold_start_played_v7';
 
 /**
  * Pure decision helper for when the launch splash can begin fading out.
- * Kept pure for unit testing and compatibility.
  */
 export function shouldDismissSplash(params: {
   elapsedMs: number;
@@ -62,13 +61,12 @@ function isReducedMotionActive(): boolean {
 }
 
 /**
- * Obsidian Smoked-Crystal Liquid-Glass Boot Splash (#06070A):
- * - Breathing ambient radial glow tinted by active theme (`var(--rx-accent)` / `var(--rx-accent-bright)`).
- * - Centerpiece 72×72px circular smoked-crystal Liquid-Glass lens with a razor-thin
- *   1.2s orbiting theme-tinted watch-bezel rim-light arc + glowing core spark.
- * - Platinum metallic `Ryuxy` wordmark + theme-accented spark (`✦`) swept by a 1.8s
- *   diagonal liquid specular shimmer.
- * - Smooth <240ms dissolve (`scale(1.03) opacity(0)`) into the app once ready.
+ * Quiet-luxury boot splash:
+ * - Pure #000000 AMOLED / #FFFFFF Light canvas (`bg-[var(--bg-base)]`).
+ * - Subtle breathing radial bloom tinted strictly behind the wordmark.
+ * - Crisp "Ryuxy" wordmark fading & gently scaling in (`0.96 -> 1.0`).
+ * - Single razor-thin 2px hairline shimmer progress bar underneath.
+ * - Fast 250ms fade-and-dissolve exit with zero spinning rings or noisy copy.
  */
 export const RyuxyLaunchSplash: React.FC<RyuxyLaunchSplashProps> = ({
   ready = true,
@@ -121,7 +119,7 @@ export const RyuxyLaunchSplash: React.FC<RyuxyLaunchSplashProps> = ({
       return () => window.clearTimeout(t);
     }
 
-    const minMs = Math.min(maxWaitMs, Math.max(420, minDurationMs));
+    const minMs = Math.min(maxWaitMs, Math.max(120, minDurationMs));
     const check = () => {
       const elapsedMs = Date.now() - startTimeRef.current;
       if (shouldDismissSplash({elapsedMs, ready, minDurationMs: minMs, maxWaitMs})) {
@@ -148,10 +146,10 @@ export const RyuxyLaunchSplash: React.FC<RyuxyLaunchSplashProps> = ({
     <div
       data-testid="ryuxy-launch-splash"
       data-ryu-hide="true"
-      aria-label="Opening Ryuxy"
+      aria-label="Ryuxy"
       role="status"
       onClick={startDissolve}
-      className={`fixed inset-0 z-[9999] bg-[#06070A] flex flex-col items-center justify-center select-none overflow-hidden cursor-pointer ${
+      className={`fixed inset-0 z-[9999] bg-[var(--bg-base,#000000)] flex flex-col items-center justify-center select-none overflow-hidden cursor-pointer ${
         dismissing
           ? reducedMotion
             ? 'opacity-0 transition-opacity duration-200'
@@ -159,111 +157,52 @@ export const RyuxyLaunchSplash: React.FC<RyuxyLaunchSplashProps> = ({
           : 'opacity-100'
       }`}
     >
-      {/* Subtle breathing ambient radial glow tinted by active theme */}
+      {/* Subtle, restrained breathing radial bloom strictly behind center mark */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute w-[360px] h-[360px] rounded-full ${
-          reducedMotion ? 'opacity-65' : 'rx-splash-glow'
+        className={`pointer-events-none absolute w-[260px] h-[260px] rounded-full ${
+          reducedMotion ? 'opacity-50' : 'rx-splash-bloom-quiet'
         }`}
         style={{
           background:
-            'radial-gradient(circle, rgba(var(--accent-rgb, 225, 29, 72), 0.20) 0%, rgba(var(--accent-rgb, 225, 29, 72), 0.05) 44%, transparent 72%)',
+            'radial-gradient(circle, rgba(var(--accent-rgb, 225, 29, 72), 0.16) 0%, rgba(var(--accent-rgb, 225, 29, 72), 0.04) 45%, transparent 72%)',
         }}
       />
 
-      {/* Centerpiece: 72x72px circular smoked-crystal Liquid-Glass lens + 1.2s orbiting watch-bezel arc */}
-      <div className="relative w-[72px] h-[72px] flex items-center justify-center">
-        {/* Frosted obsidian lens body */}
-        <div
-          className="absolute inset-0 rounded-full border border-white/[0.14]"
-          style={{
-            background:
-              'radial-gradient(120% 95% at 50% 0%, rgba(var(--accent-rgb, 225, 29, 72), 0.16) 0%, transparent 58%), linear-gradient(180deg, rgba(24, 24, 30, 0.90) 0%, rgba(8, 9, 13, 0.96) 100%)',
-            boxShadow:
-              '0 18px 42px rgba(0, 0, 0, 0.72), 0 0 26px rgba(var(--accent-rgb, 225, 29, 72), 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(255, 255, 255, 0.05)',
-          }}
-        />
-
-        {/* Subtle inner engraved bezel ring */}
-        <svg
-          viewBox="0 0 72 72"
-          aria-hidden="true"
-          className="absolute inset-0 w-full h-full pointer-events-none"
-        >
-          <defs>
-            <linearGradient id="rx-splash-arc-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="var(--rx-accent, #e11d48)" stopOpacity="0" />
-              <stop offset="55%" stopColor="var(--rx-accent-bright, #fb7185)" stopOpacity="0.88" />
-              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="1" />
-            </linearGradient>
-          </defs>
-          <circle
-            cx="36"
-            cy="36"
-            r="34.5"
-            fill="none"
-            stroke="rgba(255,255,255,0.08)"
-            strokeWidth="0.9"
-          />
-          <g className={reducedMotion ? 'opacity-70' : 'rx-splash-bezel-orbit'} style={{transformOrigin: '36px 36px'}}>
-            <circle
-              cx="36"
-              cy="36"
-              r="34.5"
-              fill="none"
-              stroke="url(#rx-splash-arc-grad)"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeDasharray="62 155"
-            />
-          </g>
-        </svg>
-
-        {/* Subtle glowing core spark */}
-        <svg
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-          className={`relative z-10 w-[24px] h-[24px] ${
-            reducedMotion ? 'opacity-90' : 'rx-splash-core-spark'
-          }`}
-          style={{
-            color: 'var(--rx-accent-bright, var(--rx-accent, #fb7185))',
-            filter: 'drop-shadow(0 0 10px var(--rx-accent-glow, rgba(225, 29, 72, 0.55)))',
-          }}
-        >
-          <path
-            fill="currentColor"
-            d="M12 1.8 14.35 9.65 22.2 12 14.35 14.35 12 22.2 9.65 14.35 1.8 12 9.65 9.65 12 1.8Z"
-          />
-        </svg>
-      </div>
-
-      {/* Platinum metallic wordmark + theme-accented spark with 1.8s liquid specular shimmer */}
-      <div className="relative mt-5 inline-flex items-center gap-1.5 overflow-hidden px-2 py-1">
-        <span className="rx-wordmark-platinum font-display text-[22px] font-bold tracking-[-0.02em] leading-none">
-          Ryuxy
-        </span>
-        <span
-          aria-hidden="true"
-          className="text-[12px] -mt-2.5 leading-none"
-          style={{
-            color: 'var(--rx-accent-bright, var(--rx-accent, #fb7185))',
-            textShadow: '0 0 12px var(--rx-accent-glow, rgba(225, 29, 72, 0.55))',
-          }}
-        >
-          ✦
-        </span>
-        {!reducedMotion && (
+      {/* Crisp wordmark + single razor-thin 2px hairline shimmer bar */}
+      <div
+        className={`relative z-10 flex flex-col items-center gap-4 ${
+          reducedMotion ? '' : 'rx-splash-wordmark-in'
+        }`}
+      >
+        <div className="inline-flex items-start gap-1">
+          <span className="font-display text-[32px] font-bold tracking-[-0.035em] leading-none text-[var(--rx-text,#FFFFFF)]">
+            Ryuxy
+          </span>
           <span
             aria-hidden="true"
-            className="rx-splash-shimmer-sweep pointer-events-none absolute inset-y-0 left-0 w-[38%]"
+            className="text-[11px] leading-none mt-0.5"
+            style={{color: 'var(--rx-accent, #e11d48)'}}
+          >
+            ✦
+          </span>
+        </div>
+
+        <div
+          aria-hidden="true"
+          className="relative w-[112px] h-[2px] rounded-full overflow-hidden bg-[var(--rx-border,rgba(255,255,255,0.12))]"
+        >
+          <span
+            className={`absolute inset-y-0 left-0 w-1/2 rounded-full ${
+              reducedMotion ? 'w-full opacity-60' : 'rx-splash-hairline-shimmer'
+            }`}
             style={{
-              background:
-                'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.42) 50%, transparent 100%)',
-              mixBlendMode: 'overlay',
+              background: reducedMotion
+                ? 'var(--rx-accent, #e11d48)'
+                : 'linear-gradient(90deg, transparent 0%, var(--rx-accent, #e11d48) 50%, transparent 100%)',
             }}
           />
-        )}
+        </div>
       </div>
     </div>
   );

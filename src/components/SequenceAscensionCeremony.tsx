@@ -23,10 +23,7 @@ import {
   getForgeChoreographySpec,
 } from '../utils/celestialForge';
 import {CelestialForgeStage} from './CelestialForgeStage';
-import {
-  CollectorEmblem,
-  TierBezelArchitecture,
-} from './CollectorEmblem';
+import {CollectorEmblem} from './CollectorEmblem';
 import {AvatarEnergyWaveFrame} from './NavEnergyWave';
 import type {LuxuryFrameKey} from './SovereignRoleBadge';
 
@@ -295,18 +292,29 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
           )}
         </div>
 
-        {/* Sequence Eyebrow, Title & Material Pill (consistent single-or-wrapped height prevents bounce) */}
-        <div className="relative z-20 text-left space-y-1 px-0.5 min-w-0 min-h-[60px] sm:min-h-[54px] flex flex-col justify-start">
+        {/* Sequence Eyebrow, Title & Material Pill — staggered Swiss-horology fade-up */}
+        <div
+          key={`meta-${activeSeq}-${replayKey}`}
+          className="relative z-20 text-left space-y-1 px-0.5 min-w-0 min-h-[60px] sm:min-h-[54px] flex flex-col justify-start"
+        >
           <div
             data-testid="ceremony-xp-label"
-            className="text-[10px] font-mono font-semibold uppercase tracking-[0.16em] text-slate-400 tabular-nums"
+            className={`text-[10px] font-mono font-semibold uppercase tracking-[0.16em] text-slate-400 tabular-nums ${
+              reducedMotion ? '' : 'rx-horo-fade-up'
+            }`}
+            style={reducedMotion ? undefined : {animationDelay: '120ms'}}
           >
             {isReplay
               ? `${meta.label.toUpperCase()} · ${meta.minXp.toLocaleString()} XP · EMBLEM & AURA`
               : `${meta.label.toUpperCase()} · ${totalXp.toLocaleString()} XP · ASCENDED`}
           </div>
 
-          <div className="flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0">
+          <div
+            className={`flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0 ${
+              reducedMotion ? '' : 'rx-horo-fade-up'
+            }`}
+            style={reducedMotion ? undefined : {animationDelay: '210ms'}}
+          >
             <h2
               className={`font-display text-[clamp(1.24rem,5vw,1.8rem)] font-black uppercase tracking-[0.07em] leading-none bg-gradient-to-r bg-clip-text text-transparent ${emb.titleGradientClass}`}
             >
@@ -373,23 +381,23 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
             crestSizePx={crestDisplayPx}
             reducedMotion={reducedMotion}
           >
-            {/* Living soft ambient aura hugging the crest */}
+            {/* Living soft ambient aura strictly behind the crest */}
             <div
               aria-hidden="true"
               className={`pointer-events-none absolute rounded-full transition-colors duration-500 ${
-                reducedMotion ? 'opacity-[0.3]' : 'rx-cer-aura-breathe'
+                reducedMotion ? 'opacity-[0.26]' : 'rx-cer-aura-breathe'
               }`}
               style={{
-                inset: '-14%',
-                background: `radial-gradient(circle, ${forgeSpec.secondary}88 0%, ${forgeSpec.deep}4d 45%, rgba(6,7,11,0) 74%)`,
+                inset: '-10%',
+                background: `radial-gradient(circle, ${forgeSpec.secondary}44 0%, ${forgeSpec.deep}24 46%, rgba(6,7,11,0) 74%)`,
               }}
             />
 
-            {/* Unclipped high-resolution Sequence Crest PNG inside its outer breakout SVG frame */}
+            {/* Unclipped high-resolution Sequence Crest PNG */}
             <div
-              className="relative z-10 flex items-center justify-center rounded-full"
+              className="relative z-10 flex items-center justify-center"
               style={{
-                filter: `drop-shadow(0 0 14px ${forgeSpec.secondary}66) drop-shadow(0 10px 26px rgba(0,0,0,0.78))`,
+                filter: `drop-shadow(0 0 10px ${forgeSpec.secondary}38) drop-shadow(0 10px 24px rgba(0,0,0,0.72))`,
               }}
             >
               <CollectorEmblem
@@ -401,36 +409,15 @@ export const SequenceAscensionCeremony: React.FC<SequenceAscensionCeremonyProps>
                 raw={false}
               />
             </div>
-
-            {/* Outer breakout metallic frame & cardinal spires */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-20 overflow-visible"
-            >
-              <TierBezelArchitecture
-                emblemKey={meta.emblemKey}
-                compact={false}
-                layer="frame"
-              />
-            </div>
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-20 overflow-visible"
-            >
-              <TierBezelArchitecture
-                emblemKey={meta.emblemKey}
-                compact={false}
-                layer="spires"
-              />
-            </div>
           </CelestialForgeStage>
 
-          {/* Generous mt-4 vertical clearance below the hero emblem & breakout spikes */}
+          {/* Generous mt-4 vertical clearance below the hero emblem */}
           <div
             key={`caption-${activeSeq}-${replayKey}`}
             className={`relative z-20 mt-4 space-y-1 max-w-[330px] sm:max-w-[400px] ${
-              reducedMotion ? '' : 'rx-cer-text-rise'
+              reducedMotion ? '' : 'rx-horo-fade-up'
             }`}
+            style={reducedMotion ? undefined : {animationDelay: '320ms'}}
           >
             <div className="font-display text-[14px] font-bold text-[#F1F5F9] leading-snug text-balance">
               {emb.insigniaLabel}

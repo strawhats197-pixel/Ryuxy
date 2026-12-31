@@ -39,34 +39,115 @@ function buildWavePaletteFromEmblem(key: CollectorEmblemKey): NavWavePalette {
 const DEFAULT_TITANIUM_WAVE: NavWavePalette = buildWavePaletteFromEmblem('newbie');
 
 const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
-  newbie: buildWavePaletteFromEmblem('newbie'),
-  wanderer: buildWavePaletteFromEmblem('wanderer'),
-  seeker: buildWavePaletteFromEmblem('seeker'),
-  conqueror: buildWavePaletteFromEmblem('conqueror'),
-  otaku: buildWavePaletteFromEmblem('otaku'),
-  knight: buildWavePaletteFromEmblem('knight'),
-  elite: buildWavePaletteFromEmblem('elite'),
-  mythic: buildWavePaletteFromEmblem('mythic'),
+  newbie: {
+    ...buildWavePaletteFromEmblem('newbie'),
+    c0: '#F1F5F9',
+    c1: '#CBD5E1',
+    c2: '#94A3B8',
+    c3: '#64748B',
+    c4: '#334155',
+    glow: 'rgba(148, 163, 184, 0.30)',
+    ringBorder: 'rgba(203, 213, 225, 0.36)',
+  },
+  wanderer: {
+    ...buildWavePaletteFromEmblem('wanderer'),
+    c0: '#CCFBF1',
+    c1: '#7CC4B8',
+    c2: '#2DD4BF',
+    c3: '#14B8A6',
+    c4: '#0F766E',
+    glow: 'rgba(45, 212, 191, 0.34)',
+    ringBorder: 'rgba(124, 196, 184, 0.38)',
+  },
+  otaku: {
+    ...buildWavePaletteFromEmblem('otaku'),
+    c0: '#E0F2FE',
+    c1: '#7DD3FC',
+    c2: '#38BDF8',
+    c3: '#1E4E8C',
+    c4: '#0C4A6E',
+    glow: 'rgba(125, 211, 252, 0.38)',
+    ringBorder: 'rgba(125, 211, 252, 0.42)',
+  },
+  conqueror: {
+    ...buildWavePaletteFromEmblem('conqueror'),
+    c0: '#A1A1AA',
+    c1: '#71717A',
+    c2: '#991B1B',
+    c3: '#52525B',
+    c4: '#450A0A',
+    glow: 'rgba(153, 27, 27, 0.40)',
+    ringBorder: 'rgba(153, 27, 27, 0.44)',
+  },
+  knight: {
+    ...buildWavePaletteFromEmblem('knight'),
+    c0: '#A1A1AA',
+    c1: '#71717A',
+    c2: '#991B1B',
+    c3: '#52525B',
+    c4: '#450A0A',
+    glow: 'rgba(153, 27, 27, 0.40)',
+    ringBorder: 'rgba(153, 27, 27, 0.44)',
+  },
+  elite: {
+    ...buildWavePaletteFromEmblem('elite'),
+    c0: '#F3F4F6',
+    c1: '#D1D5DB',
+    c2: '#FB923C',
+    c3: '#C2410C',
+    c4: '#7C2D12',
+    glow: 'rgba(194, 65, 12, 0.38)',
+    ringBorder: 'rgba(209, 213, 219, 0.42)',
+  },
+  transcended: {
+    ...buildWavePaletteFromEmblem('transcended'),
+    c0: '#FEF3C7',
+    c1: '#D9BA78',
+    c2: '#F59E0B',
+    c3: '#B45309',
+    c4: '#78350F',
+    glow: 'rgba(217, 186, 120, 0.40)',
+    ringBorder: 'rgba(217, 186, 120, 0.44)',
+  },
+  mythic: {
+    ...buildWavePaletteFromEmblem('mythic'),
+    c0: '#D1FAE5',
+    c1: '#10B981',
+    c2: '#059669',
+    c3: '#374151',
+    c4: '#064E3B',
+    glow: 'rgba(16, 185, 129, 0.42)',
+    ringBorder: 'rgba(16, 185, 129, 0.46)',
+  },
+  seeker: {
+    ...buildWavePaletteFromEmblem('seeker'),
+    c0: '#FFFFFF',
+    c1: '#F1F5F9',
+    c2: '#E7D5A8',
+    c3: '#CBD5E1',
+    c4: '#A89460',
+    glow: 'rgba(231, 213, 168, 0.40)',
+    ringBorder: 'rgba(241, 245, 249, 0.46)',
+  },
   emperor: {
     ...buildWavePaletteFromEmblem('emperor'),
-    c0: '#FAF5FF',
-    c1: '#E9D5FF',
-    c2: '#A855F7',
-    c3: '#6366F1',
-    c4: '#3B0764',
-    glow: 'rgba(168, 85, 247, 0.56)',
-    ringBorder: 'rgba(233, 213, 255, 0.58)',
+    c0: '#E9D5FF',
+    c1: '#A855F7',
+    c2: '#7C3AED',
+    c3: '#4C1D95',
+    c4: '#0F0C29',
+    glow: 'rgba(124, 58, 237, 0.48)',
+    ringBorder: 'rgba(168, 85, 247, 0.50)',
   },
-  transcended: buildWavePaletteFromEmblem('transcended'),
   transcended_apex: {
     ...buildWavePaletteFromEmblem('transcended_apex'),
-    c0: '#fff7f5',
-    c1: '#f2c9bc',
-    c2: '#dda698',
-    c3: '#be123c',
-    c4: '#e11d48',
-    glow: 'rgba(225, 29, 72, 0.48)',
-    ringBorder: 'rgba(242, 201, 188, 0.40)',
+    c0: '#FEF3C7',
+    c1: '#D9BA78',
+    c2: '#BE123C',
+    c3: '#9F1239',
+    c4: '#4C0519',
+    glow: 'rgba(159, 18, 57, 0.44)',
+    ringBorder: 'rgba(217, 186, 120, 0.48)',
   },
   sentinel: buildWavePaletteFromEmblem('sentinel'),
   monarch: {
@@ -88,7 +169,9 @@ export function resolveNavWavePalette(coatKey: LuxuryFrameKey | null): NavWavePa
 }
 
 const PRISMATIC_AURORA_STRANDS = ['#A5F3FC', '#F5D0FE', '#FEF3C7', '#BAE6FD', '#E9D5FF'] as const;
-const PRIMORDIAL_SOVEREIGN_STRANDS = ['#FAF5FF', '#E9D5FF', '#A855F7', '#6366F1', '#3B0764'] as const;
+const BEYONDER_OPAL_STRANDS = ['#FFFFFF', '#F1F5F9', '#E7D5A8', '#CBD5E1', '#E7D5A8'] as const;
+const PRIMORDIAL_SOVEREIGN_STRANDS = ['#E9D5FF', '#A855F7', '#7C3AED', '#4C1D95', '#0F0C29'] as const;
+const TRANSCENDED_APEX_STRANDS = ['#FEF3C7', '#D9BA78', '#9F1239', '#BE123C', '#D9BA78'] as const;
 const SOVEREIGN_MONARCH_STRANDS = ['#fff7f5', '#f2c9bc', '#e11d48', '#dda698', '#fb7185'] as const;
 
 function resolveStrandColors(
@@ -96,11 +179,20 @@ function resolveStrandColors(
   auroraShift?: boolean,
   tierKey?: LuxuryFrameKey | null
 ): string[] {
-  if (tierKey === 'monarch' || palette.c0 === '#fff7f5') {
+  if (tierKey === 'monarch') {
     return [...SOVEREIGN_MONARCH_STRANDS];
+  }
+  if (tierKey === 'transcended_apex') {
+    return [...TRANSCENDED_APEX_STRANDS];
   }
   if (tierKey === 'emperor') {
     return [...PRIMORDIAL_SOVEREIGN_STRANDS];
+  }
+  if (tierKey === 'seeker') {
+    return [...BEYONDER_OPAL_STRANDS];
+  }
+  if (palette.c0 === '#fff7f5') {
+    return [...SOVEREIGN_MONARCH_STRANDS];
   }
   if (auroraShift) {
     return [...PRISMATIC_AURORA_STRANDS];
@@ -143,9 +235,21 @@ const SENTINEL_STRAND_GRADIENTS: readonly (readonly string[])[] = [
 ];
 
 const PRIMORDIAL_SOVEREIGN_GRADIENTS: readonly (readonly string[])[] = [
-  ['#FAF5FF', '#E9D5FF', '#D8B4FE', '#E9D5FF', '#FAF5FF'],
-  ['#A855F7', '#7C3AED', '#6366F1', '#7C3AED', '#A855F7'],
-  ['#6B21A8', '#3B0764', '#6B21A8', '#3B0764', '#6B21A8'],
+  ['#E9D5FF', '#A855F7', '#7C3AED', '#A855F7', '#E9D5FF'],
+  ['#7C3AED', '#4C1D95', '#0F0C29', '#4C1D95', '#7C3AED'],
+  ['#A855F7', '#7C3AED', '#0F0C29', '#7C3AED', '#A855F7'],
+];
+
+const BEYONDER_OPAL_GRADIENTS: readonly (readonly string[])[] = [
+  ['#FFFFFF', '#F1F5F9', '#E7D5A8', '#F1F5F9', '#FFFFFF'],
+  ['#E7D5A8', '#F1F5F9', '#CBD5E1', '#F1F5F9', '#E7D5A8'],
+  ['#F1F5F9', '#E7D5A8', '#FFFFFF', '#E7D5A8', '#F1F5F9'],
+];
+
+const TRANSCENDED_APEX_GRADIENTS: readonly (readonly string[])[] = [
+  ['#D9BA78', '#FEF3C7', '#9F1239', '#FEF3C7', '#D9BA78'],
+  ['#9F1239', '#BE123C', '#D9BA78', '#BE123C', '#9F1239'],
+  ['#FEF3C7', '#D9BA78', '#4C0519', '#9F1239', '#D9BA78'],
 ];
 
 function toEvenGradientStops(colors: readonly string[]): StrandGradientStop[] {
@@ -161,8 +265,13 @@ function resolveStrandGradientStops(
   strandIdx: number,
   auroraShift?: boolean
 ): readonly StrandGradientStop[] {
-  if (coatKey === 'monarch' || palette.c0 === '#fff7f5') {
+  if (coatKey === 'monarch') {
     return MONARCH_STRAND_GRADIENTS[strandIdx % MONARCH_STRAND_GRADIENTS.length];
+  }
+  if (coatKey === 'transcended_apex') {
+    return toEvenGradientStops(
+      TRANSCENDED_APEX_GRADIENTS[strandIdx % TRANSCENDED_APEX_GRADIENTS.length]
+    );
   }
   if (coatKey === 'sentinel') {
     return toEvenGradientStops(
@@ -173,6 +282,14 @@ function resolveStrandGradientStops(
     return toEvenGradientStops(
       PRIMORDIAL_SOVEREIGN_GRADIENTS[strandIdx % PRIMORDIAL_SOVEREIGN_GRADIENTS.length]
     );
+  }
+  if (coatKey === 'seeker') {
+    return toEvenGradientStops(
+      BEYONDER_OPAL_GRADIENTS[strandIdx % BEYONDER_OPAL_GRADIENTS.length]
+    );
+  }
+  if (palette.c0 === '#fff7f5') {
+    return MONARCH_STRAND_GRADIENTS[strandIdx % MONARCH_STRAND_GRADIENTS.length];
   }
   if (auroraShift) {
     const base = PRISMATIC_AURORA_STRANDS;

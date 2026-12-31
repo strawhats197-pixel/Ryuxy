@@ -24,12 +24,12 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
   } = useVault();
 
   const reducedMotion = useMemo(() => {
-    if (preferences.dataSaver) return true;
+    if (preferences.dataSaver || preferences.premiumAnimations === false) return true;
     if (typeof window !== 'undefined' && window.matchMedia) {
       return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     }
     return false;
-  }, [preferences.dataSaver]);
+  }, [preferences.dataSaver, preferences.premiumAnimations]);
 
   if (!pendingLevelMilestone) return null;
 

@@ -32,10 +32,10 @@ test('normalizeSovereignCrestKey maps Monarch and Sentinel roles cleanly and rej
 test('getCrestImagePath resolves exclusively sovereign crest PNGs under /crests/', () => {
   assert.deepEqual(SOVEREIGN_CREST_KEYS, ['monarch', 'sentinel']);
   for (const key of SOVEREIGN_CREST_KEYS) {
-    assert.equal(getCrestImagePath(key), `/crests/${key}.png`);
+    assert.equal(getCrestImagePath(key), `/crests/${key}.png?v=2`);
   }
-  assert.equal(getCrestImagePath('owner'), '/crests/monarch.png');
-  assert.equal(getCrestImagePath('admin'), '/crests/sentinel.png');
+  assert.equal(getCrestImagePath('owner'), '/crests/monarch.png?v=2');
+  assert.equal(getCrestImagePath('admin'), '/crests/sentinel.png?v=2');
   assert.equal(getCrestImagePath('spark'), null);
   assert.equal(getCrestImagePath('transcendent'), null);
 });
@@ -68,8 +68,8 @@ test('Pure 10-Sequence compat rankIndex 1..10 maps cleanly from Initiate to Tran
       [4, 'Conqueror'],
       [5, 'Saint'],
       [6, 'Ascendant'],
-      [7, 'Beyonder'],
-      [8, 'Eternal'],
+      [7, 'Eternal'],
+      [8, 'Beyonder'],
       [9, 'Primordial'],
       [10, 'Transcended'],
     ]
@@ -81,8 +81,8 @@ test('Pure 10-Sequence compat rankIndex 1..10 maps cleanly from Initiate to Tran
   assert.equal(getLevelTitle(4).title, 'Conqueror');
   assert.equal(getLevelTitle(5).title, 'Saint');
   assert.equal(getLevelTitle(6).title, 'Ascendant');
-  assert.equal(getLevelTitle(7).title, 'Beyonder');
-  assert.equal(getLevelTitle(8).title, 'Eternal');
+  assert.equal(getLevelTitle(7).title, 'Eternal');
+  assert.equal(getLevelTitle(8).title, 'Beyonder');
   assert.equal(getLevelTitle(9).title, 'Primordial');
   assert.equal(getLevelTitle(10).title, 'Transcended');
   assert.equal(getLevelTitle(99).title, 'Transcended');

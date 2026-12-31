@@ -86,9 +86,9 @@ export const TierBezelArchitecture: React.FC<TierBezelArchitectureProps> = ({
         </linearGradient>
         <linearGradient id={`rx-bz-oxblood-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#CBD5E1" />
-          <stop offset="34%" stopColor="#818CF8" />
-          <stop offset="72%" stopColor="#6366F1" />
-          <stop offset="100%" stopColor="#312E81" />
+          <stop offset="34%" stopColor="#FB7185" />
+          <stop offset="72%" stopColor="#DC2626" />
+          <stop offset="100%" stopColor="#450A0A" />
         </linearGradient>
         <linearGradient id={`rx-bz-amethyst-${uid}`} x1="10" y1="8" x2="110" y2="112" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#F3E8FF" />
@@ -152,574 +152,7 @@ export const TierBezelArchitecture: React.FC<TierBezelArchitectureProps> = ({
         </linearGradient>
       </defs>
 
-      {/* Seq 9 · Initiate: minimal brushed-titanium hairline ring */}
-      {spec.frameStyle === 'minimal_ring' && showFrame && (
-        <g>
-          <circle
-            cx="60"
-            cy="60"
-            r="62"
-            stroke={`url(#rx-bz-ti-${uid})`}
-            strokeWidth={compact ? 1.5 : 1.15}
-            strokeOpacity="0.58"
-          />
-          {!compact && (
-            <>
-              <path d="M 32 5 A 62 62 0 0 1 88 5" stroke="#F8FAFC" strokeWidth="1" strokeOpacity="0.45" strokeLinecap="round" />
-              <path d="M 32 115 A 62 62 0 0 0 88 115" stroke="#94A3B8" strokeWidth="0.9" strokeOpacity="0.35" strokeLinecap="round" />
-            </>
-          )}
-        </g>
-      )}
-
-      {/* Seq 8 · Wanderer: glacial-jade orbital arc ring */}
-      {spec.frameStyle === 'orbital_arc' && (
-        <g>
-          {showFrame && (
-            <>
-              <circle
-                cx="60"
-                cy="60"
-                r="62"
-                stroke={`url(#rx-bz-m-${uid})`}
-                strokeWidth={compact ? 1.8 : 1.35}
-                strokeOpacity="0.72"
-              />
-              {!compact && (
-                <>
-                  <path d="M 10 22 A 65.4 65.4 0 0 1 110 22" stroke="#99F6E4" strokeWidth="0.95" strokeOpacity="0.55" strokeLinecap="round" />
-                  <path d="M 10 98 A 65.4 65.4 0 0 0 110 98" stroke="#2DD4BF" strokeWidth="0.95" strokeOpacity="0.48" strokeLinecap="round" />
-                </>
-              )}
-            </>
-          )}
-          {showSpires &&
-            [0, 180].map((deg) => (
-              <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                <path
-                  d="M60 -7.2 L63.2 -2.4 L60 1.4 L56.8 -2.4 Z"
-                  fill="#99F6E4"
-                  stroke="#0F766E"
-                  strokeWidth="0.55"
-                  strokeLinejoin="round"
-                />
-              </g>
-            ))}
-        </g>
-      )}
-
-      {/* Seq 7 · Awakened: circular brushed-titanium & arctic-sapphire orbital halo + 4 cardinal diamond spikes + 4 subtle diagonal pips */}
-      {spec.frameStyle === 'halo_frost' && (
-        <g>
-          {showFrame && (
-            <>
-              <circle
-                cx="60"
-                cy="60"
-                r="60.4"
-                stroke={`url(#rx-bz-ice-${uid})`}
-                strokeWidth={compact ? 1.9 : 1.25}
-                strokeOpacity="0.92"
-              />
-              {!compact && (
-                <>
-                  <path
-                    d="M 12.74 17.44 A 63.6 63.6 0 0 1 107.26 17.44"
-                    stroke="#CBD5E1"
-                    strokeOpacity="0.46"
-                    strokeWidth="0.85"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M 12.74 102.56 A 63.6 63.6 0 0 0 107.26 102.56"
-                    stroke="#38BDF8"
-                    strokeOpacity="0.54"
-                    strokeWidth="0.85"
-                    strokeLinecap="round"
-                  />
-                </>
-              )}
-            </>
-          )}
-          {showSpires && (
-            <>
-              {[0, 90, 180, 270].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -9.8 L63.4 -1.8 L60 1.2 L56.6 -1.8 Z"
-                    fill={`url(#rx-bz-ti-${uid})`}
-                    stroke="#CBD5E1"
-                    strokeWidth="0.5"
-                    strokeLinejoin="round"
-                  />
-                  <path d="M60 -9.4 L60 0.6 L57.0 -1.8 Z" fill="#FFFFFF" fillOpacity="0.52" />
-                  <path
-                    d="M60 -4.2 L61.4 -1.9 L60 0.1 L58.6 -1.9 Z"
-                    fill="#38BDF8"
-                    stroke="#E0F2FE"
-                    strokeWidth="0.34"
-                  />
-                </g>
-              ))}
-              {[45, 135, 225, 315].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -6.7 L62.0 -3.2 L60 -0.6 L58.0 -3.2 Z"
-                    fill={`url(#rx-bz-ice-${uid})`}
-                    stroke="#E0F2FE"
-                    strokeWidth="0.4"
-                    strokeLinejoin="round"
-                  />
-                </g>
-              ))}
-            </>
-          )}
-        </g>
-      )}
-
-      {/* Seq 6 · Conqueror: brushed-silver & midnight-cobalt thin halo + 4 cardinal diamond points + 4 tiny diagonal pips */}
-      {spec.frameStyle === 'halo_garnet' && (
-        <g>
-          {showFrame && (
-            <>
-              <circle
-                cx="60"
-                cy="60"
-                r="60.4"
-                stroke={`url(#rx-bz-oxblood-${uid})`}
-                strokeWidth={compact ? 1.9 : 1.25}
-                strokeOpacity="0.92"
-              />
-              {!compact && (
-                <>
-                  <path d="M 12.74 17.44 A 63.6 63.6 0 0 1 107.26 17.44" stroke="#CBD5E1" strokeOpacity="0.46" strokeWidth="0.85" strokeLinecap="round" />
-                  <path d="M 12.74 102.56 A 63.6 63.6 0 0 0 107.26 102.56" stroke="#6366F1" strokeOpacity="0.52" strokeWidth="0.85" strokeLinecap="round" />
-                </>
-              )}
-            </>
-          )}
-          {showSpires && (
-            <>
-              {[0, 90, 180, 270].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -9.8 L63.4 -1.8 L60 1.2 L56.6 -1.8 Z"
-                    fill={`url(#rx-bz-ti-${uid})`}
-                    stroke="#CBD5E1"
-                    strokeWidth="0.5"
-                    strokeLinejoin="round"
-                  />
-                  <path d="M60 -9.4 L60 0.6 L57.0 -1.8 Z" fill="#FFFFFF" fillOpacity="0.48" />
-                  <path
-                    d="M60 -4.2 L61.4 -1.9 L60 0.1 L58.6 -1.9 Z"
-                    fill="#6366F1"
-                    stroke="#E0E7FF"
-                    strokeWidth="0.32"
-                  />
-                </g>
-              ))}
-              {[45, 135, 225, 315].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -6.7 L62.0 -3.2 L60 -0.6 L58.0 -3.2 Z"
-                    fill={`url(#rx-bz-oxblood-${uid})`}
-                    stroke="#E0E7FF"
-                    strokeWidth="0.4"
-                    strokeLinejoin="round"
-                  />
-                </g>
-              ))}
-            </>
-          )}
-        </g>
-      )}
-
-      {/* Seq 5 · Saint: beveled OCTAGONAL royal-amethyst double outer frame + diamond glints */}
-      {spec.frameStyle === 'octagon_amethyst' && (
-        <g>
-          {showFrame && (
-            <>
-              <polygon
-                points={octOuter}
-                fill="none"
-                stroke={`url(#rx-bz-amethyst-${uid})`}
-                strokeWidth={compact ? 2.4 : 1.95}
-                strokeLinejoin="round"
-              />
-              <polygon
-                points={octInner}
-                fill="none"
-                stroke="#E9D5FF"
-                strokeWidth={compact ? 1.0 : 0.9}
-                strokeOpacity="0.58"
-                strokeLinejoin="round"
-              />
-            </>
-          )}
-          {showSpires && (
-            <>
-              {[0, 90, 180, 270].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -12.0 L64.0 -3.2 L60 0.2 L56.0 -3.2 Z"
-                    fill={`url(#rx-bz-amethyst-${uid})`}
-                    stroke="#F3E8FF"
-                    strokeWidth="0.6"
-                    strokeLinejoin="round"
-                  />
-                  <path d="M60 -11.4 L60 -0.4 L56.4 -3.2 Z" fill="#ffffff" fillOpacity="0.45" />
-                </g>
-              ))}
-              {[45, 135, 225, 315].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -9.6 L62.8 -5.0 L60 -1.6 L57.2 -5.0 Z"
-                    fill="#D8B4FE"
-                    stroke="#F3E8FF"
-                    strokeWidth="0.5"
-                    strokeLinejoin="round"
-                  />
-                </g>
-              ))}
-            </>
-          )}
-        </g>
-      )}
-
-      {/* Seq 4 · Ascendant: obsidian-silver & imperial forest-emerald thin halo + 4 cardinal emerald-set spires + 4 tiny diagonal pips */}
-      {spec.frameStyle === 'halo_sapphire' && (
-        <g>
-          {showFrame && (
-            <>
-              <circle
-                cx="60"
-                cy="60"
-                r="60.4"
-                stroke={`url(#rx-bz-plat-sapph-${uid})`}
-                strokeWidth={compact ? 1.9 : 1.25}
-                strokeOpacity="0.92"
-              />
-              {!compact && (
-                <>
-                  <path d="M 12.74 17.44 A 63.6 63.6 0 0 1 107.26 17.44" stroke="#94A3B8" strokeOpacity="0.52" strokeWidth="0.9" strokeLinecap="round" />
-                  <path d="M 12.74 102.56 A 63.6 63.6 0 0 0 107.26 102.56" stroke="#059669" strokeOpacity="0.58" strokeWidth="0.9" strokeLinecap="round" />
-                </>
-              )}
-            </>
-          )}
-          {showSpires && (
-            <>
-              {[0, 90, 180, 270].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -10.2 L63.5 -1.8 L60 1.2 L56.5 -1.8 Z"
-                    fill={`url(#rx-bz-ti-${uid})`}
-                    stroke="#CBD5E1"
-                    strokeWidth="0.5"
-                    strokeLinejoin="round"
-                  />
-                  <path d="M60 -9.8 L60 0.6 L56.9 -1.8 Z" fill="#FFFFFF" fillOpacity="0.48" />
-                  <path
-                    d="M60 -4.2 L61.4 -1.8 L60 0.2 L58.6 -1.8 Z"
-                    fill="#059669"
-                    stroke="#A7F3D0"
-                    strokeWidth="0.32"
-                  />
-                </g>
-              ))}
-              {[45, 135, 225, 315].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -6.9 L62.0 -3.3 L60 -0.6 L58.0 -3.3 Z"
-                    fill="#10B981"
-                    stroke="#A7F3D0"
-                    strokeWidth="0.4"
-                    strokeLinejoin="round"
-                  />
-                </g>
-              ))}
-            </>
-          )}
-        </g>
-      )}
-
-      {/* Seq 3 · Beyonder: golden solar compass double ring + cardinal solar spires */}
-      {spec.frameStyle === 'compass_solar' && (
-        <g>
-          {showFrame && (
-            <>
-              <circle
-                cx="60"
-                cy="60"
-                r="61.9"
-                stroke={`url(#rx-bz-solar-${uid})`}
-                strokeWidth={compact ? 2.4 : 1.95}
-              />
-              {!compact && (
-                <>
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r="65.6"
-                    stroke="#FEF08A"
-                    strokeOpacity="0.5"
-                    strokeWidth="0.95"
-                    strokeDasharray="16 6"
-                  />
-                </>
-              )}
-            </>
-          )}
-          {showSpires && (
-            <>
-              {[0, 90, 180, 270].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -14.2 L64.8 -2.2 L60 1.4 L55.2 -2.2 Z"
-                    fill={`url(#rx-bz-solar-${uid})`}
-                    stroke="#FEF08A"
-                    strokeWidth="0.6"
-                    strokeLinejoin="round"
-                  />
-                  <path d="M60 -13.8 L60 0.6 L55.6 -2.2 Z" fill="#FFFBEB" fillOpacity="0.52" />
-                </g>
-              ))}
-              {[45, 135, 225, 315].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -10.2 L62.6 -5.0 L60 -1.6 L57.4 -5.0 Z"
-                    fill="#FB923C"
-                    stroke="#FEF08A"
-                    strokeWidth="0.5"
-                    strokeLinejoin="round"
-                  />
-                </g>
-              ))}
-            </>
-          )}
-        </g>
-      )}
-
-      {/* Seq 2 · Eternal: iridescent opal-diamond halo with elliptical orbital arcs */}
-      {spec.frameStyle === 'opal_halo' && (
-        <g>
-          {showFrame && (
-            <>
-              <circle
-                cx="60"
-                cy="60"
-                r="61.9"
-                stroke={`url(#rx-bz-opal-${uid})`}
-                strokeWidth={compact ? 2.2 : 1.75}
-              />
-              {!compact && (
-                <>
-                  <ellipse
-                    cx="60"
-                    cy="60"
-                    rx="67.5"
-                    ry="62.2"
-                    transform="rotate(-24 60 60)"
-                    stroke="#BAE6FD"
-                    strokeOpacity="0.5"
-                    strokeWidth="0.85"
-                  />
-                  <ellipse
-                    cx="60"
-                    cy="60"
-                    rx="67.5"
-                    ry="62.2"
-                    transform="rotate(24 60 60)"
-                    stroke="#F5D0FE"
-                    strokeOpacity="0.5"
-                    strokeWidth="0.85"
-                  />
-                </>
-              )}
-            </>
-          )}
-          {showSpires && (
-            <>
-              {[0, 90, 180, 270].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -12.6 L64.0 -3.0 L60 0.6 L56.0 -3.0 Z"
-                    fill={`url(#rx-bz-opal-${uid})`}
-                    stroke="#FFFFFF"
-                    strokeWidth="0.55"
-                    strokeLinejoin="round"
-                  />
-                </g>
-              ))}
-              {[45, 135, 225, 315].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -10.0 L62.3 -5.6 L60 -2.2 L57.7 -5.6 Z"
-                    fill="#FEF3C7"
-                    stroke="#E0F2FE"
-                    strokeWidth="0.45"
-                    strokeLinejoin="round"
-                  />
-                </g>
-              ))}
-            </>
-          )}
-        </g>
-      )}
-
-      {/* Seq 1 · Primordial: Shadow Monarch Violet & Void Obsidian thin halo + 4 cardinal diamond points + 4 tiny diagonal pips */}
-      {spec.frameStyle === 'halo_sovereign_gold' && (
-        <g>
-          {showFrame && (
-            <>
-              <circle
-                cx="60"
-                cy="60"
-                r="60.4"
-                stroke={`url(#rx-bz-imperial-gold-${uid})`}
-                strokeWidth={compact ? 1.95 : 1.3}
-                strokeOpacity="0.95"
-              />
-              {!compact && (
-                <>
-                  <path
-                    d="M 12.74 17.44 A 63.6 63.6 0 0 1 107.26 17.44"
-                    stroke={`url(#rx-bz-imperial-gold-${uid})`}
-                    strokeWidth="1.05"
-                    strokeOpacity="0.82"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M 12.74 102.56 A 63.6 63.6 0 0 0 107.26 102.56"
-                    stroke={`url(#rx-bz-white-diamond-${uid})`}
-                    strokeWidth="1.05"
-                    strokeOpacity="0.78"
-                    strokeLinecap="round"
-                  />
-                </>
-              )}
-            </>
-          )}
-          {showSpires && (
-            <>
-              {[0, 90, 180, 270].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -11.4 L64.0 -1.6 L60 1.4 L56.0 -1.6 Z"
-                    fill={`url(#rx-bz-imperial-gold-${uid})`}
-                    stroke="#C084FC"
-                    strokeWidth="0.55"
-                    strokeLinejoin="round"
-                  />
-                  <path d="M60 -11.0 L60 0.8 L56.4 -1.6 Z" fill="#F3E8FF" fillOpacity="0.46" />
-                  <path
-                    d="M60 -4.2 L61.5 -1.6 L60 0.5 L58.5 -1.6 Z"
-                    fill={`url(#rx-bz-white-diamond-${uid})`}
-                    stroke="#E9D5FF"
-                    strokeWidth="0.34"
-                    strokeLinejoin="round"
-                  />
-                </g>
-              ))}
-              {[45, 135, 225, 315].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -7.4 L62.1 -3.4 L60 -0.5 L57.9 -3.4 Z"
-                    fill={`url(#rx-bz-imperial-gold-${uid})`}
-                    stroke="#C084FC"
-                    strokeWidth="0.42"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M60 -5.1 L60.9 -3.4 L60 -2.0 L59.1 -3.4 Z"
-                    fill="#C084FC"
-                    stroke="#F3E8FF"
-                    strokeWidth="0.24"
-                  />
-                </g>
-              ))}
-            </>
-          )}
-        </g>
-      )}
-
-      {/* Seq 0 · Transcended: rose-gold bladed ring + floating sovereign arcs + ruby-tipped spires */}
-      {spec.frameStyle === 'sovereign_rose' && (
-        <g>
-          {showFrame && (
-            <>
-              <circle
-                cx="60"
-                cy="60"
-                r="61.7"
-                stroke={`url(#rx-bz-monarch-rg-${uid})`}
-                strokeWidth={compact ? 2.5 : 2.0}
-              />
-              <circle
-                cx="60"
-                cy="60"
-                r="60.4"
-                stroke="#e11d48"
-                strokeOpacity="0.62"
-                strokeWidth="0.85"
-              />
-              {!compact && (
-                <>
-                  <path
-                    d="M 9.6 17.7 A 65.8 65.8 0 0 1 110.4 17.7"
-                    stroke={`url(#rx-bz-monarch-arc-${uid})`}
-                    strokeWidth="1.2"
-                    strokeOpacity="0.78"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M 9.6 102.3 A 65.8 65.8 0 0 0 110.4 102.3"
-                    stroke={`url(#rx-bz-monarch-arc-${uid})`}
-                    strokeWidth="1.2"
-                    strokeOpacity="0.78"
-                    strokeLinecap="round"
-                  />
-                </>
-              )}
-            </>
-          )}
-          {showSpires && (
-            <>
-              {[0, 90, 180, 270].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -13.4 L64.5 -1.6 L60 1.8 L55.5 -1.6 Z"
-                    fill={`url(#rx-bz-monarch-rg-${uid})`}
-                    stroke="#f2c9bc"
-                    strokeWidth="0.65"
-                    strokeLinejoin="round"
-                  />
-                  <path d="M60 -13.0 L60 0.2 L55.8 -1.6 Z" fill="#fff7f5" fillOpacity="0.58" />
-                  <path
-                    d="M60 -2.6 L61.6 -0.6 L60 1.2 L58.4 -0.6 Z"
-                    fill="#e11d48"
-                    stroke="#ffe4e6"
-                    strokeWidth="0.35"
-                    strokeLinejoin="round"
-                  />
-                </g>
-              ))}
-              {[45, 135, 225, 315].map((deg) => (
-                <g key={deg} transform={`rotate(${deg} 60 60)`}>
-                  <path
-                    d="M60 -9.6 L62.2 -1.2 L60 1.0 L57.8 -1.2 Z"
-                    fill={`url(#rx-bz-monarch-rg-${uid})`}
-                    stroke="#f2c9bc"
-                    strokeWidth="0.5"
-                    strokeLinejoin="round"
-                  />
-                  <path d="M60 -9.4 L61.1 -5.2 L60 -4.0 L58.9 -5.2 Z" fill="#fb7185" fillOpacity="0.92" />
-                </g>
-              ))}
-            </>
-          )}
-        </g>
-      )}
+      {/* Role badges only: Sentinel & Monarch retain their outer architectural bezels */}
 
       {/* Role — Sentinel ONLY: Preserved hexagonal guardian bezel with electric-sapphire edge light */}
       {emblemKey === 'sentinel' && (
@@ -964,31 +397,21 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
       : null;
   const imgTintFilter = assetEntry?.imgFilter ?? '';
 
-  // Smooth luminous radial bloom fading gracefully from ~0.32 at center to 0 at edges
+  // Soft ambient radial glow strictly behind the crest artwork
   const ambientGradient = isMonarchRole
-    ? 'radial-gradient(circle, rgba(225,29,72,0.32) 0%, rgba(190,18,60,0.15) 46%, rgba(11,13,18,0) 74%)'
+    ? 'radial-gradient(circle, rgba(225,29,72,0.28) 0%, rgba(190,18,60,0.12) 48%, rgba(11,13,18,0) 74%)'
     : isSentinelRole
-    ? 'radial-gradient(circle, rgba(56,189,248,0.32) 0%, rgba(30,64,175,0.15) 46%, rgba(11,13,18,0) 74%)'
-    : emblemKey === 'otaku'
-    ? 'radial-gradient(circle, rgba(56,189,248,0.32) 0%, rgba(3,105,161,0.14) 48%, rgba(11,13,18,0) 74%)'
-    : emblemKey === 'conqueror' || emblemKey === 'knight'
-    ? 'radial-gradient(circle, rgba(99,102,241,0.34) 0%, rgba(49,46,129,0.16) 48%, rgba(11,13,18,0) 74%)'
-    : emblemKey === 'transcended'
-    ? 'radial-gradient(circle, rgba(5,150,105,0.36) 0%, rgba(6,78,59,0.20) 48%, rgba(11,13,18,0) 74%)'
-    : emblemKey === 'emperor'
-    ? 'radial-gradient(circle, rgba(124,58,237,0.40) 0%, rgba(147,51,234,0.20) 44%, rgba(46,16,101,0.26) 62%, rgba(11,13,18,0) 74%)'
-    : emblemKey === 'transcended_apex'
-    ? 'radial-gradient(circle, rgba(225,29,72,0.32) 0%, rgba(242,201,188,0.14) 48%, rgba(11,13,18,0) 74%)'
-    : `radial-gradient(circle, ${meta.midHex}52 0%, ${meta.deepHex}24 48%, rgba(11,13,18,0) 74%)`;
+    ? 'radial-gradient(circle, rgba(56,189,248,0.28) 0%, rgba(30,64,175,0.12) 48%, rgba(11,13,18,0) 74%)'
+    : `radial-gradient(circle, ${meta.midHex}38 0%, ${meta.deepHex}1c 48%, rgba(11,13,18,0) 74%)`;
 
   const computedImgFilter = (() => {
     const parts: string[] = [];
     if (imgTintFilter && !raw) parts.push(imgTintFilter);
     if (!raw && !crisp && !hideBezel) {
       if (sizePx >= 56) {
-        parts.push(`drop-shadow(0 0 12px ${meta.midHex}59) drop-shadow(0 4px 16px rgba(0,0,0,0.65))`);
+        parts.push(`drop-shadow(0 0 8px ${meta.midHex}38) drop-shadow(0 4px 12px rgba(0,0,0,0.58))`);
       } else {
-        parts.push(`drop-shadow(0 0 6px ${meta.midHex}59) drop-shadow(0 2px 6px rgba(0,0,0,0.55))`);
+        parts.push(`drop-shadow(0 0 4px ${meta.midHex}36) drop-shadow(0 2px 5px rgba(0,0,0,0.48))`);
       }
     }
     return parts.length > 0 ? parts.join(' ') : undefined;
@@ -1006,42 +429,25 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
           aria-hidden="true"
           className="pointer-events-none absolute rounded-full"
           style={{
-            inset: '-7.5%',
+            inset: '-5%',
             background: ambientGradient,
           }}
         />
       )}
 
       {!imgFailed ? (
-        isRoleBadge ? (
-          <img
-            src={meta.imageSrc}
-            alt={`${meta.title} — ${meta.materialName} Collector Emblem`}
-            draggable={false}
-            referrerPolicy="no-referrer"
-            decoding="async"
-            onError={() => setImgFailed(true)}
-            className="relative z-10 w-full h-full object-contain overflow-visible"
-            style={computedImgFilter ? {filter: computedImgFilter} : undefined}
-          />
-        ) : (
-          <span
-            className="relative z-10 w-full h-full inline-flex items-center justify-center"
-            style={computedImgFilter ? {filter: computedImgFilter} : undefined}
-          >
-            <span className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
-              <img
-                src={meta.imageSrc}
-                alt={`${meta.title} — ${meta.materialName} Collector Emblem`}
-                draggable={false}
-                referrerPolicy="no-referrer"
-                decoding="async"
-                onError={() => setImgFailed(true)}
-                className="w-full h-full object-contain"
-              />
-            </span>
-          </span>
-        )
+        <img
+          src={meta.imageSrc}
+          alt={`${meta.title} — ${meta.materialName} Collector Emblem`}
+          width={sizePx}
+          height={sizePx}
+          draggable={false}
+          referrerPolicy="no-referrer"
+          decoding="async"
+          onError={() => setImgFailed(true)}
+          className="relative z-10 w-full h-full object-contain overflow-visible"
+          style={computedImgFilter ? {filter: computedImgFilter} : undefined}
+        />
       ) : (
         <span
           aria-hidden="true"
@@ -1212,7 +618,6 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const tiltRef = useRef<HTMLDivElement | null>(null);
-  const sheenRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
 
   // Subtle 12ms Android haptic thud synced to the mechanical slam-lock (~610ms)
@@ -1239,15 +644,7 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
 
     tiltEl.style.transition = 'none';
     tiltEl.style.transform = `rotateX(${rotateX.toFixed(2)}deg) rotateY(${rotateY.toFixed(2)}deg)`;
-
-    if (sheenRef.current) {
-      const sheenX = 50 + nx * 38;
-      const sheenY = 50 + ny * 38;
-      sheenRef.current.style.transition = 'opacity 140ms ease';
-      sheenRef.current.style.opacity = '0.92';
-      sheenRef.current.style.background = `radial-gradient(circle at ${sheenX.toFixed(1)}% ${sheenY.toFixed(1)}%, rgba(255,255,255,0.62) 0%, ${meta.lightHex}55 24%, ${meta.midHex}1c 48%, transparent 72%)`;
-    }
-  }, [meta.lightHex, meta.midHex]);
+  }, []);
 
   const resetTilt = useCallback(() => {
     draggingRef.current = false;
@@ -1255,10 +652,6 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
     if (tiltEl) {
       tiltEl.style.transition = 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)';
       tiltEl.style.transform = 'rotateX(0deg) rotateY(0deg)';
-    }
-    if (sheenRef.current) {
-      sheenRef.current.style.transition = 'opacity 320ms ease';
-      sheenRef.current.style.opacity = '0';
     }
   }, []);
 
@@ -1545,34 +938,6 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
               }}
             >
               <CollectorEmblem emblemKey={emblemKey} sizePx={sizePx} hideBezel crisp={false} />
-
-              {/* Specular metallic sheen clipped cleanly to medallion face (tracks drag angle) */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 rounded-full overflow-hidden z-30"
-              >
-                <div
-                  ref={sheenRef}
-                  className="absolute inset-0 opacity-0 mix-blend-screen"
-                />
-                {!systemReducedMotion && (
-                  <>
-                    <div
-                      className="rx-forge-sheen absolute -inset-8"
-                      style={{
-                        background: `linear-gradient(90deg, transparent 22%, ${meta.lightHex}66 44%, rgba(255,255,255,0.88) 50%, ${meta.midHex}48 56%, transparent 78%)`,
-                        animationDelay: '640ms',
-                      }}
-                    />
-                    <div
-                      className="rx-forge-idle-glint absolute -inset-8"
-                      style={{
-                        background: `linear-gradient(90deg, transparent 30%, ${meta.lightHex}44 46%, rgba(255,255,255,0.52) 50%, transparent 70%)`,
-                      }}
-                    />
-                  </>
-                )}
-              </div>
             </div>
 
             {/* Stage (b) Outer Architectural Bezel Ring rotating into place at translateZ(26px) */}
@@ -1601,31 +966,41 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
                   const color =
                     emblemKey === 'emperor'
                       ? idx % 3 === 0
-                        ? '#C084FC'
+                        ? '#A855F7'
                         : idx % 3 === 1
-                        ? '#9333EA'
-                        : '#7C3AED'
+                        ? '#7C3AED'
+                        : '#0F0C29'
                       : emblemKey === 'mythic'
                       ? idx % 2 === 0
-                        ? '#FEF08A'
-                        : '#F59E0B'
+                        ? '#10B981'
+                        : '#374151'
                       : emblemKey === 'otaku'
                       ? idx % 2 === 0
                         ? '#7DD3FC'
-                        : '#38BDF8'
+                        : '#1E4E8C'
                       : emblemKey === 'sentinel'
                       ? idx % 2 === 0
                         ? '#E0F2FE'
                         : '#38BDF8'
                       : emblemKey === 'conqueror' || emblemKey === 'knight'
                       ? idx % 2 === 0
-                        ? '#818CF8'
-                        : '#6366F1'
+                        ? '#991B1B'
+                        : '#71717A'
+                      : emblemKey === 'elite'
+                      ? idx % 2 === 0
+                        ? '#D1D5DB'
+                        : '#C2410C'
                       : emblemKey === 'transcended'
                       ? idx % 2 === 0
-                        ? '#10B981'
-                        : '#059669'
-                      : emblemKey === 'monarch' || emblemKey === 'transcended_apex'
+                        ? '#D9BA78'
+                        : '#B45309'
+                      : emblemKey === 'transcended_apex'
+                      ? idx % 3 === 0
+                        ? '#D9BA78'
+                        : idx % 3 === 1
+                        ? '#FDE68A'
+                        : '#9F1239'
+                      : emblemKey === 'monarch'
                       ? idx % 3 === 0
                         ? '#f2c9bc'
                         : idx % 3 === 1
@@ -1633,10 +1008,10 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
                         : '#e11d48'
                       : emblemKey === 'seeker'
                       ? idx % 3 === 0
-                        ? '#E0F2FE'
+                        ? '#F1F5F9'
                         : idx % 3 === 1
-                        ? '#F5D0FE'
-                        : '#FEF3C7'
+                        ? '#E7D5A8'
+                        : '#CBD5E1'
                       : idx % 2 === 0
                       ? meta.lightHex
                       : meta.midHex;

@@ -1,14 +1,19 @@
 export type DockTabId = 'anime' | 'lists' | 'friends' | 'explore' | 'manga' | 'profile';
 export type ExploreMode = 'anime' | 'cinema';
-export type DockGroup = 'core' | 'explore' | 'profile';
+export type DockGroup = 'discovery' | 'lists' | 'profile';
 export type ProfileMenuKey =
   | 'account'
-  | 'appearance'
+  | 'friends'
+  | 'leaderboard'
+  | 'arena'
   | 'wallpapers'
+  | 'settings'
+  | 'admin'
+  // Legacy section aliases kept for deep-link / Settings sub-tab routing
+  | 'appearance'
   | 'extensions'
   | 'ai'
-  | 'updates'
-  | 'admin';
+  | 'updates';
 
 export interface ProfileMenuItem {
   key: ProfileMenuKey;
@@ -16,13 +21,16 @@ export interface ProfileMenuItem {
   subtitle: string;
 }
 
+/**
+ * Exact 5 user-facing rows inside the frosted popup menu (order preserved 1:1).
+ * System Console (row 6) is appended exclusively for Monarch & Sentinel accounts.
+ */
 export const PROFILE_MENU_ITEMS: readonly ProfileMenuItem[] = [
-  { key: 'account', label: 'Profile', subtitle: 'Stats, Sequence & Wrapped' },
-  { key: 'appearance', label: 'Themes', subtitle: 'Colors, Aura & Playback' },
-  { key: 'wallpapers', label: 'Wallpapers & PFPs', subtitle: '4K art & character avatars' },
-  { key: 'extensions', label: 'Extensions', subtitle: 'Stream sources & add-ons' },
-  { key: 'ai', label: 'AI & Key', subtitle: 'Raphael & Gemini API key' },
-  { key: 'updates', label: 'Backup', subtitle: 'Export & restore library' },
+  { key: 'friends', label: 'Friends', subtitle: 'Circle, activity & polls' },
+  { key: 'leaderboard', label: 'Leaderboard', subtitle: 'Global & category rankings' },
+  { key: 'arena', label: 'Daily Trivia Arena', subtitle: 'Daily quiz & XP' },
+  { key: 'wallpapers', label: 'Wallpapers', subtitle: '4K art & character PFPs' },
+  { key: 'settings', label: 'Settings', subtitle: 'Themes, display & backup' },
 ] as const;
 
 export const SYSTEM_CONSOLE_MENU_ITEM: ProfileMenuItem = {
@@ -31,37 +39,264 @@ export const SYSTEM_CONSOLE_MENU_ITEM: ProfileMenuItem = {
   subtitle: 'Moderation, telemetry & releases',
 };
 
-export const CORE_GROUP_TABS = ['anime', 'lists', 'friends'] as const;
+export const DISCOVERY_PILL_TABS = [
+  { id: 'anime' as const, label: 'Home' },
+  { id: 'explore' as const, label: 'Explore' },
+  { id: 'manga' as const, label: 'Read' },
+] as const;
+
+export type DiscoveryPillTab = (typeof DISCOVERY_PILL_TABS)[number]['id'];
+
+export const CORE_GROUP_TABS = ['anime', 'explore', 'manga'] as const;
 export type CoreGroupTab = (typeof CORE_GROUP_TABS)[number];
 
 export const EXPLORE_GROUP_ITEMS = [
   { id: 'anime', label: 'Anime', tab: 'explore' as const, mode: 'anime' as const },
-  { id: 'manga', label: 'Manga', tab: 'manga' as const, mode: null },
+  { id: 'manga', label: 'Read', tab: 'manga' as const, mode: null },
   { id: 'cinema', label: 'Cinema', tab: 'explore' as const, mode: 'cinema' as const },
 ] as const;
 
-export const DOCK_HEIGHT_PX = 60;
-export const DOCK_COMPACT_HEIGHT_PX = 46;
-export const COLLAPSED_ORB_SIZE_PX = 60;
-export const COLLAPSED_ORB_COMPACT_PX = 46;
-export const RYU_DOCK_CLEARANCE_PX = 78;
+export const DOCK_HEIGHT_PX = 52;
+export const DOCK_COMPACT_HEIGHT_PX = 44;
+export const COLLAPSED_ORB_SIZE_PX = 52;
+export const COLLAPSED_ORB_COMPACT_PX = 44;
+export const COMPANION_TWO_ORB_WIDTH_PX = 96;
+export const PROFILE_EXPANDED_PILL_WIDTH_PX = 148;
+export const DOCK_GAP_PX = 10;
+export const RYU_DOCK_CLEARANCE_PX = 70;
 export const SCROLL_SHRINK_THRESHOLD_PX = 24;
 export const SCROLL_DIRECTION_DEADZONE_PX = 6;
+
+export type DockMorphState = 'discovery' | 'lists' | 'menu' | 'profile';
+
+export function resolveDiscoveryTabIndex(activeTab: string): number {
+  if (activeTab === 'explore') return 1;
+  if (activeTab === 'manga') return 2;
+  if (activeTab === 'anime') return 0;
+  return -1;
+}
+
+export function resolveLastDiscoveryTab(
+  activeTab: string,
+  prev: DiscoveryPillTab = 'anime'
+): DiscoveryPillTab {
+  if (activeTab === 'anime' || activeTab === 'explore' || activeTab === 'manga') {
+    return activeTab;
+  }
+  return prev;
+}
+
+export function resolveDockMorphState(
+  activeTab: string,
+  menuOpen = false
+): DockMorphState {
+  if (menuOpen) return 'menu';
+  if (activeTab === 'lists') return 'lists';
+  if (
+    activeTab === 'profile' ||
+    activeTab === 'friends' ||
+    activeTab === 'leaderboard' ||
+    activeTab === 'trivia' ||
+    activeTab === 'wallpapers'
+  ) {
+    return 'profile';
+  }
+  return 'discovery';
+}
+
+export function resolveDockPillWidths(
+  menuOpen: boolean,
+  profileHubActive: boolean
+): { leftPillWidth: string; rightPillWidth: string } {
+  if (menuOpen) {
+    return {
+      leftPillWidth: `${COMPANION_TWO_ORB_WIDTH_PX}px`,
+      rightPillWidth: `calc(100% - ${COMPANION_TWO_ORB_WIDTH_PX + DOCK_GAP_PX}px)`,
+    };
+  }
+  if (profileHubActive) {
+    return {
+      leftPillWidth: `${COLLAPSED_ORB_SIZE_PX}px`,
+      rightPillWidth: `calc(100% - ${COLLAPSED_ORB_SIZE_PX + DOCK_GAP_PX}px)`,
+    };
+  }
+  return {
+    leftPillWidth: `calc(100% - ${COMPANION_TWO_ORB_WIDTH_PX + DOCK_GAP_PX}px)`,
+    rightPillWidth: `${COMPANION_TWO_ORB_WIDTH_PX}px`,
+  };
+}
+
+export function resolveProfilePillLabel(
+  isSignedIn: boolean,
+  displayName?: string
+): string {
+  if (!isSignedIn) return 'Profile';
+  const raw = (displayName || '').trim();
+  if (!raw || /^(profile|menu|guest|guest mode)$/i.test(raw)) {
+    return 'Profile';
+  }
+  return raw;
+}
+
+export type RightPillDestinationKey =
+  | 'account'
+  | 'friends'
+  | 'leaderboard'
+  | 'arena'
+  | 'wallpapers'
+  | 'settings'
+  | 'admin';
+
+export interface RightPillDestination {
+  key: RightPillDestinationKey;
+  label: string;
+}
+
+/**
+ * Resolves the active right-pill destination for Profile hub and every page
+ * opened from the LayoutGrid frosted popup menu. Returns null on discovery tabs
+ * (Home / Explore / Read).
+ */
+export function resolveRightPillDestination(
+  activeTab: string,
+  activeProfileSection = 'account'
+): RightPillDestination | null {
+  if (activeTab === 'anime' || activeTab === 'explore' || activeTab === 'manga') {
+    return null;
+  }
+  if (activeTab === 'friends') {
+    return { key: 'friends', label: 'Friends' };
+  }
+  if (activeTab === 'leaderboard') {
+    return { key: 'leaderboard', label: 'Leaderboard' };
+  }
+  if (activeTab === 'trivia') {
+    return { key: 'arena', label: 'Trivia' };
+  }
+  if (activeTab === 'wallpapers') {
+    return { key: 'wallpapers', label: 'Wallpapers' };
+  }
+  if (activeTab === 'lists') {
+    return { key: 'account', label: 'Profile' };
+  }
+  if (activeTab === 'profile') {
+    if (
+      activeProfileSection === 'settings' ||
+      activeProfileSection === 'appearance' ||
+      activeProfileSection === 'extensions' ||
+      activeProfileSection === 'ai' ||
+      activeProfileSection === 'updates'
+    ) {
+      return { key: 'settings', label: 'Settings' };
+    }
+    if (activeProfileSection === 'leaderboard') {
+      return { key: 'leaderboard', label: 'Leaderboard' };
+    }
+    if (activeProfileSection === 'arena') {
+      return { key: 'arena', label: 'Trivia' };
+    }
+    if (activeProfileSection === 'wallpapers') {
+      return { key: 'wallpapers', label: 'Wallpapers' };
+    }
+    if (activeProfileSection === 'admin') {
+      return { key: 'admin', label: 'Console' };
+    }
+    return { key: 'account', label: 'Profile' };
+  }
+  return null;
+}
+
+export type DockElementLayoutState = 'A' | 'B' | 'C' | 'D';
+
+export interface DockElementLayout {
+  state: DockElementLayoutState;
+  pillCount: 2 | 3;
+  leftMode: 'tabs' | 'orb' | 'paired-capsule';
+  main: 'tabs' | 'orb';
+  rightMode: 'paired-capsule' | 'split' | 'popup-open';
+  profile: 'orb' | 'pill';
+  more: 'orb' | 'pill' | 'hidden';
+  destination: RightPillDestination | null;
+}
+
+/**
+ * Resolves the exact 4 floating dock layouts (constant 10px gaps, strict 52px parity):
+ * - State A: Main tab active  -> 2 pills:  [Home·Explore·Read] -- [User/PFP LayoutGrid]
+ * - State B: Profile active   -> 3 pieces: (Last tab) -- [User/PFP·Profile] -- (Grid)
+ * - State C: Menu page active -> 2 pills:  [Last tab User/PFP] -- [Icon·Page Name]
+ * - State D: Popup menu open  -> 2 pills:  [Last tab User/PFP] -- [Extended More / Upward Popup]
+ */
+export function resolveDockElementLayout(
+  activeTab: string,
+  activeProfileSection = 'account',
+  menuOpen = false
+): DockElementLayout {
+  if (menuOpen) {
+    return {
+      state: 'D',
+      pillCount: 2,
+      leftMode: 'paired-capsule',
+      main: 'orb',
+      rightMode: 'popup-open',
+      profile: 'orb',
+      more: 'hidden',
+      destination: null,
+    };
+  }
+  const dest = resolveRightPillDestination(activeTab, activeProfileSection);
+  if (!dest) {
+    return {
+      state: 'A',
+      pillCount: 2,
+      leftMode: 'tabs',
+      main: 'tabs',
+      rightMode: 'paired-capsule',
+      profile: 'orb',
+      more: 'orb',
+      destination: null,
+    };
+  }
+  if (dest.key === 'account') {
+    return {
+      state: 'B',
+      pillCount: 3,
+      leftMode: 'orb',
+      main: 'orb',
+      rightMode: 'split',
+      profile: 'pill',
+      more: 'orb',
+      destination: dest,
+    };
+  }
+  return {
+    state: 'C',
+    pillCount: 2,
+    leftMode: 'paired-capsule',
+    main: 'orb',
+    rightMode: 'split',
+    profile: 'orb',
+    more: 'pill',
+    destination: dest,
+  };
+}
 
 export function resolveActiveDockGroup(
   activeTab: string,
   menuOpen = false
 ): DockGroup {
   if (menuOpen) return 'profile';
-  if (activeTab === 'profile') return 'profile';
-  if (activeTab === 'explore' || activeTab === 'manga') return 'explore';
-  return 'core';
+  if (
+    activeTab === 'profile' ||
+    activeTab === 'friends'
+  ) {
+    return 'profile';
+  }
+  if (activeTab === 'lists') return 'lists';
+  return 'discovery';
 }
 
 export function resolveCoreTabIndex(activeTab: string): number {
-  if (activeTab === 'lists') return 1;
-  if (activeTab === 'friends') return 2;
-  return 0;
+  return Math.max(0, resolveDiscoveryTabIndex(activeTab));
 }
 
 export function resolveExploreTabIndex(
@@ -71,22 +306,6 @@ export function resolveExploreTabIndex(
   if (activeTab === 'manga') return 1;
   if (activeTab === 'explore' && exploreMode === 'cinema') return 2;
   return 0;
-}
-
-export function resolveCompanionCapsuleState(
-  activeGroup: DockGroup
-): {
-  showRightCompanion: boolean;
-  showLeftCoreOrb: boolean;
-  showExploreOrbOnly: boolean;
-  showProfilePill: boolean;
-} {
-  return {
-    showRightCompanion: activeGroup === 'core',
-    showLeftCoreOrb: activeGroup !== 'core',
-    showExploreOrbOnly: activeGroup === 'profile',
-    showProfilePill: activeGroup !== 'core',
-  };
 }
 
 export function mapProfileMenuToSection(key: ProfileMenuKey): ProfileMenuKey {
@@ -106,15 +325,15 @@ export function shouldFadeRyuForPopover(menuOpen: boolean): boolean {
 
 export function getProfileSectionLabel(section?: string): string {
   if (section === 'admin') return SYSTEM_CONSOLE_MENU_ITEM.label;
+  if (section === 'settings') return 'Settings';
+  if (section === 'appearance') return 'Themes';
+  if (section === 'extensions') return 'Extensions';
+  if (section === 'ai') return 'AI & Keys';
+  if (section === 'updates') return 'Backup';
   const match = PROFILE_MENU_ITEMS.find((item) => item.key === section);
   return match ? match.label : 'Profile';
 }
 
-/**
- * Scroll-shrink has been removed so the active theme orb and side label
- * remain cleanly visible while scrolling. Retained as a pure false-returning
- * helper for backwards compatibility.
- */
 export function resolveScrollShrink(
   _scrollY: number,
   _prevScrollY: number,
@@ -162,4 +381,3 @@ export function resolveProfileFooterState(_isSignedIn: boolean): {
     showIdentityInBottomBar: true,
   };
 }
-
